@@ -18,7 +18,11 @@ services:
     environment:
       TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空=跳过清理
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"
-    entrypoint: ["bash", "/usr/local/share/devbox/tools/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}"]
+      TS_API_KEY_FILE: /usr/local/share/devbox/secrets/tailscale-api-key.age   # 方式二：镜像内置密文（M18，优先级低于 env）
+      TS_AGE_KEY: /run/devbox/key.txt
+    volumes:
+      - .//secrets/key.txt:/run/devbox/key.txt:ro   # 解密 API Key 密文（与 devbox 主服务同一把部署私钥）
+    entrypoint: ["bash", "/usr/local/bin/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}"]
 
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
