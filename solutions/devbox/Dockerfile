@@ -164,7 +164,7 @@ RUN cd /out/skel-dsh \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 || { tail -20 /tmp/pi.log; exit 1; } \
  && tail -3 /tmp/pi.log \
  && [ -d node_modules/@deepseek-ai ] \
- && rm -rf node_modules/.cache /tmp/pi.log \
+ && rm -rf node_modules/.cache /tmp/pi.log
 
 
 # 7) Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install）
