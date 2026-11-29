@@ -186,6 +186,7 @@ teardown() { rm -f "$JAR"; }
   done
   [ "$(tmux list-windows -t dev -F "#{window_name}" | head -1)" = "code" ]
   [ "$(tmux list-windows -t ai -F "#{window_name}" | head -1)" = "dsh" ]
+  tmux kill-server 2>/dev/null || true
 }
 
 @test "B5.2 Given 临时模式 When tmuxs 7 Then 7 窗且已存在会话补窗" {
@@ -197,6 +198,7 @@ teardown() { rm -f "$JAR"; }
   n=$(tmux list-windows -t tmpb5 | wc -l)
   [ "$n" -ge 6 ]
   tmuxs kill tmpb5 >/dev/null </dev/null
+  tmux kill-server 2>/dev/null || true
 }
 
 @test "B5.3 Given env-check Then 退出 0 且含端口检查输出" {
