@@ -409,6 +409,8 @@ COPY config/caddy/Caddyfile /etc/devbox/caddy/Caddyfile
 COPY config/homepage/ /opt/homepage/config/
 # M11/D28：版本匹配工具入镜像（dev 用户可直接使用）
 COPY tools/ /usr/local/share/devbox/tools/
+# M17：还原/维护工具直接进 PATH（启动即用，无需全路径）
+COPY tools/*.sh /usr/local/bin/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY scripts/decrypt.sh scripts/restore.sh /usr/local/bin/
 COPY secrets/manifest.json /usr/local/share/devbox/manifest.json

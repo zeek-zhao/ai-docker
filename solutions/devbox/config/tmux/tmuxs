@@ -2,7 +2,7 @@
 # tmuxs —— devbox 版 tmux 工作台（M17 重写：四种预设 + 临时自定义 + 已存在补窗）
 # 用法：
 #   tmuxs                    交互提示（列出可用模式）
-#   tmuxs dev                开发模式（5 窗：code/svc/pair/docs/test，每窗不同分割布局）
+#   tmuxs dev                开发模式（5 窗：code/svc/pair/docs/test），会话名缺省=模式名（dev）
 #   tmuxs ops                运维模式（5 窗：logs/mon/net/dock/shell）
 #   tmuxs ai                 AI 会话模式（4 窗：dsh/magpie/model/shell）
 #   tmuxs write              写作模式（4 窗：main/ref/preview/term）
@@ -79,7 +79,8 @@ if [ "${1:-}" = "kill" ]; then kill_cmd "${2:-work}"; exit 0; fi
 [ $# -eq 0 ] && { usage; exit 0; }
 
 # ---- 参数解析：[模式|窗口数] [会话名] ----
-mode="${1:-}"; session="${2:-work}"
+mode="${1:-}"; session="${2:-}"
+[ -n "$session" ] || { case "$mode" in *[!0-9]*|"") session="$mode";; *) session="work";; esac; }
 case "$mode" in
   dev)  win_cnt=5; windows="$dev_windows";   label="开发模式" ;;
   ops)  win_cnt=5; windows="$ops_windows";   label="运维模式" ;;

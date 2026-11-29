@@ -18,7 +18,7 @@ services:
     environment:
       TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空=跳过清理
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"
-    entrypoint: ["bash", "/usr/local/bin/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}"]
+    entrypoint: ["bash", "/usr/local/share/devbox/tools/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}"]
 
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
