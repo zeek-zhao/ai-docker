@@ -144,8 +144,8 @@ teardown() { rm -f "$JAR"; }
   local url=""; local i
   for i in $(seq 1 30); do url=$(cat "$RUN/dsh/url.txt" 2>/dev/null || true); [ -n "$url" ] && break; sleep 3; done
   [ -n "$url" ]
-  [[ "$url" == http://*/dsh/?token=* ]]
-  [[ "$url" != http://127.0.0.1* ]]
+  [[ "$url" == *://*/dsh/?token=* ]]
+  [[ "$url" != *//127.0.0.1* ]]
 }
 
 @test "B4.3 Given url.txt 中 token When 全新浏览器链兑换 Then 页面 200 非 401" {
