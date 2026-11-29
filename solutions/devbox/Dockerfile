@@ -432,4 +432,7 @@ EXPOSE 22 8080
 # M19/T19.1：交付态 apt 索引最新（容器内直接 apt install 免 update）；.deb 缓存清空不占体积
 RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb
 
+# M24：冒烟测试随镜像分发（任何环境 docker exec 即测，31 项 PASS/FAIL）
+COPY tests/smoke.bats /usr/local/share/devbox/tests/smoke.bats
+
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

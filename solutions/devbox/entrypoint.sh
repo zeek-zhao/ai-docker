@@ -64,7 +64,7 @@ echo "root:$ROOT_PASSWORD" | chpasswd
 log "密码已写入（dev/root${DEV_PW_GENERATED:+，dev 密码为随机生成，见服务汇总文件}）"
 
 # ---------- 2.5) 缺 key 醒目提醒（T22.3：明示受影响功能，倒计时后不中断启动） ----------
-if [ ! -f /secrets/key.txt ] && [ ! -f /run/devbox/key.txt ] && [ ! -f /secrets-pkg/key.txt ]; then
+if [ ! -s /secrets/key.txt ] && [ ! -s /run/devbox/key.txt ] && [ ! -s /secrets-pkg/key.txt ]; then
   log "=================================================================="
   log "!! 未提供 key，加密相关功能无法使用"
   log "   受影响功能清单："
@@ -85,7 +85,7 @@ if [ ! -f /secrets/key.txt ] && [ ! -f /run/devbox/key.txt ] && [ ! -f /secrets-
 fi
 
 # ---------- 3) 解密还原配置（age + manifest，PLAN §7.2.3 / §8） ----------
-if [ -f /secrets/key.txt ]; then
+if [ -s /secrets/key.txt ]; then
   if [ -x /usr/local/bin/restore.sh ]; then
     log "检测到 age 私钥，执行配置还原"
     /usr/local/bin/restore.sh || log "警告：配置还原失败，继续启动"
@@ -204,7 +204,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
       # 密文探测顺序：compose 挂载包 > 镜像内置密文；解密私钥：TS_AGE_KEY_FILE > /run/devbox/key.txt
       for AGE_PKG in /secrets-pkg/tailscale-authkey.age /usr/local/share/devbox/secrets/tailscale-authkey.age; do
         AGE_KEY_FILE="${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"
-        if [ -f "$AGE_PKG" ] && [ -f "$AGE_KEY_FILE" ]; then
+        if [ -s "$AGE_PKG" ] && [ -s "$AGE_KEY_FILE" ]; then
           TS_AUTHKEY_RESOLVED="$(age -d -i "$AGE_KEY_FILE" "$AGE_PKG" 2>/dev/null)" && break
         fi
       done
@@ -230,7 +230,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
       if [ -z "$TS_AUTHKEY_RESOLVED" ]; then
         for AGE_PKG in /secrets-pkg/tailscale-authkey.age /usr/local/share/devbox/secrets/tailscale-authkey.age; do
           AGE_KEY_FILE="${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"
-          if [ -f "$AGE_PKG" ] && [ -f "$AGE_KEY_FILE" ]; then
+          if [ -s "$AGE_PKG" ] && [ -s "$AGE_KEY_FILE" ]; then
             TS_AUTHKEY_RESOLVED="$(age -d -i "$AGE_KEY_FILE" "$AGE_PKG" 2>/dev/null)" && break
           fi
         done

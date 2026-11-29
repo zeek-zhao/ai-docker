@@ -1,7 +1,7 @@
 #!/bin/sh
 # devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
 # 用法：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
-#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--yes]
+#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--enable-key] [--yes]
 # 全部参数可用环境变量覆盖（无变量则自动推断）：
 #   HOST_UID/HOST_GID（默认 id -u/-g）、WEB_PORT（默认 8080，占用自动 +1）、SSH_PORT（默认 2222，同上）
 #   ENABLE_TLS（默认 1，自签 https；tmux 拖选即复制需 secure context）、ENABLE_DSH/MAGPIE/TAILSCALE（默认 1）
@@ -25,6 +25,7 @@ while [ $# -gt 0 ]; do
     --no-tailscale) ENABLE_TAILSCALE=0; shift;;
     --yes|-y) SKIP_CONFIRM=1; shift;;
     --uninstall) ACT=uninstall; shift;;
+    --enable-key) ACT=enable-key; shift;;
     -h|--help) usage;;
     *) echo "未知参数: $1（--help 查看用法）"; exit 1;;
   esac
@@ -50,8 +51,31 @@ if [ "$ACT" = "uninstall" ]; then
     exit 1
   fi
   echo ">> 停止并移除容器/网络（数据卷 devbox-tailscale 保留，加 -v 可删）"
-  docker compose -p "$NAME" --project-directory "$DIR" down 2>/dev/null || true
+  docker compose -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" down 2>/dev/null || true
   echo ">> 完全清理：docker compose -p $NAME --project-directory $DIR down -v && rm -rf $DIR"
+  exit 0
+fi
+
+if [ "$ACT" = "enable-key" ]; then
+  # M24：后期热启用加密功能（无需重跑安装）
+  KEY_SRC="${DEVBOX_KEY_FILE:-$DIR/key.txt}"
+  if [ ! -s "$KEY_SRC" ]; then
+    echo "[!] 未在 $KEY_SRC 检测到非空 key.txt，无法启用。"; exit 1
+  fi
+  mkdir -p "$DIR/secrets"; cp "$KEY_SRC" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
+  # 容器名以实例目录 .env 为准（多实例场景 DEVBOX_NAME env 缺省时不能误重启其他实例）
+  CNAME="$(grep '^DEVBOX_NAME=' "$DIR/.env" 2>/dev/null | cut -d= -f2)"; [ -n "$CNAME" ] || CNAME="$NAME"
+  echo ">> ✓ 密钥已就位（$(wc -c < "$DIR/secrets/key.txt") 字节），重启容器使加密功能生效..."
+  docker restart "$CNAME" >/dev/null
+  echo ">> 等待就绪（最长 ${WAIT}s）..."
+  _i=0
+  while [ "$_i" -lt "$WAIT" ]; do
+    H=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}}' "$CNAME" 2>/dev/null || echo missing)
+    [ "$H" = healthy ] && break
+    _i=$((_i+2)); sleep 2
+  done
+  [ "$H" = healthy ] && echo ">> ✓ 容器已就绪（恢复状态见: docker logs $CNAME | grep entrypoint）" \
+    || { echo "[!] 等待超时（状态=$H），查看日志: docker logs $CNAME"; exit 1; }
   exit 0
 fi
 
@@ -73,7 +97,7 @@ ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验
   _try=0
   while true; do
     printf "%s 端口 [回车/yes=%s，或输入自定义]: " "$_name" "$_def" >&2  # 提示走 stderr，stdout 只留返回值
-    _a="$(read_from_tty)"; _st=$?
+    _a="$(read_from_tty)"; _st=0 || _st=$?
     [ "$_st" -ne 0 ] && { echo "$_def"; return; }
     case "$_a" in
       ""|y|Y|yes|Yes|YES) echo "$_def"; return;;
@@ -111,8 +135,26 @@ if [ -f "$DIR/.env" ] && grep -q '^DEVBOX_NAME=' "$DIR/.env" && [ "$(grep '^DEVB
 fi
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   echo "[!] 检测到已存在同名容器 \"$NAME\"（可能属于其他 DevBox 实例）。"
-  echo "    如需多实例：用 DEVBOX_NAME=<新名> 区分；如需重装：$0 --uninstall 后再运行。"
-  exit 1
+  if [ "${SKIP_CONFIRM:-0}" = 1 ] || ! [ -t 0 ] || ! [ -w /dev/tty ]; then
+    echo "    多实例请用 DEVBOX_NAME=<新名>；重装请先 $0 --uninstall。"; exit 1
+  fi
+  printf "输入新实例名继续安装（q/回车=退出）: "
+  _new="$(read_from_tty)"; _st=0 || _st=$?
+  case "$_new" in ""|q|Q|quit) echo ">> 已退出，未做任何变更。"; exit 0;; esac
+  case "$_new" in *[!a-zA-Z0-9_.-]*|"") echo "[!] 实例名仅允许字母/数字/._-，退出。"; exit 1;; esac
+  if docker ps -a --format '{{.Names}}' | grep -qx "$_new"; then echo "[!] 容器名 \"$_new\" 也已存在，退出。"; exit 1; fi
+  if [ -f "$REAL_HOME/.devbox/$_new/.env" ] || [ -f "$REAL_HOME/.devbox/$_new/compose.yaml" ]; then
+    echo "[!] 目录 $REAL_HOME/.devbox/$_new 已被占用，退出（可改用 DEVBOX_DIR 指定独立目录）。"; exit 1
+  fi
+  NAME="$_new"; DIR="$REAL_HOME/.devbox/$_new"; KEY_SRC="$DIR/key.txt"
+  echo ">> 将以实例名 \"$NAME\"（目录 $DIR）继续安装。"
+fi
+
+# M24：安装前摘要确认（名字冲突解决后、真正动工前；--yes 或非交互时跳过）
+if [ "${SKIP_CONFIRM:-0}" != 1 ] && [ -t 0 ] && [ -w /dev/tty ]; then
+  printf "确认开始安装？[回车=开始 / q=退出]: "
+  _c="$(read_from_tty)"; _st=0 || _st=$?
+  case "$_c" in ""|y|Y|yes|Yes|YES) : ;; q|Q|quit) echo ">> 已取消，未做任何变更。"; exit 0;; *) echo ">> 无效输入，已取消。"; exit 0;; esac
 fi
 
 echo ">> 拉取镜像（首次约数分钟）..."
@@ -121,21 +163,11 @@ mkdir -p "$DIR"
 echo ">> 从镜像导出部署模板（脱离仓库）..."
 docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"
 if [ ! -s "$DIR/compose.yaml" ]; then echo "[!] 模板导出失败"; exit 1; fi
-if [ ! -f "$DIR/secrets/key.txt" ]; then
-  sed -i '/key.txt:\/run\/devbox\/key.txt/d' "$DIR/compose.yaml" 2>/dev/null || sed -i '' '/key.txt:\/run\/devbox\/key.txt/d' "$DIR/compose.yaml"
-  # 删行后清空的 volumes: 键改为 []（如 ts-cleanup 服务仅剩该挂载时），否则 compose 校验失败
-  awk 'BEGIN{buf=""}
-  {
-    if (buf != "") {
-      if ($0 ~ /^[[:space:]]*-[[:space:]]/ || $0 ~ /^[[:space:]]*#/) { print buf; print $0; buf=""; next }
-      sub(/:[[:space:]]*$/, ": []", buf); print buf; print $0; buf=""; next
-    }
-    if ($0 ~ /^[[:space:]]+volumes:[[:space:]]*$/) { buf=$0; next }
-    print $0
-  }
-  END{ if (buf != "") { sub(/:[[:space:]]*$/, ": []", buf); print buf } }' "$DIR/compose.yaml" > "$DIR/compose.yaml.tmp" && mv "$DIR/compose.yaml.tmp" "$DIR/compose.yaml"
+if [ ! -s "$DIR/secrets/key.txt" ]; then
+  # M24：挂载行恒保留；无 key 时放 0 字节占位（entrypoint 以 -s 判定，非空即重启生效）
+  mkdir -p "$DIR/secrets"; : > "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
   echo "=============================================="
-  echo "!! 未检测到密钥：加密相关功能不可用"
+  echo "!! 未检测到密钥：加密相关功能暂不可用"
   echo "   受影响功能：1) Tailscale 组网  2) 加密配置还原  3) ts-cleanup API  4) magpie 备份解密"
   echo "   请将 key.txt 放置到: $DIR/key.txt （可另开一个终端窗口操作）"
   echo "=============================================="
@@ -143,13 +175,12 @@ if [ ! -f "$DIR/secrets/key.txt" ]; then
   if [ "${SKIP_CONFIRM:-0}" != 1 ] && [ -t 0 ] && [ -w /dev/tty ]; then
     while true; do
       printf "放置完成后输入 yes 继续（no/回车=跳过加密功能继续安装）: "
-      _ans="$(read_from_tty)"; _st=$?
+      _ans="$(read_from_tty)"; _st=0 || _st=$?
       [ "$_st" -ne 0 ] && break
       case "$_ans" in
         y|Y|yes|Yes|YES)
           if [ -s "$DIR/key.txt" ]; then
-            mkdir -p "$DIR/secrets"; cp "$DIR/key.txt" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-            docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"  # 重新导出=恢复挂载行
+            cp "$DIR/key.txt" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
             echo ">> ✓ 已检测到 key.txt（$(wc -c < "$DIR/key.txt") 字节），加密相关功能启用"
             KEY_OK=1; break
           else
@@ -159,7 +190,7 @@ if [ ! -f "$DIR/secrets/key.txt" ]; then
       esac
     done
   fi
-  [ "$KEY_OK" = 1 ] || echo ">> 跳过加密功能；稍后将 key.txt 放到 $DIR/key.txt 后重跑本脚本即可启用"
+  [ "$KEY_OK" = 1 ] || echo ">> 跳过加密功能（占位已挂载）；后期一条命令启用：cp <你的key.txt> $DIR/secrets/key.txt && docker restart $NAME"
 fi
 
 cat > "$DIR/.env" <<ENVEOF
@@ -176,7 +207,9 @@ TS_HOSTNAME=$TS_HOSTNAME
 ENVEOF
 
 echo ">> 启动容器..."
-docker compose -p "$NAME" --project-directory "$DIR" up -d
+# 隔离调用方 shell 环境对 compose interpolation 的覆盖（模板变量唯一来源=.env；同名问名切换后 shell 值≠.env 值）
+unset DEVBOX_NAME DEVBOX_DIR 2>/dev/null || true
+docker compose -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" up -d
 echo ">> 等待就绪（最长 ${WAIT}s）..."
 _i=0
 while [ "$_i" -lt "$WAIT" ]; do
@@ -194,5 +227,12 @@ echo " DevBox 已就绪：$SCHEME://127.0.0.1:$WEB_PORT/"
 echo " 登录凭证与全部服务入口：docker exec $NAME cat /run/devbox/SERVICES.md"
 echo " SSH: ssh -p $SSH_PORT dev@<宿主IP>（密码同上；root 禁登）"
 echo " 管理: docker logs -f $NAME ｜ 卸载: $0 --uninstall"
+echo "----------------------------------------------"
+echo " 验证测试（在哪里执行、怎么看结果）："
+echo "   1) 功能自检（31 项，PASS=通过/FAIL=失败）："
+echo "      docker exec $NAME bats /usr/local/share/devbox/tests/smoke.bats"
+echo "   2) 启动与恢复状态（含 Tailscale/密钥链路日志）："
+echo "      docker logs $NAME | grep entrypoint"
+echo "   3) 加密功能后期启用：$0 --enable-key"
 echo "=============================================="
 [ "$H" = healthy ] || echo "[!] 等待超时（状态=$H），查看日志: docker logs $NAME"
