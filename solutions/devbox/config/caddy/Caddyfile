@@ -95,6 +95,19 @@
 
 		# / → HomePage 导航首页（无匹配器兜底，必须置于 route 末位，否则吞掉上述全部路由）
 		# Next.js 16 校验 Host 白名单，反代需改写 Host 为 upstream 本址
+		# M27：DSH 插件 XHR 分流（插件请求为不带 /dsh 前缀的绝对路径，按 Referer=/dsh 归属；
+		# 缺失时落入兜底 handle 被 homepage 接收 404，典型：/dsh-prompt-optimizer/optimize、/session-manager/*）
+		@dsh_xhr {
+			not path /term* /file-share* /v1/* /dsh/* /magpie* /_auth* /login /logout /api/*
+			header_regexp Referer "/dsh(/|$)"
+		}
+		handle @dsh_xhr {
+			reverse_proxy 127.0.0.1:3081 {
+				header_up Host 127.0.0.1:3081
+				header_up Origin http://127.0.0.1:3081
+				header_up Referer http://127.0.0.1:3081/dsh/
+			}
+		}
 		handle {
 			reverse_proxy 127.0.0.1:3000 {
 				header_up Host 127.0.0.1:3000
