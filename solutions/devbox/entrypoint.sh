@@ -348,11 +348,19 @@ start_magpie() {
 # 顺序（D12 时序实证）：Caddy 先监听 → dsh/magpie 在反代就绪后启动 → wait 前台守护
 CADDY_CONF="/etc/devbox/caddy/Caddyfile"
 if [ "${ENABLE_TLS:-1}" = "1" ]; then
-  mkdir -p /run/devbox
-  sed "s|^:8080 {|&\n\ttls internal|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen
-  if grep -q "tls internal" /run/devbox/Caddyfile.gen; then
+  mkdir -p /run/devbox /var/lib/devbox/tls
+  # 自签证书对（CN=devbox）：tls internal 按需签发无法处理无域名（IP 访问）站点（握手 550 internal error 实测），
+  # 故预生成固定证书对——文件指令形态对任意 IP 生效；证书落 /var/lib/devbox，容器 restart 间保持，避免浏览器重复信任
+  if [ ! -f /var/lib/devbox/tls/cert.pem ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+      -keyout /var/lib/devbox/tls/key.pem -out /var/lib/devbox/tls/cert.pem \
+      -subj "/CN=devbox" -addext "subjectAltName=DNS:devbox,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+    chmod 600 /var/lib/devbox/tls/key.pem
+  fi
+  sed "s|^:8080 {|&\n\ttls /var/lib/devbox/tls/cert.pem /var/lib/devbox/tls/key.pem|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen
+  if grep -q "tls /var/lib" /run/devbox/Caddyfile.gen; then
     CADDY_CONF="/run/devbox/Caddyfile.gen"
-    log "Caddy TLS 已启用（自签 tls internal；浏览器访问 https://IP:8080 需手动信任一次证书；secure context 下 tmux 拖选即复制）"
+    log "Caddy TLS 已启用（自签证书；浏览器访问 https://IP:8080 需手动信任一次；secure context 下 tmux 拖选即复制）"
   else
     log "警告：tls 注入失败，回退 http"
   fi
