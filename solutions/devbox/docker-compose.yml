@@ -33,7 +33,7 @@ services:
     depends_on:
       - ts-cleanup
     healthcheck: # M19/T19.6：编排健康检查（网关 login 可达即视为就绪）
-      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]"]
+      test: ["CMD-SHELL", "code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ] || { code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]; }"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -52,6 +52,7 @@ services:
       WEB_PORT: "${WEB_PORT:-8080}"              # 透传宿主网页端口（SERVICES.md 文案准确性；M16）
       SSH_PORT: "${SSH_PORT:-2222}"              # 透传宿主 SSH 端口（同上）
       TZ: "${TZ:-Asia/Shanghai}"
+      ENABLE_TLS: "${ENABLE_TLS:-1}"          # 1=自签 https（默认，T22.2）；secure context 下 tmux 拖选即复制
       ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # 1=启用用户态 tailscale（首启自动解密 auth key，见 volumes 注释）
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"       # Tailscale 固定机器名（与认证绑定，勿随意更改）
       TS_AGE_KEY_FILE: "${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"  # 解密 auth key 密文的 age 私钥路径

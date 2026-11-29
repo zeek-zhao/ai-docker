@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+
+# TLS 模式（T22.2，需求方拍板默认 1）：https 自签 → secure context → tmux 拖选 OSC52 直进浏览器剪贴板
+SCHEME=$([ "${ENABLE_TLS:-1}" = "1" ] && echo https || echo http)
 # =============================================================================
 # entrypoint.sh —— devbox 启动入口（PLAN §7.2 六步序列）
 # 文档编号：RT-001 · 版本：v1.0 · 2026-11-27 · 维护人：zeek.zhao
@@ -59,6 +62,27 @@ fi
 echo "$DEV_USER:$DEV_PASSWORD" | chpasswd
 echo "root:$ROOT_PASSWORD" | chpasswd
 log "密码已写入（dev/root${DEV_PW_GENERATED:+，dev 密码为随机生成，见服务汇总文件}）"
+
+# ---------- 2.5) 缺 key 醒目提醒（T22.3：明示受影响功能，倒计时后不中断启动） ----------
+if [ ! -f /secrets/key.txt ] && [ ! -f /run/devbox/key.txt ] && [ ! -f /secrets-pkg/key.txt ]; then
+  log "=================================================================="
+  log "!! 未提供 key，加密相关功能无法使用"
+  log "   受影响功能清单："
+  log "     1) Tailscale 组网（authkey 密文无法解密，将保持未登录）"
+  log "     2) 加密配置还原（restore.sh 解密 *.age 需 key.txt）"
+  log "     3) ts-cleanup API 链（内置 API Key 密文无法解密）"
+  log "     4) magpie 备份包 age 解密"
+  log "   挂载 key.txt 后重启即可启用全部功能。"
+  log "=================================================================="
+  if [ "${SKIP_KEY_CONFIRM:-0}" = "1" ]; then
+    log "SKIP_KEY_CONFIRM=1，跳过等待直接继续"
+  elif [ -t 0 ]; then
+    read -t 10 -p "按回车立即继续，10 秒后自动继续: " _kc || true
+  else
+    log "非交互环境，3 秒后继续启动..."
+    sleep 3
+  fi
+fi
 
 # ---------- 3) 解密还原配置（age + manifest，PLAN §7.2.3 / §8） ----------
 if [ -f /secrets/key.txt ]; then
@@ -261,9 +285,9 @@ start_dsh() {
       fi
       if [ -z "${DSH_PUBLIC_URL:-}" ]; then
         _CIP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-        [ -n "$_CIP" ] && DSH_PUBLIC_URL="http://${_CIP}:8080/dsh/"
+        [ -n "$_CIP" ] && DSH_PUBLIC_URL="${SCHEME}://${_CIP}:8080/dsh/"
       fi
-      DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-http://127.0.0.1:8080/dsh/}"
+      DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${SCHEME}://127.0.0.1:8080/dsh/}"
       # D12 实证：dsh fence 在代理场景校验 X-Forwarded-Host 必须 ∈ trusted-host（Caddy 无法删/改 XFH 自动头）
       DSH_TRUSTED_HOST="$(printf '%s' "$DSH_PUBLIC_URL" | sed -E 's|^https?://([^/]+).*|\1|')"
       (
@@ -278,7 +302,7 @@ start_dsh() {
       DSH_URL=""
       _dsh_i=0
       while [ "$_dsh_i" -lt 30 ]; do
-        DSH_URL="$(grep -o 'http://[^ ]*token=[A-Za-z0-9._-]*' /tmp/dsh-web.log 2>/dev/null | tail -1 || true)"
+        DSH_URL="$(grep -oE '(https?)://[^ ]*token=[A-Za-z0-9._-]*' /tmp/dsh-web.log 2>/dev/null | tail -1 || true)"
         [ -n "$DSH_URL" ] && break
         sleep 1
         _dsh_i=$((_dsh_i + 1))
@@ -303,7 +327,7 @@ start_magpie() {
   if [ "$ENABLE_MAGPIE" = "1" ]; then
     if command -v magpie >/dev/null 2>&1; then
       mkdir -p "$RUN_DIR/magpie"
-      MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}"
+      MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-${SCHEME}://127.0.0.1:8080/magpie/}"
       # M15：去掉 --gateway——gateway 模式会禁用面板的 Agents/Sessions/Library（用户「找不到 agent」根因）；
       # 实测无 --gateway 时网关 3425 照常监听，DSH 供给链路（M11）不受影响
       runuser -u "$DEV_USER" -- env \
@@ -322,12 +346,25 @@ start_magpie() {
 
 # ---------- 6) Caddy 单端口统一反代（PLAN §7.2.5/7.2.6） ----------
 # 顺序（D12 时序实证）：Caddy 先监听 → dsh/magpie 在反代就绪后启动 → wait 前台守护
-log "Caddy 启动（对外 :8080，统一会话鉴权）"
-/usr/local/bin/caddy run --config /etc/devbox/caddy/Caddyfile --adapter caddyfile &
+CADDY_CONF="/etc/devbox/caddy/Caddyfile"
+if [ "${ENABLE_TLS:-1}" = "1" ]; then
+  mkdir -p /run/devbox
+  sed "s|^:8080 {|&\n\ttls internal|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen
+  if grep -q "tls internal" /run/devbox/Caddyfile.gen; then
+    CADDY_CONF="/run/devbox/Caddyfile.gen"
+    log "Caddy TLS 已启用（自签 tls internal；浏览器访问 https://IP:8080 需手动信任一次证书；secure context 下 tmux 拖选即复制）"
+  else
+    log "警告：tls 注入失败，回退 http"
+  fi
+else
+  log "TLS 未启用（ENABLE_TLS=0）：tmux 拖选自动复制需 secure context，建议开启"
+fi
+log "Caddy 启动（对外 :8080，${SCHEME}，统一会话鉴权）"
+/usr/local/bin/caddy run --config "$CADDY_CONF" --adapter caddyfile &
 CADDY_PID=$!
 _wait_i=0
 while [ "$_wait_i" -lt 30 ]; do
-  if curl -sf -o /dev/null "http://127.0.0.1:8080/" 2>/dev/null; then
+  if curl -skf -o /dev/null "${SCHEME}://127.0.0.1:8080/" 2>/dev/null; then
     break
   fi
   sleep 1
@@ -347,7 +384,7 @@ cat > "$SUMMARY" <<EOF
 - root 密码：${ROOT_PASSWORD}
 - Magpie 面板 key：${MAGPIE_WEB_KEY:-devbox-magpie-key}（?k= 兑换链接见下方）
 
-## 服务入口（宿主映射 http://<宿主IP>:${WEB_PORT:-8080}）
+## 服务入口（宿主映射 ${SCHEME}://<宿主IP>:${WEB_PORT:-8080}）
 | 服务 | 入口 | 用途 |
 |------|------|------|
 | 首页 | / | HomePage 导航面板 |

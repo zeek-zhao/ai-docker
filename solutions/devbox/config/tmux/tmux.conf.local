@@ -7,3 +7,8 @@ set -g mouse on
 set -g set-clipboard on
 # 浏览器终端复制提示：鼠标开启后拖选被 tmux 捕获，按住 Shift 拖选可直接用浏览器原生选区复制
 # （tmux 内复制：Ctrl+b [ 进入复制模式，选中文本经 OSC52 自动进剪贴板）
+
+# ---- T22.4：tmux 拖选即复制（OSC52）----
+# secure context（https:// 访问）下：拖选松手 → tmux buffer + OSC52 → xterm.js 写浏览器剪贴板
+set -g set-clipboard external
+bind -T copy-mode-vi MouseDragEnd1Pane send -X copy-selection-and-cancel \; display "已复制到剪贴板"

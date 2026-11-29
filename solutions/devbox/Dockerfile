@@ -393,6 +393,8 @@ RUN chmod +x /usr/local/bin/* 2>/dev/null || true \
 COPY --from=config /usr/share/oh-my-zsh /usr/share/oh-my-zsh
 COPY --from=config /etc/skel/ /etc/skel/
 COPY --from=config /usr/share/doc/fzf/examples/ /usr/share/doc/fzf/examples/
+# T22.1：部署模板入镜像（install.sh 从镜像导出，脱离仓库使用）
+COPY docker-compose.yml /opt/devbox/compose.yaml
 COPY --from=vim-fast /root/.vimrc /etc/skel/.vimrc
 COPY --from=vim-fast /root/.vim/ /etc/skel/.vim/
 COPY config/tmux/tmuxs /usr/local/bin/tmuxs
