@@ -20,6 +20,20 @@
 | 鉴权网关 | auth-gate（Go），为全部 Web 服务提供统一 Cookie 登录态 |
 | fence | DSH/Magpie 自带的浏览器信任校验（Origin/X-Forwarded-Host），由 Caddy header_up 同源化解决 |
 
+## 3.5 零仓库一键安装（M22，推荐形态）
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
+```
+
+或从 [Release devbox-1.0.0](https://github.com/zeek-zhao/ai-docker/releases/tag/devbox-1.0.0) 下载 install.sh 离线运行。
+
+- 自动推断：UID/GID、WEB/SSH 端口（占用自动 +1）、TS 主机名；密码留空=容器自动生成 24 位随机
+- 可用环境变量覆盖：`HOST_UID/HOST_GID/WEB_PORT/SSH_PORT/ENABLE_TLS(默认 1)/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/TS_HOSTNAME/DEVBOX_NAME`
+- key.txt 放 `~/.devbox/key.txt`（或 `DEVBOX_KEY_FILE=` 指定）重跑即启用加密相关功能；缺 key 启动时容器会醒目提醒受影响功能
+- 装完查看凭证：`docker exec devbox cat /run/devbox/SERVICES.md`
+- 卸载：`./install.sh --uninstall`（仅卸载本脚本安装的实例，防误伤手工部署）
+
 ## 4 快速开始（.env 集中配置，M15+）
 
 ```bash

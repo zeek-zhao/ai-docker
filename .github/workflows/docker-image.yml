@@ -111,7 +111,7 @@ jobs:
         run: |
           for i in $(seq 1 40); do
             sleep 3
-            if docker exec devbox-smoke curl -sf -o /dev/null http://127.0.0.1:8080/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then echo "ready（web+SERVICES.md）"; exit 0; fi
+            if docker exec devbox-smoke curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then echo "ready（web+SERVICES.md）"; exit 0; fi
           done
           echo "web 未就绪"; exit 1
       - name: Run Bats suite (FAIL!=0 blocks)
