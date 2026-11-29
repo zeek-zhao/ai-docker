@@ -40,6 +40,14 @@ docker exec devbox tailscale ping <对端>      # 连通性
 
 `TAILSCALE_API_KEY` 是 **Tailscale 管理 API 的访问令牌**，供容器启动前 `ts-cleanup` 服务删除同名旧设备（§6.1/usage.md）。它与节点登录用的 **auth key**（已加密内置镜像）是两种不同凭证，互不通用。
 
+### 5.0 零配置形态（M18 默认）
+
+仓库已内置 `secrets/tailscale-api-key.age`（部署私钥 key.txt 解密）：`.env` **无需配置** `TAILSCALE_API_KEY`，`ts-cleanup` 自动「内置密文→key.txt 解密→调 API」。仅当轮换/更换 tailnet 时按 §5.1 重新生成，并重加密入库：
+
+```bash
+printf '%s' "<新 API Key>" | age -R secrets/key.pub -o secrets/tailscale-api-key.age
+```
+
 ### 5.1 获取步骤
 
 1. 浏览器登录 Tailscale 管理台：<https://login.tailscale.com/admin/settings/keys>（需 tailnet 管理员身份）；
@@ -67,5 +75,6 @@ TAILSCALE_API_KEY=tskey-api-xxxxxxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxx
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| v1.2 | 2026-11-29 | §5.0 API Key 已加密内置（ts-cleanup 免 .env 配置）；§5.1 轮换重加密指引 |
 | v1.1 | 2026-11-29 | 新增 §5 API Key 获取（TAILSCALE_API_KEY 管理台步骤/安全/验证） |
 | v1.0 | 2026-11-28 | 首版 |

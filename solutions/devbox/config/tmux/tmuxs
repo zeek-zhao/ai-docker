@@ -93,11 +93,24 @@ esac
 # ---- 已存在 → 补齐窗数 + attach ----
 if $cmd has -t "$session" 2>/dev/null; then
   before=$($cmd list-windows -t "$session" | wc -l)
-  if [ -n "$windows" ]; then ensure_windows "$session" "$windows"; fi
+  if [ -n "$windows" ]; then
+    ensure_windows "$session" "$windows"
+  else
+    # 临时模式补窗：补 windowN 至目标窗数（M18/B5.2）
+    i=$($cmd list-windows -t "$session" | wc -l)
+    while [ "$i" -lt "$win_cnt" ]; do
+      create_window "$session" "window$i" "quad"
+      i=$((i + 1))
+    done
+  fi
   after=$($cmd list-windows -t "$session" | wc -l)
   echo "会话 $session 已存在（$before 窗 → $after 窗，已按模式补齐）。"
-  echo "  接入：tmux attach -t $session   重建：tmuxs kill $session && tmuxs $mode $session"
-  exec $cmd attach -t "$session"
+  # 无 tty 环境（CI/管道）不 attach——挂死保护（M18）
+  if [ -t 0 ]; then
+    echo "  接入：tmux attach -t $session   重建：tmuxs kill $session && tmuxs $mode $session"
+    exec $cmd attach -t "$session"
+  fi
+  echo "  （非交互环境跳过 attach）"
 fi
 
 # ---- 新建会话 ----

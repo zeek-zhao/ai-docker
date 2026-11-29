@@ -169,3 +169,42 @@ teardown() { rm -f "$JAR"; }
   local st; st=$(tailscale --socket=/run/devbox/tailscaled.sock status 2>/dev/null || true)
   [[ "$st" != *"Offline"* ]]
 }
+
+# ---- B5（M18）：tmuxs 预设 / 还原工具 / env-check ----
+
+@test "B5.1 Given 四种预设 When 依次创建 Then 窗数与窗名匹配" {
+  run bash -c 'tmuxs kill all </dev/null'
+  for m in dev ops ai write; do
+    tmuxs $m >/dev/null 2>&1 </dev/null
+    n=$(tmux list-windows -t $m 2>/dev/null | wc -l)
+    [ "$n" -ge 4 ]
+  done
+  [ "$(tmux list-windows -t dev -F "#{window_name}" | head -1)" = "code" ]
+  [ "$(tmux list-windows -t ai -F "#{window_name}" | head -1)" = "dsh" ]
+}
+
+@test "B5.2 Given 临时模式 When tmuxs 7 Then 7 窗且已存在会话补窗" {
+  tmuxs 7 tmpb5 >/dev/null 2>&1 </dev/null
+  [ "$(tmux list-windows -t tmpb5 | wc -l)" = "7" ]
+  tmuxs kill tmpb5 >/dev/null </dev/null
+  tmux new -d -s tmpb5 -n only </dev/null
+  tmuxs 6 tmpb5 >/dev/null 2>&1 </dev/null || true
+  n=$(tmux list-windows -t tmpb5 | wc -l)
+  [ "$n" -ge 6 ]
+  tmuxs kill tmpb5 >/dev/null </dev/null
+}
+
+@test "B5.3 Given env-check Then 退出 0 且含端口检查输出" {
+  printf 'HOST_UID=2000\nHOST_GID=2000\nWEB_PORT=8080\nSSH_PORT=2222\nTS_HOSTNAME=devbox\nENABLE_TAILSCALE=1\nENABLE_DSH=1\nENABLE_MAGPIE=1\n' > "$HOME/.env.b5"
+  run env-check.sh --env "$HOME/.env.b5" --ports 1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[失败]"* ]] && fail "不应有失败项"
+  rm -f "$HOME/.env.b5"
+}
+
+@test "B5.4 Given ts-cleanup 密文与 key.txt Then 解密出 API Key 且调用 API 非认证失败" {
+  [ -f /usr/local/share/devbox/secrets/tailscale-api-key.age ]
+  out=$(TS_API_KEY_FILE=/usr/local/share/devbox/secrets/tailscale-api-key.age TS_AGE_KEY=/run/devbox/key.txt ts-cleanup.sh devbox 2>&1 || true)
+  [[ "$out" == *"已从内置密文解密"* ]]
+  [[ "$out" == *"无同名设备"* || "$out" == *"删除设备"* || "$out" == *"清理完成"* ]]
+}

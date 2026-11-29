@@ -33,3 +33,9 @@ docker exec devbox restore.sh --dry-run
 ## 密钥轮换
 
 `age-keygen.sh` 换新钥后，需对全部条目重新 `encrypt.sh + pack.sh`（PLAN §8.5.4）。
+
+## tailscale-api-key.age（M18）
+
+Tailscale 管理 API Key（tskey-api-…）的 age 公钥加密件（公钥=key.pub）。
+用途：compose `ts-cleanup` init 服务启动前解密使用（防同名设备清理），与 `tailscale-authkey.age`（节点登录）相互独立。
+轮换：管理台生成新 token 后 `printf '%s' <key> | age -R secrets/key.pub -o secrets/tailscale-api-key.age` 重加密入库。
