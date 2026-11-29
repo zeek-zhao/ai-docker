@@ -83,7 +83,7 @@ jobs:
           PKG="zeek-zhao%2Fdevbox"
           IDS=$(curl -s -H "Authorization: Bearer $TOKEN" \
             "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions?per_page=100" \
-            | python3 -c "import json,sys; vs=json.load(sys.stdin); keep=[v['id'] for v in vs if 'latest' in (v['metadata']['container']['tags'] or [])]; date=[v['id'] for v in vs if 'latest' not in (v['metadata']['container']['tags'] or [])]; print(' '.join(date[10:]))")
+            | python3 -c "import json,sys; vs=json.load(sys.stdin); keep=[v['id'] for v in vs if 'latest' in (v['metadata']['container']['tags'] or [])]; date=[v['id'] for v in vs if 'latest' not in (v['metadata']['container']['tags'] or [])]; print(' '.join(map(str, date[10:])))")
           for id in $IDS; do
             CODE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
               -H "Authorization: Bearer $TOKEN" \
