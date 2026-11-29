@@ -202,11 +202,15 @@ teardown() { rm -f "$JAR"; }
   rm -f "$HOME/.env.b5"
 }
 
-@test "B5.4 Given ts-cleanup 密文与 key.txt Then 解密出 API Key 且调用 API 非认证失败" {
+@test "B5.4 Given ts-cleanup 密文 Then 有 key 走解密链，无 key 明确跳过（M21 CI 环境兼容）" {
   [ -f /usr/local/share/devbox/secrets/tailscale-api-key.age ]
   out=$(TS_API_KEY_FILE=/usr/local/share/devbox/secrets/tailscale-api-key.age TS_AGE_KEY=/run/devbox/key.txt ts-cleanup.sh devbox 2>&1 || true)
-  [[ "$out" == *"已从内置密文解密"* ]]
-  [[ "$out" == *"无同名设备"* || "$out" == *"删除设备"* || "$out" == *"清理完成"* ]]
+  if [ -f /run/devbox/key.txt ]; then
+    [[ "$out" == *"已从内置密文解密"* ]]
+    [[ "$out" == *"无同名设备"* || "$out" == *"删除设备"* || "$out" == *"清理完成"* ]]
+  else
+    [[ "$out" == *"无可用 API Key"* ]]
+  fi
 }
 
 # ---- B6（M19/T19.2）：瘦身交付态 / 真实链路 ----
