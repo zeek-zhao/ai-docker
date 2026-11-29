@@ -10,7 +10,7 @@
 set -eu
 IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
 NAME="${DEVBOX_NAME:-devbox}"
-DIR="${DEVBOX_DIR:-$HOME/.devbox}"
+DIR="${DEVBOX_DIR:-}"  # 默认 $REAL_HOME/.devbox（见下方 sudo 防护段）
 WAIT="${DEVBOX_WAIT_SEC:-120}"
 
 usage() { grep '^#' "$0" | head -20; exit 0; }
@@ -32,6 +32,16 @@ done
 
 command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
 
+# sudo/root 运行防护（M23-1）：文件属主/目录/UID 推断一律归属真实用户
+REAL_USER="$(id -un 2>/dev/null || echo nobody)"; REAL_UID="$(id -u 2>/dev/null || echo 1000)"; REAL_GID="$(id -g 2>/dev/null || echo 1000)"; REAL_HOME="$HOME"
+if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  REAL_USER="$SUDO_USER"; REAL_UID="$(id -u "$SUDO_USER" 2>/dev/null || echo 1000)"; REAL_GID="$(id -g "$SUDO_USER" 2>/dev/null || echo 1000)"
+  REAL_HOME="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)"; [ -n "$REAL_HOME" ] || REAL_HOME="/home/$SUDO_USER"
+  echo ">> 检测到以 sudo/root 运行：目录与文件将归属真实用户 $REAL_USER (UID=$REAL_UID)"
+  echo "   建议：sudo usermod -aG docker $REAL_USER 后重新登录，即可免 sudo 运行本脚本"
+fi
+[ -n "$DIR" ] || DIR="$REAL_HOME/.devbox"
+
 if [ "$ACT" = "uninstall" ]; then
   # 仅卸载本脚本安装的实例（安装目录内必有 compose.yaml）；防误伤手工部署（M22 实测教训）
   if [ ! -f "$DIR/compose.yaml" ]; then
@@ -45,8 +55,8 @@ if [ "$ACT" = "uninstall" ]; then
   exit 0
 fi
 
-HOST_UID="${HOST_UID:-$(id -u 2>/dev/null || echo 1000)}"
-HOST_GID="${HOST_GID:-$(id -g 2>/dev/null || echo 1000)}"
+HOST_UID="${HOST_UID:-$REAL_UID}"
+HOST_GID="${HOST_GID:-$REAL_GID}"
 WEB_PORT="${WEB_PORT:-8080}"; SSH_PORT="${SSH_PORT:-2222}"
 free_port() { # 端口被占则 +1 递增探测
   _p="$1"
@@ -55,7 +65,30 @@ free_port() { # 端口被占则 +1 递增探测
   done
   echo "$_p"
 }
-WEB_PORT=$(free_port "$WEB_PORT"); SSH_PORT=$(free_port "$SSH_PORT")
+read_from_tty() { _a=""; read -r _a </dev/tty 2>/dev/null && printf '%s' "$_a"; }
+ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验，非法重试 2 次回落默认
+  _name="$1"; _def="$2"
+  [ "${SKIP_CONFIRM:-0}" = 1 ] && { echo "$_def"; return; }
+  [ -t 0 ] && [ -w /dev/tty ] || { echo "$_def"; return; }
+  _try=0
+  while true; do
+    printf "%s 端口 [回车/yes=%s，或输入自定义]: " "$_name" "$_def" >&2  # 提示走 stderr，stdout 只留返回值
+    _a="$(read_from_tty)"; _st=$?
+    [ "$_st" -ne 0 ] && { echo "$_def"; return; }
+    case "$_a" in
+      ""|y|Y|yes|Yes|YES) echo "$_def"; return;;
+      *[!0-9]*|0|"")
+        _try=$((_try+1)); [ "$_try" -ge 2 ] && { echo "   两次无效输入，使用默认 $_def" >&2; echo "$_def"; return; }
+        echo "   无效端口（需 1-65535 数字）" >&2;;
+      *)
+        if [ "$_a" -ge 1 ] && [ "$_a" -le 65535 ] 2>/dev/null; then echo "$_a"; return; fi
+        _try=$((_try+1)); [ "$_try" -ge 2 ] && { echo "   两次无效输入，使用默认 $_def" >&2; echo "$_def"; return; }
+        echo "   端口需为 1-65535" >&2;;
+    esac
+  done
+}
+WEB_PORT=$(ask_port "WEB" "$WEB_PORT"); WEB_PORT=$(free_port "$WEB_PORT")
+SSH_PORT=$(ask_port "SSH" "$SSH_PORT"); SSH_PORT=$(free_port "$SSH_PORT")
 ENABLE_TLS="${ENABLE_TLS:-1}"; ENABLE_DSH="${ENABLE_DSH:-1}"; ENABLE_MAGPIE="${ENABLE_MAGPIE:-1}"; ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-1}"
 TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || echo devbox)}"
 KEY_SRC="${DEVBOX_KEY_FILE:-$DIR/key.txt}"
@@ -71,6 +104,11 @@ echo " DSH/Magpie/Tailscale: $ENABLE_DSH/$ENABLE_MAGPIE/$ENABLE_TAILSCALE  主�
 
 if [ -f "$KEY_SRC" ]; then mkdir -p "$DIR/secrets"; cp "$KEY_SRC" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"; fi
 
+if [ -f "$DIR/.env" ] && grep -q '^DEVBOX_NAME=' "$DIR/.env" && [ "$(grep '^DEVBOX_NAME=' "$DIR/.env" | cut -d= -f2)" != "$NAME" ]; then
+  echo "[!] 安装目录 $DIR 已被实例 \"$(grep '^DEVBOX_NAME=' "$DIR/.env" | cut -d= -f2)\" 占用（.env 不匹配）。"
+  echo "    多实例请指定 DEVBOX_DIR=<独立目录> DEVBOX_NAME=<新名>；或先 $0 --uninstall 清理原实例。"
+  exit 1
+fi
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   echo "[!] 检测到已存在同名容器 \"$NAME\"（可能属于其他 DevBox 实例）。"
   echo "    如需多实例：用 DEVBOX_NAME=<新名> 区分；如需重装：$0 --uninstall 后再运行。"
@@ -97,13 +135,31 @@ if [ ! -f "$DIR/secrets/key.txt" ]; then
   }
   END{ if (buf != "") { sub(/:[[:space:]]*$/, ": []", buf); print buf } }' "$DIR/compose.yaml" > "$DIR/compose.yaml.tmp" && mv "$DIR/compose.yaml.tmp" "$DIR/compose.yaml"
   echo "=============================================="
-  echo "!! 未提供 key，加密相关功能无法使用"
+  echo "!! 未检测到密钥：加密相关功能不可用"
   echo "   受影响功能：1) Tailscale 组网  2) 加密配置还原  3) ts-cleanup API  4) magpie 备份解密"
-  echo "   将 key.txt 放到 $DIR/key.txt 后重新运行即可启用"
+  echo "   请将 key.txt 放置到: $DIR/key.txt （可另开一个终端窗口操作）"
   echo "=============================================="
-  if [ "${SKIP_CONFIRM:-0}" != 1 ] && [ -t 0 ]; then
-    printf "10 秒后自动继续，按回车立即继续: "; read -t 10 _r || true
+  KEY_OK=0
+  if [ "${SKIP_CONFIRM:-0}" != 1 ] && [ -t 0 ] && [ -w /dev/tty ]; then
+    while true; do
+      printf "放置完成后输入 yes 继续（no/回车=跳过加密功能继续安装）: "
+      _ans="$(read_from_tty)"; _st=$?
+      [ "$_st" -ne 0 ] && break
+      case "$_ans" in
+        y|Y|yes|Yes|YES)
+          if [ -s "$DIR/key.txt" ]; then
+            mkdir -p "$DIR/secrets"; cp "$DIR/key.txt" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
+            docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"  # 重新导出=恢复挂载行
+            echo ">> ✓ 已检测到 key.txt（$(wc -c < "$DIR/key.txt") 字节），加密相关功能启用"
+            KEY_OK=1; break
+          else
+            echo "[!] 未在 $DIR/key.txt 检测到非空文件，请确认放置路径后重试"
+          fi;;
+        *) break;;
+      esac
+    done
   fi
+  [ "$KEY_OK" = 1 ] || echo ">> 跳过加密功能；稍后将 key.txt 放到 $DIR/key.txt 后重跑本脚本即可启用"
 fi
 
 cat > "$DIR/.env" <<ENVEOF
@@ -128,6 +184,10 @@ while [ "$_i" -lt "$WAIT" ]; do
   [ "$H" = healthy ] && break
   _i=$((_i+2)); sleep 2
 done
+if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  chown -R "$REAL_UID:$REAL_GID" "$DIR" 2>/dev/null || true
+  echo ">> 已将 $DIR 属主归还 $REAL_USER ($REAL_UID:$REAL_GID)"
+fi
 SCHEME=$([ "$ENABLE_TLS" = 1 ] && echo https || echo http)
 echo "=============================================="
 echo " DevBox 已就绪：$SCHEME://127.0.0.1:$WEB_PORT/"
