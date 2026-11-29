@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
 # BTS-002 install.sh 交互契约（BDD）——宿主层测试，需要 docker 与仓库内 install.sh
+# CI 策略（M26）：仅 --yes/--env-key 非交互子集（B7.4/B8.1/B8.4）进门禁（--filter）；
+#   pty 交互用例（B7.1/B7.2/B7.3/B8.2）为 LOCAL-ONLY：GHA runner 的 script(1) pty 与本地时序不同，
+#   一次性大输入灌入会 Broken pipe（run 46290812968 实证），人工在真终端执行验证。
 # 用例矩阵：
 #   B7.1 Given curl|sh 形态（stdin=管道）且有 /dev/tty When 安装 Then 交互问句仍出现（M25 has_tty 契约）
 #   B7.2 Given 同名容器已存在 When 交互问新名 Then 接受新实例名并继续
