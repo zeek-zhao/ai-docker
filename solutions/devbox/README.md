@@ -32,7 +32,8 @@ docker exec devbox cat /run/devbox/SERVICES.md
 solutions/devbox/
 ├── README.md                     # 本文档
 ├── Dockerfile                    # 多阶段分层构建（ARG 参数化，升级只改这里）
-├── docker-compose.yml            # 一键编排（name: devbox；state 卷 devbox-tailscale）
+├── docker-compose.yml            # 编排模板（构建期 COPY 进镜像 /opt/devbox/compose.yaml——镜像内置模板的唯一来源）
+├── .env.example                  # 集中配置模板（cp 为 .env；安装器亦可交互生成）
 ├── entrypoint.sh                 # 启动入口：权限对齐/密码/解密还原/Tailscale/起服务
 ├── config/                       # caddy(Caddyfile+authgate)/dsh/magpie/zsh/vim/tmux/homepage/gitconfig/tools
 ├── secrets/
@@ -43,6 +44,8 @@ solutions/devbox/
 ├── tools/                        # upgrade.sh（运行期升级）/plugin-version-match.sh
 ├── tests/                        # Bats 冒烟测试（run-tests.sh + smoke.bats，BTS-001）
 └── docs/                         # 文档体系（见 docs/README.md 索引）
+
+> 编排模板：仓库 docker-compose.yml 为源，构建期 COPY 进镜像 /opt/devbox/compose.yaml（M22 脱离仓库交付形态，install.sh 从镜像导出）
     ├── guides/                   # GD：使用/升级/维护
     ├── architecture/             # AD：架构设计
     ├── issues/                   # 问题记录（R 编号索引）

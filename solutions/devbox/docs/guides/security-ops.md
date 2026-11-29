@@ -76,3 +76,8 @@ git add secrets/tailscale-api-key.age && git commit -m "chore(devbox): 轮换 ta
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-11-29 | 初稿（M19/T19.3：密钥清单总表+四流程） |
+
+## M26 补充：面板 key 与 .env 权限
+
+- `MAGPIE_WEB_KEY`：install.sh 默认自动生成 16 位随机串写入 .env；手工部署请同样随机化（`head -c12 /dev/urandom | base64 | tr -d '+/=' | cut -c1-16`）。
+- `.env` 含 dev/root 密码与面板 key，install.sh 生成时即 `chmod 600`；手工 `cp .env.example .env` 后请同样收紧权限。

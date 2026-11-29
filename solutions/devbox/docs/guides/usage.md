@@ -20,6 +20,19 @@
 | 鉴权网关 | auth-gate（Go），为全部 Web 服务提供统一 Cookie 登录态 |
 | fence | DSH/Magpie 自带的浏览器信任校验（Origin/X-Forwarded-Host），由 Caddy header_up 同源化解决 |
 
+## 3. 安装（install.sh 交互流程）
+
+交互问答（回车=默认；--yes/管道安装自动回落默认值）：
+1. WEB/SSH 端口（回车=8080/2222，占用自动 +1）
+2. DEV_PASSWORD / ROOT_PASSWORD（回车=留空，启动生成 24 位随机，见 SERVICES.md；输入不回显）
+3. PUBLIC_URL（默认 http://<宿主局域网IP>:<WEB_PORT>；NAT/远程环境必配）
+4. ENABLE_DSH / ENABLE_MAGPIE / ENABLE_TAILSCALE（y/n，默认 1）
+5. TS_HOSTNAME（多实例须唯一）/ MAGPIE_WEB_KEY（默认自动随机 16 位）/ TAILSCALE_API_KEY（回车=用镜像内置密文）/ TZ
+
+完成后输出**配置摘要**：回车=开始、`e`=逐项重改、`q`=退出。跳问覆盖：`--env-key KEY=VAL`。
+跳过加密功能后启用：`cp <key.txt> ~/.devbox/secrets/key.txt && docker restart <实例名>` 或 `install.sh --enable-key`。
+验证测试：`docker exec <实例名> bats /usr/local/share/devbox/tests/smoke.bats`（31 项）与 `docker logs <实例名> | grep entrypoint`。
+
 ## 3.5 零仓库一键安装（M22，推荐形态）
 
 ```sh

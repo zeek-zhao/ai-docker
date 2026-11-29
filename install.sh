@@ -19,6 +19,11 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --port) WEB_PORT="$2"; shift 2;;
     --ssh-port) SSH_PORT="$2"; shift 2;;
+    --env-key)  # M26：跳问覆盖（KEY=VAL），问答默认值即该值
+      case "$2" in *[!A-Za-z0-9_=./:@-]*|"") echo "[!] --env-key 仅支持 KEY=VAL 形式"; exit 1;; esac
+      _ek="${2%%=*}"; _ev="${2#*=}"
+      case "$_ek" in *[!A-Z_]*|"") echo "[!] --env-key 变量名仅允许大写字母/下划线"; exit 1;; esac
+      eval "export $_ek=\$_ev"; shift 2;;
     --no-tls) ENABLE_TLS=0; shift;;
     --no-dsh) ENABLE_DSH=0; shift;;
     --no-magpie) ENABLE_MAGPIE=0; shift;;
@@ -89,7 +94,7 @@ free_port() { # 端口被占则 +1 递增探测
   done
   echo "$_p"
 }
-read_from_tty() { _a=""; read -r _a </dev/tty 2>/dev/null && printf '%s' "$_a"; }
+read_from_tty() { _a=""; read -r -t 30 _a </dev/tty 2>/dev/null && printf '%s' "$_a"; } # M26：-t 30 防管道喂尽后 read 永久阻塞（超时视为未输入回落默认）
 has_tty() { # M25：交互可用性看 /dev/tty 而非 stdin（curl|sh 时 stdin 是管道，真终端下仍应提问）
   [ -r /dev/tty ] && [ -w /dev/tty ]
 }
@@ -116,8 +121,49 @@ ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验
 }
 WEB_PORT=$(ask_port "WEB" "$WEB_PORT"); WEB_PORT=$(free_port "$WEB_PORT")
 SSH_PORT=$(ask_port "SSH" "$SSH_PORT"); SSH_PORT=$(free_port "$SSH_PORT")
-ENABLE_TLS="${ENABLE_TLS:-1}"; ENABLE_DSH="${ENABLE_DSH:-1}"; ENABLE_MAGPIE="${ENABLE_MAGPIE:-1}"; ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-1}"
+
+# ---- M26：.env 变量交互式配置（回车=默认；--yes/无终端自动回落默认值） ----
+ask_var() { # $1=名称 $2=默认值 $3=提示 $4=模式(general|pass|yn) → stdout 返回采用值
+  _n="$1"; _d="$2"; _q="$3"; _m="${4:-general}"
+  [ "${SKIP_CONFIRM:-0}" = 1 ] && { echo "$_d"; return; }
+  has_tty || { echo "$_d"; return; }
+  _try=0
+  while :; do
+    case "$_m" in
+      pass) printf "%s [回车=%s] %s（输入不回显）: " "$_n" "$_d" "$_q" >&2
+            _a=""; _st=0; read -rs -t 30 _a </dev/tty || _st=$?; printf '\n' >&2
+            [ "$_st" -ne 0 ] && { echo ""; return; }   # M26：EOF/超时回落空值（容器侧随机），不得回落默认字面
+            echo "${_a:-}"; return;;
+      yn)   printf "%s [回车=%s] %s(y/n): " "$_n" "$_d" "$_q" >&2
+            _a="$(read_from_tty)"; _st=0 || _st=$?
+            [ "$_st" -ne 0 ] && { echo "$_d"; return; }
+            case "$_a" in ""|y|Y|yes|n|N|no) ;; *)
+              _try=$((_try+1)); [ "$_try" -ge 2 ] && { echo "   两次无效输入，使用默认 $_d" >&2; echo "$_d"; return; }
+              echo "   无效输入（y/n）" >&2; continue;; esac
+            case "$_a" in n|N|no) echo 0;; *) echo "${_d:-1}";; esac; return;;
+      *)    printf "%s [回车=%s] %s: " "$_n" "$_d" "$_q" >&2
+            _a="$(read_from_tty)"; _st=0 || _st=$?
+            [ "$_st" -ne 0 ] && { echo "$_d"; return; }
+            echo "${_a:-$_d}"; return;;
+    esac
+  done
+}
+LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"; LAN_IP="${LAN_IP:-127.0.0.1}"
+DEV_USER="${DEV_USER:-dev}"; TZ="${TZ:-Asia/Shanghai}"
 TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || echo devbox)}"
+DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "留空=随机24位" "网页/SSH 登录密码" pass)
+ROOT_PASSWORD=$(ask_var "ROOT_PASSWORD" "留空=随机24位" "root 密码（建议留空）" pass)
+PUBLIC_URL=$(ask_var "PUBLIC_URL" "http://$LAN_IP:$WEB_PORT" "对外地址（DSH token 链接用；NAT/远程环境必配）")
+ENABLE_DSH=$(ask_var "ENABLE_DSH" "${ENABLE_DSH:-1}" "启用 DSH（/dsh/）" yn)
+ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "${ENABLE_MAGPIE:-1}" "启用 Magpie（/magpie/ 面板+网关）" yn)
+ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "${ENABLE_TAILSCALE:-1}" "启用 Tailscale（密钥/密文链路）" yn)
+TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-$(head -c12 /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '+/=' | cut -c1-16)}"; MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
+MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
+TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "留空=内置密文" "Tailscale 管理台 API token（同名设备清理）" general)
+case "$TAILSCALE_API_KEY" in 留空*|"") TAILSCALE_API_KEY="";; esac
+TZ=$(ask_var "TZ" "${TZ:-Asia/Shanghai}" "容器时区")
+ENABLE_TLS="${ENABLE_TLS:-1}"
 KEY_SRC="${DEVBOX_KEY_FILE:-$DIR/key.txt}"
 
 echo "=============================================="
@@ -153,13 +199,43 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   echo ">> 将以实例名 \"$NAME\"（目录 $DIR）继续安装。"
 fi
 
-# M24：安装前摘要确认（名字冲突解决后、真正动工前；--yes 或非交互时跳过）
-if [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty; then
-  printf "确认开始安装？[回车=开始 / q=退出]: "
+# M26：完整配置摘要 + 确认（回车=开始 / e=逐项重改 / q=退出；--yes 或非交互跳过）
+_pwdisp() { [ -n "$1" ] && echo "已自定义" || echo "随机生成"; }
+_mkkdisp() { [ ${#MAGPIE_WEB_KEY} -ge 16 ] && echo "${MAGPIE_WEB_KEY%????????????}********" || echo "$MAGPIE_WEB_KEY"; }
+_round=0
+while [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty && [ "$_round" -lt 3 ]; do
+  cat >&2 <<SUMMARY
+------------------ 配置摘要 ------------------
+ 端口: WEB=$WEB_PORT($([ "$ENABLE_TLS" = 1 ] && echo https || echo http)) SSH=$SSH_PORT   主机名: $TS_HOSTNAME   时区: $TZ
+ 账号: dev（密码=$(_pwdisp "$DEV_PASSWORD")） root（密码=$(_pwdisp "$ROOT_PASSWORD")）  UID/GID=$HOST_UID/$HOST_GID
+ 功能: DSH=$ENABLE_DSH Magpie=$ENABLE_MAGPIE Tailscale=$ENABLE_TAILSCALE   MagpieKey=$(_mkkdisp)
+ 对外地址: $PUBLIC_URL   TS_API: $([ -n "$TAILSCALE_API_KEY" ] && echo 已配置 || echo 内置密文)
+ 低频项(默认): IMAGE=$IMAGE USER=$DEV_USER TS_AGE_KEY=${TS_AGE_KEY_FILE:-/run/devbox/key.txt}
+----------------------------------------------
+SUMMARY
+  printf "确认开始安装？[回车=开始 / e=逐项重改 / q=退出]: "
   _c="$(read_from_tty)"; _st=0 || _st=$?
   [ "$_st" -ne 0 ] && { echo ">> 输入不可用，已取消。"; exit 0; }
-  case "$_c" in ""|y|Y|yes|Yes|YES) : ;; q|Q|quit) echo ">> 已取消，未做任何变更。"; exit 0;; *) echo ">> 无效输入，已取消。"; exit 0;; esac
-fi
+  case "$_c" in
+    ""|y|Y|yes|Y|YES) break;;
+    q|Q|quit) echo ">> 已取消，未做任何变更。"; exit 0;;
+    e|E)
+      WEB_PORT=$(free_port "$(ask_port "WEB" "$WEB_PORT")")
+      SSH_PORT=$(free_port "$(ask_port "SSH" "$SSH_PORT")")
+      DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "$DEV_PASSWORD" "网页/SSH 登录密码" pass)
+      ROOT_PASSWORD=$(ask_var "ROOT_PASSWORD" "$ROOT_PASSWORD" "root 密码（建议留空）" pass)
+      PUBLIC_URL=$(ask_var "PUBLIC_URL" "$PUBLIC_URL" "对外地址（DSH token 链接用）")
+      ENABLE_DSH=$(ask_var "ENABLE_DSH" "$ENABLE_DSH" "启用 DSH（/dsh/）" yn)
+      ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "$ENABLE_MAGPIE" "启用 Magpie（/magpie/）" yn)
+      ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "$ENABLE_TAILSCALE" "启用 Tailscale" yn)
+      TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+      MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
+      TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "$TAILSCALE_API_KEY" "Tailscale 管理台 API token")
+      continue;;
+    *) echo ">> 无效输入（回车/e/q）" >&2; _round=$((_round-1)); continue;;
+  esac
+done
+[ "$_round" -ge 3 ] && [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty && { echo ">> 重改已达 3 轮上限，取消安装（请用 --env-key 传参后重试）。"; exit 0; }
 
 echo ">> 拉取镜像（首次约数分钟）..."
 docker pull "$IMAGE" >/dev/null
@@ -208,7 +284,15 @@ ENABLE_DSH=$ENABLE_DSH
 ENABLE_MAGPIE=$ENABLE_MAGPIE
 ENABLE_TAILSCALE=$ENABLE_TAILSCALE
 TS_HOSTNAME=$TS_HOSTNAME
+DEV_USER=$DEV_USER
+DEV_PASSWORD=$DEV_PASSWORD
+ROOT_PASSWORD=$ROOT_PASSWORD
+PUBLIC_URL=$PUBLIC_URL
+MAGPIE_WEB_KEY=$MAGPIE_WEB_KEY
+TAILSCALE_API_KEY=$TAILSCALE_API_KEY
+TZ=$TZ
 ENVEOF
+chmod 600 "$DIR/.env"
 
 echo ">> 启动容器..."
 # 隔离调用方 shell 环境对 compose interpolation 的覆盖（模板变量唯一来源=.env；同名问名切换后 shell 值≠.env 值）
