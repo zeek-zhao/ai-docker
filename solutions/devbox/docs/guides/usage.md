@@ -1,6 +1,6 @@
 # DevBox 整体使用指南
 
-> 文档编号：GD-001 · 版本：v1.1 · 日期：2026-11-29 · 作者：zeek.zhao · 状态：已发布 · 维护章节：使用方法
+> 文档编号：GD-001 · 版本：v1.2 · 日期：2026-11-29 · 作者：zeek.zhao · 状态：已发布 · 维护章节：使用方法
 
 ## 1 范围
 
@@ -80,6 +80,27 @@ printf '%s' "<你的 auth key>" | age -R secrets/key.pub -o secrets/tailscale-au
 - 此后容器重启/重建：state 命名卷命中即免登录保持连接（日志「Tailscale 已连接（免登录）」）；state 失效自动回退 authkey 重登（R21）；
 - 管理台访问：`http://<tailscale-ip>:8080/`，或 `tailscale status` 查看 IP；轮换流程见 `docs/guides/maintenance.md` §2。
 
+### 6.1 防重名自动清理（M17/T17.1）
+
+`.env` 配置 `TAILSCALE_API_KEY`（管理台 → Settings → Keys → API access token）后，`docker compose up` 会先运行 `ts-cleanup` init 服务：调 Tailscale API 删除与 `TS_HOSTNAME` 同名（含 `-N` 后缀变体）的旧设备，再启动 devbox——重名后缀（devbox-1/devbox-2）不再累积。未配置 key 时跳过清理并警告，不阻塞启动。
+
+### 6.2 Magpie 配置还原（M17/T17.5）
+
+Magpie 的插件/配置备份由其 auto-backups 自动完成并加密上传至备份仓；本工程提供**还原**：
+
+```bash
+docker exec devbox tools/magpie-restore.sh          # 从 MAGPIE_BACKUP_REPO（.env，默认 zeek-zhao/backup）取最新密文
+                                                    # 以 MAGPIE_BACKUP_PASSPHRASE（.env）解密 → 还原 ~/.config/magpie → 自动重启 magpie
+docker exec devbox tools/magpie-restore.sh --repo 您/备份仓 --no-restart
+```
+
+### 6.3 dsh-market 数据还原（M17/T17.6）
+
+```bash
+docker exec devbox tools/dshmarket-restore.sh       # 从 DSH_MARKET_GIST（.env，默认 gist d827b23db…）拉 tar.gz
+                                                    # → 还原 ~/.dsh/profiles/web/.dsh-market/ → 重登 DSH Web 生效
+```
+
 ## 7 冒烟测试（Bats，BTS-001）
 
 ```bash
@@ -90,11 +111,12 @@ printf '%s' "<你的 auth key>" | age -R secrets/key.pub -o secrets/tailscale-au
 
 ## 8 容器内预置能力速览
 
-zsh(ys)+oh-my-zsh / tmux(oh-my-tmux+`tmuxs` 田字格) / vim 9.1(websimple+中文帮助) / nvim(LazyVim) / node LTS+pnpm+bats / Go / rg / lf / yq / hadolint / repo / age / dsh CLI / magpie CLI / bun / `tools/upgrade.sh`（运行期升级）与 `tools/plugin-version-match.sh`。
+zsh(ys)+oh-my-zsh / tmux(oh-my-tmux+`tmuxs` 四预设 dev/ops/ai/write+临时 N 窗) / vim 9.1(websimple+中文帮助) / nvim(LazyVim) / node LTS+pnpm+bats / Go / rg / lf / yq / hadolint / repo / age / dsh CLI / magpie CLI / bun / `tools/upgrade.sh`（运行期升级）与 `tools/plugin-version-match.sh`。
 
 ## 9 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.2 | 2026-11-29 | §6.1 Tailscale 防重名自动清理（TAILSCALE_API_KEY）；§6.2 Magpie 还原；§6.3 dsh-market 还原（M17） |
 | v1.1 | 2026-11-29 | 快速开始改 .env 集中配置流程；凭证改随机密码+SERVICES.md 查询；Tailscale 首启五步细化+验证；新增 Bats 测试节（M16） |
 | v1.0 | 2026-11-28 | 首版发布（M12 文档体系重组） |

@@ -1,68 +1,126 @@
 #!/usr/bin/env bash
-# tmuxs —— devbox 版 tmux 工作台（D19 容器化 + M15 参数化/kill 子命令）
+# tmuxs —— devbox 版 tmux 工作台（M17 重写：四种预设 + 临时自定义 + 已存在补窗）
 # 用法：
-#   tmuxs                 默认 5 窗（每窗 2x2 四窗格），会话名 work；已存在则显示 attach 提示
-#   tmuxs [窗口数]         自定义窗口数，如 tmuxs 6
-#   tmuxs [窗口数] [会话名] 自定义窗口数与会话名，如 tmuxs 4 mytask
-#   tmuxs kill [会话名]    关闭指定会话（缺省 work）；tmuxs kill all 关闭全部
+#   tmuxs                    交互提示（列出可用模式）
+#   tmuxs dev                开发模式（5 窗：code/svc/pair/docs/test），会话名缺省=模式名（dev）
+#   tmuxs ops                运维模式（5 窗：logs/mon/net/dock/shell）
+#   tmuxs ai                 AI 会话模式（4 窗：dsh/magpie/model/shell）
+#   tmuxs write              写作模式（4 窗：main/ref/preview/term）
+#   tmuxs 6 [会话名]          临时模式：指定窗口数（有几个开几个，田字格），会话名缺省 work
+#   tmuxs <模式> [会话名]      指定预设模式与会话名，如 tmuxs dev mytask
+#   tmuxs kill [会话名|all]   关闭指定会话（缺省 work）/ 全部
+# 说明：会话已存在时自动补齐到目标窗数（已有窗口保留），避免「只有一个 window」的死等。
 set -eu
-
 cmd=$(command -v tmux) || { echo "You need to install tmux."; exit 1; }
 
-# ---- 子命令：kill ----
-if [ "${1:-}" = "kill" ]; then
-  target="${2:-work}"
+# ---- 确保默认 shell 为 zsh（幂等） ----
+if [ -f "$HOME/.tmux.conf" ] && ! grep -q "set -g default-command /usr/bin/zsh" "$HOME/.tmux.conf"; then
+  printf "\nset -g default-command /usr/bin/zsh # 默认shell\n" >> "$HOME/.tmux.conf"
+fi
+
+kill_cmd() {
+  target="${1:-work}"
   if [ "$target" = "all" ]; then
     $cmd list-sessions -F '#S' 2>/dev/null | while IFS= read -r s; do $cmd kill-session -t "$s"; done
     echo "已关闭全部会话"
   else
     $cmd kill-session -t "$target" 2>/dev/null && echo "会话 $target 已关闭" || echo "会话 $target 不存在"
   fi
-  exit 0
-fi
+}
 
-# ---- 参数：[窗口数] [会话名] ----
-winCnt="${1:-5}"
-session="${2:-work}"
-case "$winCnt" in *[!0-9]*) echo "窗口数须为数字：tmuxs [窗口数] [会话名]"; exit 1;; esac
-[ "$winCnt" -ge 1 ] || { echo "窗口数至少为 1"; exit 1; }
+# ---- 预设定义：窗名[:布局] —— full=全屏 h2=左右双分 v2=上下双分 quad=2x2 ----
+# dev（开发，5 窗）        ops（运维，5 窗）           ai（AI 会话，4 窗）        write（写作，4 窗）
+dev_windows='code:full svc:quad pair:h2 docs:full test:v2'
+ops_windows='logs:quad mon:v2 net:full dock:full shell:full'
+ai_windows='dsh:full magpie:full model:h2 shell:full'
+write_windows='main:full ref:h2 preview:full term:full'
 
-# 确保 oh-my-tmux 默认 shell 为 zsh（幂等）
-if [ -f "$HOME/.tmux.conf" ] && ! grep -q "set -g default-command /usr/bin/zsh" "$HOME/.tmux.conf"; then
-  printf "\nset -g default-command /usr/bin/zsh # 默认shell\n" >> "$HOME/.tmux.conf"
-fi
+usage() {
+  echo "tmuxs —— 可用模式："
+  echo "  dev   开发（5 窗）  code=全屏写码 | svc=四分服务联调 | pair=双分边写边跑 | docs=全屏文档 | test=上下测试/调试"
+  echo "  ops   运维（5 窗）  logs=四分服务日志 | mon=双分 btop/网络 | net=全屏网络调试 | dock=全屏 docker | shell=临时"
+  echo "  ai    AI 会话（4 窗） dsh=DSH | magpie=Magpie | model=双分模型调试 | shell=临时"
+  echo "  write 写作（4 窗）  main=主编辑 | ref=双分资料/笔记 | preview=预览 | term=临时"
+  echo "  <N> [会话名]        临时模式：开 N 个田字格窗口（有几个开几个），会话名缺省 work"
+  echo "  kill [会话名|all]   关闭会话"
+}
 
-# ---- 已存在 → attach 提示 ----
+# ---- 布局实现 ----
+apply_layout() {                       # $1=session $2=window $3=layout
+  local s="$1" w="$2" L="$3"
+  case "$L" in
+    full) ;;                                                     # 全屏
+    h2)  $cmd splitw -h -l "50%" -t "$s:$w" -d ;;                # 左右双分
+    v2)  $cmd splitw -v -l "50%" -t "$s:$w" -d ;;                # 上下双分
+    quad) $cmd splitw -v -l "50%" -t "$s:$w" -d
+          $cmd splitw -h -l "50%" -t "$s:$w.1" -d 2>/dev/null || $cmd splitw -h -l "50%" -t "$s:$w" -d
+          $cmd selectp -t "$s:$w.0"; $cmd splitw -h -l "50%" -t "$s:$w.0" -d
+          $cmd selectp -t "$s:$w.0" ;;                           # 2x2 四分
+  esac
+}
+
+create_window() {                      # $1=session $2=winName $3=layout
+  $cmd neww -n "$2" -t "$1" -d
+  apply_layout "$1" "$2" "$3"
+}
+
+ensure_windows() {                     # $1=session $2=windows 定义串（补齐缺失窗口）
+  for entry in $2; do
+    wn="${entry%%:*}"; L="${entry##*:}"
+    if ! $cmd list-windows -t "$1" -F '#{window_name}' 2>/dev/null | grep -qx "$wn"; then
+      create_window "$1" "$wn" "$L"
+    fi
+  done
+}
+
+# ---- 子命令：kill ----
+if [ "${1:-}" = "kill" ]; then kill_cmd "${2:-work}"; exit 0; fi
+# ---- 子命令：无参数 → 用法 ----
+[ $# -eq 0 ] && { usage; exit 0; }
+
+# ---- 参数解析：[模式|窗口数] [会话名] ----
+mode="${1:-}"; session="${2:-}"
+[ -n "$session" ] || { case "$mode" in *[!0-9]*|"") session="$mode";; *) session="work";; esac; }
+case "$mode" in
+  dev)  win_cnt=5; windows="$dev_windows";   label="开发模式" ;;
+  ops)  win_cnt=5; windows="$ops_windows";   label="运维模式" ;;
+  ai)   win_cnt=4; windows="$ai_windows";    label="AI 会话模式" ;;
+  write) win_cnt=4; windows="$write_windows"; label="写作模式" ;;
+  *[!0-9]*) echo "未知模式：$mode"; usage; exit 1 ;;
+  *)    win_cnt="$mode"; windows="";         label="临时模式（$win_cnt 窗）" ;;
+esac
+
+# ---- 已存在 → 补齐窗数 + attach ----
 if $cmd has -t "$session" 2>/dev/null; then
-  echo "会话 $session 已存在（$( $cmd list-windows -t "$session" 2>/dev/null | wc -l ) 窗）。"
-  echo "  接入：tmux attach -t $session   （浏览器终端内：输入后回车）"
-  echo "  重建：tmuxs kill $session && tmuxs $winCnt $session"
+  before=$($cmd list-windows -t "$session" | wc -l)
+  if [ -n "$windows" ]; then ensure_windows "$session" "$windows"; fi
+  after=$($cmd list-windows -t "$session" | wc -l)
+  echo "会话 $session 已存在（$before 窗 → $after 窗，已按模式补齐）。"
+  echo "  接入：tmux attach -t $session   重建：tmuxs kill $session && tmuxs $mode $session"
   exec $cmd attach -t "$session"
 fi
 
-# ---- 新建 ----
-$cmd new -s "$session" -d -n window0
+# ---- 新建会话 ----
+$cmd new -s "$session" -d -n init
+if [ -n "$windows" ]; then
+  # 预设模式：首窗改名+布局，其余逐窗创建
+  first="${windows%% *}"; first_name="${first%%:*}"; first_layout="${first##*:}"
+  $cmd renamew -t "$session:init" "$first_name"
+  apply_layout "$session" "$first_name" "$first_layout"
+  rest="${windows#* }"
+  for entry in $rest; do
+    create_window "$session" "${entry%%:*}" "${entry##*:}"
+  done
+else
+  # 临时模式：N 个田字格窗（window0..N-1）
+  $cmd renamew -t "$session:init" "window0"
+  apply_layout "$session" "window0" "quad"
+  i=1
+  while [ "$i" -lt "$win_cnt" ]; do
+    create_window "$session" "window$i" "quad"
+    i=$((i + 1))
+  done
+fi
 
-i=0
-while [ "$i" -lt "$winCnt" ]; do
-  winName=window$i
-
-  if [ "$winName" != window0 ]; then
-    $cmd neww -n "$winName" -t "$session" -d
-    $cmd selectw -t "$session:$winName"
-  fi
-
-  # 田字格分割：垂直 50% → 右半水平 50% → 选左上 → 左半水平 50%（-t 须完整 session:window 语法，裸窗口名会被解析成 pane id）
-  $cmd splitw -v -l "50%" -t "$session:$winName"
-  $cmd splitw -h -l "50%" -t "$session:$winName"
-  $cmd selectp -t 0
-  $cmd splitw -h -l "50%" -t "$session:$winName"
-  $cmd selectp -t 0
-
-  i=$((i + 1))
-done
-
-# 选回首窗口并接入
-$cmd selectw -t "$session:window0"
-echo "会话 $session 已创建（$winCnt 窗 × 4 窗格）。接入：tmux attach -t $session"
-exec $cmd attach -t "$session"
+total=$($cmd list-windows -t "$session" | wc -l)
+echo "会话 $session 已创建（$label，$total 窗）。接入：tmux attach -t $session"

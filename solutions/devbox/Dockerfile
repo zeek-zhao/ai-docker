@@ -8,7 +8,7 @@
 # =============================================================================
 
 # 可按需换基础镜像源，如 docker.m.daocloud.io/library/ubuntu:24.04
-ARG BASE_IMAGE=ubuntu:24.04
+ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b # 固定 digest（TD-012/T17.2）：基础镜像内容不可变，构建可复现；升级需显式更新此哈希
 
 # -----------------------------------------------------------------------------
 # Stage 0: base —— 系统基座：国内源 / UTF-8 / 时区 / 系统工具 / C&C++ 工具链 / Git 预设
@@ -409,6 +409,8 @@ COPY config/caddy/Caddyfile /etc/devbox/caddy/Caddyfile
 COPY config/homepage/ /opt/homepage/config/
 # M11/D28：版本匹配工具入镜像（dev 用户可直接使用）
 COPY tools/ /usr/local/share/devbox/tools/
+# M17：还原/维护工具直接进 PATH（启动即用，无需全路径）
+COPY tools/*.sh /usr/local/bin/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY scripts/decrypt.sh scripts/restore.sh /usr/local/bin/
 COPY secrets/manifest.json /usr/local/share/devbox/manifest.json
