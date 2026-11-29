@@ -105,7 +105,7 @@ jobs:
       - name: Start container (no local key.txt —— CI 走无部署物形态)
         run: |
           docker run -d --name devbox-smoke \
-            -e HOST_UID=1001 -e HOST_GID=1001 \
+            -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
       - name: Wait for web ready
         run: |
@@ -122,7 +122,7 @@ jobs:
           docker exec devbox-smoke sh -c '
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
             export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8080
-            cd /tests && timeout 500 bats --tap smoke.bats' 2>&1 | tee /tmp/bats.log | tail -40
+            cd /tests && timeout 900 bats --tap smoke.bats' 2>&1 | tee /tmp/bats.log | tail -40
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
           echo "BATS RESULT: PASS=$PASS FAIL=$FAIL"
