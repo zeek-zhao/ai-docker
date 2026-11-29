@@ -10,12 +10,25 @@
 name: devbox
 
 services:
+  # M17/T17.1：Tailscale 防重名 init——devbox 启动前删除 tailnet 内同名旧设备（TD-012）
+  ts-cleanup:
+    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}   # 复用主镜像（内含 jq/curl）
+    container_name: devbox-ts-cleanup
+    restart: "no"
+    environment:
+      TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空=跳过清理
+      TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"
+    entrypoint: ["bash", "/usr/local/bin/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}"]
+
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}
     container_name: devbox
     hostname: devbox
     restart: unless-stopped
+    depends_on:
+      - ts-cleanup
+
     ports:
       - "${WEB_PORT:-8080}:8080"
       - "${SSH_PORT:-2222}:22"
