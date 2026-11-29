@@ -10,8 +10,7 @@ on:
 
 permissions:
   contents: read
-  packages: write
-  delete-packages: write # M19：GHCR 旧版本清理
+  packages: write # 含 GHCR 包版本删除（M19 保留策略）
 
 concurrency:
   group: docker-image-${{ github.ref }}
