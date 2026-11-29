@@ -33,6 +33,12 @@ done
 command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
 
 if [ "$ACT" = "uninstall" ]; then
+  # 仅卸载本脚本安装的实例（安装目录内必有 compose.yaml）；防误伤手工部署（M22 实测教训）
+  if [ ! -f "$DIR/compose.yaml" ]; then
+    echo "[!] 未在 $DIR 发现本脚本安装的实例（compose.yaml 缺失），拒绝盲卸载。"
+    echo "    手工部署请在原目录执行 docker compose down；如确需按项目名清理：docker compose -p $NAME down"
+    exit 1
+  fi
   echo ">> 停止并移除容器/网络（数据卷 devbox-tailscale 保留，加 -v 可删）"
   docker compose -p "$NAME" --project-directory "$DIR" down 2>/dev/null || true
   echo ">> 完全清理：docker compose -p $NAME --project-directory $DIR down -v && rm -rf $DIR"
