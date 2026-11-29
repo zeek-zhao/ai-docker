@@ -1,7 +1,23 @@
 # DevBox（devbox）—— 全栈随身开发容器工程
 
-> 文档编号：RD-001 · 版本：v1.2 · 日期：2026-11-29 · 作者：zeek.zhao（AI 执行） · 评审：需求方已确认 · 状态：已发布
+> 文档编号：RD-001 · 版本：v1.3 · 日期：2026-11-29 · 作者：zeek.zhao（AI 执行） · 评审：需求方已确认 · 状态：已发布
 > 原始需求：`docs/plans/PLAN-original.md`（ZeekDevAI Container 全栈随身开发容器方案）
+
+## 0. 最小使用路径（M19：只看这里即可上手）
+
+```bash
+git clone https://github.com/zeek-zhao/ai-docker && cd ai-docker/solutions/devbox
+# ① 配置：只需 3 处（uid/gid 与端口，其余默认）
+cp .env.example .env && vim .env          # HOST_UID/GID、WEB_PORT、SSH_PORT
+# ② 密钥：从备份仓取部署私钥（解密一切内置密文的根钥）
+#    backup 仓 devbox-keys/key.txt → 放到工程根 /secrets/key.txt（0600）
+# ③ 自检并启动
+./tools/env-check.sh --env .env && docker compose -p devbox up -d
+# ④ 取凭证与入口（随机密码/服务地址/密钥位置，一页全览）
+docker exec devbox cat /run/devbox/SERVICES.md
+```
+
+其余文档按需查阅：**密钥/备份/加密** → `docs/guides/security-ops.md`（GD-006，五维度总表+部署/轮换/灾备流程）；使用细节 → `docs/guides/usage.md`；升级 → `docs/guides/upgrade.md`；维护 → `docs/guides/maintenance.md`；架构 → `docs/architecture/design.md`。
 
 ## 1. 项目简介
 

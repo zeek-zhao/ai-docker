@@ -34,3 +34,4 @@ docs/
 20-落地计划-PL-010.md（M15）
 21-测试计划-BTS-001.md（Bats 冒烟测试计划）
 22-任务书-TD-011.md（M16 清理/文档/Tailscale/Bats）
+- guides/security-ops.md —— GD-006 加密/备份/密钥总表（M19）

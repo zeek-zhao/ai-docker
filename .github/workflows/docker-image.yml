@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  packages: write
+  packages: write # 含 GHCR 包版本删除（M19 保留策略）
 
 concurrency:
   group: docker-image-${{ github.ref }}
@@ -54,3 +54,39 @@ jobs:
             ghcr.io/zeek-zhao/devbox:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # M19/T19.9：镜像漏洞扫描（CRITICAL/HIGH 报告到构建摘要，不阻塞发布）
+  scan:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    steps:
+      - name: Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ghcr.io/zeek-zhao/devbox:latest
+          format: table
+          exit-code: "0"
+          severity: CRITICAL,HIGH
+          ignore-unfixed: "true"
+
+  # M19/T19.5：GHCR tag 保留策略——只留最近 10 个日期版本+latest（防版本膨胀）
+  cleanup-ghcr:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push'
+    steps:
+      - name: Delete old GHCR versions (keep latest 10)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TOKEN="${GH_TOKEN}"
+          PKG="zeek-zhao%2Fdevbox"
+          IDS=$(curl -s -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions?per_page=100" \
+            | python3 -c "import json,sys; vs=json.load(sys.stdin); keep=[v['id'] for v in vs if 'latest' in (v['metadata']['container']['tags'] or [])]; date=[v['id'] for v in vs if 'latest' not in (v['metadata']['container']['tags'] or [])]; print(' '.join(map(str, date[10:])))")
+          for id in $IDS; do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer $TOKEN" \
+              "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions/$id")
+            echo "delete version $id -> $CODE"
+          done

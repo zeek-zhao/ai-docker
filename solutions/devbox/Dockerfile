@@ -164,8 +164,8 @@ RUN cd /out/skel-dsh \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 || { tail -20 /tmp/pi.log; exit 1; } \
  && tail -3 /tmp/pi.log \
  && [ -d node_modules/@deepseek-ai ] \
- && rm -rf node_modules/.cache /tmp/pi.log \
- && cp -a /out/skel-dsh /out/skel-dsh-web
+ && rm -rf node_modules/.cache /tmp/pi.log
+
 
 # 7) Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install）
 #    产物 /out/skel-magpie/ → final 拷至 /etc/skel/.config/magpie/
@@ -381,7 +381,8 @@ COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=toolchain-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
 # web-profile 插件模板（M10/D26）：dsh web 运行时用 web 档案（desktop 是 Electron 专属，web 版不读取），
 # 首启由 entrypoint 播种到 ~/.dsh/profiles/web，插件面板即出现完整插件列表
-COPY --from=toolchain-build /out/skel-dsh-web/ /opt/devbox-skel/web-profile/
+# M19/T19.1 瘦身：web-profile 模板不再单独拷贝（省 ~627MB）——entrypoint 播种时
+# 优先从已安装的 desktop 档案 cp -al 硬链接树生成 web 档案（同一文件系统零空间），无 desktop 才退化报错
 COPY --from=toolchain-build /out/skel-magpie/ /etc/skel/.config/magpie/
 COPY config/dsh/settings.yaml /etc/skel/.dsh/settings.yaml
 RUN chmod +x /usr/local/bin/* 2>/dev/null || true \
@@ -426,4 +427,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/decrypt.sh /usr/local/b
 ENV HOMEPAGE_PORT=3000
 
 EXPOSE 22 8080
+# M19/T19.1：交付态 apt 索引最新（容器内直接 apt install 免 update）；.deb 缓存清空不占体积
+RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb
+
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
