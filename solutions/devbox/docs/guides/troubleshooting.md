@@ -75,3 +75,10 @@
 | 版本 | 日期 | 说明 |
 |------|------|------|
 | v1.0 | 2026-11-28 | 首版（含 Magpie agent 根因档案） |
+
+## R28-R31（M26 交互配置期登记）
+
+- **R28 compose interpolation shell 覆盖**：调用方 shell 环境变量优先于 .env，同名问名切换后容器仍旧名 Conflict。安装器已 `unset DEVBOX_NAME DEVBOX_DIR` + `--env-file` 显式指定。
+- **R29 --enable-key 误重启**：NAME 缺省回落 devbox 会重启主实例；已改为从 `$DIR/.env` 读 DEVBOX_NAME。
+- **R30 KEY_SRC unbound**：`set -u` 下分支先于赋值引用；问名分支内自行重算 KEY_SRC/DIR。
+- **R31 问答 EOF 安全性**：pass 模式 EOF 回落空值（容器侧随机），yn/general 回落默认；摘要确认 EOF=取消，零变更退出。
