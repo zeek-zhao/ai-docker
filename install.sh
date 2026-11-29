@@ -94,7 +94,17 @@ free_port() { # 端口被占则 +1 递增探测
   done
   echo "$_p"
 }
-read_from_tty() { _a=""; read -r -t 30 _a </dev/tty 2>/dev/null && printf '%s' "$_a"; } # M26：-t 30 防管道喂尽后 read 永久阻塞（超时视为未输入回落默认）
+read_from_tty() { _a=""; read -r -t 30 _a </dev/tty 2>/dev/null && printf '%s' "$_a"; }
+TTYMARK="${TMPDIR:-/tmp}/.devbox-tty-warn.$$"; trap 'rm -f "$TTYMARK"' EXIT INT TERM
+tty_read() { # R34：set -e/-u 安全封装——read 失败（/dev/tty 被拒/超时）不终止脚本，回落未输入；提示按进程去重（文件标记，跨命令替换子 shell 有效）
+  _a=""; _st=0
+  if ! _a="$(read_from_tty)"; then
+    _a=""; _st=1
+    if [ ! -e "$TTYMARK" ]; then : > "$TTYMARK" 2>/dev/null || true
+      echo ">> [提示] 终端输入通道不可用（curl|sh 受限环境常见），后续各项自动采用默认值。" >&2
+    fi
+  fi
+} # M26：-t 30 防管道喂尽后 read 永久阻塞（超时视为未输入回落默认）
 has_tty() { # M25：交互可用性看 /dev/tty 而非 stdin（curl|sh 时 stdin 是管道，真终端下仍应提问）
   [ -r /dev/tty ] && [ -w /dev/tty ]
 }
@@ -105,7 +115,7 @@ ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验
   _try=0
   while true; do
     printf "%s 端口 [回车/yes=%s，或输入自定义]: " "$_name" "$_def" >&2  # 提示走 stderr，stdout 只留返回值
-    _a="$(read_from_tty)"; _st=0 || _st=$?
+    tty_read
     [ "$_st" -ne 0 ] && { echo "$_def"; return; }
     case "$_a" in
       ""|y|Y|yes|Yes|YES) echo "$_def"; return;;
@@ -135,14 +145,14 @@ ask_var() { # $1=名称 $2=默认值 $3=提示 $4=模式(general|pass|yn) → st
             [ "$_st" -ne 0 ] && { echo ""; return; }   # M26：EOF/超时回落空值（容器侧随机），不得回落默认字面
             echo "${_a:-}"; return;;
       yn)   printf "%s [回车=%s] %s(y/n): " "$_n" "$_d" "$_q" >&2
-            _a="$(read_from_tty)"; _st=0 || _st=$?
+            tty_read
             [ "$_st" -ne 0 ] && { echo "$_d"; return; }
             case "$_a" in ""|y|Y|yes|n|N|no) ;; *)
               _try=$((_try+1)); [ "$_try" -ge 2 ] && { echo "   两次无效输入，使用默认 $_d" >&2; echo "$_d"; return; }
               echo "   无效输入（y/n）" >&2; continue;; esac
             case "$_a" in n|N|no) echo 0;; *) echo "${_d:-1}";; esac; return;;
       *)    printf "%s [回车=%s] %s: " "$_n" "$_d" "$_q" >&2
-            _a="$(read_from_tty)"; _st=0 || _st=$?
+            tty_read
             [ "$_st" -ne 0 ] && { echo "$_d"; return; }
             echo "${_a:-$_d}"; return;;
     esac
@@ -188,7 +198,7 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
     echo "    多实例请用 DEVBOX_NAME=<新名>；重装请先 $0 --uninstall。"; exit 1
   fi
   printf "输入新实例名继续安装（q/回车=退出）: "
-  _new="$(read_from_tty)"; _st=0 || _st=$?
+  tty_read; _new="$_a"
   case "$_new" in ""|q|Q|quit) echo ">> 已退出，未做任何变更。"; exit 0;; esac
   case "$_new" in *[!a-zA-Z0-9_.-]*|"") echo "[!] 实例名仅允许字母/数字/._-，退出。"; exit 1;; esac
   if docker ps -a --format '{{.Names}}' | grep -qx "$_new"; then echo "[!] 容器名 \"$_new\" 也已存在，退出。"; exit 1; fi
@@ -214,7 +224,7 @@ while [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty && [ "$_round" -lt 3 ]; do
 ----------------------------------------------
 SUMMARY
   printf "确认开始安装？[回车=开始 / e=逐项重改 / q=退出]: "
-  _c="$(read_from_tty)"; _st=0 || _st=$?
+  tty_read; _c="$_a"
   [ "$_st" -ne 0 ] && { echo ">> 输入不可用，已取消。"; exit 0; }
   case "$_c" in
     ""|y|Y|yes|Y|YES) break;;
@@ -255,7 +265,7 @@ if [ ! -s "$DIR/secrets/key.txt" ]; then
   if [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty; then
     while true; do
       printf "放置完成后输入 yes 继续（no/回车=跳过加密功能继续安装）: "
-      _ans="$(read_from_tty)"; _st=0 || _st=$?
+      tty_read; _ans="$_a"
       [ "$_st" -ne 0 ] && break
       case "$_ans" in
         y|Y|yes|Yes|YES)

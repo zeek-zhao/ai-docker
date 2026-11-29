@@ -91,3 +91,17 @@ pty_run() { # $1=输入 $2...=命令
   [ "$N" -ge 17 ]
   grep -q '^MAGPIE_WEB_KEY=' "$TDIR/.env"
 }
+
+# ---- R34：read 失败不终止脚本（SVR144 现场回归）----
+#   B8.5 Given /dev/tty read 被拒（强制失败）When 安装 Then 提示一次性告警且全默认继续（不死）
+
+@test "B8.5 Given read_from_tty 强制失败 When 安装 Then 告警一次且脚本继续" {
+  cd "$ROOT"
+  sed "s|read_from_tty() { _a=\"\"; read -r -t 30 _a </dev/tty 2>/dev/null && printf '%s' \"\$_a\"; }|read_from_tty() { return 1; }|" install.sh > /tmp/install-rtt.sh
+  out=$(printf '\n%.0s' $(seq 1 12) | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh /tmp/install-rtt.sh --port 18099 --ssh-port 12299" /dev/null 2>&1 || true)
+  rm -f /tmp/install-rtt.sh
+  [[ "$out" == *"输入通道不可用"* ]]
+  N=$(printf '%s' "$out" | grep -c "输入通道不可用" || true)
+  [ "$N" = "1" ]
+  [[ "$out" == *"配置摘要"* || "$out" == *"确认开始安装"* ]]
+}
