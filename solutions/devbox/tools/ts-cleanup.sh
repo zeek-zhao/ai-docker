@@ -23,7 +23,8 @@ if [ -z "$KEY" ] && [ -n "$KEY_FILE" ] && [ -f "$KEY_FILE" ] && [ -n "$AGE_KEY" 
 fi
 if [ -z "$KEY" ]; then
   echo "[ts-cleanup] 无可用 API Key（env TAILSCALE_API_KEY 或密文+key.txt 均缺失），跳过同名设备清理"
-  exit 0
+# 常驻空转（unless-stopped 下 exit 会导致 Restarting 循环刷日志）
+exec sleep 2147483647
 fi
 API="https://api.tailscale.com/api/v2"
 AUTH="Authorization: Bearer ${KEY}"

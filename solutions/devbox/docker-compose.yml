@@ -13,7 +13,7 @@ services:
   # M17/T17.1：Tailscale 防重名 init——devbox 启动前删除 tailnet 内同名旧设备（TD-012）
   ts-cleanup:
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}   # 复用主镜像（内含 jq/curl）
-    container_name: devbox-ts-cleanup
+    container_name: ${DEVBOX_NAME:-devbox}-ts-cleanup
     restart: unless-stopped   # M19/T19.8 常驻周期化
     environment:
       TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空=跳过清理
@@ -27,7 +27,7 @@ services:
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}
-    container_name: devbox
+    container_name: ${DEVBOX_NAME:-devbox}
     hostname: devbox
     restart: unless-stopped
     depends_on:
@@ -64,8 +64,7 @@ services:
       ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
       LANG: zh_CN.UTF-8
     volumes:
-      # 唯一数据挂载目录（PLAN §7.3）
-      - ./data:/home/dev/data
+      - ./data:/home/dev/data            # 唯一数据挂载目录（PLAN §7.3）
       # Tailscale state 持久化（M12/D29：命名卷，容器重建免重登录）
       - devbox-tailscale:/var/lib/tailscale
       # ---- 可选挂载（按需取消注释）----

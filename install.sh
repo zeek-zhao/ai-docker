@@ -65,6 +65,12 @@ echo " DSH/Magpie/Tailscale: $ENABLE_DSH/$ENABLE_MAGPIE/$ENABLE_TAILSCALE  主�
 
 if [ -f "$KEY_SRC" ]; then mkdir -p "$DIR/secrets"; cp "$KEY_SRC" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"; fi
 
+if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+  echo "[!] 检测到已存在同名容器 \"$NAME\"（可能属于其他 DevBox 实例）。"
+  echo "    如需多实例：用 DEVBOX_NAME=<新名> 区分；如需重装：$0 --uninstall 后再运行。"
+  exit 1
+fi
+
 echo ">> 拉取镜像（首次约数分钟）..."
 docker pull "$IMAGE" >/dev/null
 mkdir -p "$DIR"
@@ -73,6 +79,17 @@ docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compo
 if [ ! -s "$DIR/compose.yaml" ]; then echo "[!] 模板导出失败"; exit 1; fi
 if [ ! -f "$DIR/secrets/key.txt" ]; then
   sed -i '/key.txt:\/run\/devbox\/key.txt/d' "$DIR/compose.yaml" 2>/dev/null || sed -i '' '/key.txt:\/run\/devbox\/key.txt/d' "$DIR/compose.yaml"
+  # 删行后清空的 volumes: 键改为 []（如 ts-cleanup 服务仅剩该挂载时），否则 compose 校验失败
+  awk 'BEGIN{buf=""}
+  {
+    if (buf != "") {
+      if ($0 ~ /^[[:space:]]*-[[:space:]]/ || $0 ~ /^[[:space:]]*#/) { print buf; print $0; buf=""; next }
+      sub(/:[[:space:]]*$/, ": []", buf); print buf; print $0; buf=""; next
+    }
+    if ($0 ~ /^[[:space:]]+volumes:[[:space:]]*$/) { buf=$0; next }
+    print $0
+  }
+  END{ if (buf != "") { sub(/:[[:space:]]*$/, ": []", buf); print buf } }' "$DIR/compose.yaml" > "$DIR/compose.yaml.tmp" && mv "$DIR/compose.yaml.tmp" "$DIR/compose.yaml"
   echo "=============================================="
   echo "!! 未提供 key，加密相关功能无法使用"
   echo "   受影响功能：1) Tailscale 组网  2) 加密配置还原  3) ts-cleanup API  4) magpie 备份解密"
@@ -84,6 +101,7 @@ if [ ! -f "$DIR/secrets/key.txt" ]; then
 fi
 
 cat > "$DIR/.env" <<ENVEOF
+DEVBOX_NAME=$NAME
 HOST_UID=$HOST_UID
 HOST_GID=$HOST_GID
 WEB_PORT=$WEB_PORT
