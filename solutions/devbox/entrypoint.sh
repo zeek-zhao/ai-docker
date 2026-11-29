@@ -410,7 +410,7 @@ cat > "$SUMMARY" <<EOF
 | 内置密文 | /usr/local/share/devbox/secrets/*.age（镜像内，需私钥解密） |
 | Tailscale state | docker 卷 devbox-tailscale:/var/lib/tailscale（免登录持久化） |
 | DSH 会话 token 链接 | /run/devbox/dsh/url.txt |
-| 本汇总文件 | /run/devbox/SERVICES.md（docker exec devbox cat /run/devbox/SERVICES.md） |
+| 本汇总文件 | /run/devbox/SERVICES.md（docker exec $(hostname) cat /run/devbox/SERVICES.md） |
 
 ## 升级与维护
 - 容器内一键升级（Tailscale/DSH/Magpie+插件自动匹配）：bash /usr/local/share/devbox/tools/upgrade.sh
@@ -418,7 +418,7 @@ cat > "$SUMMARY" <<EOF
 - 故障排查：docs/guides/troubleshooting.md；Tailscale 访问各服务：docs/guides/tailscale-access.md
 EOF
 chmod 600 "$SUMMARY"
-log "服务汇总已生成: docker exec devbox cat /run/devbox/SERVICES.md"
+log "服务汇总已生成: docker exec $(hostname) cat /run/devbox/SERVICES.md"
 
 # M19/T19.7：Magpie 每日自动备份（默认关；ENABLE_MAGPIE_BACKUP=1 开启，GH_TOKEN 走容器 env 或密文还原产物）
 if [ "${ENABLE_MAGPIE_BACKUP:-0}" = "1" ]; then
