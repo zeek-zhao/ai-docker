@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ts-cleanup —— Tailscale 防重名启动（TD-012/T17.1 + M18 密文化）
-# 用法：ts-cleanup <hostname>
+# 用法：ts-cleanup <hostname> [--loop]
+#   --loop：常驻模式——首轮立即清理，之后每 6 小时重复（M19/T19.8 周期化）
 # 凭证来源（按优先级）：
 #   1) 环境变量 TAILSCALE_API_KEY（.env 直接注入）
 #   2) 加密文件 TS_API_KEY_FILE（镜像内置 /usr/local/share/devbox/secrets/tailscale-api-key.age，
@@ -9,6 +10,8 @@
 # 行为：调 Tailscale 管理 API，删除 tailnet 内与 <hostname> 同名（含 -N 后缀变体）的旧设备。
 set -u
 HOST="${1:-devbox}"
+LOOP=0
+[ "${2:-}" = "--loop" ] && LOOP=1
 KEY="${TAILSCALE_API_KEY:-}"
 KEY_FILE="${TS_API_KEY_FILE:-}"
 AGE_KEY="${TS_AGE_KEY:-}"
@@ -34,11 +37,22 @@ IDS=$(printf '%s' "$DEVS" | jq -r --arg h "$HOST" \
   '.devices[] | select(.name | split(".")[0] == $h or (startswith($h + "-") and (.name | split(".")[0] | test("^" + $h + "-[0-9]+$")))) | .id' 2>/dev/null)
 if [ -z "$IDS" ]; then
   echo "[ts-cleanup] 无同名设备（$HOST）"
-  exit 0
+else
+  # 3) 逐个删除
+  for id in $IDS; do
+    CODE=$(curl -s --max-time 20 -o /dev/null -w "%{http_code}" -X DELETE -H "$AUTH" "$API/device/$id")
+    echo "[ts-cleanup] 删除设备 $id → HTTP $CODE"
+  done
+  echo "[ts-cleanup] 同名设备清理完成"
 fi
-# 3) 逐个删除
-for id in $IDS; do
-  CODE=$(curl -s --max-time 20 -o /dev/null -w "%{http_code}" -X DELETE -H "$AUTH" "$API/device/$id")
-  echo "[ts-cleanup] 删除设备 $id → HTTP $CODE"
-done
-echo "[ts-cleanup] 同名设备清理完成，可安全启动"
+# 4) 常驻周期模式（M19/T19.8：每 6 小时）
+if [ "$LOOP" = "1" ]; then
+  echo "[ts-cleanup] 进入常驻模式（每 6 小时清理一次同名设备）"
+  while true; do
+    sleep 21600
+    IDS=$(curl -s --max-time 20 -H "$AUTH" "$API/tailnet/-/devices" | jq -r --arg h "$HOST" '.devices[] | select(.name | split(".")[0] == $h or (startswith($h + "-") and (.name | split(".")[0] | test("^" + $h + "-[0-9]+$")))) | .id' 2>/dev/null)
+    for id in $IDS; do
+      curl -s --max-time 20 -o /dev/null -X DELETE -H "$AUTH" "$API/device/$id" && echo "[ts-cleanup] [loop] 删除 $id"
+    done
+  done
+fi

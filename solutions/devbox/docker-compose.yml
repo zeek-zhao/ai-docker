@@ -14,7 +14,7 @@ services:
   ts-cleanup:
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}   # 复用主镜像（内含 jq/curl）
     container_name: devbox-ts-cleanup
-    restart: "no"
+    restart: unless-stopped   # M19/T19.8 常驻周期化
     environment:
       TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空=跳过清理
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"
@@ -22,7 +22,7 @@ services:
       TS_AGE_KEY: /run/devbox/key.txt
     volumes:
       - .//secrets/key.txt:/run/devbox/key.txt:ro   # 解密 API Key 密文（与 devbox 主服务同一把部署私钥）
-    entrypoint: ["bash", "/usr/local/bin/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}"]
+    entrypoint: ["bash", "/usr/local/bin/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}", "--loop"]
 
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
@@ -32,6 +32,12 @@ services:
     restart: unless-stopped
     depends_on:
       - ts-cleanup
+    healthcheck: # M19/T19.6：编排健康检查（网关 login 可达即视为就绪）
+      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
     ports:
       - "${WEB_PORT:-8080}:8080"
@@ -54,6 +60,7 @@ services:
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"       # 可选：DSH 对外入口（默认 http://127.0.0.1:8080/dsh/，公网部署换成实际地址）
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-devbox-magpie-key}"   # Magpie 面板访问 key（16+ 字符）
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
+      ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
       LANG: zh_CN.UTF-8
     volumes:
       # 唯一数据挂载目录（PLAN §7.3）

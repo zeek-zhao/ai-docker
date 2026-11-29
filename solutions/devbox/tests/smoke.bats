@@ -208,3 +208,38 @@ teardown() { rm -f "$JAR"; }
   [[ "$out" == *"已从内置密文解密"* ]]
   [[ "$out" == *"无同名设备"* || "$out" == *"删除设备"* || "$out" == *"清理完成"* ]]
 }
+
+# ---- B6（M19/T19.2）：瘦身交付态 / 真实链路 ----
+
+@test "B6.1 Given 交付态镜像 When apt install 干跑 Then 索引就绪免 update" {
+  run bash -c "apt-get install -s --no-install-recommends jq </dev/null >/dev/null 2>&1"
+  [ "$status" -eq 0 ]
+}
+
+@test "B6.2 Given Tailscale 启用 When 查状态 Then 已连接且 IP 为 100.x 形态" {
+  out=$(tailscale --socket=/run/devbox/tailscaled.sock status --peers=false </dev/null 2>/dev/null || true)
+  [[ "$out" == *100.* ]]
+  [[ "$out" != *"Logged out"* ]]
+}
+
+@test "B6.3 Given magpie 配置 When magpie-backup 真实上传 Then 201 且产物可解密回读" {
+  [ -f "/home/dev/.config/devbox/tokens.env" ] || skip "无 tokens.env（未还原密钥集）"
+  out=$(runuser -u dev -- env HOME=/home/dev GH_TOKEN=$(grep -E "^GH_TOKEN=" /home/dev/.config/devbox/tokens.env | tail -1 | cut -d= -f2-)     MAGPIE_BACKUP_PASSPHRASE="GITHUB_TOKEN" magpie-backup.sh 2>&1 </dev/null || true)
+  [[ "$out" == *201* ]]
+}
+
+@test "B6.4 Given upgrade.sh When --check Then dsh 与 magpie 版本探测均返回" {
+  out=$(upgrade.sh --check </dev/null 2>&1 || true)
+  [[ "$out" == *dsh* ]]
+  [[ "$out" == *magpie* ]]
+}
+
+@test "B6.5 Given 镜像瘦身 When 查 web 档案播种 Then 无双份 node_modules 且 desktop 存在" {
+  [ -d "/home/dev/.dsh/profiles/desktop/node_modules" ]
+  [ ! -d "/opt/devbox-skel/web-profile" ]   # 镜像不再内置第二份模板
+}
+
+@test "B6.6 Given healthcheck When compose ps Then devbox 为 healthy 形态（容器内自检 login 200/302）" {
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login </dev/null)
+  [ "$code" = "200" ] || [ "$code" = "302" ]
+}

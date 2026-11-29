@@ -242,11 +242,16 @@ start_dsh() {
       # M10/D26：web 档案插件播种——dsh web 运行于 ~/.dsh/profiles/web（desktop 是 Electron 专属），
       # 首启（web 档案不存在时）用镜像模板 /opt/devbox-skel/web-profile 原位迁移（mv 同文件系统零拷贝），
       # 插件面板即出现完整插件列表；模板属 root，落家目录后统一交还 dev
-      if [ ! -f "/home/$DEV_USER/.dsh/profiles/web/package.json" ] && [ -d /opt/devbox-skel/web-profile ]; then
+      if [ ! -f "/home/$DEV_USER/.dsh/profiles/web/package.json" ]; then
         mkdir -p "/home/$DEV_USER/.dsh/profiles"
-        mv /opt/devbox-skel/web-profile "/home/$DEV_USER/.dsh/profiles/web" 2>/dev/null \
-          && chown -R "$DEV_USER:$DEV_USER" "/home/$DEV_USER/.dsh/profiles/web" \
-          || echo "[warn] web-profile 播种失败，dsh 将使用默认空档案"
+        if [ -d "/home/$DEV_USER/.dsh/profiles/desktop" ]; then
+          # M19/T19.1 瘦身：镜像不双拷模板，从 desktop 硬链接树生成 web 档案（零额外空间）
+          cp -al "/home/$DEV_USER/.dsh/profiles/desktop" "/home/$DEV_USER/.dsh/profiles/web" \
+            && echo "[entrypoint] web 档案已从 desktop 硬链接播种" \
+            || echo "[warn] web 档案硬链接播种失败，dsh 将使用默认空档案"
+        else
+          echo "[warn] 无 desktop 档案可播种，dsh 将使用默认空档案"
+        fi
       fi
       # M15：对外地址解析链（用户报告 url.txt 落 127.0.0.1）——
       # DSH_PUBLIC_URL 显式 > PUBLIC_URL（.env 集中配置，含宿主地址）> 容器 IP 探测 > 127.0.0.1 兜底；
@@ -369,5 +374,23 @@ cat > "$SUMMARY" <<EOF
 EOF
 chmod 600 "$SUMMARY"
 log "服务汇总已生成: docker exec devbox cat /run/devbox/SERVICES.md"
+
+# M19/T19.7：Magpie 每日自动备份（默认关；ENABLE_MAGPIE_BACKUP=1 开启，GH_TOKEN 走容器 env 或密文还原产物）
+if [ "${ENABLE_MAGPIE_BACKUP:-0}" = "1" ]; then
+  (while true; do
+     sleep "${MAGPIE_BACKUP_INTERVAL:-86400}"
+     GH_SRC="${GH_TOKEN:-}"
+     if [ -z "$GH_SRC" ] && [ -f "/home/$DEV_USER/.config/devbox/tokens.env" ]; then
+       GH_SRC=$(grep -E "^GH_TOKEN=" "/home/$DEV_USER/.config/devbox/tokens.env" | tail -1 | cut -d= -f2-)
+     fi
+     [ -z "$GH_SRC" ] && { log "备份跳过（无 GH_TOKEN）"; continue; }
+     [ -d "/home/$DEV_USER/.config/magpie" ] || { log "备份跳过（magpie 配置不存在）"; continue; }
+     runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" GH_TOKEN="$GH_SRC" \
+       MAGPIE_BACKUP_PASSPHRASE="${MAGPIE_BACKUP_PASSPHRASE:-GITHUB_TOKEN}" \
+       /usr/local/bin/magpie-backup.sh >/dev/null 2>&1 \
+       && log "Magpie 自动备份成功" || log "Magpie 自动备份失败（下轮重试）"
+   done) &
+  log "Magpie 自动备份已启用（每 $(( ${MAGPIE_BACKUP_INTERVAL:-86400} / 3600 ))h；compose: ENABLE_MAGPIE_BACKUP=1）"
+fi
 
 wait "$CADDY_PID"
