@@ -19,6 +19,8 @@ concurrency:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +42,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: solutions/devbox
@@ -90,3 +93,58 @@ jobs:
               "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions/$id")
             echo "delete version $id -> $CODE"
           done
+
+  # M21/T21.1：Bats 冒烟门禁——构建产物实跑全量用例，FAIL≠0 即 fail（防回归卡点）
+  smoke-test:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull built image (by digest)
+        run: docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+      - name: Start container (no local key.txt —— CI 走无部署物形态)
+        run: |
+          docker run -d --name devbox-smoke \
+            -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
+            ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+      - name: Wait for web ready
+        run: |
+          for i in $(seq 1 40); do
+            sleep 3
+            if docker exec devbox-smoke curl -sf -o /dev/null http://127.0.0.1:8080/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then echo "ready（web+SERVICES.md）"; exit 0; fi
+          done
+          echo "web 未就绪"; exit 1
+      - name: Run Bats suite (FAIL!=0 blocks)
+        run: |
+          docker exec devbox-smoke mkdir -p /tests
+          docker cp solutions/devbox/tests/smoke.bats devbox-smoke:/tests/smoke.bats
+          docker exec devbox-smoke sh -c '
+            export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
+            export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8080
+            cd /tests && timeout 900 bats --tap smoke.bats' 2>&1 | tee /tmp/bats.log | tail -40 || true
+          FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
+          PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
+          echo "BATS RESULT: PASS=$PASS FAIL=$FAIL"
+          [ "$FAIL" = "0" ] && [ "$PASS" -ge 31 ] || { echo "Bats 门禁未通过"; exit 1; }
+
+  # M21/T21.2+T20.2 补落：每周维护（BASE_IMAGE digest 跟进 + 组件版本漂移巡检）
+  weekly-maintenance:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      issues: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: ai-devbox}
+      - name: Install docker manifest support & deps
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printenv GITHUB_TOKEN | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: BASE_IMAGE digest follow-up
+        run: bash solutions/devbox/tools/update-base-image.sh
+      - name: Deps drift audit (major drift -> issue)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash solutions/devbox/tools/deps-drift.sh --issue
