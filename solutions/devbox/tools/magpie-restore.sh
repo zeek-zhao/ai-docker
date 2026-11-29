@@ -45,7 +45,7 @@ if ! printf '%s' "$PHRASE" | openssl enc -d -aes-256-cbc -pbkdf2 -a -pass stdin 
 fi
 
 # 4) 还原（密文=tar.gz，内含 ~/.config/magpie 相对结构）
-CFG="$HOME/.config/magpie"
+CFG="${MAGPIE_CFG_DIR:-/home/dev/.config/magpie}" # 固定 dev 家（root 执行脚本时 $HOME=/root 会错位）
 mkdir -p "$CFG"
 tar -xzf "$TMP" -C "$CFG" && echo "[magpie-restore] 已解包至 $CFG"
 rm -f "$TMP" "$TMP.age"
@@ -54,11 +54,14 @@ rm -f "$TMP" "$TMP.age"
 if [ "$RESTART" = 1 ]; then
   pkill -f "[m]agpie web" 2>/dev/null || true
   sleep 1
-  MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}" \
-  MAGPIE_TRUST_PROXY=1 MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" \
-  MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-devbox-magpie-key}" \
-  NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-/etc/ssl/certs/ca-certificates.crt}" \
-  nohup magpie web --addr 127.0.0.1:3430 --no-open > /tmp/magpie-web.log 2>&1 &
-  echo "[magpie-restore] magpie 已重启（日志 /tmp/magpie-web.log）"
+  chown -R dev:dev "$CFG" 2>/dev/null || true
+  # 以 dev 身份重启（与 entrypoint 启动形态一致，日志/进程归属 dev）
+  runuser -u dev -- bash -c '
+    MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}" \
+    MAGPIE_TRUST_PROXY=1 MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" \
+    MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-devbox-magpie-key}" \
+    NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-/etc/ssl/certs/ca-certificates.crt}" \
+    nohup magpie web --addr 127.0.0.1:3430 --no-open >> /tmp/magpie-web.log 2>&1 &'
+  echo "[magpie-restore] magpie 已重启（dev 身份，日志 /tmp/magpie-web.log）"
 fi
 echo "[magpie-restore] 完成"
