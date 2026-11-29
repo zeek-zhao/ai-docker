@@ -111,7 +111,8 @@ RUN set -eux; \
     curl -fsSL -o /tmp/go.tgz "https://mirrors.aliyun.com/golang/go${GO_VERSION}.linux-amd64.tar.gz" \
  && tar -C /usr/local -xzf /tmp/go.tgz \
  && rm -f /tmp/go.tgz \
- && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+ && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+ && ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
 
 # 3) Go 通用工具链（GOBIN=/out/gobin，成品拷入 final 的 /usr/local/bin）
 RUN go env -w GOPROXY="${GO_PROXY}" \
@@ -378,6 +379,7 @@ COPY --from=toolchain-build /usr/local/go /usr/local/go
 COPY --from=toolchain-build /out/gobin/ /usr/local/bin/
 COPY --from=toolchain-build /out/auth-gate /usr/local/bin/auth-gate
 COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
 COPY --from=toolchain-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
 # web-profile 插件模板（M10/D26）：dsh web 运行时用 web 档案（desktop 是 Electron 专属，web 版不读取），
 # 首启由 entrypoint 播种到 ~/.dsh/profiles/web，插件面板即出现完整插件列表
@@ -431,5 +433,8 @@ ENV HOMEPAGE_PORT=3000
 EXPOSE 22 8080
 # M19/T19.1：交付态 apt 索引最新（容器内直接 apt install 免 update）；.deb 缓存清空不占体积
 RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb
+
+# M24：冒烟测试随镜像分发（任何环境 docker exec 即测，31 项 PASS/FAIL）
+COPY tests/smoke.bats /usr/local/share/devbox/tests/smoke.bats
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
