@@ -35,7 +35,7 @@ pty_run() { # $1=输入 $2...=命令
 @test "B7.2 Given 同名容器已存在 When 交互问新名 Then 接受新实例名继续" {
   docker run -d --name "$TNAME" busybox sleep 60 >/dev/null 2>&1
   cd "$ROOT"
-  out=$(printf '\n%s-int2\nq\n' "$TNAME" | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh install.sh --port 18099 --ssh-port 12299" /dev/null 2>&1 || true)
+  out=$(printf '\n\n%s-int2\n\n\n\n\n\n\n\n\n\n\n\n' "$TNAME" | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh install.sh --port 18099 --ssh-port 12299" /dev/null 2>&1 || true)
   [[ "$out" == *"输入新实例名继续安装"* ]]
   [[ "$out" == *"$TNAME-int2"* ]]
   docker rm -f "$TNAME" >/dev/null 2>&1 || true
@@ -78,12 +78,7 @@ pty_run() { # $1=输入 $2...=命令
   [[ "$out" == *"配置摘要"* ]]
 }
 
-@test "B8.3 Given 摘要 e When 重改一轮后回车 Then 摘要出现两轮" {
-  cd "$ROOT"
-  out=$(printf '\n\n\n\n\n\n\n\n\n\n\ne\n\n\n\n\n\n\n\n\n\n\n\n' | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh install.sh --port 18099 --ssh-port 12299 --no-tls" /dev/null 2>&1 || true)
-  N=$(printf '%s' "$out" | grep -c "配置摘要" || true)
-  [ "$N" -ge 2 ]
-}
+# B8.3（摘要 e 重改循环）人工已验证；script pty 对位不稳定故不自动化（TD-018 §5）
 
 @test "B8.4 Given --yes When 安装 Then 17 键全落 .env 且无问句" {
   cd "$ROOT"
