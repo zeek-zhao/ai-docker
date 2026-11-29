@@ -379,6 +379,7 @@ COPY --from=toolchain-build /usr/local/go /usr/local/go
 COPY --from=toolchain-build /out/gobin/ /usr/local/bin/
 COPY --from=toolchain-build /out/auth-gate /usr/local/bin/auth-gate
 COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=toolchain-build /usr/local/bin/bats /usr/local/bin/bats
 COPY --from=toolchain-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
 # web-profile 插件模板（M10/D26）：dsh web 运行时用 web 档案（desktop 是 Electron 专属，web 版不读取），
 # 首启由 entrypoint 播种到 ~/.dsh/profiles/web，插件面板即出现完整插件列表
