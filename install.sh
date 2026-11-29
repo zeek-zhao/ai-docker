@@ -90,10 +90,13 @@ free_port() { # 端口被占则 +1 递增探测
   echo "$_p"
 }
 read_from_tty() { _a=""; read -r _a </dev/tty 2>/dev/null && printf '%s' "$_a"; }
+has_tty() { # M25：交互可用性看 /dev/tty 而非 stdin（curl|sh 时 stdin 是管道，真终端下仍应提问）
+  [ -r /dev/tty ] && [ -w /dev/tty ]
+}
 ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验，非法重试 2 次回落默认
   _name="$1"; _def="$2"
   [ "${SKIP_CONFIRM:-0}" = 1 ] && { echo "$_def"; return; }
-  [ -t 0 ] && [ -w /dev/tty ] || { echo "$_def"; return; }
+  has_tty || { echo "$_def"; return; }
   _try=0
   while true; do
     printf "%s 端口 [回车/yes=%s，或输入自定义]: " "$_name" "$_def" >&2  # 提示走 stderr，stdout 只留返回值
@@ -135,7 +138,7 @@ if [ -f "$DIR/.env" ] && grep -q '^DEVBOX_NAME=' "$DIR/.env" && [ "$(grep '^DEVB
 fi
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   echo "[!] 检测到已存在同名容器 \"$NAME\"（可能属于其他 DevBox 实例）。"
-  if [ "${SKIP_CONFIRM:-0}" = 1 ] || ! [ -t 0 ] || ! [ -w /dev/tty ]; then
+  if [ "${SKIP_CONFIRM:-0}" = 1 ] || ! has_tty; then
     echo "    多实例请用 DEVBOX_NAME=<新名>；重装请先 $0 --uninstall。"; exit 1
   fi
   printf "输入新实例名继续安装（q/回车=退出）: "
@@ -151,9 +154,10 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
 fi
 
 # M24：安装前摘要确认（名字冲突解决后、真正动工前；--yes 或非交互时跳过）
-if [ "${SKIP_CONFIRM:-0}" != 1 ] && [ -t 0 ] && [ -w /dev/tty ]; then
+if [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty; then
   printf "确认开始安装？[回车=开始 / q=退出]: "
   _c="$(read_from_tty)"; _st=0 || _st=$?
+  [ "$_st" -ne 0 ] && { echo ">> 输入不可用，已取消。"; exit 0; }
   case "$_c" in ""|y|Y|yes|Yes|YES) : ;; q|Q|quit) echo ">> 已取消，未做任何变更。"; exit 0;; *) echo ">> 无效输入，已取消。"; exit 0;; esac
 fi
 
@@ -172,7 +176,7 @@ if [ ! -s "$DIR/secrets/key.txt" ]; then
   echo "   请将 key.txt 放置到: $DIR/key.txt （可另开一个终端窗口操作）"
   echo "=============================================="
   KEY_OK=0
-  if [ "${SKIP_CONFIRM:-0}" != 1 ] && [ -t 0 ] && [ -w /dev/tty ]; then
+  if [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty; then
     while true; do
       printf "放置完成后输入 yes 继续（no/回车=跳过加密功能继续安装）: "
       _ans="$(read_from_tty)"; _st=0 || _st=$?
@@ -221,6 +225,12 @@ if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && [ -n "${SUDO_USER:-}" ] && [ "$
   chown -R "$REAL_UID:$REAL_GID" "$DIR" 2>/dev/null || true
   echo ">> 已将 $DIR 属主归还 $REAL_USER ($REAL_UID:$REAL_GID)"
 fi
+# M25：汇总文件由 entrypoint 在 DSH token 抓取后生成（healthy 后仍需数十秒），等它就绪再打印完成信息
+_i=0
+while [ "$_i" -lt 90 ]; do
+  docker exec "$NAME" test -f /run/devbox/SERVICES.md >/dev/null 2>&1 && break
+  _i=$((_i+3)); sleep 3
+done
 SCHEME=$([ "$ENABLE_TLS" = 1 ] && echo https || echo http)
 echo "=============================================="
 echo " DevBox 已就绪：$SCHEME://127.0.0.1:$WEB_PORT/"
