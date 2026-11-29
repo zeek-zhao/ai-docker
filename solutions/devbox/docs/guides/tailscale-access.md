@@ -36,8 +36,36 @@ docker exec devbox tailscale ping <对端>      # 连通性
 - 认证 Key 以 age 加密随镜像分发（`/usr/local/share/devbox/secrets/tailscale-authkey.age`），私钥只在宿主（挂载 `/run/devbox/key.txt`）；
 - 换机部署：复制私钥文件+启动容器即可自动登录。
 
-## 5. 修订历史
+## 5. API Key 获取（TAILSCALE_API_KEY，M17 防重名清理用）
+
+`TAILSCALE_API_KEY` 是 **Tailscale 管理 API 的访问令牌**，供容器启动前 `ts-cleanup` 服务删除同名旧设备（§6.1/usage.md）。它与节点登录用的 **auth key**（已加密内置镜像）是两种不同凭证，互不通用。
+
+### 5.1 获取步骤
+
+1. 浏览器登录 Tailscale 管理台：<https://login.tailscale.com/admin/settings/keys>（需 tailnet 管理员身份）；
+2. 页面分两区：**Auth keys**（节点认证用，勿混用）与 **API access tokens**——在后者点 **Generate API access token**；
+3. 弹窗内设置：
+   - **Expiration**：建议 90 days（到期自动失效，需再生成）；
+   - **Scopes**（可选）：最小权限可只勾设备读写相关 scope；留默认全量亦可；
+4. 点 **Generate**，复制显示的令牌（形如 `tskey-api-xxxx-yyyy…`，**仅此一次显示**，关闭后不可再查看）；
+5. 写入 DevBox 工程的 `.env`（compose 同目录）：
+
+```bash
+# .env
+TAILSCALE_API_KEY=tskey-api-xxxxxxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+6. 之后 `docker compose -p devbox up -d`，`ts-cleanup` init 服务即持该 key 调 API 清理同名设备。
+
+### 5.2 安全与管理
+
+- 该 key 等同 tailnet 管理权限，**严禁提交仓库/写进镜像/贴到文档**；泄露立即在管理台 **Revoke**；
+- 令牌到期后 `ts-cleanup` 会打印 API 不可达并跳过清理（不阻塞启动），重新生成并更新 `.env` 即可；
+- 验证是否生效：`docker logs devbox-ts-cleanup` 应出现「无同名设备」或「删除设备 → HTTP 204」。
+
+## 6. 修订历史
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| v1.1 | 2026-11-29 | 新增 §5 API Key 获取（TAILSCALE_API_KEY 管理台步骤/安全/验证） |
 | v1.0 | 2026-11-28 | 首版 |
