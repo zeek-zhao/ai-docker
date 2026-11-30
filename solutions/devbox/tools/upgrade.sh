@@ -109,6 +109,7 @@ fi
 RESTART_NOTE=""
 if [ "${DSH_UPGRADED:-0}" = "1" ]; then
   PID="$(pgrep -f 'dsh web' | head -1)"; [ -n "$PID" ] && kill "$PID" 2>/dev/null && RESTART_NOTE="${RESTART_NOTE} dsh"
+  rm -f /tmp/dsh-web.log  # M31 D1：root 写 dev 属主日志被 fs.protected_regular 拒绝，先清旧文件
   # M30 历史债清理：与 M29 entrypoint 一致的多来源信任收集（逐个 --trusted-host，禁通配符）
   _ths=""; _th_add() { [ -n "$1" ] || return 0; case " $_ths " in *" $1 "*) ;; *) _ths="$_ths $1";; esac; }
   _th_add "$(printf '%s' "${DSH_PUBLIC_URL:-http://127.0.0.1:8080/dsh/}" | sed -E 's|^https?://([^/:]+).*|\1|')"
@@ -123,6 +124,7 @@ if [ "${DSH_UPGRADED:-0}" = "1" ]; then
 fi
 if [ "${MAGPIE_UPGRADED:-0}" = "1" ]; then
   PID="$(pgrep -f 'magpie web' | head -1)"; [ -n "$PID" ] && kill "$PID" 2>/dev/null && RESTART_NOTE="${RESTART_NOTE} magpie"
+  rm -f /tmp/magpie-web.log  # M31 D1：同上
   (cd "$PROFILES_HOME" && MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}" MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" MAGPIE_TRUST_PROXY=1 \
     sh -c 'exec magpie web --addr 127.0.0.1:3430 --no-open --gateway >>/tmp/magpie-web.log 2>&1' &) || warn "magpie 重启失败（查看 /tmp/magpie-web.log）"
 fi
