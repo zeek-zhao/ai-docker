@@ -20,17 +20,20 @@
 | 鉴权网关 | auth-gate（Go），为全部 Web 服务提供统一 Cookie 登录态 |
 | fence | DSH/Magpie 自带的浏览器信任校验（Origin/X-Forwarded-Host），由 Caddy header_up 同源化解决 |
 
-## 3. 安装（install.sh 交互流程）
+## 3. 安装（install.sh 交互流程，M28 起强制交互）
 
-交互问答（回车=默认；--yes/管道安装自动回落默认值）：
+所有选项必须人工交互确认；无可用终端（curl|sh 管道、CI）或读取 /dev/tty 失败时**明确报错并退出**，绝不静默回落默认值。`--yes/-y` 已移除（显式拒绝）。
+
+交互问答（回车=确认默认值）：
 1. WEB/SSH 端口（回车=8080/2222，占用自动 +1）
 2. DEV_PASSWORD / ROOT_PASSWORD（回车=留空，启动生成 24 位随机，见 SERVICES.md；输入不回显）
 3. PUBLIC_URL（默认 http://<宿主局域网IP>:<WEB_PORT>；NAT/远程环境必配）
-4. ENABLE_DSH / ENABLE_MAGPIE / ENABLE_TAILSCALE（y/n，默认 1）
+4. ENABLE_TLS / ENABLE_DSH / ENABLE_MAGPIE / ENABLE_TAILSCALE（y/n，默认 1）
 5. TS_HOSTNAME（多实例须唯一）/ MAGPIE_WEB_KEY（默认自动随机 16 位）/ TAILSCALE_API_KEY（回车=用镜像内置密文）/ TZ
+6. **age 私钥 key.txt 的完整路径（必答，M28）**：输入文件完整路径即启用加密功能；输入 `skip` 跳过（后续可用 `cp <key.txt> ~/.devbox/secrets/key.txt && docker restart <实例名>` 或 `install.sh --enable-key` 启用）。安装器不搜索、不猜测路径。
 
 完成后输出**配置摘要**：回车=开始、`e`=逐项重改、`q`=退出。跳问覆盖：`--env-key KEY=VAL`。
-跳过加密功能后启用：`cp <key.txt> ~/.devbox/secrets/key.txt && docker restart <实例名>` 或 `install.sh --enable-key`。
+完成提示（M28）：显示登录密码（DEV_PASSWORD）、DSH 登录链接、Magpie 链接及全部 HTTP/HTTPS 访问链接。
 验证测试：`docker exec <实例名> bats /usr/local/share/devbox/tests/smoke.bats`（31 项）与 `docker logs <实例名> | grep entrypoint`。
 
 ## 3.5 零仓库一键安装（M22，推荐形态）
