@@ -58,7 +58,8 @@ services:
       TS_AGE_KEY_FILE: "${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"  # 解密 auth key 密文的 age 私钥路径
       ENABLE_DSH: "${ENABLE_DSH:-0}"              # 1=启用 /dsh 反代（dsh web 3081，镜像内置）
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 1=启用 /magpie 反代（面板 3430 + 网关 3425，镜像内置）
-      DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"       # 可选：DSH 对外入口（默认 http://127.0.0.1:8080/dsh/，公网部署换成实际地址）
+      DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
+      DEVBOX_EXTRA_TRUSTED_HOSTS: "${DEVBOX_EXTRA_TRUSTED_HOSTS:-}"   # M29：额外信任域名/IP（空格分隔，如域名/公网 IP/tailscale FQDN）       # 可选：DSH 对外入口（默认 http://127.0.0.1:8080/dsh/，公网部署换成实际地址）
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-devbox-magpie-key}"   # Magpie 面板访问 key（16+ 字符）
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
       ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）

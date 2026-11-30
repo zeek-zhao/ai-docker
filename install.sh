@@ -175,13 +175,19 @@ ask_var() { # M28：交互必答；输入通道不可用即报错退出（不留
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"; LAN_IP="${LAN_IP:-127.0.0.1}"
 DEV_USER="${DEV_USER:-dev}"; TZ="${TZ:-Asia/Shanghai}"
 TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || echo devbox)}"
-DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "留空=随机24位" "网页/SSH 登录密码" pass)
+DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "" "网页/SSH 登录密码（回车=自动生成 24 位随机并固定）" pass)
+if [ -z "$DEV_PASSWORD" ]; then
+  DEV_PASSWORD="$(head -c24 /dev/urandom 2>/dev/null | base64 | tr -d '+/=' | cut -c1-24)"; DEV_PW_SRC=随机生成
+else
+  DEV_PW_SRC=自设
+fi
 ROOT_PASSWORD=$(ask_var "ROOT_PASSWORD" "留空=随机24位" "root 密码（建议留空）" pass)
 PUBLIC_URL=$(ask_var "PUBLIC_URL" "http://$LAN_IP:$WEB_PORT" "对外地址（DSH token 链接用；NAT/远程环境必配）")
 ENABLE_DSH=$(ask_var "ENABLE_DSH" "${ENABLE_DSH:-1}" "启用 DSH（/dsh/）" yn)
 ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "${ENABLE_MAGPIE:-1}" "启用 Magpie（/magpie/ 面板+网关）" yn)
 ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "${ENABLE_TAILSCALE:-1}" "启用 Tailscale（密钥/密文链路）" yn)
 TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
 MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-$(head -c12 /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '+/=' | cut -c1-16)}"; MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
 MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
 TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "留空=内置密文" "Tailscale 管理台 API token（同名设备清理）" general)
@@ -253,6 +259,7 @@ SUMMARY
       ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "$ENABLE_MAGPIE" "启用 Magpie（/magpie/）" yn)
       ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "$ENABLE_TAILSCALE" "启用 Tailscale" yn)
       TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
       MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
       TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "$TAILSCALE_API_KEY" "Tailscale 管理台 API token")
       continue;;
@@ -304,6 +311,7 @@ DEV_PASSWORD=$DEV_PASSWORD
 ROOT_PASSWORD=$ROOT_PASSWORD
 PUBLIC_URL=$PUBLIC_URL
 MAGPIE_WEB_KEY=$MAGPIE_WEB_KEY
+DEVBOX_EXTRA_TRUSTED_HOSTS=$DEVBOX_EXTRA_TRUSTED_HOSTS
 TAILSCALE_API_KEY=$TAILSCALE_API_KEY
 TZ=$TZ
 ENVEOF
@@ -338,7 +346,16 @@ DEV_PW=$(docker exec "$NAME" sh -c "grep -oP 'dev / \\K[^ ]+' /run/devbox/SERVIC
 DSH_URL=$(docker exec "$NAME" cat /run/devbox/dsh/url.txt 2>/dev/null || echo "（稍后生成：docker exec $NAME cat /run/devbox/dsh/url.txt）")
 echo "=============================================="
 echo " DevBox 已就绪：$BASE/"
-echo " 登录密码（dev 用户）：$DEV_PW"
+echo " 登录密码（dev 用户）：$DEV_PW（来源：${DEV_PW_SRC:-自设}；固定不变，见 $DIR/.env）"
+# M29：绑定信任来源汇总（宿主侧探测：局域网 IP/Tailscale/PUBLIC_URL/用户额外项；容器内探测另见 trusted-hosts.txt）
+_TH_LIST="$PUBLIC_URL_HOST"
+for _ip in $(hostname -I 2>/dev/null | tr ' ' '\n' | grep -v '^$'); do
+  case " $_TH_LIST " in *" $_ip "*) ;; *) _TH_LIST="$_TH_LIST $_ip";; esac
+done
+_TSH="$(docker exec "$NAME" cat /run/devbox/dsh/trusted-hosts.txt 2>/dev/null | tr '\n' ' ' || true)"
+[ -n "$_TSH" ] && _TH_LIST="$_TH_LIST $_TSH"
+_TH_N=$(printf '%s\n' $_TH_LIST | tr ' ' '\n' | sed '/^$/d' | sort -u | grep -c . || true)
+echo " DSH 绑定信任来源 $_TH_N 个：$(printf '%s\n' $_TH_LIST | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ')"
 [ "$ENABLE_DSH" = "1" ] && echo " DSH 登录链接：$DSH_URL"
 [ "$ENABLE_MAGPIE" = "1" ] && echo " Magpie：$BASE/magpie/?k=<MAGPIE_WEB_KEY>（key 见 .env）"
 [ "$ENABLE_TLS" = "1" ] && echo " HTTPS 访问（自签证书）：$BASE/ ｜ $BASE/term/ ｜ $BASE/file-share/$( [ "$ENABLE_MAGPIE" = 1 ] && echo " ｜ $BASE/magpie/" )"
@@ -348,7 +365,7 @@ echo " SSH: ssh -p $SSH_PORT dev@<宿主IP>（密码同上；root 禁登）"
 echo " 管理: docker logs -f $NAME ｜ 卸载: $0 --uninstall"
 echo "----------------------------------------------"
 echo " 验证测试（在哪里执行、怎么看结果）："
-echo "   1) 功能自检（31 项，PASS=通过/FAIL=失败）："
+echo "   1) 功能自检（32 项，PASS=通过/FAIL=失败）："
 echo "      docker exec $NAME bats /usr/local/share/devbox/tests/smoke.bats"
 echo "   2) 启动与恢复状态（含 Tailscale/密钥链路日志）："
 echo "      docker logs $NAME | grep entrypoint"

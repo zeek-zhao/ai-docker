@@ -33,8 +33,9 @@
 6. **age 私钥 key.txt 的完整路径（必答，M28）**：输入文件完整路径即启用加密功能；输入 `skip` 跳过（后续可用 `cp <key.txt> ~/.devbox/secrets/key.txt && docker restart <实例名>` 或 `install.sh --enable-key` 启用）。安装器不搜索、不猜测路径。
 
 完成后输出**配置摘要**：回车=开始、`e`=逐项重改、`q`=退出。跳问覆盖：`--env-key KEY=VAL`。
-完成提示（M28）：显示登录密码（DEV_PASSWORD）、DSH 登录链接、Magpie 链接及全部 HTTP/HTTPS 访问链接。
-验证测试：`docker exec <实例名> bats /usr/local/share/devbox/tests/smoke.bats`（31 项）与 `docker logs <实例名> | grep entrypoint`。
+完成提示（M28/M29）：显示登录密码（DEV_PASSWORD，标注来源 自设/随机生成，写入 .env 固定不变）、DSH 登录链接、Magpie 链接、全部 HTTP/HTTPS 访问链接，以及**DSH 绑定信任来源清单**（探测到的 IP/域名逐个列举）。
+DSH 信任来源（M29）：容器启动自动收集 DSH_PUBLIC_URL/PUBLIC_URL host、容器全部 IPv4、tailscale0 的 100.x 地址、`DEVBOX_EXTRA_TRUSTED_HOSTS`（.env 可配，空格分隔，用于域名/公网 IP/ts.net FQDN/经代理访问的 Host），逐个以 `--trusted-host` 传给 dsh web（禁通配符/0.0.0.0）；清单落盘 `/run/devbox/dsh/trusted-hosts.txt`（宿主可见：docker exec <实例名> cat /run/devbox/dsh/trusted-hosts.txt）。检测到代理环境变量时启动日志提示将代理后地址加入额外信任项。
+验证测试：`docker exec <实例名> bats /usr/local/share/devbox/tests/smoke.bats`（32 项）与 `docker logs <实例名> | grep entrypoint`。
 
 ## 3.5 零仓库一键安装（M22，推荐形态）
 
