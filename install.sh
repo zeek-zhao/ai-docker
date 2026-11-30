@@ -141,8 +141,21 @@ ask_var() { # $1=名称 $2=默认值 $3=提示 $4=模式(general|pass|yn) → st
   while :; do
     case "$_m" in
       pass) printf "%s [回车=%s] %s（输入不回显）: " "$_n" "$_d" "$_q" >&2
-            _a=""; _st=0; read -rs -t 30 _a </dev/tty || _st=$?; printf '\n' >&2
-            [ "$_st" -ne 0 ] && { echo ""; return; }   # M26：EOF/超时回落空值（容器侧随机），不得回落默认字面
+            _a=""; _st=0
+            # POSIX /bin/sh 不支持 read -s；用 stty 控制回显，并确保所有路径恢复终端。
+            if [ -r /dev/tty ] && [ -w /dev/tty ] && [ -t 0 ]; then
+              _stty_state="$(stty -g </dev/tty 2>/dev/null || true)"
+              if [ -n "$_stty_state" ] && stty -echo </dev/tty 2>/dev/null; then
+                if IFS= read -r _a </dev/tty; then _st=0; else _st=1; _a=""; fi
+                stty "$_stty_state" </dev/tty 2>/dev/null || true
+                printf '\n' >&2
+              else
+                _st=1
+              fi
+            else
+              _st=1
+            fi
+            [ "$_st" -ne 0 ] && { echo ""; return; }   # EOF/超时/无 TTY 回落空值（容器侧随机）
             echo "${_a:-}"; return;;
       yn)   printf "%s [回车=%s] %s(y/n): " "$_n" "$_d" "$_q" >&2
             tty_read

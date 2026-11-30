@@ -1,32 +1,14 @@
 #!/usr/bin/env bats
-# BTS-002 install.sh 交互契约（BDD）——宿主层测试，需要 docker 与仓库内 install.sh
-# CI 策略（M26）：仅 --yes/--env-key 非交互子集（B7.4/B8.1/B8.4）进门禁（--filter）；
-#   pty 交互用例（B7.1/B7.2/B7.3/B8.2）为 LOCAL-ONLY：GHA runner 的 script(1) pty 与本地时序不同，
-#   一次性大输入灌入会 Broken pipe（run 46290812968 实证），人工在真终端执行验证。
-# 用例矩阵：
-#   B7.1 Given curl|sh 形态（stdin=管道）且有 /dev/tty When 安装 Then 交互问句仍出现（M25 has_tty 契约）
-#   B7.2 Given 同名容器已存在 When 交互问新名 Then 接受新实例名并继续
-#   B7.3 Given 摘要确认 When 输入 q Then 退出且不产生任何变更
-#   B7.4 Given --yes 或无 /dev/tty When 安装 Then 全默认直装（真实安装+healthy+可卸载）
-# 环境变量：INSTALL_IMG（默认 ghcr.io/zeek-zhao/devbox:latest）；测试实例名前缀 devbox-int
-
+# BTS-002 install.sh 交互契约（CI 仅运行非交互子集；pty 用例 LOCAL-ONLY）
 TNAME="devbox-int"
 TDIR="$(mktemp -d /tmp/devbox-int.XXXXXX)"
 IMG="${INSTALL_IMG:-ghcr.io/zeek-zhao/devbox:latest}"
 ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-
 teardown() {
   docker rm -f "$TNAME" "$TNAME-ts-cleanup" >/dev/null 2>&1 || true
   docker compose -p "$TNAME" --project-directory "$TDIR" down >/dev/null 2>&1 || true
   rm -rf "$TDIR" /tmp/devbox-int.* 2>/dev/null || true
 }
-
-# pty 喂入并取输出（script 回放；stderr 合并）
-pty_run() { # $1=输入 $2...=命令
-  local input="$1"; shift
-  printf '%s' "$input" | script -qec "$*" /dev/null 2>&1
-}
-
 @test "B7.1 Given curl|sh 管道 stdin 且有 /dev/tty When 安装 Then 端口与确认问句仍出现（q 取消）" {
   cd "$ROOT"
   out=$(printf '\n%.0s' $(seq 1 13) | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh install.sh --port 18099 --ssh-port 12299 --no-tls" /dev/null 2>&1 || true)
@@ -92,8 +74,6 @@ pty_run() { # $1=输入 $2...=命令
   grep -q '^MAGPIE_WEB_KEY=' "$TDIR/.env"
 }
 
-# ---- R34：read 失败不终止脚本（SVR144 现场回归）----
-#   B8.5 Given /dev/tty read 被拒（强制失败）When 安装 Then 提示一次性告警且全默认继续（不死）
 
 @test "B8.5 Given read_from_tty 强制失败 When 安装 Then 告警一次且脚本继续" {
   cd "$ROOT"
@@ -104,4 +84,12 @@ pty_run() { # $1=输入 $2...=命令
   N=$(printf '%s' "$out" | grep -c "输入通道不可用" || true)
   [ "$N" = "1" ]
   [[ "$out" == *"配置摘要"* || "$out" == *"确认开始安装"* ]]
+}
+
+@test "B8.6 Given POSIX password prompt When checked Then no Bash-only read flags remain" {
+  cd "$ROOT"
+  ! grep -Eq 'read[[:space:]]+-[^[:space:]]*s|read[[:space:]]+-[^[:space:]]*t' install.sh
+  grep -q 'stty -echo' install.sh
+  grep -q 'IFS= read -r _a' install.sh
+  sh -n install.sh
 }
