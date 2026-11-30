@@ -1,37 +1,38 @@
-# DevBox 文档索引
+# DevBox 文档总索引（受控）
 
-> 维护人：zeek.zhao · 更新：2026-11-28（M12 重组）
+> 文档编号：DC-002 · 版本：v3.0 · 日期：2026-12-01 · 作者：zeek.zhao（AI 维护） · 评审：需求方已确认（M32 全案） · 状态：已发布
+> 修订历史
+> | 版本 | 日期 | 变更 | 批准 |
+> |---|---|---|---|
+> | v3.0 | 2026-12-01 | M32 重构：登记全部受控文档+三条阅读路径 | zeek.zhao |
+> | v2.0 | 2026-11-28 | M12 目录重组 | zeek.zhao |
+> | v1.0 | 2026-11-27 | 初版 | zeek.zhao |
 
-## 目录结构
+编号与受控规则见 `00-文档控制程序.md`（DC-001）。历史任务书（docs/plans/）为归档记录，不回溯改造。
 
-```
-docs/
-├── guides/            # 使用与维护手册（GD 编号）
-│   ├── usage.md       # GD-001 整体使用方法
-│   ├── upgrade.md     # GD-002 升级流程（DSH/Magpie/组件 ARG 化）
-│   └── maintenance.md # GD-003 维护指南（含 Tailscale 密钥管理取舍）
-├── architecture/      # 架构设计（AD 编号）
-│   └── design.md      # AD-001 总体架构与决策索引
-├── issues/            # 问题记录（R 编号索引 + 专项排障报告）
-├── plans/             # 计划与任务书归档（TD/PL/原始需求 PLAN）
-├── reports/           # 验收记录与截图
-└── NN-*.md            # 过程文档（任务书/计划/里程碑/风险/变更，编号顺延）
-```
+## 受控文档清单
+| 编号 | 文件 | 标题 | 版本 | 状态 |
+|---|---|---|---|---|
+| DC-001 | 00-文档控制程序.md | 文档控制程序（ISO 对齐） | v1.0 | 已发布 |
+| FM-001 | 01-功能全景矩阵.md | 功能全景矩阵（追溯唯一登记处） | v1.0 | 已发布 |
+| TR-001 | 02-里程碑与任务跟踪.md | 里程碑与任务跟踪 | v2.1 | 跟踪中 |
+| RK-001 | 03-风险登记.md | 风险登记 | v1.x | 跟踪中 |
+| CH-001 | 04-变更记录.md | 变更记录 | v4.4 | 跟踪中 |
+| DC-002 | README.md（本文件） | 文档总索引 | v3.0 | 已发布 |
+| AD-001 | architecture/design.md | 总体架构与决策索引 | v1.x | 已发布 |
+| GD-001 | guides/usage.md | 整体使用方法 | v4.x | 已发布 |
+| GD-002 | guides/upgrade.md | 升级流程 | v1.x | 已发布 |
+| GD-003 | guides/maintenance.md | 维护指南 | v1.x | 已发布 |
+| GD-006 | guides/security-ops.md | 密钥/备份/安全运维 | v1.x | 已发布 |
+| — | guides/backup-secrets.md | 密钥备份与灾备 | v1.x | 已发布 |
+| — | guides/tailscale-access.md | Tailscale 异地访问 | v1.x | 已发布 |
+| — | guides/troubleshooting.md | 故障排查 | v1.x | 已发布 |
+| DV-001 | guides/development.md | 开发指南 | v1.0 | 已发布 |
+| TS-001 | guides/testing.md | 测试指南（Bats+E2E） | v1.0 | 已发布 |
+| RD-001 | ../README.md | 工程总说明书 | v1.4 | 已发布 |
+| 归档 | issues/、plans/ | 缺陷记录与历史任务书 | — | 归档 |
 
-## 快速入口
-
-- 第一次用 → [guides/usage.md](guides/usage.md)
-- 升级 DSH/Magpie → [guides/upgrade.md](guides/upgrade.md)
-- 密钥/轮换/排障 → [guides/maintenance.md](guides/maintenance.md)
-- 架构与决策 → [architecture/design.md](architecture/design.md)
-
-## 过程文档编号规则
-
-`NN-任务书-TD-00X.md` / `NN-落地计划-PL-00X.md` 成对顺延；里程碑状态在 `02-里程碑与任务跟踪.md`（TR-001），风险在 `03-风险登记.md`（RK-001），变更在 `04-变更记录.md`（CH-001）。问题记录（R 编号）索引见 `issues/README.md`。
-
-### docs/plans 补充
-19-任务书-TD-010.md（M15 八项）
-20-落地计划-PL-010.md（M15）
-21-测试计划-BTS-001.md（Bats 冒烟测试计划）
-22-任务书-TD-011.md（M16 清理/文档/Tailscale/Bats）
-- guides/security-ops.md —— GD-006 加密/备份/密钥总表（M19）
+## 三条阅读路径
+- **新用户上手**：工程 README §0 最小使用路径 → usage.md → 需要时 troubleshooting.md
+- **运维/安全**：security-ops.md → backup-secrets.md → maintenance.md → upgrade.md → tailscale-access.md
+- **开发者**：development.md（DV-001）→ testing.md（TS-001）→ design.md（AD-001）→ FM-001（改功能前先查矩阵）
