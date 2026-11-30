@@ -109,9 +109,17 @@ fi
 RESTART_NOTE=""
 if [ "${DSH_UPGRADED:-0}" = "1" ]; then
   PID="$(pgrep -f 'dsh web' | head -1)"; [ -n "$PID" ] && kill "$PID" 2>/dev/null && RESTART_NOTE="${RESTART_NOTE} dsh"
+  # M30 历史债清理：与 M29 entrypoint 一致的多来源信任收集（逐个 --trusted-host，禁通配符）
+  _ths=""; _th_add() { [ -n "$1" ] || return 0; case " $_ths " in *" $1 "*) ;; *) _ths="$_ths $1";; esac; }
+  _th_add "$(printf '%s' "${DSH_PUBLIC_URL:-http://127.0.0.1:8080/dsh/}" | sed -E 's|^https?://([^/:]+).*|\1|')"
+  for _ip in $(hostname -I 2>/dev/null); do _th_add "$_ip"; done
+  _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
+  for _x in ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}; do _th_add "$_x"; done
+  _TH_ARGS=""; for _h in $_ths; do _TH_ARGS="$_TH_ARGS --trusted-host $_h"; done
+  log "DSH 信任来源（升级重启）：$(echo $_ths | tr '\n' ' ')"
   (cd "$PROFILES_HOME" && PATH="$NODE_BIN_DIR:/usr/local/bin:/usr/bin:/bin" \
-    DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-http://127.0.0.1:8080/dsh/}" \
-    sh -c 'exec dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL" --trusted-host "$(printf "%s" "$DSH_PUBLIC_URL" | sed -E "s|^.https?://([^/]+).*|\1|")" >>/tmp/dsh-web.log 2>&1' &) || warn "dsh 重启失败（查看 /tmp/dsh-web.log）"
+    DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-http://127.0.0.1:8080/dsh/}" DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:-}" _TH_ARGS="$_TH_ARGS" \
+    sh -c 'exec dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL" $_TH_ARGS >>/tmp/dsh-web.log 2>&1' &) || warn "dsh 重启失败（查看 /tmp/dsh-web.log）"
 fi
 if [ "${MAGPIE_UPGRADED:-0}" = "1" ]; then
   PID="$(pgrep -f 'magpie web' | head -1)"; [ -n "$PID" ] && kill "$PID" 2>/dev/null && RESTART_NOTE="${RESTART_NOTE} magpie"

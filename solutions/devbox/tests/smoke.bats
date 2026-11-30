@@ -157,6 +157,17 @@ teardown() { rm -f "$JAR"; }
   local n; n=$(grep -c . "$f"); [ "$n" -ge 1 ]
 }
 
+@test "B4.2c Given M29/M30 Then dsh web 进程参数含逐个 --trusted-host（与清单一致）" {
+  if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
+  for i in $(seq 1 20); do pgrep -f 'dsh web' >/dev/null 2>&1 && break; sleep 3; done
+  local args; args=$(cat "/proc/$(pgrep -f 'dsh web' | head -1)/cmdline" 2>/dev/null | tr '\0' ' ')
+  [[ "$args" == *"--trusted-host"* ]]
+  local nh nt
+  nh=$(printf '%s' "$args" | grep -o -- '--trusted-host' | wc -l)
+  nt=$(grep -c . "$RUN/dsh/trusted-hosts.txt")
+  [ "$nh" = "$nt" ]
+}
+
 @test "B4.3 Given url.txt 中 token When 全新浏览器链兑换 Then 页面 200 非 401" {
   if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
   # 兑换需经过网关（auth-gate Cookie + dsh 会话）；url.txt 为宿主入口形态，容器内测换 127.0.0.1 直达 Caddy（hairpin 不可依赖）
