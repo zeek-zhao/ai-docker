@@ -298,13 +298,13 @@ start_dsh() {
       _th_add "$(_th_host "$DSH_PUBLIC_URL")"
       _th_add "$(_th_host "${PUBLIC_URL:-}")"
       for _ip in $(hostname -I 2>/dev/null); do _th_add "$_ip"; done
-      _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; _th_add "$_tsip"
+      _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
       for _x in ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}; do _th_add "$_x"; done
       _ths="$(printf '%s\n' $_ths | tr ' ' '\n' | sed '/^$/d')"
       printf '%s\n' $_ths > "$RUN_DIR/dsh/trusted-hosts.txt" 2>/dev/null || true
       _th_n="$(printf '%s\n' $_ths | grep -c . || true)"
       log "DSH 信任来源 ${_th_n} 个：$(echo $_ths | tr '\n' ' ')"
-      [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ] && log "提示：检测到代理环境变量，浏览器经代理访问时 Host 为代理后地址，请将其加入 DEVBOX_EXTRA_TRUSTED_HOSTS"
+      if [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ]; then log "提示：检测到代理环境变量，浏览器经代理访问时 Host 为代理后地址，请将其加入 DEVBOX_EXTRA_TRUSTED_HOSTS"; fi
       set -- dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL"
       for _h in $_ths; do set -- "$@" --trusted-host "$_h"; done
       (
