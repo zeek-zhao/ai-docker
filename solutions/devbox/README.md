@@ -1,6 +1,6 @@
 # DevBox（devbox）—— 全栈随身开发容器工程
 
-> 文档编号：RD-001 · 版本：v1.3 · 日期：2026-11-29 · 作者：zeek.zhao（AI 执行） · 评审：需求方已确认 · 状态：已发布
+> 文档编号：RD-001 · 版本：v1.4 · 日期：2026-12-01 · 作者：zeek.zhao（AI 执行） · 评审：需求方已确认 · 状态：已发布
 > 原始需求：`docs/plans/PLAN-original.md`（ZeekDevAI Container 全栈随身开发容器方案）
 
 ## 0. 最小使用路径（M19：只看这里即可上手）
@@ -17,7 +17,7 @@ cp .env.example .env && vim .env          # HOST_UID/GID、WEB_PORT、SSH_PORT
 docker exec devbox cat /run/devbox/SERVICES.md
 ```
 
-其余文档按需查阅：**密钥/备份/加密** → `docs/guides/security-ops.md`（GD-006，五维度总表+部署/轮换/灾备流程）；使用细节 → `docs/guides/usage.md`；升级 → `docs/guides/upgrade.md`；维护 → `docs/guides/maintenance.md`；架构 → `docs/architecture/design.md`。
+文档总索引（受控）见 `docs/README.md`（DC-002，含全部文档清单与三条阅读路径）；文档控制规则见 `docs/00-文档控制程序.md`。其余文档按需查阅：**密钥/备份/加密** → `docs/guides/security-ops.md`（GD-006，五维度总表+部署/轮换/灾备流程）；使用细节 → `docs/guides/usage.md`；升级 → `docs/guides/upgrade.md`；维护 → `docs/guides/maintenance.md`；架构 → `docs/architecture/design.md`。
 
 ## 1. 项目简介
 
