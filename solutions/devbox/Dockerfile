@@ -427,6 +427,11 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/decrypt.sh /usr/local/b
  && mkdir -p /home/dev/data /run/devbox \
  && chmod 755 /home/dev/data
 
+# M28：Playwright chromium-headless-shell 运行依赖（浏览器自动化插件系统库；npx 来自 NVM Node）
+RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
+ && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
+ && npm cache clean --force >/dev/null 2>&1 || true
+
 # HomePage 端口与监听
 ENV HOMEPAGE_PORT=3000
 

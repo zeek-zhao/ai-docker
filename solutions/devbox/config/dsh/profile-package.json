@@ -23,7 +23,8 @@
     "dsh-session-manager": "0.7.11",
     "dsh-voice-mode": "0.7.44",
     "dsh-wsl-suite": "0.1.12",
-    "dshmarket": "1.73.19"
+    "dshmarket": "1.73.19",
+    "dsh-web-notification": "github:2h0n/dsh-web-notification"
   },
   "dsh": {
     "profile": {
@@ -54,7 +55,8 @@
         "@y1x1n/dsh-prompt-optimizer",
         "ds-bot",
         "dsh-genui",
-        "dsh-voice-mode"
+        "dsh-voice-mode",
+        "dsh-web-notification"
       ]
     }
   }

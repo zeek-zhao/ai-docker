@@ -289,12 +289,29 @@ start_dsh() {
       fi
       DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${SCHEME}://127.0.0.1:8080/dsh/}"
       # D12 实证：dsh fence 在代理场景校验 X-Forwarded-Host 必须 ∈ trusted-host（Caddy 无法删/改 XFH 自动头）
-      DSH_TRUSTED_HOST="$(printf '%s' "$DSH_PUBLIC_URL" | sed -E 's|^https?://([^/]+).*|\1|')"
+      # M29：多来源信任收集——逐个列举（禁通配符/0.0.0.0）：
+      #   ① DSH_PUBLIC_URL host ② PUBLIC_URL host ③ 容器全部 IPv4（hostname -I）
+      #   ④ tailscale0 网卡 100.x（容器内可见时）⑤ DEVBOX_EXTRA_TRUSTED_HOSTS（用户额外域名/公网 IP，空格分隔）
+      #   ⑥ 代理环境（HTTP(S)_PROXY）仅记录提示，不做信任来源（代理地址非浏览器 Host）
+      _ths=""; _th_add() { [ -n "$1" ] || return 0; case " $_ths " in *" $1 "*) ;; *) _ths="$_ths $1";; esac; }
+      _th_host() { printf '%s' "$1" | sed -E 's|^https?://([^/:]+).*|\1|'; }
+      _th_add "$(_th_host "$DSH_PUBLIC_URL")"
+      _th_add "$(_th_host "${PUBLIC_URL:-}")"
+      for _ip in $(hostname -I 2>/dev/null); do _th_add "$_ip"; done
+      _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
+      for _x in ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}; do _th_add "$_x"; done
+      _ths="$(printf '%s\n' $_ths | tr ' ' '\n' | sed '/^$/d')"
+      printf '%s\n' $_ths > "$RUN_DIR/dsh/trusted-hosts.txt" 2>/dev/null || true
+      _th_n="$(printf '%s\n' $_ths | grep -c . || true)"
+      log "DSH 信任来源 ${_th_n} 个：$(echo $_ths | tr '\n' ' ')"
+      if [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ]; then log "提示：检测到代理环境变量，浏览器经代理访问时 Host 为代理后地址，请将其加入 DEVBOX_EXTRA_TRUSTED_HOSTS"; fi
+      set -- dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL"
+      for _h in $_ths; do set -- "$@" --trusted-host "$_h"; done
       (
         runuser -u "$DEV_USER" -- env \
-          HOME="/home/$DEV_USER" PATH="${NODE_BIN_DIR}:/usr/local/bin:/usr/bin:/bin" DSH_PUBLIC_URL="$DSH_PUBLIC_URL" DSH_TRUSTED_HOST="$DSH_TRUSTED_HOST" \
+          HOME="/home/$DEV_USER" PATH="${NODE_BIN_DIR}:/usr/local/bin:/usr/bin:/bin" DSH_PUBLIC_URL="$DSH_PUBLIC_URL" DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:-}" PUBLIC_URL="${PUBLIC_URL:-}" \
           MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-devbox-magpie-key}" \
-          sh -c 'cd "$HOME" && exec dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL" --trusted-host "$DSH_TRUSTED_HOST" >>/tmp/dsh-web.log 2>&1'
+          sh -c 'cd "$HOME" && exec "$@" >>/tmp/dsh-web.log 2>&1' sh "$@"
       ) &
       # M10/D26 排障：22 插件档案使 dsh web 初始化 >3s，token URL 迟出；
       # grep 空匹配在 set -o pipefail + set -e 下会退出整个 entrypoint（Exited(1) 根因）——

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# BTS-002 install.sh 交互契约（CI 仅运行非交互子集；pty 用例 LOCAL-ONLY）
+# BTS-002 install.sh 交互契约（M28：全部交互必答，无 TTY 报错退出；pty 用例 LOCAL-ONLY）
 TNAME="devbox-int"
 TDIR="$(mktemp -d /tmp/devbox-int.XXXXXX)"
 IMG="${INSTALL_IMG:-ghcr.io/zeek-zhao/devbox:latest}"
@@ -28,15 +28,22 @@ teardown() {
 
 # B7.3（q 取消零变更）语义由 B8.3 重改循环覆盖（script pty 对位不稳定，M26 记录）
 
-@test "B7.4 Given --yes 无交互 When 安装 Then 全默认直装 healthy 且可卸载" {
+@test "B7.4 Given --yes When 安装 Then 显式拒绝（M28 移除非交互路径）" {
   cd "$ROOT"
-  out=$(DEVBOX_NAME="$TNAME" DEVBOX_DIR="$TDIR" DEVBOX_IMAGE="$IMG" sh install.sh --yes --port 18099 --ssh-port 12299 2>&1 || true)
-  [[ "$out" == *"DevBox 已就绪"* ]]
-  [[ "$out" != *"端口 [回车/yes="* ]]
-  H=$(docker inspect --format '{{.State.Health.Status}}' "$TNAME" 2>/dev/null || echo missing)
-  [ "$H" = "healthy" ]
-  [ -f "$TDIR/.env" ] && [ -f "$TDIR/compose.yaml" ]
-  docker exec "$TNAME" cat /run/devbox/SERVICES.md | grep -q "登录凭证"
+  out=$(DEVBOX_NAME="$TNAME" DEVBOX_DIR="$TDIR" sh install.sh --yes --port 18099 --ssh-port 12299 </dev/null 2>&1 || true)
+  [[ "$out" == *"已移除"* ]]
+  [[ "$out" == *"交互"* ]]
+}
+
+@test "B7.5 Given 无 TTY（stdin 关闭）When 安装 Then 明确报错退出且零变更" {
+  cd "$ROOT"
+  out=$(DEVBOX_NAME="$TNAME" DEVBOX_DIR="$TDIR" sh install.sh --port 18099 --ssh-port 12299 </dev/null >/tmp/b75.out 2>&1; echo "rc=$?")
+  out="$out$(cat /tmp/b75.out 2>/dev/null)"; rm -f /tmp/b75.out
+  [[ "$out" == *"无法交互输入"* ]]
+  [[ "$out" == *"退出"* ]]
+  [[ "$out" != *"DevBox 已就绪"* ]]
+  ! docker ps -a --format '{{.Names}}' | grep -qx "$TNAME"
+  [ ! -f "$TDIR/.env" ]
 }
 
 # ---- M26：.env 交互式配置契约（B8）----
@@ -45,18 +52,19 @@ teardown() {
 #   B8.3 Given 摘要输入 e When 重改一轮后回车 Then 摘要出现两次（重改循环）
 #   B8.4 Given --yes When 安装 Then 问答键全部落 .env（17 键）且无交互问句
 
-@test "B8.1 Given --env-key 跳问覆盖 When 全默认 Then KEY=VAL 落 .env" {
+@test "B8.1 Given --env-key 跳问覆盖 When pty 全默认安装 Then KEY=VAL 落 .env" {
   cd "$ROOT"
-  out=$(DEVBOX_NAME="$TNAME" DEVBOX_DIR="$TDIR" DEVBOX_IMAGE="$IMG" sh install.sh --yes --port 18099 --ssh-port 12299 --env-key TZ=UTC --env-key ENABLE_MAGPIE=0 2>&1 || true)
-  [[ "$out" == *"DevBox 已就绪"* ]]
+  # 交互逐项回车（含新 ENABLE_TLS/密钥 skip 两问），env-key 预置 TZ/ENABLE_MAGPIE 覆盖
+  out=$({ for i in $(seq 1 16); do printf '\n'; sleep 1.2; done; printf 'skip\n'; sleep 1.2; for i in $(seq 1 4); do printf '\n'; sleep 1.2; done; } | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR DEVBOX_IMAGE=$IMG sh install.sh --port 18099 --ssh-port 12299 --env-key TZ=UTC --env-key ENABLE_MAGPIE=0" /dev/null 2>&1 || true)
+  [[ "$out" == *"DevBox 已就绪"* ]] || { echo "$out" | tail -30; false; }
   grep -q '^TZ=UTC$' "$TDIR/.env"
   grep -q '^ENABLE_MAGPIE=0$' "$TDIR/.env"
 }
 
 @test "B8.2 Given 密码问答输入自定义 When 摘要回车 Then 自定义密码落 .env 且 600" {
   cd "$ROOT"
-  # script pty 回放按行序消费：行1/行2 被端口两问吃掉（前置两个空回车），行3 才是密码问句
-  out=$({ printf '\n'; sleep 1.2; printf '\n'; sleep 1.2; printf 'mypw-xyz\n'; sleep 1.2; for i in $(seq 1 12); do printf '\n'; sleep 1.2; done; } | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh install.sh --port 18099 --ssh-port 12299 --no-tls" /dev/null 2>&1 || true)
+  # script pty 回放按行序消费：行1/行2 端口两问，行3 密码问句；后续默认回车 + 密钥 skip
+  out=$({ printf '\n'; sleep 1.2; printf '\n'; sleep 1.2; printf 'mypw-xyz\n'; sleep 1.2; for i in $(seq 1 13); do printf '\n'; sleep 1.2; done; printf 'skip\n'; sleep 1.2; for i in $(seq 1 4); do printf '\n'; sleep 1.2; done; } | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh install.sh --port 18099 --ssh-port 12299 --no-tls" /dev/null 2>&1 || true)
   grep -q '^DEV_PASSWORD=mypw-xyz$' "$TDIR/.env"
   S=$(stat -c '%a' "$TDIR/.env" 2>/dev/null || echo 0)
   [ "$S" = "600" ]
@@ -65,31 +73,34 @@ teardown() {
 
 # B8.3（摘要 e 重改循环）人工已验证；script pty 对位不稳定故不自动化（TD-018 §5）
 
-@test "B8.4 Given --yes When 安装 Then 17 键全落 .env 且无问句" {
+@test "B8.4 Given installer When checked Then 无 --yes 自动默认路径且密钥必须显式输入" {
   cd "$ROOT"
-  out=$(DEVBOX_NAME="$TNAME" DEVBOX_DIR="$TDIR" DEVBOX_IMAGE="$IMG" sh install.sh --yes --port 18099 --ssh-port 12299 2>&1 || true)
-  [[ "$out" != *"回车/yes="* ]]
-  N=$(grep -c '=' "$TDIR/.env")
-  [ "$N" -ge 17 ]
-  grep -q '^MAGPIE_WEB_KEY=' "$TDIR/.env"
+  ! grep -q 'SKIP_CONFIRM' install.sh
+  ! grep -Eq -- '--yes\)\s*SKIP_CONFIRM' install.sh
+  grep -q '请输入 age 私钥 key.txt 的完整路径' install.sh
+  grep -q '无法交互输入' install.sh
 }
 
 
-@test "B8.5 Given read_from_tty 强制失败 When 安装 Then 告警一次且脚本继续" {
+@test "B8.5 Given tty 读取强制失败 When 安装 Then 明确报错并退出（不回落默认）" {
   cd "$ROOT"
   sed "s|read_from_tty() { _a=\"\"; read -r -t 30 _a </dev/tty 2>/dev/null && printf '%s' \"\$_a\"; }|read_from_tty() { return 1; }|" install.sh > /tmp/install-rtt.sh
   out=$(printf '\n%.0s' $(seq 1 12) | script -qec "DEVBOX_NAME=$TNAME DEVBOX_DIR=$TDIR sh /tmp/install-rtt.sh --port 18099 --ssh-port 12299" /dev/null 2>&1 || true)
   rm -f /tmp/install-rtt.sh
   [[ "$out" == *"输入通道不可用"* ]]
-  N=$(printf '%s' "$out" | grep -c "输入通道不可用" || true)
-  [ "$N" = "1" ]
-  [[ "$out" == *"配置摘要"* || "$out" == *"确认开始安装"* ]]
+  [[ "$out" != *"DevBox 已就绪"* ]]
 }
 
-@test "B8.6 Given POSIX password prompt When checked Then no Bash-only read flags remain" {
+@test "B8.6 Given M28 installer When checked Then POSIX-only read + 强制交互 + key 必答 + 完成提示" {
   cd "$ROOT"
   ! grep -Eq 'read[[:space:]]+-[^[:space:]]*s|read[[:space:]]+-[^[:space:]]*t' install.sh
   grep -q 'stty -echo' install.sh
   grep -q 'IFS= read -r _a' install.sh
+  ! grep -q 'SKIP_CONFIRM' install.sh
+  grep -q '请输入 age 私钥 key.txt 的完整路径' install.sh
+  grep -q '无法交互输入' install.sh
+  grep -q 'DSH 登录链接' install.sh
+  grep -q 'Magpie' install.sh
+  grep -q '登录密码' install.sh
   sh -n install.sh
 }

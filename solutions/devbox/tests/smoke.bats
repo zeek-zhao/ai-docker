@@ -148,6 +148,15 @@ teardown() { rm -f "$JAR"; }
   [[ "$url" != *//127.0.0.1* ]]
 }
 
+@test "B4.2b Given M29 信任收集 Then trusted-hosts.txt 存在且逐个列举（无通配符）" {
+  if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
+  local f="$RUN/dsh/trusted-hosts.txt"
+  for i in $(seq 1 20); do [ -s "$f" ] && break; sleep 3; done
+  [ -s "$f" ]
+  ! grep -qE '\*|0\.0\.0\.0' "$f"
+  local n; n=$(grep -c . "$f"); [ "$n" -ge 1 ]
+}
+
 @test "B4.3 Given url.txt 中 token When 全新浏览器链兑换 Then 页面 200 非 401" {
   if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
   # 兑换需经过网关（auth-gate Cookie + dsh 会话）；url.txt 为宿主入口形态，容器内测换 127.0.0.1 直达 Caddy（hairpin 不可依赖）

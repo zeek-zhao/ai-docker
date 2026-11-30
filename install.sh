@@ -1,12 +1,13 @@
 #!/bin/sh
 # devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
 # 用法：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
-#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--enable-key] [--yes]
+#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--enable-key]
 # 全部参数可用环境变量覆盖（无变量则自动推断）：
 #   HOST_UID/HOST_GID（默认 id -u/-g）、WEB_PORT（默认 8080，占用自动 +1）、SSH_PORT（默认 2222，同上）
 #   ENABLE_TLS（默认 1，自签 https；tmux 拖选即复制需 secure context）、ENABLE_DSH/MAGPIE/TAILSCALE（默认 1）
 #   TS_HOSTNAME（默认本机 hostname 短名）、DEV_PASSWORD/ROOT_PASSWORD（默认留空=容器自动生成 24 位随机）
-#   DEVBOX_KEY_FILE（默认 ~/.devbox/key.txt，存在则自动挂载启用加密相关功能）
+#   密钥：安装过程交互询问 key 文件完整路径（必答；输入 skip 可跳过加密功能）
+#   注意：本脚本要求可交互终端；所有配置必须人工确认，无 TTY 将报错退出
 set -eu
 IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
 NAME="${DEVBOX_NAME:-devbox}"
@@ -28,15 +29,23 @@ while [ $# -gt 0 ]; do
     --no-dsh) ENABLE_DSH=0; shift;;
     --no-magpie) ENABLE_MAGPIE=0; shift;;
     --no-tailscale) ENABLE_TAILSCALE=0; shift;;
-    --yes|-y) SKIP_CONFIRM=1; shift;;
     --uninstall) ACT=uninstall; shift;;
     --enable-key) ACT=enable-key; shift;;
     -h|--help) usage;;
+    --yes|-y) echo "[!] --yes/-y 已移除：M28 起所有选项必须交互确认，无 TTY 将报错退出。"; exit 1;;
     *) echo "未知参数: $1（--help 查看用法）"; exit 1;;
   esac
 done
 
 command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
+
+# M28：强制交互——无可用终端直接报错退出，绝不静默采用默认值
+has_tty() { { true </dev/tty; } 2>/dev/null && { true >/dev/tty; } 2>/dev/null; }
+if [ "$ACT" = "up" ] && ! has_tty; then
+  echo "[!] 当前环境无法交互输入（如 curl|sh 管道/CI）。本安装器要求逐项人工确认，已退出。"
+  echo "    请下载后执行：curl -fsSL <url> -o install.sh && sh install.sh"
+  exit 1
+fi
 
 # sudo/root 运行防护（M23-1）：文件属主/目录/UID 推断一律归属真实用户
 REAL_USER="$(id -un 2>/dev/null || echo nobody)"; REAL_UID="$(id -u 2>/dev/null || echo 1000)"; REAL_GID="$(id -g 2>/dev/null || echo 1000)"; REAL_HOME="$HOME"
@@ -101,22 +110,17 @@ tty_read() { # R34：set -e/-u 安全封装——read 失败（/dev/tty 被拒/�
   if ! _a="$(read_from_tty)"; then
     _a=""; _st=1
     if [ ! -e "$TTYMARK" ]; then : > "$TTYMARK" 2>/dev/null || true
-      echo ">> [提示] 终端输入通道不可用（curl|sh 受限环境常见），后续各项自动采用默认值。" >&2
+      echo ">> [提示] 终端输入通道不可用（curl|sh 受限环境常见）。" >&2
     fi
   fi
 } # M26：-t 30 防管道喂尽后 read 永久阻塞（超时视为未输入回落默认）
-has_tty() { # M25：交互可用性看 /dev/tty 而非 stdin（curl|sh 时 stdin 是管道，真终端下仍应提问）
-  [ -r /dev/tty ] && [ -w /dev/tty ]
-}
-ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验，非法重试 2 次回落默认
+ask_port() { # M28：交互必答（回车=确认默认值）；输入通道不可用即报错退出
   _name="$1"; _def="$2"
-  [ "${SKIP_CONFIRM:-0}" = 1 ] && { echo "$_def"; return; }
-  has_tty || { echo "$_def"; return; }
   _try=0
   while true; do
     printf "%s 端口 [回车/yes=%s，或输入自定义]: " "$_name" "$_def" >&2  # 提示走 stderr，stdout 只留返回值
     tty_read
-    [ "$_st" -ne 0 ] && { echo "$_def"; return; }
+    [ "$_st" -ne 0 ] && { echo "[!] 终端输入通道不可用，无法交互确认，退出。"; exit 1; }
     case "$_a" in
       ""|y|Y|yes|Yes|YES) echo "$_def"; return;;
       *[!0-9]*|0|"")
@@ -132,34 +136,31 @@ ask_port() { # M23-3：回车/yes=默认（已含避让结果），数字=校验
 WEB_PORT=$(ask_port "WEB" "$WEB_PORT"); WEB_PORT=$(free_port "$WEB_PORT")
 SSH_PORT=$(ask_port "SSH" "$SSH_PORT"); SSH_PORT=$(free_port "$SSH_PORT")
 
-# ---- M26：.env 变量交互式配置（回车=默认；--yes/无终端自动回落默认值） ----
-ask_var() { # $1=名称 $2=默认值 $3=提示 $4=模式(general|pass|yn) → stdout 返回采用值
+# ---- M26/M28：.env 变量交互式配置（回车=确认默认值；全部人工确认，无 TTY 报错退出） ----
+ask_var() { # M28：交互必答；输入通道不可用即报错退出（不留默认）
   _n="$1"; _d="$2"; _q="$3"; _m="${4:-general}"
-  [ "${SKIP_CONFIRM:-0}" = 1 ] && { echo "$_d"; return; }
-  has_tty || { echo "$_d"; return; }
   _try=0
   while :; do
     case "$_m" in
       pass) printf "%s [回车=%s] %s（输入不回显）: " "$_n" "$_d" "$_q" >&2
             _a=""; _st=0
             # POSIX /bin/sh 不支持 read -s；用 stty 控制回显，并确保所有路径恢复终端。
-            if [ -r /dev/tty ] && [ -w /dev/tty ] && [ -t 0 ]; then
-              _stty_state="$(stty -g </dev/tty 2>/dev/null || true)"
-              if [ -n "$_stty_state" ] && stty -echo </dev/tty 2>/dev/null; then
-                if IFS= read -r _a </dev/tty; then _st=0; else _st=1; _a=""; fi
-                stty "$_stty_state" </dev/tty 2>/dev/null || true
-                printf '\n' >&2
-              else
-                _st=1
-              fi
-            else
-              _st=1
+            if ! has_tty; then
+              echo "[!] 终端输入通道不可用，退出。"; exit 1
             fi
-            [ "$_st" -ne 0 ] && { echo ""; return; }   # EOF/超时/无 TTY 回落空值（容器侧随机）
+            _stty_state="$(stty -g </dev/tty 2>/dev/null || true)"
+            if [ -n "$_stty_state" ] && stty -echo </dev/tty 2>/dev/null; then
+              if IFS= read -r _a </dev/tty; then _st=0; else _st=1; _a=""; fi
+              stty "$_stty_state" </dev/tty 2>/dev/null || true
+              printf '\n' >&2
+            else
+              echo "[!] 终端不支持回显控制，退出。"; exit 1
+            fi
+            echo "${_a:-}"; return;
             echo "${_a:-}"; return;;
       yn)   printf "%s [回车=%s] %s(y/n): " "$_n" "$_d" "$_q" >&2
             tty_read
-            [ "$_st" -ne 0 ] && { echo "$_d"; return; }
+            [ "$_st" -ne 0 ] && { echo "[!] 终端输入通道不可用，退出。"; exit 1; }
             case "$_a" in ""|y|Y|yes|n|N|no) ;; *)
               _try=$((_try+1)); [ "$_try" -ge 2 ] && { echo "   两次无效输入，使用默认 $_d" >&2; echo "$_d"; return; }
               echo "   无效输入（y/n）" >&2; continue;; esac
@@ -174,19 +175,25 @@ ask_var() { # $1=名称 $2=默认值 $3=提示 $4=模式(general|pass|yn) → st
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"; LAN_IP="${LAN_IP:-127.0.0.1}"
 DEV_USER="${DEV_USER:-dev}"; TZ="${TZ:-Asia/Shanghai}"
 TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || echo devbox)}"
-DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "留空=随机24位" "网页/SSH 登录密码" pass)
+DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "" "网页/SSH 登录密码（回车=自动生成 24 位随机并固定）" pass)
+if [ -z "$DEV_PASSWORD" ]; then
+  DEV_PASSWORD="$(head -c24 /dev/urandom 2>/dev/null | base64 | tr -d '+/=' | cut -c1-24)"; DEV_PW_SRC=随机生成
+else
+  DEV_PW_SRC=自设
+fi
 ROOT_PASSWORD=$(ask_var "ROOT_PASSWORD" "留空=随机24位" "root 密码（建议留空）" pass)
 PUBLIC_URL=$(ask_var "PUBLIC_URL" "http://$LAN_IP:$WEB_PORT" "对外地址（DSH token 链接用；NAT/远程环境必配）")
 ENABLE_DSH=$(ask_var "ENABLE_DSH" "${ENABLE_DSH:-1}" "启用 DSH（/dsh/）" yn)
 ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "${ENABLE_MAGPIE:-1}" "启用 Magpie（/magpie/ 面板+网关）" yn)
 ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "${ENABLE_TAILSCALE:-1}" "启用 Tailscale（密钥/密文链路）" yn)
 TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
 MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-$(head -c12 /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '+/=' | cut -c1-16)}"; MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
 MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
 TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "留空=内置密文" "Tailscale 管理台 API token（同名设备清理）" general)
 case "$TAILSCALE_API_KEY" in 留空*|"") TAILSCALE_API_KEY="";; esac
 TZ=$(ask_var "TZ" "${TZ:-Asia/Shanghai}" "容器时区")
-ENABLE_TLS="${ENABLE_TLS:-1}"
+ENABLE_TLS=$(ask_var "ENABLE_TLS" "${ENABLE_TLS:-1}" "启用自签 HTTPS（tmux 拖选复制需 secure context）" yn)
 KEY_SRC="${DEVBOX_KEY_FILE:-$DIR/key.txt}"
 
 echo "=============================================="
@@ -207,8 +214,8 @@ if [ -f "$DIR/.env" ] && grep -q '^DEVBOX_NAME=' "$DIR/.env" && [ "$(grep '^DEVB
 fi
 if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   echo "[!] 检测到已存在同名容器 \"$NAME\"（可能属于其他 DevBox 实例）。"
-  if [ "${SKIP_CONFIRM:-0}" = 1 ] || ! has_tty; then
-    echo "    多实例请用 DEVBOX_NAME=<新名>；重装请先 $0 --uninstall。"; exit 1
+  if ! has_tty; then
+    echo "[!] 无法交互（无可用终端）。多实例请用 DEVBOX_NAME=<新名>；重装请先 $0 --uninstall。"; exit 1
   fi
   printf "输入新实例名继续安装（q/回车=退出）: "
   tty_read; _new="$_a"
@@ -222,11 +229,11 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   echo ">> 将以实例名 \"$NAME\"（目录 $DIR）继续安装。"
 fi
 
-# M26：完整配置摘要 + 确认（回车=开始 / e=逐项重改 / q=退出；--yes 或非交互跳过）
+# M26/M28：完整配置摘要 + 确认（回车=开始 / e=逐项重改 / q=退出）
 _pwdisp() { [ -n "$1" ] && echo "已自定义" || echo "随机生成"; }
 _mkkdisp() { [ ${#MAGPIE_WEB_KEY} -ge 16 ] && echo "${MAGPIE_WEB_KEY%????????????}********" || echo "$MAGPIE_WEB_KEY"; }
 _round=0
-while [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty && [ "$_round" -lt 3 ]; do
+while [ "$_round" -lt 3 ]; do
   cat >&2 <<SUMMARY
 ------------------ 配置摘要 ------------------
  端口: WEB=$WEB_PORT($([ "$ENABLE_TLS" = 1 ] && echo https || echo http)) SSH=$SSH_PORT   主机名: $TS_HOSTNAME   时区: $TZ
@@ -252,13 +259,14 @@ SUMMARY
       ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "$ENABLE_MAGPIE" "启用 Magpie（/magpie/）" yn)
       ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "$ENABLE_TAILSCALE" "启用 Tailscale" yn)
       TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
       MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
       TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "$TAILSCALE_API_KEY" "Tailscale 管理台 API token")
       continue;;
     *) echo ">> 无效输入（回车/e/q）" >&2; _round=$((_round-1)); continue;;
   esac
 done
-[ "$_round" -ge 3 ] && [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty && { echo ">> 重改已达 3 轮上限，取消安装（请用 --env-key 传参后重试）。"; exit 0; }
+[ "$_round" -ge 3 ] && { echo ">> 重改已达 3 轮上限，取消安装（请用 --env-key 传参后重试）。"; exit 0; }
 
 echo ">> 拉取镜像（首次约数分钟）..."
 docker pull "$IMAGE" >/dev/null
@@ -266,35 +274,26 @@ mkdir -p "$DIR"
 echo ">> 从镜像导出部署模板（脱离仓库）..."
 docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"
 if [ ! -s "$DIR/compose.yaml" ]; then echo "[!] 模板导出失败"; exit 1; fi
-if [ ! -s "$DIR/secrets/key.txt" ]; then
-  # M24：挂载行恒保留；无 key 时放 0 字节占位（entrypoint 以 -s 判定，非空即重启生效）
-  mkdir -p "$DIR/secrets"; : > "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-  echo "=============================================="
-  echo "!! 未检测到密钥：加密相关功能暂不可用"
-  echo "   受影响功能：1) Tailscale 组网  2) 加密配置还原  3) ts-cleanup API  4) magpie 备份解密"
-  echo "   请将 key.txt 放置到: $DIR/key.txt （可另开一个终端窗口操作）"
-  echo "=============================================="
-  KEY_OK=0
-  if [ "${SKIP_CONFIRM:-0}" != 1 ] && has_tty; then
-    while true; do
-      printf "放置完成后输入 yes 继续（no/回车=跳过加密功能继续安装）: "
-      tty_read; _ans="$_a"
-      [ "$_st" -ne 0 ] && break
-      case "$_ans" in
-        y|Y|yes|Yes|YES)
-          if [ -s "$DIR/key.txt" ]; then
-            cp "$DIR/key.txt" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-            echo ">> ✓ 已检测到 key.txt（$(wc -c < "$DIR/key.txt") 字节），加密相关功能启用"
-            KEY_OK=1; break
-          else
-            echo "[!] 未在 $DIR/key.txt 检测到非空文件，请确认放置路径后重试"
-          fi;;
-        *) break;;
-      esac
-    done
-  fi
-  [ "$KEY_OK" = 1 ] || echo ">> 跳过加密功能（占位已挂载）；后期一条命令启用：cp <你的key.txt> $DIR/secrets/key.txt && docker restart $NAME"
-fi
+# M28：密钥处理——交互询问 key 文件完整路径（不猜测、不搜索；skip 可跳过加密功能）
+KEY_OK=0
+while true; do
+  printf "请输入 age 私钥 key.txt 的完整路径（输入 skip 跳过加密功能）: "
+  tty_read; _kp="$_a"
+  [ "$_st" -ne 0 ] && { echo "[!] 终端输入通道不可用，退出。"; exit 1; }
+  case "$_kp" in
+    skip|SKIP|Skip)
+      mkdir -p "$DIR/secrets"; : > "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
+      echo ">> 已跳过加密功能（占位已挂载）；后期启用：$0 --enable-key"
+      break;;
+    *)
+      if [ -s "$_kp" ]; then
+        mkdir -p "$DIR/secrets"; cp "$_kp" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
+        echo ">> ✓ 密钥已就位（$(wc -c < "$DIR/secrets/key.txt") 字节），加密相关功能启用"
+        KEY_OK=1; break
+      fi
+      echo "[!] 文件不存在或为空：$_kp，请重新输入完整路径";;
+  esac
+done
 
 cat > "$DIR/.env" <<ENVEOF
 DEVBOX_NAME=$NAME
@@ -312,6 +311,7 @@ DEV_PASSWORD=$DEV_PASSWORD
 ROOT_PASSWORD=$ROOT_PASSWORD
 PUBLIC_URL=$PUBLIC_URL
 MAGPIE_WEB_KEY=$MAGPIE_WEB_KEY
+DEVBOX_EXTRA_TRUSTED_HOSTS=$DEVBOX_EXTRA_TRUSTED_HOSTS
 TAILSCALE_API_KEY=$TAILSCALE_API_KEY
 TZ=$TZ
 ENVEOF
@@ -339,14 +339,33 @@ while [ "$_i" -lt 90 ]; do
   _i=$((_i+3)); sleep 3
 done
 SCHEME=$([ "$ENABLE_TLS" = 1 ] && echo https || echo http)
+PUBLIC_URL_HOST="$(printf '%s' "$PUBLIC_URL" | sed -E 's|^https?://([^/:]+).*|\1|')"
+[ -n "$PUBLIC_URL_HOST" ] || PUBLIC_URL_HOST="127.0.0.1"
+BASE="$SCHEME://$PUBLIC_URL_HOST:$WEB_PORT"
+DEV_PW=$(docker exec "$NAME" sh -c "grep -oP 'dev / \\K[^ ]+' /run/devbox/SERVICES.md 2>/dev/null | head -1" 2>/dev/null || echo "见 SERVICES.md")
+DSH_URL=$(docker exec "$NAME" cat /run/devbox/dsh/url.txt 2>/dev/null || echo "（稍后生成：docker exec $NAME cat /run/devbox/dsh/url.txt）")
 echo "=============================================="
-echo " DevBox 已就绪：$SCHEME://127.0.0.1:$WEB_PORT/"
-echo " 登录凭证与全部服务入口：docker exec $NAME cat /run/devbox/SERVICES.md"
+echo " DevBox 已就绪：$BASE/"
+echo " 登录密码（dev 用户）：$DEV_PW（来源：${DEV_PW_SRC:-自设}；固定不变，见 $DIR/.env）"
+# M29：绑定信任来源汇总（宿主侧探测：局域网 IP/Tailscale/PUBLIC_URL/用户额外项；容器内探测另见 trusted-hosts.txt）
+_TH_LIST="$PUBLIC_URL_HOST"
+for _ip in $(hostname -I 2>/dev/null | tr ' ' '\n' | grep -v '^$'); do
+  case " $_TH_LIST " in *" $_ip "*) ;; *) _TH_LIST="$_TH_LIST $_ip";; esac
+done
+_TSH="$(docker exec "$NAME" cat /run/devbox/dsh/trusted-hosts.txt 2>/dev/null | tr '\n' ' ' || true)"
+[ -n "$_TSH" ] && _TH_LIST="$_TH_LIST $_TSH"
+_TH_N=$(printf '%s\n' $_TH_LIST | tr ' ' '\n' | sed '/^$/d' | sort -u | grep -c . || true)
+echo " DSH 绑定信任来源 $_TH_N 个：$(printf '%s\n' $_TH_LIST | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ')"
+[ "$ENABLE_DSH" = "1" ] && echo " DSH 登录链接：$DSH_URL"
+[ "$ENABLE_MAGPIE" = "1" ] && echo " Magpie：$BASE/magpie/?k=<MAGPIE_WEB_KEY>（key 见 .env）"
+[ "$ENABLE_TLS" = "1" ] && echo " HTTPS 访问（自签证书）：$BASE/ ｜ $BASE/term/ ｜ $BASE/file-share/$( [ "$ENABLE_MAGPIE" = 1 ] && echo " ｜ $BASE/magpie/" )"
+[ "$ENABLE_TLS" = 0 ] && echo " HTTP 访问：$BASE/ ｜ $BASE/term/ ｜ $BASE/file-share/$( [ "$ENABLE_MAGPIE" = 1 ] && echo " ｜ $BASE/magpie/" )"
+echo " 全部服务入口：docker exec $NAME cat /run/devbox/SERVICES.md"
 echo " SSH: ssh -p $SSH_PORT dev@<宿主IP>（密码同上；root 禁登）"
 echo " 管理: docker logs -f $NAME ｜ 卸载: $0 --uninstall"
 echo "----------------------------------------------"
 echo " 验证测试（在哪里执行、怎么看结果）："
-echo "   1) 功能自检（31 项，PASS=通过/FAIL=失败）："
+echo "   1) 功能自检（32 项，PASS=通过/FAIL=失败）："
 echo "      docker exec $NAME bats /usr/local/share/devbox/tests/smoke.bats"
 echo "   2) 启动与恢复状态（含 Tailscale/密钥链路日志）："
 echo "      docker logs $NAME | grep entrypoint"
