@@ -101,7 +101,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Pull built image (by digest)
-        run: docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+        run: |
+          for i in $(seq 1 10); do
+            docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }} && exit 0
+            echo "digest 未同步，等待重试 $i/10"; sleep 20
+          done
+          echo "digest 拉取失败"; exit 1
       - name: Start container (no local key.txt —— CI 走无部署物形态)
         run: |
           docker run -d --name devbox-smoke \
@@ -143,7 +148,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Pull built image (by digest)
-        run: docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+        run: |
+          for i in $(seq 1 10); do
+            docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }} && exit 0
+            echo "digest 未同步，等待重试 $i/10"; sleep 20
+          done
+          echo "digest 拉取失败"; exit 1
       - name: Start container
         run: |
           docker run -d --name devbox-e2e \
