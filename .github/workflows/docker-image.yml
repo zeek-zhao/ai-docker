@@ -170,7 +170,7 @@ jobs:
             npm config set registry https://registry.npmmirror.com
             npm init -y >/dev/null
             npm i playwright@1.49.1 --no-fund --no-audit
-            npx playwright install chromium-headless-shell
+            # 浏览器二进制已预置在镜像构建阶段，无需运行时下载
             export BASE_URL=https://127.0.0.1:8080
             # CI 无 .env 挂载：密码取自 SERVICES.md（dev 行），token 取 url.txt
             export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
