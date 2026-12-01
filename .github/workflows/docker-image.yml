@@ -165,14 +165,16 @@ jobs:
           docker exec devbox-e2e sh -c '
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
             mkdir -p /tmp/e2e /tmp/e2e-shots && cd /tmp/e2e
+            npm config set registry https://registry.npmmirror.com >/dev/null
             npm init -y >/dev/null 2>&1
             npm i playwright@1.49.1 --no-fund --no-audit >/dev/null 2>&1
+            export PLAYWRIGHT_DOWNLOAD_HOST=https://registry.npmmirror.com/-/binary/playwright
             npx playwright install chromium-headless-shell >/dev/null 2>&1
             export BASE_URL=https://127.0.0.1:8080
             export DEV_PASSWORD="$(sed -n "s/^DEV_PASSWORD=//p" /run/devbox/.env | head -1)"
             export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
             node /tests/e2e.mjs'
-        timeout-minutes: 12
+        timeout-minutes: 18
       - name: E5 信任链一致性（trusted-hosts.txt == 进程 --trusted-host 数）
         run: |
           N_FILE=$(docker exec devbox-e2e grep -c . /run/devbox/dsh/trusted-hosts.txt || echo 0)
