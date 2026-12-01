@@ -33,7 +33,7 @@ RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
 # 2) 系统工具 + C/C++ 构建链 + 常用开发库（PLAN §3.2 / §4.1；编码与时区 PLAN §3.1）
 #    注：ripgrep/age/fzf 经 apt 提供官方打包二进制，等效于 toolchain 下载成品（已在评审记录）
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      locales tzdata ca-certificates curl wget sudo \
+      locales tzdata ca-certificates curl wget sudo chromium-browser \
       openssh-server openssh-client \
       vim less tree htop unzip zip ripgrep fzf fontconfig \
       build-essential gcc g++ make cmake ninja-build gdb pkg-config \
