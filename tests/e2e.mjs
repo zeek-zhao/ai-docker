@@ -51,7 +51,10 @@ try {
     ['智能体', '会话', '资源库', '路由', '网关'],
   ];
   const missing = sets.map(need => need.filter(n => !body.includes(n)));
-  if (missing.every(m => m.length)) throw new Error(`缺导航(英): ${missing[0].join(',')} / (中): ${missing[1].join(',')}`);
+  if (missing.every(m => m.length)) {
+    console.log('E4 DEBUG body 片段:', (body || '').replace(/\s+/g, ' ').slice(0, 500));
+    throw new Error(`缺导航(英): ${missing[0].join(',')} / (中): ${missing[1].join(',')}`);
+  }
   ok('E4 Magpie 五区导航齐全');
   await page.screenshot({ path: `${SHOTS}/e2e-e4-magpie.png` });
 } catch (e) { bad('E4 Magpie 导航', e); }
