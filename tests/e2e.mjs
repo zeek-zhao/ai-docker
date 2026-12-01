@@ -1,9 +1,9 @@
 // M33 O2：无头浏览器 E2E（E1 认证门 / E3 DSH token 登录 / E4 Magpie 导航）
 // 运行环境：devbox 容器内（系统依赖已随镜像预装，M28）
-// 前置 env：BASE_URL（https://127.0.0.1:8080）、DEV_PASSWORD、DSH_TOKEN、E2E_SHOTS（截图输出目录）
+// 前置 env：BASE_URL（https://127.0.0.1:8080）、DEV_PASSWORD、DSH_TOKEN、MAGPIE_KEY、E2E_SHOTS（截图输出目录）
 // 用法（CI/本地同款）：
 //   cd /tmp/e2e && npm i playwright@1.49.1 --no-fund --no-audit
-//   npx playwright install chromium-headless-shell
+//   （浏览器走系统 Google Chrome，无需 playwright install）
 //   BASE_URL=... DEV_PASSWORD=... DSH_TOKEN=... node e2e.mjs
 import { chromium } from 'playwright';
 
@@ -53,7 +53,6 @@ try {
   ];
   const missing = sets.map(need => need.filter(n => !body.includes(n)));
   if (missing.every(m => m.length)) {
-    console.log('E4 DEBUG key=', MK ? 'yes' : 'NO', 'body:', (body || '').replace(/\s+/g, ' ').slice(0, 300));
     throw new Error(`缺导航(英): ${missing[0].join(',')} / (中): ${missing[1].join(',')}`);
   }
   ok('E4 Magpie 五区导航齐全');

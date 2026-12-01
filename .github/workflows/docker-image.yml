@@ -187,9 +187,9 @@ jobs:
           export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
           [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
           export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
-          MAGPIE_PID=$(pgrep -f "magpie web" | head -1)
-          export MAGPIE_KEY="$(tr '\0' '\n' < /proc/$MAGPIE_PID/environ 2>/dev/null | sed -n "s/^MAGPIE_WEB_KEY=//p" | head -1)"
-          echo "MAGPIE_PID=$MAGPIE_PID KEYLEN=${#MAGPIE_KEY}"
+          # 默认 key（CI 容器未挂 .env，upgrade.sh 默认 devbox-magpie-key）
+          export MAGPIE_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
+          echo "KEYLEN=${#MAGPIE_KEY}"
           node e2e.mjs
           EOS
           docker cp /tmp/e2e-run.sh devbox-e2e:/tmp/e2e-run.sh
