@@ -26,7 +26,7 @@ try {
   await page.fill('input[placeholder*="用户名"], input[name="username"]', 'dev');
   await page.fill('input[type="password"]', PW);
   await page.click('button:has-text("登录")');
-  await page.waitForURL(u => !/\/login/.test(u.url()), { timeout: 20000 });
+  await page.waitForURL(u => !/\/login/.test(String(u)), { timeout: 20000 });
   ok('E1 认证门（302→登录→表单登录→主页）');
   await page.screenshot({ path: `${SHOTS}/e2e-e1-home.png` });
 } catch (e) { bad('E1 认证门', e); }
@@ -43,10 +43,15 @@ try {
 // E4 Magpie 导航
 try {
   await page.goto(`${BASE}/magpie/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(1500);
   const body = await page.textContent('body');
-  const need = ['Agents', 'Sessions', 'Library', 'Routing', 'Gateway'];
-  const missing = need.filter(n => !body.includes(n));
-  if (missing.length) throw new Error(`缺导航: ${missing.join(',')}`);
+  // 中英双语导航兼容；任一语言齐全即通过
+  const sets = [
+    ['Agents', 'Sessions', 'Library', 'Routing', 'Gateway'],
+    ['智能体', '会话', '资源库', '路由', '网关'],
+  ];
+  const missing = sets.map(need => need.filter(n => !body.includes(n)));
+  if (missing.every(m => m.length)) throw new Error(`缺导航(英): ${missing[0].join(',')} / (中): ${missing[1].join(',')}`);
   ok('E4 Magpie 五区导航齐全');
   await page.screenshot({ path: `${SHOTS}/e2e-e4-magpie.png` });
 } catch (e) { bad('E4 Magpie 导航', e); }
