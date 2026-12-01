@@ -163,17 +163,21 @@ jobs:
       - name: Run Playwright E2E in container
         run: |
           docker exec devbox-e2e sh -c '
+            set -e
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
             mkdir -p /tmp/e2e /tmp/e2e-shots && cd /tmp/e2e
-            npm config set registry https://registry.npmmirror.com >/dev/null
-            npm init -y >/dev/null 2>&1
-            npm i playwright@1.49.1 --no-fund --no-audit >/dev/null 2>&1
+            cp /tests/e2e.mjs ./e2e.mjs
+            npm config set registry https://registry.npmmirror.com
+            npm init -y >/dev/null
+            npm i playwright@1.49.1 --no-fund --no-audit
             export PLAYWRIGHT_DOWNLOAD_HOST=https://registry.npmmirror.com/-/binary/playwright
-            npx playwright install chromium-headless-shell >/dev/null 2>&1
+            npx playwright install chromium-headless-shell
             export BASE_URL=https://127.0.0.1:8080
-            export DEV_PASSWORD="$(sed -n "s/^DEV_PASSWORD=//p" /run/devbox/.env | head -1)"
+            # CI 无 .env 挂载：密码取自 SERVICES.md（dev 行），token 取 url.txt
+            export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
+            [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
             export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
-            node /tests/e2e.mjs'
+            node e2e.mjs'
         timeout-minutes: 18
       - name: E5 信任链一致性（trusted-hosts.txt == 进程 --trusted-host 数）
         run: |
