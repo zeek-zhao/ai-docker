@@ -179,6 +179,7 @@ jobs:
           export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
           MAGPIE_PID=$(pgrep -f "magpie web" | head -1)
           export MAGPIE_KEY="$(tr '\0' '\n' < /proc/$MAGPIE_PID/environ 2>/dev/null | sed -n "s/^MAGPIE_WEB_KEY=//p" | head -1)"
+          echo "MAGPIE_PID=$MAGPIE_PID KEYLEN=${#MAGPIE_KEY}"
           node e2e.mjs
           EOS
           docker cp /tmp/e2e-run.sh devbox-e2e:/tmp/e2e-run.sh

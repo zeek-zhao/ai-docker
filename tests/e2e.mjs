@@ -53,6 +53,7 @@ try {
   ];
   const missing = sets.map(need => need.filter(n => !body.includes(n)));
   if (missing.every(m => m.length)) {
+    console.log('E4 DEBUG key=', MK ? 'yes' : 'NO', 'body:', (body || '').replace(/\s+/g, ' ').slice(0, 300));
     throw new Error(`缺导航(英): ${missing[0].join(',')} / (中): ${missing[1].join(',')}`);
   }
   ok('E4 Magpie 五区导航齐全');
