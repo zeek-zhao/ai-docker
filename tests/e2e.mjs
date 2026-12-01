@@ -15,7 +15,7 @@ const fails = [];
 const ok = (name) => console.log(`PASS ${name}`);
 const bad = (name, e) => { fails.push(name); console.log(`FAIL ${name}: ${e?.message || e}`); };
 
-const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined, args: ['--ignore-certificate-errors'] });
 const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await ctx.newPage();
 
