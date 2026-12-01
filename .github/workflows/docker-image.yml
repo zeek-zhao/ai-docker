@@ -162,26 +162,27 @@ jobs:
           docker cp tests/e2e.mjs devbox-e2e:/tests/e2e.mjs
       - name: Run Playwright E2E in container
         run: |
-          docker exec devbox-e2e sh -c '
-            set -e
-            export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
-            mkdir -p /tmp/e2e /tmp/e2e-shots && cd /tmp/e2e
-            cp /tests/e2e.mjs ./e2e.mjs
-            npm config set registry https://registry.npmmirror.com
-            npm init -y >/dev/null
-            npm i playwright@1.49.1 --no-fund --no-audit
-            # 走系统 chromium（Ubuntu 仓库自带），避免 playwright CDN 超慢/超时
-            CHROME=$(command -v chromium || command -v chromium-browser || command -v google-chrome || true)
-            [ -n "$CHROME" ] || { echo "未找到系统 chromium"; exit 1; }
-            export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$CHROME"
-            export BASE_URL=https://127.0.0.1:8080
-            # CI 无 .env 挂载：密码取自 SERVICES.md（dev 行），token 取 url.txt
-            export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
-            [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
-            export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
-            # Magpie key：容器进程 environ 中的 MAGPIE_WEB_KEY（age 注入，CI 无 .env）
-            export MAGPIE_KEY="$(tr "\0" "\n" </proc/$(pgrep -f 'magpie web' | head -1)/environ 2>/dev/null | sed -n 's/^MAGPIE_WEB_KEY=//p' | head -1)"
-            node e2e.mjs'
+          cat > /tmp/e2e-run.sh <<'EOS'
+          set -e
+          export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
+          mkdir -p /tmp/e2e /tmp/e2e-shots && cd /tmp/e2e
+          cp /tests/e2e.mjs ./e2e.mjs
+          npm config set registry https://registry.npmmirror.com
+          npm init -y >/dev/null
+          npm i playwright@1.49.1 --no-fund --no-audit
+          CHROME=$(command -v chromium || command -v chromium-browser || command -v google-chrome || true)
+          [ -n "$CHROME" ] || { echo "未找到系统 chromium"; exit 1; }
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$CHROME"
+          export BASE_URL=https://127.0.0.1:8080
+          export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
+          [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
+          export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
+          MAGPIE_PID=$(pgrep -f "magpie web" | head -1)
+          export MAGPIE_KEY="$(tr '\0' '\n' < /proc/$MAGPIE_PID/environ 2>/dev/null | sed -n "s/^MAGPIE_WEB_KEY=//p" | head -1)"
+          node e2e.mjs
+          EOS
+          docker cp /tmp/e2e-run.sh devbox-e2e:/tmp/e2e-run.sh
+          docker exec devbox-e2e sh /tmp/e2e-run.sh
         timeout-minutes: 18
       - name: E5 信任链一致性（trusted-hosts.txt == 进程 --trusted-host 数）
         run: |
