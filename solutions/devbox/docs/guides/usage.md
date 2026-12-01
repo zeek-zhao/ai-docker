@@ -34,6 +34,7 @@
 
 完成后输出**配置摘要**：回车=开始、`e`=逐项重改、`q`=退出。跳问覆盖：`--env-key KEY=VAL`。
 完成提示（M28/M29）：显示登录密码（DEV_PASSWORD，标注来源 自设/随机生成，写入 .env 固定不变）、DSH 登录链接、Magpie 链接、全部 HTTP/HTTPS 访问链接，以及**DSH 绑定信任来源清单**（探测到的 IP/域名逐个列举）。
+Tailscale 自适应信任（M33）：ENABLE_TAILSCALE=1 时启动后台探测：等待登录（最长 60s，不阻塞主流程）→ `tailscale status --json` 提取本机 Tailscale IP 与 MagicDNS 域名（去尾点）→ 写入 `/run/devbox/dsh/ts-hosts`；DSH 启动读取该文件并入信任清单（文件缺失/为空时回落 100.x 网卡探测）。排查：`docker exec <实例名> cat /run/devbox/dsh/ts-hosts`。
 DSH 信任来源（M29）：容器启动自动收集 DSH_PUBLIC_URL/PUBLIC_URL host、容器全部 IPv4、tailscale0 的 100.x 地址、`DEVBOX_EXTRA_TRUSTED_HOSTS`（.env 可配，空格分隔，用于域名/公网 IP/ts.net FQDN/经代理访问的 Host），逐个以 `--trusted-host` 传给 dsh web（禁通配符/0.0.0.0）；清单落盘 `/run/devbox/dsh/trusted-hosts.txt`（宿主可见：docker exec <实例名> cat /run/devbox/dsh/trusted-hosts.txt）。检测到代理环境变量时启动日志提示将代理后地址加入额外信任项。
 验证测试：`docker exec <实例名> bats /usr/local/share/devbox/tests/smoke.bats`（32 项）与 `docker logs <实例名> | grep entrypoint`。
 

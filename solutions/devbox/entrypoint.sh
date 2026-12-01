@@ -248,6 +248,22 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
   fi
   unset TS_AUTHKEY TS_AUTHKEY_RESOLVED
   log "tailscale 已启动（用户态模式；状态卷 /var/lib/tailscale）"
+  # M33 T2：探测 Tailscale IP + MagicDNS 域名写入 ts-hosts，供 DSH 信任收集读取（探测文件与登录解耦，未登录留空不阻塞）
+  (
+    _ts_wait=0
+    while [ "$_ts_wait" -lt 30 ]; do
+      tailscale --socket="$TS_SOCK" status >/dev/null 2>&1 && break
+      _ts_wait=$((_ts_wait+1)); sleep 2
+    done
+    _ts_out="" || true
+    _ts_json="$(tailscale --socket="$TS_SOCK" status --json 2>/dev/null)" || _ts_json=""
+    if [ -n "$_ts_json" ]; then
+      # 提取 Self 的 IPv4 与 MagicDNS FQDN（去尾点）；不依赖 jq，用 node（镜像内置）
+      _ts_out="$(printf '%s' "$_ts_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);const s=j.Self||{};const ips=(s.TailscaleIPs||[]).filter(i=>i.includes("."));const dns=(s.DNSName||"").replace(/\.$/,"");console.log([...ips,dns].filter(Boolean).join("\n"))}catch(e){}})')" || _ts_out=""
+    fi
+    mkdir -p /run/devbox/dsh 2>/dev/null
+    printf '%s\n' $_ts_out > /run/devbox/dsh/ts-hosts 2>/dev/null || true
+  ) &
 else
   log "tailscale 未启用（ENABLE_TAILSCALE=0）"
 fi
@@ -298,7 +314,12 @@ start_dsh() {
       _th_add "$(_th_host "$DSH_PUBLIC_URL")"
       _th_add "$(_th_host "${PUBLIC_URL:-}")"
       for _ip in $(hostname -I 2>/dev/null); do _th_add "$_ip"; done
-      _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
+      # M33 T2：读取 Tailscale 探测文件（ts IP + MagicDNS FQDN），文件缺失/为空则回落 100.x 网卡探测
+      if [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
+        for _th in $(cat "$RUN_DIR/dsh/ts-hosts" 2>/dev/null); do _th_add "$_th"; done
+      else
+        _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
+      fi
       for _x in ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}; do _th_add "$_x"; done
       _ths="$(printf '%s\n' $_ths | tr ' ' '\n' | sed '/^$/d')"
       printf '%s\n' $_ths > "$RUN_DIR/dsh/trusted-hosts.txt" 2>/dev/null || true
@@ -453,6 +474,27 @@ if [ "${ENABLE_MAGPIE_BACKUP:-0}" = "1" ]; then
        && log "Magpie 自动备份成功" || log "Magpie 自动备份失败（下轮重试）"
    done) &
   log "Magpie 自动备份已启用（每 $(( ${MAGPIE_BACKUP_INTERVAL:-86400} / 3600 ))h；compose: ENABLE_MAGPIE_BACKUP=1）"
+fi
+
+# M33 O6：dsh-market gist 数据定时备份（默认关；ENABLE_MARKET_BACKUP=1 开启；结果写日志文件供巡检）
+if [ "${ENABLE_MARKET_BACKUP:-0}" = "1" ]; then
+  mkdir -p /run/devbox/backup-logs
+  (while true; do
+     sleep "${MARKET_BACKUP_INTERVAL:-86400}"
+     GH_SRC="${GH_TOKEN:-}"
+     if [ -z "$GH_SRC" ] && [ -f "/home/$DEV_USER/.config/devbox/tokens.env" ]; then
+       GH_SRC=$(grep -E "^GH_TOKEN=" "/home/$DEV_USER/.config/devbox/tokens.env" | tail -1 | cut -d= -f2-)
+     fi
+     [ -z "$GH_SRC" ] && { log "market 备份跳过（无 GH_TOKEN）"; continue; }
+     _tg=/tmp/market-backup.$$.tgz
+     runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
+       sh -c "cd ~/.dsh && tar czf /tmp/market-user.tgz market 2>/dev/null" && mv /tmp/market-user.tgz "$_tg" || { printf '%s market-backup rc=1（打包失败）\n' "$(date '+%F %T')" >> /run/devbox/backup-logs/market.log; continue; }
+     GH_TOKEN="$GH_SRC" gh gist edit "${DSH_MARKET_GIST:-}" "$_tg" >/dev/null 2>&1 && _rc=0 || _rc=1
+     rm -f "$_tg"
+     printf '%s market-backup rc=%s\n' "$(date '+%F %T')" "$_rc" >> /run/devbox/backup-logs/market.log
+     [ "$_rc" -eq 0 ] && log "dsh-market 自动备份成功" || log "dsh-market 自动备份失败（详见 /run/devbox/backup-logs/market.log）"
+   done) &
+  log "dsh-market 自动备份已启用（每 $(( ${MARKET_BACKUP_INTERVAL:-86400} / 3600 ))h）"
 fi
 
 wait "$CADDY_PID"

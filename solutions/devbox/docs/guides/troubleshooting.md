@@ -82,3 +82,12 @@
 - **R29 --enable-key 误重启**：NAME 缺省回落 devbox 会重启主实例；已改为从 `$DIR/.env` 读 DEVBOX_NAME。
 - **R30 KEY_SRC unbound**：`set -u` 下分支先于赋值引用；问名分支内自行重算 KEY_SRC/DIR。
 - **R31 问答 EOF 安全性**：pass 模式 EOF 回落空值（容器侧随机），yn/general 回落默认；摘要确认 EOF=取消，零变更退出。
+
+## 任务完成桌面通知不弹（M33 排查指引）
+
+dsh-web-notification 用的是浏览器 Web Notification API，两个前置条件必须满足：
+
+1. **站点通知权限**：浏览器地址栏锁图标 → 网站权限/网站设置 → 通知 → 允许（Chrome/Edge：`chrome://settings/content/notifications` 加入允许列表）。插件会在首次点击页面时自动申请，若当时点了"拒绝"需到设置里改回。
+2. **DSH 页面必须开着**（后台标签页也算，但**完全关闭页面就没有通知载体**——这是浏览器 API 硬限制，插件无法绕过）。若需要页面关闭也能收到提醒，见 usage.md「通知」节（ntfy 推送兜底为可选后续项，当前未集成）。
+
+验证方法：打开 DSH 页（可切到后台）→ 发一条消息等回复 → 应弹出系统通知，标题「🐳 Model Replied」。控制台（F12）不应有 dsh-web-notification 报错。

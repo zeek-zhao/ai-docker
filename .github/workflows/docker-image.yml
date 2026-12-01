@@ -136,6 +136,53 @@ jobs:
           echo "INSTALL BATS RESULT: FAIL=$IFAIL"
           [ "$IFAIL" = "0" ] || { echo "install 交互门禁未通过"; exit 1; }
 
+  # M33 O2：无头浏览器 E2E（E1/E3/E4）——playwright chromium-headless-shell 在冒烟容器内运行
+  e2e-browser:
+    runs-on: ubuntu-latest
+    needs: [build-and-push, smoke-test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull built image (by digest)
+        run: docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+      - name: Start container
+        run: |
+          docker run -d --name devbox-e2e \
+            -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
+            ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+      - name: Wait for web ready
+        run: |
+          for i in $(seq 1 40); do
+            sleep 3
+            if docker exec devbox-e2e curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-e2e test -f /run/devbox/SERVICES.md; then exit 0; fi
+          done
+          echo "web 未就绪"; exit 1
+      - name: Copy e2e script
+        run: |
+          docker exec devbox-e2e mkdir -p /tests
+          docker cp tests/e2e.mjs devbox-e2e:/tests/e2e.mjs
+      - name: Run Playwright E2E in container
+        run: |
+          docker exec devbox-e2e sh -c '
+            export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
+            mkdir -p /tmp/e2e /tmp/e2e-shots && cd /tmp/e2e
+            npm init -y >/dev/null 2>&1
+            npm i playwright@1.49.1 --no-fund --no-audit >/dev/null 2>&1
+            npx playwright install chromium-headless-shell >/dev/null 2>&1
+            export BASE_URL=https://127.0.0.1:8080
+            export DEV_PASSWORD="$(sed -n "s/^DEV_PASSWORD=//p" /run/devbox/.env | head -1)"
+            export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
+            node /tests/e2e.mjs'
+        timeout-minutes: 12
+      - name: E5 信任链一致性（trusted-hosts.txt == 进程 --trusted-host 数）
+        run: |
+          N_FILE=$(docker exec devbox-e2e grep -c . /run/devbox/dsh/trusted-hosts.txt || echo 0)
+          N_ARG=$(docker exec devbox-e2e sh -c 'tr "\0" "\n" </proc/$(pgrep -f "dsh web" | head -1)/cmdline | grep -cx -- "--trusted-host"' || echo 0)
+          echo "trust: file=$N_FILE args=$N_ARG"
+          [ "$N_FILE" = "$N_ARG" ] || { echo "信任链不一致"; exit 1; }
+      - name: Cleanup
+        if: always()
+        run: docker rm -f devbox-e2e >/dev/null 2>&1 || true
+
   # M21/T21.2+T20.2 补落：每周维护（BASE_IMAGE digest 跟进 + 组件版本漂移巡检）
   weekly-maintenance:
     runs-on: ubuntu-latest
