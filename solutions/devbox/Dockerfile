@@ -427,9 +427,12 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/decrypt.sh /usr/local/b
  && mkdir -p /home/dev/data /run/devbox \
  && chmod 755 /home/dev/data
 
-# M28：Playwright chromium-headless-shell 运行依赖（浏览器自动化插件系统库；npx 来自 NVM Node）
+# M28：浏览器自动化依赖（系统库 + Google Chrome 官方 deb；无 snap 依赖、下载快）
 RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
  && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
+ && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+ && apt-get install -y /tmp/chrome.deb >/dev/null 2>&1 || true \
+ && rm -f /tmp/chrome.deb \
  && npm cache clean --force >/dev/null 2>&1 || true
 
 # HomePage 端口与监听

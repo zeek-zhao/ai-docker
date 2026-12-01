@@ -287,8 +287,17 @@ while true; do
       break;;
     *)
       if [ -s "$_kp" ]; then
+        # M33 O4：格式预校验——age 私钥首行必须是 AGE-SECRET-KEY- 前缀，防贴错文件
+        if ! head -c 64 "$_kp" | grep -q 'AGE-SECRET-KEY-1'; then
+          echo "[!] 内容不是 age 私钥格式（缺少 AGE-SECRET-KEY- 头），请确认文件：$_kp"
+          continue
+        fi
         mkdir -p "$DIR/secrets"; cp "$_kp" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-        echo ">> ✓ 密钥已就位（$(wc -c < "$DIR/secrets/key.txt") 字节），加密相关功能启用"
+        case "$(stat -c '%a' "$DIR/secrets/key.txt" 2>/dev/null)" in
+          600) : ;;
+          *) chmod 600 "$DIR/secrets/key.txt" 2>/dev/null || echo "[i] 提示：无法收紧权限，请手动 chmod 600 $DIR/secrets/key.txt";;
+        esac
+        echo ">> ✓ 密钥已就位（$(wc -c < "$DIR/secrets/key.txt") 字节，权限 600），加密相关功能启用"
         KEY_OK=1; break
       fi
       echo "[!] 文件不存在或为空：$_kp，请重新输入完整路径";;

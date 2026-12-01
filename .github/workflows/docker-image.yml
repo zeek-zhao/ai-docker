@@ -101,7 +101,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Pull built image (by digest)
-        run: docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+        run: |
+          for i in $(seq 1 10); do
+            docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }} && exit 0
+            echo "digest 未同步，等待重试 $i/10"; sleep 20
+          done
+          echo "digest 拉取失败"; exit 1
       - name: Start container (no local key.txt —— CI 走无部署物形态)
         run: |
           docker run -d --name devbox-smoke \
@@ -135,6 +140,70 @@ jobs:
           IFAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/ibats.log)
           echo "INSTALL BATS RESULT: FAIL=$IFAIL"
           [ "$IFAIL" = "0" ] || { echo "install 交互门禁未通过"; exit 1; }
+
+  # M33 O2：无头浏览器 E2E（E1/E3/E4）——playwright chromium-headless-shell 在冒烟容器内运行
+  e2e-browser:
+    runs-on: ubuntu-latest
+    needs: [build-and-push, smoke-test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull built image (by digest)
+        run: |
+          for i in $(seq 1 10); do
+            docker pull ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }} && exit 0
+            echo "digest 未同步，等待重试 $i/10"; sleep 20
+          done
+          echo "digest 拉取失败"; exit 1
+      - name: Start container
+        run: |
+          docker run -d --name devbox-e2e \
+            -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
+            ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+      - name: Wait for web ready
+        run: |
+          for i in $(seq 1 40); do
+            sleep 3
+            if docker exec devbox-e2e curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-e2e test -f /run/devbox/SERVICES.md; then exit 0; fi
+          done
+          echo "web 未就绪"; exit 1
+      - name: Copy e2e script
+        run: |
+          docker exec devbox-e2e mkdir -p /tests
+          docker cp tests/e2e.mjs devbox-e2e:/tests/e2e.mjs
+      - name: Run Playwright E2E in container
+        run: |
+          cat > /tmp/e2e-run.sh <<'EOS'
+          set -e
+          export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
+          mkdir -p /tmp/e2e /tmp/e2e-shots && cd /tmp/e2e
+          cp /tests/e2e.mjs ./e2e.mjs
+          npm config set registry https://registry.npmmirror.com
+          npm init -y >/dev/null
+          npm i playwright@1.49.1 --no-fund --no-audit
+          CHROME=$(command -v chromium || command -v chromium-browser || command -v google-chrome || true)
+          [ -n "$CHROME" ] || { echo "未找到系统 chromium"; exit 1; }
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$CHROME"
+          export BASE_URL=https://127.0.0.1:8080
+          export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
+          [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
+          export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
+          # 默认 key（CI 容器未挂 .env，upgrade.sh 默认 devbox-magpie-key）
+          export MAGPIE_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
+          echo "KEYLEN=${#MAGPIE_KEY}"
+          node e2e.mjs
+          EOS
+          docker cp /tmp/e2e-run.sh devbox-e2e:/tmp/e2e-run.sh
+          docker exec devbox-e2e sh /tmp/e2e-run.sh
+        timeout-minutes: 18
+      - name: E5 信任链一致性（trusted-hosts.txt == 进程 --trusted-host 数）
+        run: |
+          N_FILE=$(docker exec devbox-e2e grep -c . /run/devbox/dsh/trusted-hosts.txt || echo 0)
+          N_ARG=$(docker exec devbox-e2e sh -c 'tr "\0" "\n" </proc/$(pgrep -f "dsh web" | head -1)/cmdline | grep -cx -- "--trusted-host"' || echo 0)
+          echo "trust: file=$N_FILE args=$N_ARG"
+          [ "$N_FILE" = "$N_ARG" ] || { echo "信任链不一致"; exit 1; }
+      - name: Cleanup
+        if: always()
+        run: docker rm -f devbox-e2e >/dev/null 2>&1 || true
 
   # M21/T21.2+T20.2 补落：每周维护（BASE_IMAGE digest 跟进 + 组件版本漂移巡检）
   weekly-maintenance:

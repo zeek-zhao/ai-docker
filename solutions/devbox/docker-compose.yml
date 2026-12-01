@@ -62,7 +62,9 @@ services:
       DEVBOX_EXTRA_TRUSTED_HOSTS: "${DEVBOX_EXTRA_TRUSTED_HOSTS:-}"   # M29：额外信任域名/IP（空格分隔，如域名/公网 IP/tailscale FQDN）       # 可选：DSH 对外入口（默认 http://127.0.0.1:8080/dsh/，公网部署换成实际地址）
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-devbox-magpie-key}"   # Magpie 面板访问 key（16+ 字符）
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
-      ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
+      ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
+      ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"   # M33 O6：dsh-market gist 定时备份开关
+      MARKET_BACKUP_INTERVAL: "${MARKET_BACKUP_INTERVAL:-86400}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
       LANG: zh_CN.UTF-8
     volumes:
       - ./data:/home/dev/data            # 唯一数据挂载目录（PLAN §7.3）
