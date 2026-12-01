@@ -33,7 +33,7 @@ RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
 # 2) 系统工具 + C/C++ 构建链 + 常用开发库（PLAN §3.2 / §4.1；编码与时区 PLAN §3.1）
 #    注：ripgrep/age/fzf 经 apt 提供官方打包二进制，等效于 toolchain 下载成品（已在评审记录）
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      locales tzdata ca-certificates curl wget sudo chromium-browser \
+      locales tzdata ca-certificates curl wget sudo \
       openssh-server openssh-client \
       vim less tree htop unzip zip ripgrep fzf fontconfig \
       build-essential gcc g++ make cmake ninja-build gdb pkg-config \
@@ -427,10 +427,12 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/decrypt.sh /usr/local/b
  && mkdir -p /home/dev/data /run/devbox \
  && chmod 755 /home/dev/data
 
-# M28：Playwright chromium-headless-shell 运行依赖（浏览器自动化插件系统库；npx 来自 NVM Node）
+# M28：浏览器自动化依赖（系统库 + Google Chrome 官方 deb；无 snap 依赖、下载快）
 RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
  && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
- && (command -v chromium || command -v chromium-browser || command -v google-chrome) >/dev/null 2>&1 || true \
+ && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+ && apt-get install -y /tmp/chrome.deb >/dev/null 2>&1 || true \
+ && rm -f /tmp/chrome.deb \
  && npm cache clean --force >/dev/null 2>&1 || true
 
 # HomePage 端口与监听
