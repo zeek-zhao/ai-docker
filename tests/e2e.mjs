@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 const BASE = process.env.BASE_URL || 'https://127.0.0.1:8080';
 const PW = process.env.DEV_PASSWORD;
 const TOK = process.env.DSH_TOKEN || '';
+const MK = process.env.MAGPIE_KEY || '';
 const SHOTS = process.env.E2E_SHOTS || '/tmp/e2e-shots';
 const fails = [];
 const ok = (name) => console.log(`PASS ${name}`);
@@ -42,7 +43,7 @@ try {
 
 // E4 Magpie 导航
 try {
-  await page.goto(`${BASE}/magpie/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto(`${BASE}/magpie/${MK ? '?k=' + encodeURIComponent(MK) : ''}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForTimeout(1500);
   const body = await page.textContent('body');
   // 中英双语导航兼容；任一语言齐全即通过
@@ -52,7 +53,6 @@ try {
   ];
   const missing = sets.map(need => need.filter(n => !body.includes(n)));
   if (missing.every(m => m.length)) {
-    console.log('E4 DEBUG body 片段:', (body || '').replace(/\s+/g, ' ').slice(0, 500));
     throw new Error(`缺导航(英): ${missing[0].join(',')} / (中): ${missing[1].join(',')}`);
   }
   ok('E4 Magpie 五区导航齐全');

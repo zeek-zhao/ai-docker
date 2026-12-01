@@ -179,6 +179,8 @@ jobs:
             export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
             [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
             export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
+            # Magpie key：容器进程 environ 中的 MAGPIE_WEB_KEY（age 注入，CI 无 .env）
+            export MAGPIE_KEY="$(tr "\0" "\n" </proc/$(pgrep -f 'magpie web' | head -1)/environ 2>/dev/null | sed -n 's/^MAGPIE_WEB_KEY=//p' | head -1)"
             node e2e.mjs'
         timeout-minutes: 18
       - name: E5 信任链一致性（trusted-hosts.txt == 进程 --trusted-host 数）
