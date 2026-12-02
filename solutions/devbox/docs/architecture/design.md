@@ -16,15 +16,23 @@ DevBox 镜像与运行时的整体架构、关键设计决策（D 系列索引�
 tailscaled(用户态) ──> Tailscale 网状网（state 卷持久化）
 ```
 
-## 3 镜像分层（Dockerfile 五阶段）
+## 3 镜像分层（Dockerfile 多阶段）
 
 | 阶段 | 内容 |
 |---|---|
-| base | ubuntu:24.04 + 阿里云 apt + 中文/locale + 企业 CA 注入（http bootstrap→CA→https，R10） |
-| toolchain-build | NVM+Node LTS+pnpm、Go、DSH CLI（`DSH_NPM_SPEC` ARG）、bun、DSH 插件档案（jq 剔除不可装插件+`--allow-build`）、auth-gate 编译 |
-| config | zsh/oh-my-zsh/ys 主题、tmux(oh-my-tmux+tmuxs)、vim-fast 编译+中文帮助、LazyVim、字体 |
-| services | ttyd/filebrowser/caddy/homepage(ghcr 镜像提取)/tailscale/yq/hadolint/repo/magpie |
-| final | 汇总+entrypoint+render-config+config/{manifest,values.default,vpn,devbox}（配置由挂载渲染，镜像不存凭证） |
+| xray-src | 从 Xray 官方 distroless 镜像提取静态二进制（零编译依赖） |
+| base | ubuntu:24.04 + 阿里云 apt + 中文/locale + 企业 CA 注入（http bootstrap→CA→https，R10）；系统软件包按类别分块（A1 系统基础 / A2 网络终端 / A3 文件文本 / A4 Shell监控 / A5 C&C++链 / A6 开发库 / A7 现代CLI / A8 版本控制 / A9 数据库客户端 / A10 Python 运行时） |
+| devtools | Python lint/test 工具集（ruff/mypy/isort/pylint/flake8/black/pytest 等），装到隔离 prefix `/opt/pytools/local`，final 以 PATH/PYTHONPATH 激活；**数据科学栈按 A 精简档排除**（TensorFlow/opencv/jupyter 用 venv 按需装） |
+| toolchain-build | NVM+Node LTS+pnpm、Go、DSH CLI（`DSH_NPM_SPEC` ARG）、bun、DSH 插件档案（jq 剔除不可装插件+`--allow-build`）、auth-gate 编译；按类别 B1~B7 分组 |
+| config | zsh/oh-my-zsh/ys 主题、tmux(oh-my-tmux+tmuxs)、vim-fast 编译+中文帮助、LazyVim、字体；按类别 C1~C5 分组 |
+| vim-fast | vim 8/9 编译版 + websimple 配置 + 中文帮助（D1~D4） |
+| services | ttyd/filebrowser/caddy/homepage(ghcr 镜像提取)/tailscale/yq/hadolint/repo/magpie；按类别 E0~E8 分组 |
+| final | 汇总（F1~F5）+entrypoint+render-config+config/{manifest,values.default,vpn,devbox}（配置由挂载渲染，镜像不存凭证） |
+| VPN 叠加 / deploy | Xray+render-config+内置默认配置+维护脚本+冒烟测试；按类别 G1~G3 分组，两处步骤严格一致 |
+
+**软件来源**：base/devtools 的补充软件参照 `docker-sample/docker/ubuntu24.04` 的分类（A 精简档）。安全红线不引入：sample 的 SSH 空密码（`PermitEmptyPasswords yes`/`passwd -d root`）、硬编码公司内网 hosts、固定弱密码用户；与 devbox 随机密码鉴权冲突。
+
+**体积优化**：每个产生缓存的阶段（apt/npm/pnpm/bun/go/pip/chrome）在 RUN 末尾清理包管理器缓存、`/var/lib/apt/lists/*`、`/tmp` 下载物与 `.git` 历史；VPN/deploy 叠加段合并为单一 RUN 减少层数。
 
 ## 4 关键设计决策索引
 

@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-12-02（六）· Dockerfile 按类别重组 + 补 A 精简档软件 + 全阶段清缓存
+
+**背景**：参照 `zeek-zhao/docker-sample` 的 `docker/ubuntu24.04` 十类 Dockerfile（base/tool/dev/java/go/python/rust/cpp/fullstack/hexo），把其中「用得上」的软件补入 devbox，并按类别重组 Dockerfile。用户选定 **A 精简档**，确认排除 Python 数据科学栈。
+
+### 采纳（A 精简档）
+- **base 阶段按 A1~A10 分类**：系统基础（bc/nano/lsb-release/gnupg/dpkg-dev）、网络终端（net-tools/ping/sshpass）、文件文本（file/xxd/xz-utils/rsync/gawk）、Shell监控（screen/atop/iotop/iftop/nload）、C/C++链（clang-format/autoconf/automake/libtool/patchelf/flex/bison；clang 编译器拉 LLVM ~167MB 按 A 档剔除）、现代 CLI（shfmt）、版本控制（socat/nmap/autossh/expect）、数据库客户端（postgresql/redis-client；mysql 客户端拉 core 60MB 按 A 档剔除）、Python 运行时（python3/pip/dev/venv）。
+- **新增 `devtools` 阶段**：Python lint/test 集（ruff/mypy/isort/pylint/flake8/black/pytest/pre-commit/yamllint 等），隔离 prefix `/opt/pytools`，final 用 PATH/PYTHONPATH 激活。
+- **排除**：TensorFlow/opencv/jupyter 数据科学栈（+3~4GB）、Hexo 全套、Bazel/Gradle/Maven、Rust、C++ 大库（boost/opencv）、Java。
+- **安全红线不引入**：sample 的 SSH 空密码（`PermitEmptyPasswords yes`/`passwd -d root`）、硬编码内网 hosts、固定弱密码用户。
+
+### 结构优化
+- 所有阶段的软件安装按类别分块注释（base A / toolchain B / config C / vim-fast D / services E / final F / VPN G）。
+- 每个产生缓存的阶段 RUN 末尾清理：apt lists + archives、npm/pnpm/bun 缓存、go build cache、pip 缓存、chrome deb、git `.git` 历史；VPN/deploy 叠加段合并为单一 RUN 减少层数。
+- vim-fast 的 gitee clone 加 HTTP/1.1 + 3 次重试，解决大传输偶发 RPC reset（构建健壮性）。
+- `design.md` §3 镜像分层表同步为多阶段 + 分类说明。
+
+---
+
 ## 2026-12-02（六）· 收尾：清掉 age 时代残留（脚本 + 文档口径）
 
 **背景**：归位与去加密落地后，仍有几处按旧方案描述的操作指引会让新读者走错路（照做会发现文件不存在）。

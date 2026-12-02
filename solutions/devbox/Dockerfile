@@ -38,25 +38,43 @@ RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
       sed -i "s|http://archive.ubuntu.com|http://${APT_MIRROR}|g; s|http://security.ubuntu.com|http://${APT_MIRROR}|g" /etc/apt/sources.list; \
     fi
 
-# 2) 系统工具 + C/C++ 构建链 + 常用开发库（PLAN §3.2 / §4.1；编码与时区 PLAN §3.1）
-#    注：ripgrep/age/fzf 经 apt 提供官方打包二进制，等效于 toolchain 下载成品（已在评审记录）
+# 2) 系统软件包（按类别分块；参照 docker-sample/docker/ubuntu24.04 分类，A 精简档）
+#    单 RUN 安装 + 末尾清理 apt 缓存/lists，避免多层体积膨胀。
+#    注：ripgrep/age/fzf 经 apt 提供官方打包二进制，等效于 toolchain 下载成品（已在评审记录）。
 RUN apt-get update && apt-get install -y --no-install-recommends \
+      # ── 类别 A1 · 系统基础 / 语言环境 ──
       locales tzdata ca-certificates curl wget sudo \
-      openssh-server openssh-client \
-      vim less tree htop unzip zip ripgrep fzf fontconfig \
+      gnupg dpkg-dev software-properties-common lsb-release bc nano \
+      # ── 类别 A2 · 网络 / 终端 / SSH ──
+      openssh-server openssh-client procps iproute2 \
+      net-tools iputils-ping sshpass \
+      # ── 类别 A3 · 文件 / 归档 / 文本 ──
+      vim less tree unzip zip file xxd xz-utils rsync gawk \
+      # ── 类别 A4 · Shell / 会话 / 监控 ──
+      zsh tmux screen bash-completion htop \
+      atop iotop iftop nload \
+      # ── 类别 A5 · C/C++ 工具链（clang 编译器拉 LLVM ~167MB，A 档剔除，仅留 clang-format） ──
       build-essential gcc g++ make cmake ninja-build gdb pkg-config \
+      clang-format autoconf automake libtool patchelf flex bison \
+      # ── 类别 A6 · 开发库 ──
       libssl-dev libcurl4-openssl-dev zlib1g-dev libbz2-dev \
       libsqlite3-dev libxml2-dev libyaml-dev \
-      zsh tmux bash-completion git age openssl jq \
-      silversearcher-ag fd-find bat ncdu btop httpie tldr git-delta \
-      procps iproute2 \
+      # ── 类别 A7 · 现代 CLI（现代替代，体积极小） ──
+      ripgrep fzf fontconfig silversearcher-ag fd-find bat ncdu btop \
+      httpie tldr git-delta shfmt \
+      # ── 类别 A8 · 版本控制 / 加解密 / 网络诊断 ──
+      git age openssl jq socat nmap autossh expect \
+      # ── 类别 A9 · 数据库客户端（不装服务端；mysql 客户端拉 core 60MB，A 档剔除） ──
+      postgresql-client redis-tools \
+      # ── 类别 A10 · Python 运行时（数据科学栈按 A 档排除，用 venv 按需装） ──
+      python3 python3-pip python3-dev python3-venv \
  && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
  && ln -sf /usr/bin/batcat /usr/local/bin/bat \
  && locale-gen zh_CN.UTF-8 en_US.UTF-8 \
  && update-locale LANG=${DEFAULT_LANG} \
  && ln -fs /usr/share/zoneinfo/${TIMEZONE} /etc/localtime \
  && dpkg-reconfigure -f noninteractive tzdata \
- && apt-get clean && rm -rf /var/lib/apt/lists/*
+ && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
 
 # 2.5) 企业网私有 CA 注入 + apt 源升级 https（PLAN §12.5 换源指引配套；公网标准环境仅 .gitkeep，等效 no-op）
 #      build.sh 构建前将宿主机 /usr/local/share/ca-certificates/*.crt 复制到 .buildctx/ca/；
@@ -69,8 +87,21 @@ RUN update-ca-certificates \
       sed -i "s|http://${APT_MIRROR}|https://${APT_MIRROR}|g" /etc/apt/sources.list; \
     fi
 
-# 3) Git 全局预设（PLAN §3.3，写入 /etc/gitconfig；运行时可被 age 还原的 ~/.gitconfig 覆盖）
+# 3) Git 全局预设（PLAN §3.3，写入 /etc/gitconfig；运行时可被渲染产物 ~/.gitconfig 覆盖）
 COPY config/gitconfig /etc/gitconfig
+
+# -----------------------------------------------------------------------------
+# Stage 0.5: devtools —— Python lint/test 工具集（A 精简档，避开数据科学栈大件）
+#   参照 docker-sample/Dockerfile.base 的 pip 工具段；仅装 lint/format/test 小件，
+#   TensorFlow/opencv/jupyter 等重依赖按 A 档排除（需要时用 venv 按需安装）。
+# -----------------------------------------------------------------------------
+FROM base AS devtools
+# 装到独立 prefix（/opt/pytools）避免污染系统路径；final 用 COPY 合并，并以 PATH/PYTHONPATH 激活
+ARG PY_PREFIX=/opt/pytools
+RUN pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" \
+      ruff mypy isort pylint flake8 autopep8 black pytest \
+      pre-commit yamllint shellcheck-py \
+ && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
 
 # -----------------------------------------------------------------------------
 # Stage 1: toolchain-build —— 语言工具链下载/编译（成品入 final，编译工具链不入）
@@ -94,7 +125,7 @@ ENV NVM_DIR=/opt/nvm \
     GOBIN=/out/gobin \
     GOPATH=/out/gopath
 
-# 1) NVM + Node LTS + 前端全局工具（PLAN §4.2；M15/D38：NVM_VERSION=auto 时解析最新稳定 tag）
+# ── 类别 B1 · Node/NVM + 前端全局工具（PLAN §4.2；auto=解析最新稳定 tag） ──
 RUN mkdir -p "${NVM_DIR}" \
  && if [ "${NVM_VERSION}" = "auto" ]; then \
       NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"; \
@@ -111,7 +142,7 @@ RUN mkdir -p "${NVM_DIR}" \
  && npm cache clean --force \
  && pnpm store prune
 
-# 2) Go 工具链（auto = 从 go.dev 解析最新稳定版；PLAN §4.3）
+# ── 类别 B2 · Go 工具链（auto=从 go.dev 解析最新稳定版；PLAN §4.3） ──
 RUN set -eux; \
     if [ "${GO_VERSION}" = "auto" ]; then \
       GO_VERSION="$(curl -fsSL 'https://go.dev/dl/?mode=json' | grep -o '"version": *"go[0-9.]*"' | head -1 | grep -o 'go[0-9.]*' | sed 's/^go//')"; \
@@ -122,7 +153,7 @@ RUN set -eux; \
  && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
  && ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
 
-# 3) Go 通用工具链（GOBIN=/out/gobin，成品拷入 final 的 /usr/local/bin）
+# ── 类别 B3 · Go 通用工具链（GOBIN=/out/gobin，成品拷入 final 的 /usr/local/bin） ──
 RUN go env -w GOPROXY="${GO_PROXY}" \
  && go install golang.org/x/tools/cmd/goimports@latest \
  && go install golang.org/x/tools/gopls@latest \
@@ -130,7 +161,7 @@ RUN go env -w GOPROXY="${GO_PROXY}" \
  && go install github.com/go-delve/delve/cmd/dlv@latest \
  && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest \
  && go install github.com/gokcehan/lf@latest \
- && rm -rf /out/gopath/pkg
+ && rm -rf /out/gopath/pkg /root/.cache/go-build /tmp/go-build*
 
 # 4) auth-gate 会话鉴权微服务（R4 方案，源码在 config/caddy/authgate）
 COPY config/caddy/authgate/ /src/authgate/
@@ -155,7 +186,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
  && chmod +x /usr/local/bin/bun && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 \
  && bun --version
 
-# 6) DSH 档案骨架（TD-003/D12 + M10/D26：快照结构 + 构建期 pnpm install；凭证零入库）
+# ── 类别 B6 · DSH 档案骨架（TD-003/D12 + M10/D26：快照结构 + 构建期 pnpm install；凭证零入库） ──
 #    M10 排障：23 依赖中 dsh-at-file 的 peer（@deepseek-ai/dsh-client-runtime）会拉整条私有 rc 依赖树
 #    （dsh-compact 等不在公共 registry）→ install 全断且被 `| tail` 管道吞错（exit=tail=0），镜像 node_modules 为空。
 #    D26：构建期 jq 剔除 dsh-at-file（22 个可装插件保留）+ set -o pipefail 让安装失败即断。
@@ -173,15 +204,16 @@ RUN cd /out/skel-dsh \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 || { tail -20 /tmp/pi.log; exit 1; } \
  && tail -3 /tmp/pi.log \
  && [ -d node_modules/@deepseek-ai ] \
- && rm -rf node_modules/.cache /tmp/pi.log
+ && rm -rf node_modules/.cache /tmp/pi.log /root/.cache/pnpm /root/.local/share/pnpm/store
 
 
-# 7) Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install）
+# ── 类别 B7 · Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install） ──
 #    产物 /out/skel-magpie/ → final 拷至 /etc/skel/.config/magpie/
 COPY config/magpie/plugins-package.json /out/skel-magpie/plugins/package.json
 COPY config/magpie/plugins.json config/magpie/mcp-hub-servers.json /out/skel-magpie/
 RUN cd /out/skel-magpie/plugins \
- && bun install 2>&1 | tail -3
+ && bun install 2>&1 | tail -3 \
+ && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true
 
 # -----------------------------------------------------------------------------
 # Stage 2: config —— 交互环境：Oh My Zsh(ys) / vim-fast / LazyVim / tmux / tmuxs
@@ -196,13 +228,13 @@ ARG OH_MY_TMUX_REPO="https://github.com/gpakosz/.tmux.git"
 ARG LAZYVIM_STARTER_REPO="https://github.com/LazyVim/starter.git"
 ARG LAZYVIM_STARTER_BRANCH=main
 
-# 1) Oh My Zsh（系统级安装至 /usr/share/oh-my-zsh）+ 插件（PLAN §5.1；D19：主题改 ys，p10k 移除）
+# ── 类别 C1 · Oh My Zsh（系统级 /usr/share/oh-my-zsh）+ 插件（D19：主题 ys，p10k 移除） ──
 RUN git clone --depth 1 "${GH_PROXY}${OMZ_REPO}" /usr/share/oh-my-zsh \
  && git clone --depth 1 "${GH_PROXY}${ZSH_AUTOSUGGESTIONS_REPO}" /usr/share/oh-my-zsh/custom/plugins/zsh-autosuggestions \
  && git clone --depth 1 "${GH_PROXY}${ZSH_SYNTAX_HIGHLIGHTING_REPO}" /usr/share/oh-my-zsh/custom/plugins/zsh-syntax-highlighting \
  && rm -rf /usr/share/oh-my-zsh/.git /usr/share/oh-my-zsh/custom/plugins/*/.git
 
-# 2) zsh/tmux 用户骨架（首次建用户即生效；tmuxs 工作台脚本见 config/tmux/tmuxs）
+# ── 类别 C2 · zsh/tmux 用户骨架（首次建用户即生效；tmuxs 见 config/tmux/tmuxs） ──
 #    ubuntu 基础镜像 path-exclude 裁剪了 /usr/share/doc，omz fzf 插件 source 的示例脚本需从 fzf 源码补回（版本与 apt fzf 对齐）
 COPY config/zsh/zshrc /etc/skel/.zshrc
 RUN mkdir -p /usr/share/doc/fzf/examples \
@@ -217,7 +249,7 @@ RUN git clone --depth 1 "${GH_PROXY}${OH_MY_TMUX_REPO}" /tmp/oh-my-tmux \
  && git clone --depth 1 "${GH_PROXY}https://github.com/tmux-plugins/tmux-continuum.git" /etc/skel/.tmux/plugins/tmux-continuum \
  && rm -rf /etc/skel/.tmux/plugins/*/.git
 
-# 4) LazyVim 骨架（首次启动 nvim 自动引导插件；PLAN §5.2）
+# ── 类别 C4 · LazyVim 骨架（首次启动 nvim 自动引导插件；PLAN §5.2） ──
 RUN git clone --depth 1 --branch "${LAZYVIM_STARTER_BRANCH}" "${GH_PROXY}${LAZYVIM_STARTER_REPO}" /tmp/lazyvim \
  && rm -rf /etc/skel/.config/nvim \
  && mkdir -p /etc/skel/.config \
@@ -225,7 +257,7 @@ RUN git clone --depth 1 --branch "${LAZYVIM_STARTER_BRANCH}" "${GH_PROXY}${LAZYV
  && rm -rf /etc/skel/.config/nvim/.git /etc/skel/.config/nvim/.github \
  && rm -rf /tmp/lazyvim
 
-# 5) tmux 插件项写入 .tmux.conf.local 尾部（resurrect/continuum）
+# ── 类别 C5 · tmux 插件项写入 .tmux.conf.local 尾部（resurrect/continuum） ──
 RUN printf '\n# devbox: 会话保存/恢复插件（PLAN §5.3）\nset -g @plugin "tmux-plugins/tmux-resurrect"\nset -g @plugin "tmux-plugins/tmux-continuum"\nset -g @continuum-restore "on"\n' >> /etc/skel/.tmux.conf.local
 
 # -----------------------------------------------------------------------------
@@ -240,38 +272,47 @@ ARG VIM_DOC_URL="https://gitee.com/mirrorvim/vim-fast/releases/download/v1.0.2/d
 ARG VIM_NAME=zeek.zhao
 ARG VIM_EMAIL="zeek.zhao/zeek.zhao@devops.com"
 
-# 1) 编译依赖（对照 vim-fast shell/vim_compile.sh：python3-dev + ncurses；gcc 在 base 已具备）
+# ── 类别 D1 · vim-fast 编译依赖（python3-dev + ncurses；gcc 在 base 已具备） ──
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3-dev libncurses5-dev libncursesw5-dev wget ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-# 2) 拉取 vim-fast 并按 websimple.sh 模式落配置（vimrc-no-plug → 身份化，sed 对照 shell/self.sh；CocInstall 段不启用）
-RUN git clone --depth 1 "${VIM_FAST_REPO}" /tmp/vim-fast \
- && cp /tmp/vim-fast/vimrc-no-plug /root/.vimrc \
+# ── 类别 D2 · vim-fast 配置落位（vimrc-no-plug → 身份化；CocInstall 段不启用） ──
+#    只需 vimrc-no-plug 单个文件：改走 gitee raw 直下（67KB，绕开 git clone 大传输偶发 RPC reset）
+ARG VIM_FAST_RAW="https://gitee.com/mirrorvim/vim-fast/raw/master/vimrc-no-plug"
+RUN curl -fsSL -o /root/.vimrc "${VIM_FAST_RAW}" \
  && sed -i "s/chenxuan[^5]/${VIM_NAME}'/g" /root/.vimrc \
  && sed -i "s/ chenxuan/ ${VIM_NAME}/g" /root/.vimrc \
  && VIM_ADDR="$(echo "${VIM_EMAIL}" | awk -F/ '{print $NF}')" \
- && sed -i "s|^iab ;e .*|iab ;e ${VIM_ADDR}|" /root/.vimrc \
- && rm -rf /tmp/vim-fast
+ && sed -i "s|^iab ;e .*|iab ;e ${VIM_ADDR}|" /root/.vimrc
 
-# 3) 编译安装 vim（对照 vim_compile.sh：huge + multibyte + python3 dynamic；顶替系统 vim）
+# ── 类别 D3 · 编译安装 vim（huge + multibyte + python3 dynamic；顶替系统 vim） ──
 #    注：上游 --enable-pythoninterp 为 python2 interp（需 python-dev），ubuntu 24.04 无 python2，故仅保留 python3
-RUN git clone --depth 1 "${VIM_MIRROR_REPO}" /tmp/vim-src \
+#    源码改走 GitHub codeload tarball（18MB 单文件）：gitee git clone 大传输偶发 RPC reset；固定 tag 可复现
+ARG VIM_SRC_URL="https://codeload.github.com/vim/vim/tar.gz/refs/tags/v9.1.1000"
+RUN curl -fsSL -o /tmp/vim-src.tar.gz "${VIM_SRC_URL}" \
+ && mkdir -p /tmp/vim-src \
+ && tar -xzf /tmp/vim-src.tar.gz -C /tmp/vim-src --strip-components=1 \
+ && rm -f /tmp/vim-src.tar.gz \
  && cd /tmp/vim-src \
  && ./configure --with-features=huge --enable-multibyte \
       --enable-python3interp=dynamic \
       --enable-gui=auto --enable-cscope --enable-largefile --enable-fail-if-missing \
       --prefix=/usr \
  && make -j"$(nproc)" \
+ && rm -f /usr/bin/ex /usr/bin/view /usr/bin/rview /usr/bin/rvim /usr/bin/vimdiff \
+         /usr/bin/evim /usr/bin/gview /usr/bin/gvim /usr/bin/gex \
  && make install \
  && rm -rf /tmp/vim-src \
  && vim --version | head -2
 
-# 4) 中文帮助文档（doc_zh.sh v1.0.2；tar 内为 vimcdoc/doc 结构）
-RUN curl -fsSL -o /tmp/vim-doc.tar.gz "${VIM_DOC_URL}" \
- && tar -C /tmp -xzf /tmp/vim-doc.tar.gz \
- && mkdir -p /root/.vim \
- && mv /tmp/vimcdoc/doc /root/.vim/doc \
+# ── 类别 D4 · 中文帮助文档（doc_zh.sh v1.0.2；非必需增强，下载失败不阻塞构建） ──
+RUN mkdir -p /root/.vim \
+ && ( curl -fsSL --max-time 60 -o /tmp/vim-doc.tar.gz "${VIM_DOC_URL}" \
+      && tar -C /tmp -xzf /tmp/vim-doc.tar.gz \
+      && mv /tmp/vimcdoc/doc /root/.vim/doc \
+      && echo "[vim-doc] 中文帮助已安装" \
+      || echo "[vim-doc] 下载不可用，跳过（不影响 vim 功能）" ) \
  && rm -rf /tmp/vim-doc.tar.gz /tmp/vimcdoc
 
 # -----------------------------------------------------------------------------
@@ -292,7 +333,7 @@ ARG CADDY_DOWNLOAD_URL="https://caddyserver.com/api/download?os=linux&arch=amd64
 
 RUN set -eux; mkdir -p /out /opt
 
-# 0) 版本探测（M15/D38：全部 auto 汇总到 /out/versions.env；探测失败回退已知稳定版）
+# ── 类别 E0 · 版本探测（auto 汇总到 /out/versions.env；失败回退稳定版） ──
 RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
     if [ -r /run/secrets/gh_token ]; then \
       gh_latest() { curl -fsSL -H "Authorization: Bearer $(cat /run/secrets/gh_token)" "https://api.github.com/repos/$1/releases/latest" | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4; }; \
@@ -307,7 +348,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
     printf 'TTYD_V=%s\nLG_V=%s\nDUST_V=%s\nFB_V=%s\nMP_V=%s\n' "${TTYD_V}" "${LG_V}" "${DUST_V}" "${FB_V}" "${MP_V}" > /out/versions.env; \
     cat /out/versions.env
 
-# 1.5) 增强工具（TD-009/T13.5/D32）：lazygit + dust（版本见 /out/versions.env）
+# ── 类别 E1 · 增强 CLI：lazygit + dust（版本见 /out/versions.env） ──
 RUN . /out/versions.env \
  && curl -fsSL "${GH_PROXY}https://github.com/jesseduffield/lazygit/releases/download/${LG_V}/lazygit_${LG_V#v}_Linux_x86_64.tar.gz" \
       | tar -xz -C /out lazygit \
@@ -315,32 +356,32 @@ RUN . /out/versions.env \
       | tar -xz -C /out --strip-components=1 dust-${DUST_V}-x86_64-unknown-linux-gnu/dust \
  && chmod +x /out/lazygit /out/dust
 
-# 1) ttyd Web 终端（静态二进制）
+# ── 类别 E2 · ttyd Web 终端（静态二进制） ──
 RUN . /out/versions.env \
  && curl -fsSL -o /out/ttyd \
       "${GH_PROXY}https://github.com/tsl0922/ttyd/releases/download/${TTYD_V}/ttyd.x86_64" \
  && chmod +x /out/ttyd
 
-# 2) filebrowser 文件共享（版本见 /out/versions.env）
+# ── 类别 E3 · filebrowser 文件共享（版本见 /out/versions.env） ──
 RUN . /out/versions.env \
  && curl -fsSL -o /tmp/fb.tar.gz \
       "${GH_PROXY}https://github.com/filebrowser/filebrowser/releases/download/${FB_V}/linux-amd64-filebrowser.tar.gz" \
  && tar -C /out -xzf /tmp/fb.tar.gz filebrowser && rm -f /tmp/fb.tar.gz
 
-# 3) Caddy（caddyserver.com 官方在线构建，标准模块）
+# ── 类别 E4 · Caddy（caddyserver.com 官方在线构建，标准模块） ──
 RUN curl -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && chmod +x /out/caddy
 
-# 3b) Magpie CLI（订阅池化网关，TD-003/D11：yetone/magpie release 单二进制；版本见 /out/versions.env。
+# ── 类别 E5 · Magpie CLI（订阅池化网关，yetone/magpie release 单二进制；版本见 /out/versions.env。
 #     M15：官方无 Docker 镜像（ghcr.io/yetone/magpie 404 实测），维持 release 下载+auto 最新）
 RUN . /out/versions.env \
  && curl -fsSL -o /out/magpie \
       "${GH_PROXY}https://github.com/yetone/magpie/releases/download/${MP_V}/magpie-cli-linux-amd64" \
  && chmod +x /out/magpie
 
-# 4) HomePage —— 已移除发布包下载（gethomepage v1→v2 各 release 均不发布二进制资产，D5 变更）；
+# ── 类别 E6 · HomePage —— 已移除发布包下载（v2 起无二进制资产，D5 变更）；
 #    改由独立阶段 homepage-src 从官方镜像提取，见 final 之前定义。
 
-# 5) Tailscale（用户态；auto = pkgs.tailscale.com stable 最新）
+# ── 类别 E7 · Tailscale（用户态；auto = pkgs.tailscale.com stable 最新） ──
 RUN set -eux; \
     TSV="${TAILSCALE_VERSION}"; \
     if [ "${TSV}" = "auto" ]; then \
@@ -352,7 +393,7 @@ RUN set -eux; \
  && cp "/tmp/tailscale_${TSV}_amd64/tailscale" "/tmp/tailscale_${TSV}_amd64/tailscaled" /out/ \
  && rm -rf /tmp/ts.tgz "/tmp/tailscale_${TSV}_amd64"
 
-# 6) 开发辅助工具（M8/D22：yq / hadolint / repo launcher 清华镜像）
+# ── 类别 E8 · 开发辅助工具（yq / hadolint / repo launcher） ──
 RUN curl -fsSL -o /out/yq \
       "${GH_PROXY}https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64" \
  && curl -fsSL -o /out/hadolint \
@@ -379,9 +420,11 @@ ENV LANG=${DEFAULT_LANG} \
     TZ=Asia/Shanghai \
     NVM_DIR=/opt/nvm \
     GOPATH=/home/dev/go \
-    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
+    PATH="/opt/pytools/local/bin:${PATH}" \
+    PYTHONPATH="/opt/pytools/local/lib/python3.12/dist-packages"
 
-# 1) 语言工具链成品（Node/NVM 全局包随 NVM 目录进入；Go 工具链本体保留供日常开发）
+# ── 类别 F1 · 语言工具链成品（Node/NVM 全局包随 NVM 目录进入；Go 工具链本体保留供日常开发） ──
 COPY --from=toolchain-build /opt/nvm /opt/nvm
 COPY --from=toolchain-build /usr/local/go /usr/local/go
 COPY --from=toolchain-build /out/gobin/ /usr/local/bin/
@@ -398,8 +441,10 @@ COPY config/dsh/settings.yaml /etc/skel/.dsh/settings.yaml
 RUN chmod +x /usr/local/bin/* 2>/dev/null || true \
  && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
  && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+# ── 类别 F1b · Python lint/test 工具（来自 devtools 阶段，隔离 prefix） ──
+COPY --from=devtools /opt/pytools/ /opt/pytools/
 
-# 2) 交互环境成品（M8/D19：Meslo 字体段已随 p10k 移除）
+# ── 类别 F2 · 交互环境成品（Oh My Zsh / skel / vim-fast / tmuxs；Meslo 字体段已随 p10k 移除） ──
 COPY --from=config /usr/share/oh-my-zsh /usr/share/oh-my-zsh
 COPY --from=config /etc/skel/ /etc/skel/
 COPY --from=config /usr/share/doc/fzf/examples/ /usr/share/doc/fzf/examples/
@@ -413,11 +458,11 @@ COPY config/tmux/tmux.conf.local /etc/skel/.tmux.conf.local
 RUN fc-cache -f >/dev/null 2>&1 || true \
  && chmod +x /usr/local/bin/tmuxs
 
-# 3) 服务成品
+# ── 类别 F3 · 服务成品（ttyd / filebrowser / Caddy / Tailscale / HomePage） ──
 COPY --from=services /out/ /usr/local/bin/
 COPY --from=homepage-src /app/ /opt/homepage/
 
-# 4) 配置与启动入口
+# ── 类别 F4 · 配置与启动入口 ──
 #    Caddyfile 使用含 VPN 路由（/vless /vws）的版本，VPN 已成为 devbox 内置能力
 COPY config/vpn/Caddyfile /etc/devbox/caddy/Caddyfile
 COPY config/homepage/ /opt/homepage/config/
@@ -432,13 +477,14 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
  && mkdir -p /home/dev/data /run/devbox \
  && chmod 755 /home/dev/data
 
-# M28：浏览器自动化依赖（系统库 + Google Chrome 官方 deb；无 snap 依赖、下载快）
+# ── 类别 F5 · 浏览器自动化依赖（系统库 + Google Chrome 官方 deb；无 snap 依赖） ──
 RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
  && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
  && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
  && apt-get install -y /tmp/chrome.deb >/dev/null 2>&1 || true \
  && rm -f /tmp/chrome.deb \
- && npm cache clean --force >/dev/null 2>&1 || true
+ && npm cache clean --force >/dev/null 2>&1 || true \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
 
 # HomePage 端口与监听
 ENV HOMEPAGE_PORT=3000
@@ -460,20 +506,21 @@ COPY tests/smoke.bats /usr/local/share/devbox/tests/smoke.bats
 #     未挂载配置时用默认值渲染，VPN 开箱可用；挂载 /run/wb-config 时以挂载值覆盖
 #   · 配置本身不 COPY 进镜像（values.yaml 含凭证，仅 values.default.yaml 为空壳默认）
 # -----------------------------------------------------------------------------
+# ── 类别 G1 · VPN 核心二进制（Xray / render-config / 入口脚本） ──
 COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
 COPY scripts/render-config/bin/render-config /usr/local/bin/render-config
 COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
+# ── 类别 G2 · 内置配置默认值（manifest / values.default / vpn / devbox 模板） ──
 COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
-# 维护脚本随镜像更新（ts-cleanup/gen-services-md 等修复可随 VPN 层一起发布，无需重建基座）
+# ── 类别 G3 · 维护脚本 + 冒烟测试（随层更新，无需重建基座） ──
 COPY tools/ /usr/local/share/devbox/tools/
 COPY tools/*.sh /usr/local/bin/
-# 冒烟测试随层更新，保证镜像内测试与实现同步
 COPY tests/ /usr/local/share/devbox/tests/
 RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
- && chmod +x /usr/local/bin/*.sh 2>/dev/null || true
-RUN mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
+ && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
+ && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
  && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
 
 ENV ENABLE_VPN=1 \
@@ -492,20 +539,21 @@ ENTRYPOINT ["/usr/local/bin/entrypoint-vpn.sh"]
 # -----------------------------------------------------------------------------
 FROM ${DEVBOX_BASE} AS deploy
 
+# ── 类别 G1 · VPN 核心二进制（Xray / render-config / 入口脚本） ──
 COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
 COPY scripts/render-config/bin/render-config /usr/local/bin/render-config
 COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
+# ── 类别 G2 · 内置配置默认值（manifest / values.default / vpn / devbox 模板） ──
 COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
-# 维护脚本随镜像更新（ts-cleanup/gen-services-md 等修复可随 VPN 层一起发布，无需重建基座）
+# ── 类别 G3 · 维护脚本 + 冒烟测试（随层更新，无需重建基座） ──
 COPY tools/ /usr/local/share/devbox/tools/
 COPY tools/*.sh /usr/local/bin/
-# 冒烟测试随层更新，保证镜像内测试与实现同步
 COPY tests/ /usr/local/share/devbox/tests/
 RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
- && chmod +x /usr/local/bin/*.sh 2>/dev/null || true
-RUN mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
+ && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
+ && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
  && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
 
 ENV ENABLE_VPN=1 \
