@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# =============================================================================
+# start-devbox.sh —— DevBox 沙箱托管启动脚本
+# 分支：deploy/workbuddy · 合规目录声明：deploy/workbuddy/scripts/（本部署分支正式脚本区）
+# 由 supervisor 以 [program:workbuddy-devbox] 拉起，前台常驻（exec docker run --rm）。
+# 职责：等 dockerd 就绪 → 确保镜像存在 → 清理残留容器 → 前台运行 devbox 容器。
+# 凭据与口令均通过本文件内默认值或环境变量注入，不写入仓库其他位置。
+# =============================================================================
+set -euo pipefail
+
+IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
+NAME="${DEVBOX_NAME:-workbuddy-devbox}"
+WEB_PORT="${WEB_PORT:-8080}"
+SSH_PORT="${SSH_PORT:-2222}"
+DATA_DIR="${DEVBOX_DATA_DIR:-/workspace/ai-docker/solutions/devbox/data}"
+DEV_PASSWORD="${DEV_PASSWORD:-Devbox@20260726}"
+ROOT_PASSWORD="${ROOT_PASSWORD:-Root@20260726}"
+PUBLIC_URL="${PUBLIC_URL:-https://c4867fc4b5bf48b8adda8007b7f26a95-8080.sg2.sandbox.cloudstudio.club}"
+PREVIEW_HOST="c4867fc4b5bf48b8adda8007b7f26a95-8080.sg2.sandbox.cloudstudio.club"
+
+log() { echo "[start-devbox] $*"; }
+
+# 1) 等待 dockerd 就绪（docker 由 supervisor 的另一 program 拉起，存在启动竞态）
+for i in $(seq 1 60); do
+  if docker info >/dev/null 2>&1; then
+    log "dockerd 已就绪"
+    break
+  fi
+  if [ "$i" -eq 60 ]; then
+    log "错误：等待 120s 后 dockerd 仍未就绪"
+    exit 1
+  fi
+  sleep 2
+done
+
+# 2) 确保镜像存在
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  log "镜像不存在，拉取 $IMAGE"
+  docker pull "$IMAGE"
+else
+  log "镜像已存在：$IMAGE"
+fi
+
+# 3) 清理残留容器
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+
+# 4) 数据目录
+mkdir -p "$DATA_DIR"
+
+log "启动 devbox 容器：$NAME (web=${WEB_PORT}, ssh=${SSH_PORT})"
+
+# 5) 前台运行，supervisor 管理生命周期
+exec docker run --rm --name "$NAME" \
+  --hostname devbox \
+  -p "${WEB_PORT}:8080" \
+  -p "${SSH_PORT}:22" \
+  -e HOST_UID=1000 \
+  -e HOST_GID=1000 \
+  -e DEV_USER=dev \
+  -e DEV_PASSWORD="$DEV_PASSWORD" \
+  -e ROOT_PASSWORD="$ROOT_PASSWORD" \
+  -e PUBLIC_URL="$PUBLIC_URL" \
+  -e WEB_PORT="$WEB_PORT" \
+  -e SSH_PORT="$SSH_PORT" \
+  -e ENABLE_TLS=0 \
+  -e ENABLE_TAILSCALE=0 \
+  -e ENABLE_DSH=1 \
+  -e ENABLE_MAGPIE=1 \
+  -e DEVBOX_EXTRA_TRUSTED_HOSTS="$PREVIEW_HOST" \
+  -e SKIP_KEY_CONFIRM=1 \
+  -e TZ=Asia/Shanghai \
+  -v "$DATA_DIR:/home/dev/data" \
+  "$IMAGE"
