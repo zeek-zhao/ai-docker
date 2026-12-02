@@ -130,7 +130,7 @@ jobs:
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
           echo "BATS RESULT: PASS=$PASS FAIL=$FAIL"
-          [ "$FAIL" = "0" ] && [ "$PASS" -ge 31 ] || { echo "Bats 门禁未通过"; exit 1; }
+          [ "$FAIL" = "0" ] && [ "$PASS" -ge 35 ] || { echo "Bats 门禁未通过"; exit 1; }
 
       - name: M28 install.sh 交互契约（非交互子集：B7.4/B7.5/B8.4/B8.6；pty 用例 LOCAL-ONLY）
         run: |

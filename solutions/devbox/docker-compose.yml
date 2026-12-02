@@ -55,6 +55,7 @@ services:
       ENABLE_TLS: "${ENABLE_TLS:-1}"          # 1=自签 https（默认，T22.2）；secure context 下 tmux 拖选即复制
       ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # 1=启用用户态 tailscale（首启自动解密 auth key，见 volumes 注释）
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"       # Tailscale 固定机器名（与认证绑定，勿随意更改）
+      ENABLE_TS_EXIT_NODE: "${ENABLE_TS_EXIT_NODE:-0}"  # TD-021 T5：1=广播出口节点（默认关；须管理台 approve）
       TS_AGE_KEY_FILE: "${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"  # 解密 auth key 密文的 age 私钥路径
       ENABLE_DSH: "${ENABLE_DSH:-0}"              # 1=启用 /dsh 反代（dsh web 3081，镜像内置）
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 1=启用 /magpie 反代（面板 3430 + 网关 3425，镜像内置）

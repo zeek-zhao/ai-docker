@@ -168,6 +168,25 @@ teardown() { rm -f "$JAR"; }
   [ "$nh" = "$nt" ]
 }
 
+@test "B4.2d Given TD-021 探测脚本 When 解析样例 status --json Then 输出 IPv4+MagicDNS（去尾点）" {
+  local out
+  out=$(echo '{"Self":{"TailscaleIPs":["100.64.1.2","fd7a:115c:a1e0::1"],"DNSName":"devbox.tail-scale.ts.net."}}' | ts-extract-hosts.sh)
+  [ "$(printf '%s\n' "$out" | grep -cx '100.64.1.2')" = "1" ]
+  [ "$(printf '%s\n' "$out" | grep -cx 'devbox.tail-scale.ts.net')" = "1" ]
+  ! printf '%s\n' "$out" | grep -q 'fd7a'
+  ! printf '%s\n' "$out" | grep -q '\.$'
+  # 空 JSON 不报错输出空
+  [ -z "$(echo '{}' | ts-extract-hosts.sh)" ]
+}
+
+@test "B4.2e Given TD-021 信任收集 Then trusted-hosts.txt 无重复项（逐个列举唯一性）" {
+  if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
+  local f="$RUN/dsh/trusted-hosts.txt"
+  for i in $(seq 1 20); do [ -s "$f" ] && break; sleep 3; done
+  [ -s "$f" ]
+  [ "$(sort "$f" | uniq -d | wc -l)" = "0" ]
+}
+
 @test "B4.3 Given url.txt 中 token When 全新浏览器链兑换 Then 页面 200 非 401" {
   if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
   # 兑换需经过网关（auth-gate Cookie + dsh 会话）；url.txt 为宿主入口形态，容器内测换 127.0.0.1 直达 Caddy（hairpin 不可依赖）

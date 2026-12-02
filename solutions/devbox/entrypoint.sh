@@ -181,10 +181,24 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
   tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale --socket="$TS_SOCK" &
   sleep 2
   TS_UP_ARGS="--hostname=${TS_HOSTNAME:-devbox}"
-  # D29：需求方确认开启出口节点广播（须在 Tailscale 管理台 approve 该设备后生效）
-  TS_UP_ARGS="$TS_UP_ARGS --advertise-exit-node"
+  # TD-021 T5：出口节点广播改为开关（默认关闭，避免多实例弹多个待 approve 节点）；
+  # 开启须在 Tailscale 管理台 approve 该设备后生效
+  [ "${ENABLE_TS_EXIT_NODE:-0}" = "1" ] && TS_UP_ARGS="$TS_UP_ARGS --advertise-exit-node"
   # R21：up 统一后台化+限时探测——authkey 型节点重启后 state 可能失效（Logged out），
   # 前台 up 会无限阻塞拖死整个启动序列；失败只警告，绝不阻塞核心服务
+  # TD-021 T3：authkey 解密链提炼成函数（首启与 state 失效回退复用）
+  ts_resolve_authkey() {
+    TS_AUTHKEY_RESOLVED="${TS_AUTHKEY:-}"
+    if [ -z "$TS_AUTHKEY_RESOLVED" ]; then
+      for AGE_PKG in /secrets-pkg/tailscale-authkey.age /usr/local/share/devbox/secrets/tailscale-authkey.age; do
+        AGE_KEY_FILE="${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"
+        if [ -s "$AGE_PKG" ] && [ -s "$AGE_KEY_FILE" ]; then
+          TS_AUTHKEY_RESOLVED="$(age -d -i "$AGE_KEY_FILE" "$AGE_PKG" 2>/dev/null)" && break
+        fi
+      done
+    fi
+    printf '%s' "$TS_AUTHKEY_RESOLVED"
+  }
   ts_up_bg() {
     # $@ = up 参数；返回 0=已连接
     tailscale --socket="$TS_SOCK" up "$@" &
@@ -199,16 +213,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
     return 1
   }
   if [ "$TS_NEEDS_LOGIN" = "1" ]; then
-    TS_AUTHKEY_RESOLVED="${TS_AUTHKEY:-}"
-    if [ -z "$TS_AUTHKEY_RESOLVED" ]; then
-      # 密文探测顺序：compose 挂载包 > 镜像内置密文；解密私钥：TS_AGE_KEY_FILE > /run/devbox/key.txt
-      for AGE_PKG in /secrets-pkg/tailscale-authkey.age /usr/local/share/devbox/secrets/tailscale-authkey.age; do
-        AGE_KEY_FILE="${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"
-        if [ -s "$AGE_PKG" ] && [ -s "$AGE_KEY_FILE" ]; then
-          TS_AUTHKEY_RESOLVED="$(age -d -i "$AGE_KEY_FILE" "$AGE_PKG" 2>/dev/null)" && break
-        fi
-      done
-    fi
+    TS_AUTHKEY_RESOLVED="$(ts_resolve_authkey)"
     if [ -n "$TS_AUTHKEY_RESOLVED" ]; then
       log "Tailscale 首启：使用解密 auth key 登录（hostname=${TS_HOSTNAME:-devbox}，advertise-exit-node）"
       if ts_up_bg --authkey="$TS_AUTHKEY_RESOLVED" $TS_UP_ARGS; then
@@ -226,15 +231,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
     else
       # state 失效（authkey ephemeral/节点过期）：回退解密链重登一次
       log "state 失效或登录超时，回退 authkey 重登"
-      TS_AUTHKEY_RESOLVED="${TS_AUTHKEY:-}"
-      if [ -z "$TS_AUTHKEY_RESOLVED" ]; then
-        for AGE_PKG in /secrets-pkg/tailscale-authkey.age /usr/local/share/devbox/secrets/tailscale-authkey.age; do
-          AGE_KEY_FILE="${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"
-          if [ -s "$AGE_PKG" ] && [ -s "$AGE_KEY_FILE" ]; then
-            TS_AUTHKEY_RESOLVED="$(age -d -i "$AGE_KEY_FILE" "$AGE_PKG" 2>/dev/null)" && break
-          fi
-        done
-      fi
+      TS_AUTHKEY_RESOLVED="$(ts_resolve_authkey)"
       if [ -n "$TS_AUTHKEY_RESOLVED" ]; then
         if ts_up_bg --authkey="$TS_AUTHKEY_RESOLVED" $TS_UP_ARGS; then
           log "Tailscale 已重新连接（authkey 重登）"
@@ -248,21 +245,31 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
   fi
   unset TS_AUTHKEY TS_AUTHKEY_RESOLVED
   log "tailscale 已启动（用户态模式；状态卷 /var/lib/tailscale）"
-  # M33 T2：探测 Tailscale IP + MagicDNS 域名写入 ts-hosts，供 DSH 信任收集读取（探测文件与登录解耦，未登录留空不阻塞）
+  # M33 T2 / TD-021：探测 Tailscale IP + MagicDNS 写 ts-hosts（上限 30s；结束写 .done 标记）；
+  # 结果持久化 ts-hosts.cache；探测为空回落上次缓存（重启首启窗口可用）
   (
     _ts_wait=0
-    while [ "$_ts_wait" -lt 30 ]; do
+    while [ "$_ts_wait" -lt 15 ]; do
       tailscale --socket="$TS_SOCK" status >/dev/null 2>&1 && break
       _ts_wait=$((_ts_wait+1)); sleep 2
     done
-    _ts_out="" || true
-    _ts_json="$(tailscale --socket="$TS_SOCK" status --json 2>/dev/null)" || _ts_json=""
-    if [ -n "$_ts_json" ]; then
-      # 提取 Self 的 IPv4 与 MagicDNS FQDN（去尾点）；不依赖 jq，用 node（镜像内置）
-      _ts_out="$(printf '%s' "$_ts_json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);const s=j.Self||{};const ips=(s.TailscaleIPs||[]).filter(i=>i.includes("."));const dns=(s.DNSName||"").replace(/\.$/,"");console.log([...ips,dns].filter(Boolean).join("\n"))}catch(e){}})')" || _ts_out=""
+    _ts_out=""
+    if tailscale --socket="$TS_SOCK" status >/dev/null 2>&1; then
+      _ts_out="$(tailscale --socket="$TS_SOCK" status --json 2>/dev/null | ts-extract-hosts.sh)" || _ts_out=""
+    fi
+    if [ -z "$_ts_out" ] && [ -s /var/lib/devbox/ts-hosts.cache ]; then
+      _ts_out="$(cat /var/lib/devbox/ts-hosts.cache 2>/dev/null)"
+      log "Tailscale 探测为空，使用上次缓存：$(echo $_ts_out | tr '\n' ' ')"
     fi
     mkdir -p /run/devbox/dsh 2>/dev/null
     printf '%s\n' $_ts_out > /run/devbox/dsh/ts-hosts 2>/dev/null || true
+    : > /run/devbox/dsh/ts-hosts.done 2>/dev/null || true
+    if [ -n "$_ts_out" ]; then
+      printf '%s\n' "$_ts_out" > /var/lib/devbox/ts-hosts.cache 2>/dev/null || true
+      log "Tailscale 信任探测：$(echo $_ts_out | tr '\n' ' ')"
+    else
+      log "Tailscale 探测无结果（未登录/超时），信任收集走回落路径"
+    fi
   ) &
 else
   log "tailscale 未启用（ENABLE_TAILSCALE=0）"
@@ -314,9 +321,21 @@ start_dsh() {
       _th_add "$(_th_host "$DSH_PUBLIC_URL")"
       _th_add "$(_th_host "${PUBLIC_URL:-}")"
       for _ip in $(hostname -I 2>/dev/null); do _th_add "$_ip"; done
-      # M33 T2：读取 Tailscale 探测文件（ts IP + MagicDNS FQDN），文件缺失/为空则回落 100.x 网卡探测
+      # M33 T2 / TD-021 T1：等待探测落盘（非空或 .done 标记，上限 30s，超时不阻塞核心服务）
+      if [ "$ENABLE_TAILSCALE" = "1" ]; then
+        _tsw=0
+        while [ "$_tsw" -lt 15 ]; do
+          [ -s "$RUN_DIR/dsh/ts-hosts" ] && break
+          [ -f "$RUN_DIR/dsh/ts-hosts.done" ] && break
+          sleep 2; _tsw=$((_tsw+1))
+        done
+      fi
+      # TD-021 T2：探测文件为空时回落持久化缓存，再回落 100.x 网卡探测（userspace 模式通常无此网卡）
       if [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
         for _th in $(cat "$RUN_DIR/dsh/ts-hosts" 2>/dev/null); do _th_add "$_th"; done
+      elif [ -s /var/lib/devbox/ts-hosts.cache ]; then
+        log "ts-hosts 为空，使用持久化缓存"
+        for _th in $(cat /var/lib/devbox/ts-hosts.cache 2>/dev/null); do _th_add "$_th"; done
       else
         _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
       fi

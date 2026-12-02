@@ -34,7 +34,7 @@
 
 完成后输出**配置摘要**：回车=开始、`e`=逐项重改、`q`=退出。跳问覆盖：`--env-key KEY=VAL`。
 完成提示（M28/M29）：显示登录密码（DEV_PASSWORD，标注来源 自设/随机生成，写入 .env 固定不变）、DSH 登录链接、Magpie 链接、全部 HTTP/HTTPS 访问链接，以及**DSH 绑定信任来源清单**（探测到的 IP/域名逐个列举）。
-Tailscale 自适应信任（M33）：ENABLE_TAILSCALE=1 时启动后台探测：等待登录（最长 60s，不阻塞主流程）→ `tailscale status --json` 提取本机 Tailscale IP 与 MagicDNS 域名（去尾点）→ 写入 `/run/devbox/dsh/ts-hosts`；DSH 启动读取该文件并入信任清单（文件缺失/为空时回落 100.x 网卡探测）。排查：`docker exec <实例名> cat /run/devbox/dsh/ts-hosts`。
+Tailscale 自适应信任（M33/TD-021）：ENABLE_TAILSCALE=1 时启动后台探测：等待登录（最长 30s，不阻塞主流程）→ `tailscale status --json` 经 `ts-extract-hosts.sh`（jq）提取本机 Tailscale IP 与 MagicDNS 域名（去尾点）→ 写入 `/run/devbox/dsh/ts-hosts` 并持久化缓存 `/var/lib/devbox/ts-hosts.cache`（结束写 `.done` 标记）；DSH 启动等待探测落盘（非空或 done，上限 30s）后读取并入信任清单（为空回落缓存，再回落 100.x 网卡探测）。出口节点广播默认关闭（`ENABLE_TS_EXIT_NODE=1` 开启，须管理台 approve）。排查：`docker exec <实例名> cat /run/devbox/dsh/ts-hosts /var/lib/devbox/ts-hosts.cache`。
 DSH 信任来源（M29）：容器启动自动收集 DSH_PUBLIC_URL/PUBLIC_URL host、容器全部 IPv4、tailscale0 的 100.x 地址、`DEVBOX_EXTRA_TRUSTED_HOSTS`（.env 可配，空格分隔，用于域名/公网 IP/ts.net FQDN/经代理访问的 Host），逐个以 `--trusted-host` 传给 dsh web（禁通配符/0.0.0.0）；清单落盘 `/run/devbox/dsh/trusted-hosts.txt`（宿主可见：docker exec <实例名> cat /run/devbox/dsh/trusted-hosts.txt）。检测到代理环境变量时启动日志提示将代理后地址加入额外信任项。
 验证测试：`docker exec <实例名> bats /usr/local/share/devbox/tests/smoke.bats`（32 项）与 `docker logs <实例名> | grep entrypoint`。
 
@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh
 或从 [Release devbox-1.0.0](https://github.com/zeek-zhao/ai-docker/releases/tag/devbox-1.0.0) 下载 install.sh 离线运行。
 
 - 自动推断：UID/GID、WEB/SSH 端口（占用自动 +1）、TS 主机名；密码留空=容器自动生成 24 位随机
-- 可用环境变量覆盖：`HOST_UID/HOST_GID/WEB_PORT/SSH_PORT/ENABLE_TLS(默认 1)/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/TS_HOSTNAME/DEVBOX_NAME`
+- 可用环境变量覆盖：`HOST_UID/HOST_GID/WEB_PORT/SSH_PORT/ENABLE_TLS(默认 1)/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/TS_HOSTNAME/ENABLE_TS_EXIT_NODE(默认 0)/DEVBOX_NAME`
 - key.txt 放 `~/.devbox/key.txt`（或 `DEVBOX_KEY_FILE=` 指定）重跑即启用加密相关功能；缺 key 启动时容器会醒目提醒受影响功能
 - 装完查看凭证：`docker exec devbox cat /run/devbox/SERVICES.md`
 - 卸载：`./install.sh --uninstall`（仅卸载本脚本安装的实例，防误伤手工部署）
@@ -60,7 +60,7 @@ cp .env.example .env && vi .env     # 一次编辑全部参数（端口/开关/T
 docker compose -p devbox up -d
 ```
 
-`.env` 主要参数：`WEB_PORT`/`SSH_PORT`/`HOST_UID`(=id -u)/`HOST_GID`/`DEV_PASSWORD`(留空=自动生成 24 位随机)/`ENABLE_DSH`/`ENABLE_MAGPIE`/`ENABLE_TAILSCALE`/`PUBLIC_URL`/`MAGPIE_WEB_KEY`。环境变量前缀传参（`WEB_PORT=9090 docker compose -p devbox up -d`）仍兼容且优先于 .env。
+`.env` 主要参数：`WEB_PORT`/`SSH_PORT`/`HOST_UID`(=id -u)/`HOST_GID`/`DEV_PASSWORD`(留空=自动生成 24 位随机)/`ENABLE_DSH`/`ENABLE_MAGPIE`/`ENABLE_TAILSCALE`/`ENABLE_TS_EXIT_NODE`(默认 0)/`PUBLIC_URL`/`MAGPIE_WEB_KEY`。环境变量前缀传参（`WEB_PORT=9090 docker compose -p devbox up -d`）仍兼容且优先于 .env。
 
 ## 5 访问入口（登录账号 dev / 密码见服务汇总文件）
 

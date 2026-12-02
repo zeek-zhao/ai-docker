@@ -18,7 +18,9 @@
 | DSH | `http://<TS_IP>/dsh/` | token 链接以首次登录输出为准；`DSH_PUBLIC_URL` 需设置为 `http://<TS_IP>/dsh/` 才能免 401 |
 | Magpie | `http://<TS_IP>/magpie/?k=<key>` | `MAGPIE_WEB_URL` 同理设 `http://<TS_IP>/magpie/` |
 | SSH | `ssh -p 2222 dev@<TS_IP>` | 走容器 22 端口（tailnet 内无需宿主映射） |
-| exit-node | 设备侧开启 exit-node 并选本容器 | 需管理台 approve `--advertise-exit-node` |
+| exit-node | 设备侧开启 exit-node 并选本容器 | 容器侧 `ENABLE_TS_EXIT_NODE=1`（TD-021 默认关）广播，需管理台 approve |
+
+> TD-021：MagicDNS 信任探测结果持久化于 `/var/lib/devbox/ts-hosts.cache`，重启首启窗口直接复用；探测/信任收集均有 ≤30s 上限，Tailscale 不可用时不阻塞核心服务。
 
 > 注意：`DSH_PUBLIC_URL`/`MAGPIE_WEB_URL` 决定 fence 信任域与回跳链接。经 Tailscale 入口访问时请把这两个 env 设为 `<TS_IP>` 形态（或保留宿主形态并从宿主入口兑换一次 token）。Cookie 均绑定当前访问的 Host。
 
