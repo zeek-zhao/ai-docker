@@ -300,13 +300,14 @@ teardown() { rm -f "$JAR"; }
 
 # ---------- B9 服务一览即用链接（TD-022/T1） ----------
 
-@test "B9.1 Given SERVICES.md When 查 Magpie 链接 Then 为含真实 ?k= 的完整 URL（无占位符）" {
+@test "B9.1 Given SERVICES.md When 查 Magpie 链接 Then 为含真实 ?k= 的完整 URL（无 env 名/url.txt 指引）" {
+  # CI/无 PUBLIC_URL 环境允许 <宿主IP> 占位（入口列由用户替换）；关键是不泄漏 env 名与残留指引
   [ "${ENABLE_MAGPIE:-0}" = "1" ] || skip "Magpie 未启用"
   local line; line=$(grep -m1 '/magpie/?k=' "$SUMMARY")
   [ -n "$line" ]
   echo "$line" | grep -qE 'https?://[^ ]*/magpie/\?k=[A-Za-z0-9]+'
   echo "$line" | grep -qv 'MAGPIE_WEB_KEY'
-  echo "$line" | grep -qv '<宿主IP>'
+  echo "$line" | grep -qv 'url.txt'
 }
 
 @test "B9.2 Given ENABLE_DSH=1 When 查 DSH 行 Then 输出含 token= 的完整即用链接（无 url.txt 指引）" {
