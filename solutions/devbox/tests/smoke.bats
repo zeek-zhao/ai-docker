@@ -65,17 +65,27 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B2.3 Given SERVICES.md 的 dev 密码 When POST /login Then 302 且种下会话 Cookie" {
-  local hdr
-  hdr=$(curl -sk --max-time 20 -c "$JAR" -o /dev/null -D - -X POST "$BASE/login" \
-        --data-urlencode "username=dev" --data-urlencode "password=$DEV_PW")
-  echo "$hdr" | grep -q " 302"
+  # 重试：CI 就绪判定早于 auth-gate 完全可登录（D36 竞态），最多等 10s
+  local hdr code=""
+  for _ in 1 2 3 4 5; do
+    hdr=$(curl -sk --max-time 20 -c "$JAR" -o /dev/null -D - -X POST "$BASE/login" \
+          --data-urlencode "username=dev" --data-urlencode "password=$DEV_PW")
+    echo "$hdr" | grep -q " 302" && { code=ok; break; }
+    sleep 2
+  done
+  [ "$code" = "ok" ]
   echo "$hdr" | grep -qi "set-cookie: devbox_auth="
 }
 
 @test "B2.4 Given 已认证会话 When 访问路由矩阵 Then 首页/终端/文件共享 200 且裸路径 308" {
-  # 独立登录种 cookie（bats 每 test 独立 setup/teardown）
-  local code; code=$(curl -sk --max-time 20 -c "$JAR" -o /dev/null -w '%{http_code}' \
-    --data-urlencode "username=dev" --data-urlencode "password=$DEV_PW" "$BASE/login")
+  # 独立登录种 cookie（bats 每 test 独立 setup/teardown）；带重试（D36）
+  local code=""
+  for _ in 1 2 3 4 5; do
+    code=$(curl -sk --max-time 20 -c "$JAR" -o /dev/null -w '%{http_code}' \
+      --data-urlencode "username=dev" --data-urlencode "password=$DEV_PW" "$BASE/login")
+    [ "$code" = "302" ] && break
+    sleep 2
+  done
   [ "$code" = "302" ]
   for path in / /term/ /file-share/; do
     local code; code=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE$path")
@@ -117,7 +127,13 @@ teardown() { rm -f "$JAR"; }
 
 @test "B3.1 Given SERVICES.md 凭证段 Then dev/root 密码均解析成功且非弱密码" {
   [ -n "$DEV_PW" ] && [ "$DEV_PW" != "123" ]
-  local root_pw; root_pw=$(sed -n 's|^.*root 密码：\([^ （（]*\).*$|\1|p' "$SUMMARY" | head -1)
+  # 重试读 root 行：容器刚就绪时 gen 可能仍在刷新（D36 竞态）
+  local root_pw=""
+  for _ in 1 2 3 4 5; do
+    root_pw=$(sed -n 's|^.*root 密码：\([^ （（]*\).*$|\1|p' "$SUMMARY" | head -1)
+    [ -n "$root_pw" ] && break
+    sleep 2
+  done
   [ -n "$root_pw" ] && [ "$root_pw" != "root" ]
 }
 
