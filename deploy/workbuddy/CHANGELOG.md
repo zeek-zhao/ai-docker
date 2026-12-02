@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-12-02（六）· 收尾：清掉 age 时代残留（脚本 + 文档口径）
+
+**背景**：归位与去加密落地后，仍有几处按旧方案描述的操作指引会让新读者走错路（照做会发现文件不存在）。
+
+| 位置 | 处理 |
+|---|---|
+| `solutions/devbox/scripts/pack.sh` | **删除**。内容即 `tar secrets/*.age \| age -R key.pub`，依赖已删的 `age-keygen.sh`/`decrypt.sh`/`restore.sh`，无可复用价值 |
+| `solutions/devbox/.env.example` | 去掉 `TS_AGE_KEY_FILE`；`ENABLE_TAILSCALE` 注释改为「authKey 写在 config/values.yaml」 |
+| `solutions/devbox/README.md`、`docs/guides/troubleshooting.md` | 配置步骤/排障点改为 values.yaml 驱动（不再让读者去找 key.txt） |
+| `docs/guides/usage.md` §6 | 启用步骤改为「自动渲染 authkey 落位，无需挂载密钥文件」 |
+| `deploy/workbuddy/README.md` | §1 组成表补全（渲染/校验/备份/构建脚本 + portal）；§5 安全说明改为 values.yaml 单一事实源 |
+| `docs/认证与凭证管理方案.md` | 顶部加历史文档横幅（L1–L4 鉴权模型仍有效，加密/还原章节作废） |
+| `docs/配置渲染与镜像整合方案.md`、`docs/重构方案-归位与去加密.md` | 目录树与「保留 pack.sh」结论同步修正 |
+
+**验证**：`tools/env-check.sh` 对 `.env.example` 0 失败；`render-config -mode check` 校验通过。
+
+---
+
 ## 2026-12-02（六）· devbox/workbuddy 归位 + Dockerfile 合一 + 废弃 age 加密 + 凭证入私有备份仓
 
 **背景**：四项诉求——①values.yaml 备份到 `zeek-zhao/backup`；②Dockerfile 合成一个且 devbox 自带 VPN；③废弃 age 加密并删代码/文档；④按归属重新归类。

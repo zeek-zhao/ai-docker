@@ -105,7 +105,7 @@ devbox:
 **启用**：
 
 3. `.env` 设 `ENABLE_TAILSCALE=1`（模板默认已开）；
-4. `docker compose -p devbox up -d`（启动时自动渲染，无需再挂载 key.txt）。
+4. `docker compose -p devbox up -d`（启动时自动渲染 authkey 落位，无需额外挂载任何密钥文件）。
 
 **验证与行为**：
 

@@ -6,10 +6,16 @@
 
 ## 1. 组成
 
-| 文件 | 作用 |
+| 路径 | 作用 |
 |---|---|
+| `config/manifest.yaml` | 门户落位声明（本目录只渲染 `portal/credentials.json`） |
+| `scripts/render-portal-credentials.sh` | 从 `solutions/devbox/config/values.yaml` 渲染门户凭证 |
+| `scripts/verify-credentials.py` | 渲染产物逐项比对 values.yaml，缺项/漂移即失败 |
+| `scripts/backup-values.sh` | values.yaml 打包推送私有备份仓（唯一事实源的异地副本） |
+| `scripts/build-workbuddy.sh` | 构建门户运行环境（依赖安装 + 静态检查） |
 | `scripts/start-devbox.sh` | 等 dockerd 就绪 → 校验/拉取镜像 → 清理残留 → 前台运行 devbox 容器 |
 | `supervisor/devbox.conf` | supervisor `[program:workbuddy-devbox]`，容器启动时自动拉起 |
+| `portal/` | 公网门户：`server.js` + 导航/登录/监控/VPN 页面 |
 | `README.md` | 本说明 |
 
 ## 2. 安装（一次性）
@@ -62,5 +68,7 @@ docker logs -f workbuddy-devbox
 
 ## 5. 安全说明
 
-- 口令以默认值写入启动脚本，仅用于联调；公网/共享环境请通过环境变量注入强口令。
-- `.env`、`*.key`、`secrets/key.txt` 均被 `.gitignore` 排除，不入库。
+- 凭证唯一事实源是 `solutions/devbox/config/values.yaml`（0600，`.gitignore` 排除）；门户 `portal/credentials.json` 由渲染器生成，同样不入库。
+- 异地副本走私有备份仓（`scripts/backup-values.sh`）；该仓一旦转 public 即等于全部凭证泄漏，属硬红线。
+- 镜像内置的 `values.default.yaml` 不含任何凭证，可公开分发。
+- 早期 age 加密体系（`secrets/key.txt`、`*.age`）已废弃，本文档与 `docs/` 下残留描述仅作历史记录，现行链路见 `docs/重构方案-归位与去加密.md`。

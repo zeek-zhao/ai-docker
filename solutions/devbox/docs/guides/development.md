@@ -21,7 +21,7 @@
 | `config/` | auth-gate / Caddyfile / zsh / homepage / vim / tmux / DSH manifest |
 | `tools/` | upgrade.sh / env-check.sh / ts-cleanup.sh 等 |
 | `tests/` | Bats 套件（见 TS-001） |
-| `secrets/` | age 加密密文（明文凭证严禁入库） |
+| `config/values.yaml` | 本部署凭证值（gitignore，严禁入库；异地副本存私有 backup 仓） |
 
 ## 3. 配置项契约
 所有运行时配置一律经 `.env`（模板 `.env.example`），键清单见 FM-001 配置列；新增键必须三处同步：`.env.example`、`docker-compose.yml`、FM-001。

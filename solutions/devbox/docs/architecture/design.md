@@ -36,7 +36,7 @@ tailscaled(用户态) ──> Tailscale 网状网（state 卷持久化）
 | D16 /api 分流 | magpie XHR 绝对路径按 Referer 归属，与 homepage /api 区分 | TD-006 |
 | D26 web-profile | web 档案由构建期模板首启播种（22 插件） | TD-006 |
 | D27/D28 | pnpm store 固定；插件版本自动匹配三形态判定 | TD-007 |
-| D29 Tailscale | auth key age 加密入库/入镜像+state 命名卷免重登录 | TD-008/GD-003 |
+| D29 Tailscale | auth key 由 values.yaml 渲染落位 + state 命名卷免重登录 | TD-008/GD-003 |
 | D6/D9/D10 | GHA 缓存 CI；filebrowser scope 相对；homepage 键名式服务 | TD-002~004 |
 
 ## 5 数据与生命周期
@@ -46,11 +46,11 @@ tailscaled(用户态) ──> Tailscale 网状网（state 卷持久化）
 | 用户数据 | `./data` → `/home/dev/data` | bind 持久 |
 | Tailscale 身份 | 卷 `devbox-tailscale` | 卷持久（重建免登录） |
 | 登录态 | `/var/lib/devbox/cookie-secret` | 容器层（可挂载持久化） |
-| 密文凭证 | 镜像 `/usr/local/share/devbox/secrets/` | 随镜像；私钥 compose 挂载 |
+| 凭证值 | 宿主 `config/values.yaml`（挂载只读进容器） | 渲染落位到容器内家目录/服务目录；重启即重新渲染 |
 
 ## 6 安全边界
 
-- 镜像公开仅含 age 密文；私钥/明文 key/明文 state 永不入库不入镜像。
+- 镜像与仓库不含任何凭证（仅 `values.default.yaml` 无凭证默认值）；`values.yaml` 与 Tailscale state 永不入库，异地副本只存私有 backup 仓。
 - dev/123、root/root 为本地测试弱密码（compose 可覆盖）；公网部署必改+启用 Tailscale 内网访问。
 - fence 同源化仅限容器内部 Caddy→dsh/magpie 链路，不放宽对外鉴权（auth-gate 全局拦截在前）。
 

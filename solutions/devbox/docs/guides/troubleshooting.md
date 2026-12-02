@@ -28,7 +28,7 @@
 ## 3. Tailscale 类
 
 ### 3.1 启动未自动登录
-- 检查 key.txt 挂载（`/run/devbox/key.txt`，是**文件**不是目录）；日志应有「使用解密 auth key 登录」；
+- 检查 `config/values.yaml` 的 `devbox.tailscale.authKey` 是否已填；容器内 `~/.config/devbox/tailscale-authkey` 应存在；日志应有「使用 auth key 登录」；
 - state 卷存在但登录失效：`docker exec devbox tailscale logout` 后重启容器重走首启。
 
 ### 3.2 hostname 变成 devbox-1/-2
