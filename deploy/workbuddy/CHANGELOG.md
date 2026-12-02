@@ -6,6 +6,32 @@
 
 ---
 
+## 2026-12-02 · 修复 VPN 订阅导入 + 单一二维码切换 + 加解密脚本实测修复
+
+**背景**：用户反馈"VPN 无法正常使用"，要求修复并用合适工具测试；全局/局部改为一个二维码、使用时切换；
+审视 devbox 加解密逻辑，与认证凭证方案一起提交，其他一并优化。
+
+### 根因与修复
+
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `portal/server.js` | **修复 VPN 无法使用的根因**：订阅端点原在 L2 登录守卫之后，Clash/v2rayN 无浏览器会话抓取时拿到 `302→/login` HTML，导入必失败。新增 `SUB_TOKEN`（由 `session.secret` HMAC 派生，可 `VPN_SUB_TOKEN` 覆盖），把 `/vpn/sub/*` 前移到守卫之前改为 token 鉴权：`?sub=<token>&sharecode=<sc>` 返回订阅，无 token 返回 403。 |
+| 2 | `portal/server.js` | **全局/局部合并为单一订阅**：`clashYaml()` 不再分模式，统一 `mode: rule` + `GLOBAL`/`PROXY` 策略组 + 完整分流规则；新路径 `/vpn/sub/clash.yaml`，旧 `clash-global.yaml`/`clash-rule.yaml` 保留为同内容别名。 |
+| 3 | `portal/vpn.html` | **单一二维码**：删除 Global/Rule 分段切换与双二维码，改为一个 Clash 订阅二维码 + 一个 vless 节点二维码，页面说明"客户端顶部模式切换 Global/Rule"；vless URI 与 token 由服务端直接注入，去掉二次 fetch。 |
+| 4 | `solutions/devbox/scripts/decrypt.sh` | **修复目录还原嵌套 bug**：`encrypt.sh` 打包目录自带顶层目录名，原解密再放进 `$target` 导致 `~/.ssh/.ssh/id_ed25519`；加 `--strip-components=1`。 |
+| 5 | `solutions/devbox/scripts/decrypt.sh` | **修复路径越权**：`safe_target` 原未拒绝绝对路径；改为在 `resolve()` 展开前校验原值，空串、绝对路径及含 `..` 组件一律拒绝。 |
+| 6 | `docs/认证与凭证管理方案.md` | 新增订阅 token(#14) 清单与轮换流程（§3.6）、DevBox age 加解密体系与两项修复（§6）。 |
+| 7 | `docs/VPN-Xray集成说明.md` | 新增订阅鉴权机制（§7.1）与真实客户端/浏览器验证记录（§6b）。 |
+
+### 验证（真实工具，非占位）
+- 公网网关：`/vpn/sub/clash.yaml?sub=<token>&sharecode=<sc>` → **200 YAML**；无 token → **403**；`vless.txt` → 正确链接。
+- 真实 Xray 26.11.9 客户端（从容器提取）：导入公网订阅 vless URI，socks 入口请求 `ipinfo.io` → 日志 `accepted tcp:ipinfo.io:443 [socks >> proxy]` + 合法 JSON，隧道正常。
+- Playwright 浏览器：`/vpn` 页状态正常、单二维码、无旧切换按钮、无占位符残留。
+- age 端到端：keygen→encrypt→pack→decrypt→内容比对全通过；目录还原路径扁平、绝对路径越权被拦截。
+- YAML 校验：`GLOBAL`/`PROXY` 组齐全，23 条分流规则，`MATCH,PROXY` 存在。
+
+---
+
 ## 2026-12-02 · 统一登录鉴权 + VPN 扫码导入（全局/局部）+ 凭证集中管理
 
 **背景**：用户要求：VPN 加二维码扫码导入（支持 Clash Meta 等）、参考网上配置增加域名分流（全局代理 / 局部代理）、整理容器内所有认证账号并给管理方案、通过分享链接进入也需登录且登录后才可访问各服务。

@@ -34,24 +34,30 @@ ENC_DIR="${ENC_ROOT:-$(dirname "$MANIFEST")}"
 
 resolve() { echo "${1/#\~/$HOME_ROOT}"; }   # ~ 展开到开发用户家目录
 
-safe_target() { case "$1" in ..*|*/..*|"") return 1 ;; esac; return 0; }
+# 清单里的 target 只能是「相对路径」或「~/...」；拒绝绝对路径与任何 .. 组件。
+# 必须在 resolve() 展开之前校验原值（展开后都是绝对路径，无法区分越权）。
+safe_target() { case "$1" in ""|/*|..*|*/..*) return 1 ;; esac; return 0; }
 
 fail=0
 while IFS= read -r e; do
   etype=$(jq -r '.type' <<<"$e")
   enc=$(jq -r '.encrypted' <<<"$e")
-  target=$(resolve "$(jq -r '.target' <<<"$e")")
+  raw_target=$(jq -r '.target' <<<"$e")
   mode=$(jq -r '.mode // ""' <<<"$e")
   if [ ! -f "$ENC_DIR/$enc" ]; then echo "[decrypt] 缺少密文: $ENC_DIR/$enc（跳过）"; fail=1; continue; fi
-  if ! safe_target "$target"; then echo "[decrypt] 拒绝越权路径: $target（跳过）"; fail=1; continue; fi
+  if ! safe_target "$raw_target"; then echo "[decrypt] 拒绝越权路径: $raw_target（跳过）"; fail=1; continue; fi
+  target=$(resolve "$raw_target")
   if [ "$DRY_RUN" = "1" ]; then
     echo "[decrypt][dry-run] $etype $enc → $target (mode=${mode:-默认})"
     continue
   fi
   mkdir -p "$(dirname "$target")"
   if [ "$etype" = "dir" ]; then
+    # encrypt.sh 用 `tar -C "$ROOT" -czf - "${source#./}"` 打包，归档内自带顶层目录名
+    # （如 .ssh/）。必须 --strip-components=1 去掉这一层，否则会还原成
+    # ~/.ssh/.ssh/id_ed25519 这种多嵌套路径，导致 SSH / git 密钥还原后不可用。
     mkdir -p "$target"
-    age -d -i "$KEY" "$ENC_DIR/$enc" | tar -xzf - -C "$target"
+    age -d -i "$KEY" "$ENC_DIR/$enc" | tar -xzf - -C "$target" --strip-components=1
   else
     age -d -i "$KEY" "$ENC_DIR/$enc" > "$target"
   fi

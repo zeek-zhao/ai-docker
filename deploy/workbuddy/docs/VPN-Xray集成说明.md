@@ -72,9 +72,38 @@ cd /workspace/ai-docker/deploy/workbuddy
 
 ## 7. 客户端接入
 
-见门户 `/vpn` 页（连接参数 + Clash Verge 配置片段 + 导入步骤）。要点：
+见门户 `/vpn` 页（连接参数 + 单一二维码 + 导入步骤）。要点：
 - 地址 `a6bd1092e395a48f7.apps.workbuddy.host`，端口 `443`，TLS 开，network `xhttp`，path `/vless`，UUID 见上。
 - 公网域名由发布网关终结 TLS；网关把 `/vless/*` 反代到容器 Xray，该路径免网页登录鉴权。
+- **单一二维码**：全局/局部合并为一个 Clash 订阅（`/vpn/sub/clash.yaml`，默认 `mode: rule`，含 `GLOBAL`/`PROXY` 策略组），
+  导入后在客户端顶部「模式」切换 `Global`（全局）/ `Rule`（智能分流），节点选 `AI-DevBox-XHTTP`，无需二次扫码。
+  旧 `clash-global.yaml` / `clash-rule.yaml` 保留为同一配置的别名以兼容已导入客户端。
+
+### 7.1 订阅鉴权（重要）
+
+Xray 隧道本身一直可用（真实客户端实测握手/转发正常），此前"VPN 无法正常使用"的根因在**订阅导入**：
+订阅端点原位于 L2 登录守卫之后，Clash/v2rayN 抓取时拿到 `302 → /login` 的 HTML，导入失败。
+现改为：
+
+| 项 | 说明 |
+|---|---|
+| 订阅路径 | `/vpn/sub/*`，**前移到 L2 守卫之前**，不做网页会话校验 |
+| 鉴权方式 | URL 携带 `?sub=<SUB_TOKEN>&sharecode=<分享码>`；SUB_TOKEN 由 `session.secret` 派生，随二维码下发 |
+| 无 token 请求 | 返回 403（公网实测确认） |
+| sharecode | 穿过发布网关 L1 鉴权；XHTTP path 内也带 sharecode（`/vless/?sharecode=…`） |
+
+因此订阅链接 = 凭证本身，请勿公开转发。轮换会话密钥/分享码/UUID 后需重新扫码导入。
+
+## 6b. 订阅修复验证（2026-12-02，真实客户端 + 浏览器 MCP）
+
+- **根因复现**：无网页会话抓取 `/vpn/sub/clash-global.yaml` → `302 → /login`（HTML），Clash 无法导入；
+  `/vless/?sharecode=` 经公网网关返回 400 + X-Padding（Xray 协议层拒绝非法握手，证明隧道路径正常）。
+- **修复后（公网实测）**：带 `?sub=<token>&sharecode=` 抓取 `/vpn/sub/clash.yaml` → **HTTP 200 + 合法 YAML**；
+  不带 token → **403**；`vless.txt` → 正确的 `vless://` 链接。
+- **真实 Xray 客户端 E2E**：从容器提取 Xray 26.11.9 二进制作客户端，导入公网订阅里的 vless URI，
+  经 socks 入口请求 `ipinfo.io` → 日志 `accepted tcp:ipinfo.io:443 [socks >> proxy]`，返回合法 JSON，隧道转发正常。
+- **浏览器验证（Playwright MCP）**：`/vpn` 页状态「服务运行中」、单个 Clash 二维码 + 单 vless 节点二维码、
+  无旧 Global/Rule 切换按钮、订阅 URL 含 token、YAML 校验含 `GLOBAL`+`PROXY` 组与 23 条分流规则。
 
 ## 8. 变更安全提示
 

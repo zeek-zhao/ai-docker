@@ -54,6 +54,11 @@ function loadCreds() {
 const CREDS = loadCreds();
 const COOKIE_NAME = 'wb_auth';
 const SESSION_MAX_AGE = CREDS.ttlDays * 24 * 3600;
+// 订阅专用 token：从会话密钥派生，可由 VPN_SUB_TOKEN 覆盖。
+// 客户端（Clash/v2rayN）没有浏览器会话，无法过 L2 登录守卫；订阅链接用本 token
+// 作为 bearer 凭证，连同 sharecode 一起写进二维码/订阅 URL，即可免交互导入。
+const SUB_TOKEN = process.env.VPN_SUB_TOKEN
+  || crypto.createHmac('sha256', CREDS.secret).update('wb-vpn-sub-v1').digest('hex').slice(0, 24);
 
 // ---------------------------------------------------------------------------
 // 签名会话：payload = base64url(json).base64url(hmac-sha256)，防篡改、带过期
@@ -182,14 +187,20 @@ function renderVpn() {
     .replace(/__UUID__/g, v.uuid || '')
     .replace(/__VPATH__/g, v.path || '/vless')
     .replace(/__SHARECODE__/g, CREDS.sharecode)
+    .replace(/__SUB_TOKEN__/g, SUB_TOKEN)
+    // 直接注入 vless:// 真实内容，页面无需再 fetch 订阅端点（后者已改为 token 鉴权）
+    .replace(/__VLESS_URI__/g, vlessUri())
     .replace(/__DOT_CLASS__/g, running ? '' : 'off')
     .replace(/__STATE_TEXT__/g, running ? '服务运行中' : '服务未运行');
   return html;
 }
 
 // ---------------------------------------------------------------------------
-// VPN 订阅生成：Clash Meta（全局代理 / 局部代理）+ vless 通用链接 + sing-box
-// 全部走公网域名 /vless/，并在 path 携带 sharecode 穿过发布网关鉴权。
+// VPN 订阅生成：单一 Clash Meta 配置（全局/局部在客户端内切换）+ vless + sing-box
+// 关键改动：全局与局部合并为「一个二维码/一个订阅」——配置默认 mode: rule（智能分流），
+//   并显式提供 GLOBAL / PROXY 两个策略组；用户在客户端顶部「模式」切换 Global/Rule 即可，
+//   无需两个二维码、两次扫码。旧路径 clash-global.yaml / clash-rule.yaml 保留为同一配置别名。
+// 全部走公网域名 /vless/，path 携带 sharecode 穿过发布网关鉴权。
 // ---------------------------------------------------------------------------
 function vlessUri() {
   const v = vpnStatus();
@@ -201,17 +212,17 @@ function vlessUri() {
   });
   return `vless://${v.uuid}@${PUBLIC_HOST}:443?${q.toString()}#AI-DevBox-XHTTP`;
 }
-function clashYaml(mode) {
+function clashYaml() {
   const v = vpnStatus();
   const vpath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
-  const global = mode === 'global';
-  const head = [
-    '# AI DevBox · VLESS-XHTTP 订阅（' + (global ? '全局代理' : '局部代理/智能分流') + '）',
+  return [
+    '# AI DevBox · VLESS-XHTTP 订阅（单一配置，全局/局部在客户端切换）',
     '# 生成时间：' + new Date().toISOString(),
+    '# 用法：客户端顶部「模式」选 Global=全局代理 / Rule=智能分流；节点选 AI-DevBox-XHTTP',
     'port: 7890',
     'socks-port: 7891',
     'allow-lan: false',
-    'mode: ' + (global ? 'global' : 'rule'),
+    'mode: rule',
     'log-level: info',
     '',
     'proxies:',
@@ -233,50 +244,50 @@ function clashYaml(mode) {
     `          - ${PUBLIC_HOST}`,
     '',
     'proxy-groups:',
+    // GLOBAL 组：客户端切到 Global 模式时，全部流量走该组所选节点
+    '  - name: "GLOBAL"',
+    '    type: select',
+    '    proxies:',
+    '      - "AI-DevBox-XHTTP"',
+    '      - DIRECT',
+    // PROXY 组：Rule 模式下未命中规则的流量走该组
     '  - name: "PROXY"',
     '    type: select',
     '    proxies:',
     '      - "AI-DevBox-XHTTP"',
     '      - DIRECT',
-  ];
-  let rules;
-  if (global) {
-    rules = ['', '# 全局代理：所有流量走节点', 'rules:', '  - MATCH,PROXY'];
-  } else {
-    rules = [
-      '',
-      '# 局部代理（智能分流）：国内/私有网络直连，广告拦截，其余走代理',
-      'rules:',
-      '  # 局域网与本地直连',
-      '  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
-      '  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
-      '  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
-      '  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
-      '  - DOMAIN-SUFFIX,localhost,DIRECT',
-      '  # 国内常见域名直连',
-      '  - DOMAIN-SUFFIX,baidu.com,DIRECT',
-      '  - DOMAIN-SUFFIX,qq.com,DIRECT',
-      '  - DOMAIN-SUFFIX,taobao.com,DIRECT',
-      '  - DOMAIN-SUFFIX,tmall.com,DIRECT',
-      '  - DOMAIN-SUFFIX,jd.com,DIRECT',
-      '  - DOMAIN-SUFFIX,alipay.com,DIRECT',
-      '  - DOMAIN-SUFFIX,163.com,DIRECT',
-      '  - DOMAIN-SUFFIX,mi.com,DIRECT',
-      '  - DOMAIN-SUFFIX,zhihu.com,DIRECT',
-      '  - DOMAIN-SUFFIX,bilibili.com,DIRECT',
-      '  - DOMAIN-SUFFIX,ctrip.com,DIRECT',
-      '  - DOMAIN-SUFFIX,amap.com,DIRECT',
-      '  - DOMAIN-SUFFIX,127.0.0.1.nip.io,DIRECT',
-      '  # 广告拦截',
-      '  - DOMAIN-KEYWORD,adservice,REJECT',
-      '  - DOMAIN-SUFFIX,doubleclick.net,REJECT',
-      '  - DOMAIN-SUFFIX,googleadservices.com,REJECT',
-      '  # 其余走代理',
-      '  - GEOIP,CN,DIRECT,no-resolve',
-      '  - MATCH,PROXY',
-    ];
-  }
-  return head.concat(rules).join('\n') + '\n';
+    '',
+    '# 智能分流规则：切到 Global 模式时全部忽略规则走 GLOBAL 节点',
+    'rules:',
+    '  # 局域网与本地直连',
+    '  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
+    '  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+    '  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
+    '  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+    '  - DOMAIN-SUFFIX,localhost,DIRECT',
+    '  # 国内常见域名直连',
+    '  - DOMAIN-SUFFIX,baidu.com,DIRECT',
+    '  - DOMAIN-SUFFIX,qq.com,DIRECT',
+    '  - DOMAIN-SUFFIX,taobao.com,DIRECT',
+    '  - DOMAIN-SUFFIX,tmall.com,DIRECT',
+    '  - DOMAIN-SUFFIX,jd.com,DIRECT',
+    '  - DOMAIN-SUFFIX,alipay.com,DIRECT',
+    '  - DOMAIN-SUFFIX,163.com,DIRECT',
+    '  - DOMAIN-SUFFIX,mi.com,DIRECT',
+    '  - DOMAIN-SUFFIX,zhihu.com,DIRECT',
+    '  - DOMAIN-SUFFIX,bilibili.com,DIRECT',
+    '  - DOMAIN-SUFFIX,ctrip.com,DIRECT',
+    '  - DOMAIN-SUFFIX,amap.com,DIRECT',
+    '  - DOMAIN-SUFFIX,127.0.0.1.nip.io,DIRECT',
+    '  # 广告拦截',
+    '  - DOMAIN-KEYWORD,adservice,REJECT',
+    '  - DOMAIN-SUFFIX,doubleclick.net,REJECT',
+    '  - DOMAIN-SUFFIX,googleadservices.com,REJECT',
+    '  # 其余走代理',
+    '  - GEOIP,CN,DIRECT,no-resolve',
+    '  - MATCH,PROXY',
+    '',
+  ].join('\n');
 }
 function singboxJson() {
   const v = vpnStatus();
@@ -400,6 +411,12 @@ function safeNext(next) {
   // 仅允许站内相对路径，避免开放重定向
   if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')) return next;
   return '/';
+}
+function validSubToken(url) {
+  // 订阅 token 用 timing-safe 比较，避免时序侧信道
+  const got = url.searchParams.get('sub') || '';
+  const a = Buffer.from(got), b = Buffer.from(SUB_TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 // ---------------------------------------------------------------------------
@@ -547,25 +564,32 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ---- VPN 订阅：免网页会话，凭 sub token（bearer）+ 网关 sharecode 访问 ----
+  // 关键修复：Clash/v2rayN 等客户端无法完成网页登录，若订阅端点在 L2 守卫之后，
+  // 客户端拿到的是 302→/login 的 HTML，导入必然失败。故改为 token 鉴权并前移到守卫之前。
+  // token 随二维码/订阅链接下发（链接本身即凭证），不对匿名开放。
+  if (pathname.startsWith('/vpn/sub/')) {
+    if (!validSubToken(url)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('invalid subscription token'); return;
+    }
+    if (/^\/vpn\/sub\/clash(-[a-z]+)?\.ya?ml$/.test(pathname)) {
+      sendText(res, 200, clashYaml(), 'application/yaml'); return; // 统一配置，所有别名同内容
+    }
+    if (pathname === '/vpn/sub/vless.txt' || pathname === '/vpn/sub/vless') {
+      sendText(res, 200, vlessUri(), 'text/plain'); return;
+    }
+    if (pathname === '/vpn/sub/singbox.json') {
+      sendText(res, 200, singboxJson(), 'application/json'); return;
+    }
+    res.writeHead(404); res.end('not found'); return;
+  }
+
   // ---- 统一登录守卫：其余所有路径需会话 ----
   if (!isAuthed(req)) {
     const full = pathname + (url.search || '');
     redirect(res, '/login?next=' + encodeURIComponent(full));
     return;
-  }
-
-  // ---- VPN 订阅（登录后可访问，供客户端导入）----
-  if (pathname === '/vpn/sub/clash-global.yaml' || pathname === '/vpn/sub/clash-global.yml') {
-    sendText(res, 200, clashYaml('global'), 'application/yaml'); return;
-  }
-  if (pathname === '/vpn/sub/clash-rule.yaml' || pathname === '/vpn/sub/clash-rule.yml') {
-    sendText(res, 200, clashYaml('rule'), 'application/yaml'); return;
-  }
-  if (pathname === '/vpn/sub/vless.txt' || pathname === '/vpn/sub/vless') {
-    sendText(res, 200, vlessUri(), 'text/plain'); return;
-  }
-  if (pathname === '/vpn/sub/singbox.json') {
-    sendText(res, 200, singboxJson(), 'application/json'); return;
   }
 
   // ---- 导航页 ----
