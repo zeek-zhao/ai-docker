@@ -278,13 +278,13 @@ function clashYaml() {
     `    servername: ${PUBLIC_HOST}`,
     '    network: xhttp',
     '    udp: true',
+    // Clash Meta / Mihomo 严格要求 xhttp-opts.path 与 headers.* 为字符串标量，
+    // 写成 YAML 数组会报 "expected type 'string', got unconvertible type '[]interface {}'" 导致导入失败。
     '    xhttp-opts:',
     '      method: GET',
-    '      path:',
-    `        - "${xpath}"`,
+    `      path: "${xpath}"`,
     '      headers:',
-    '        Host:',
-    `          - ${PUBLIC_HOST}`,
+    `        Host: ${PUBLIC_HOST}`,
     '',
     'proxy-groups:',
     // GLOBAL 组：客户端切到 Global 模式时，全部流量走该组所选节点

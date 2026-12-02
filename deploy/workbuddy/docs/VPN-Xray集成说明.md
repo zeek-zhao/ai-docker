@@ -124,6 +124,15 @@ Xray 隧道本身一直可用（真实客户端实测握手/转发正常），�
 - **浏览器验证（Playwright MCP）**：`/vpn` 页状态「服务运行中」、单个 Clash 二维码 + 单 vless 节点二维码、
   无旧 Global/Rule 切换按钮、订阅 URL 含 token、YAML 校验含 `GLOBAL`+`PROXY` 组与 23 条分流规则。
 
+### 6b.3 Clash Meta 导入后报 xhttp-opts 类型错误（2026-12-02（三））
+
+- **症状**：Clash Meta 能导入订阅，但报错 `proxy 1: 'xhttp-opts.path' expected type 'string', got unconvertible type '[]interface {}','xhttp-opts.headers[Host]' expected type 'string', got unconvertible type '[]interface {}'`。
+- **根因**：`clashYaml()` 里 XHTTP 回退节点的 `xhttp-opts.path` 与 `headers.Host` 写成了 YAML 数组（`- value`），
+  Mihomo 内核要求它们是**字符串标量**。用真实 Mihomo v1.19.34 内核 `-t` 复现：仅把这两项改回数组即复现同样报错，改回字符串即通过。
+- **修复**（`portal/server.js` 的 `clashYaml()`）：`path: "<xpath>"`、`headers: { Host: <host> }` 均为标量字符串。
+- **验证**：下载真实 Mihomo v1.19.34 内核，对公网网关返回的 `clash.yaml` 跑 `mihomo -t -f` → `test is successful`；
+  旧数组格式 → 复现原报错 `test failed`。WS 主节点与 XHTTP 回退节点均校验通过。
+
 ### 6b.2 Clash Meta 扫码「不支持的 URL」修复（2026-12-02（二））
 
 - **症状**：v2rayN 扫码导入正常；Clash Meta / Clash Verge 扫 Clash 码提示「不支持的 URL」，无法下载订阅。

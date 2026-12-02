@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-12-02（四）· 修复 Clash Meta xhttp-opts 类型错误 + credentials.json 全项加注释
+
+**背景**：用户反馈 Clash Meta 已能导入，但报 `xhttp-opts.path` / `headers[Host]` expected string got `[]interface{}`；并要求 credentials.json 每项加 `_comment` 说明用途/更新/使用。
+
+### 修复
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `portal/server.js` | `clashYaml()` 中 XHTTP 回退节点的 `xhttp-opts.path` 与 `headers.Host` 由 YAML 数组改为**字符串标量**（Mihomo 内核要求 string），解决 Clash Meta 导入后的类型校验错误。 |
+| 2 | `portal/credentials.json` | 每个分组加 `_comment`、每个字段加 `<字段>_comment`，逐项说明「是干什么/怎么更新/怎么使用」；保留原有 `_source` / `_GH_TOKEN_prefix` 等元键，业务读取键名不变。 |
+| 3 | `docs/VPN-Xray集成说明.md` | 新增 §6b.3：xhttp-opts 类型错误根因与真实 Mihomo 内核验证。 |
+| 4 | `docs/认证与凭证管理方案.md` | §2 补充 credentials.json 自描述约定（`_comment` / `<字段>_comment`）。 |
+
+### 验证（真实工具）
+- **Mihomo 内核**：下载真实 Mihomo v1.19.34，对公网网关返回的 `clash.yaml` 跑 `mihomo -t -f` → `test is successful`；把两字段改回数组即复现用户原报错 `test failed`，证明修复对症。
+- **凭证**：`verify-credentials.py` ALL PASS；改注释后 portal 登录成功（302 → `/`，下发 `wb_auth`+`devbox_auth`），确认额外键不影响业务读取。
+
+---
+
 ## 2026-12-02（三）· Clash Meta 扫码「不支持的 URL」修复 + DevBox 全部静态凭证纳入 credentials.json
 
 **背景**：用户反馈 v2rayN 已可正常使用，但 Clash Meta 扫描二维码提示「不支持的 URL」、无法下载订阅；并要求把 DevBox 所有要设置的配置加入 `credentials.json` 并测试无误。
