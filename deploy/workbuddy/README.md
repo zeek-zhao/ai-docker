@@ -27,16 +27,27 @@ cp deploy/workbuddy/supervisor/devbox.conf /usr/local/share/supervisor/devbox.co
 supervisord ctl -c /.PlnPyKFp4CRfFtgC1/supervisord-conf/supervisord.conf reload
 ```
 
-## 3. 访问
+## 3. 访问（公网门户 portal/）
 
+`portal/` 是发布到公网的 Node 应用（发布技能发布此目录）：
+- `/`、`/index.html` → 导航页，展示全部 DevBox 在线服务卡片
+- `/devbox-home`、`/term/`、`/file-share/`、`/dsh/`、`/magpie/`、`/login` → 同域反向代理到 DevBox 网关 `127.0.0.1:8080`
+- 支持 WebSocket 升级（ttyd / DSH 依赖）
+- DSH token / Magpie key 每次容器重启会变，服务端启动时从容器内读取并注入导航页（15s 缓存）
+- 发布网关对整域做 sharecode 鉴权（`__wb_rsc` cookie，Path=/），所有子路径自动复用
+
+DevBox 配置：
 - 镜像：`ghcr.io/zeek-zhao/devbox:latest`
-- Web 入口（Caddy 网关 /login）：宿主机 `8080`
-- SSH：宿主机 `2222`
-- 沙箱预览地址：`https://c4867fc4b5bf48b8adda8007b7f26a95-8080.sg2.sandbox.cloudstudio.club`
+- Web 入口（Caddy 网关 /login）：宿主机 `8080`；SSH：宿主机 `2222`
+- `PUBLIC_URL` / `DSH_PUBLIC_URL` / `MAGPIE_WEB_URL` 均指向公网发布域名
+- `DEVBOX_EXTRA_TRUSTED_HOSTS` 同时信任公网域名与沙箱预览域名（否则 DSH/Magpie fence 返回 401）
 - 默认账号：`dev` / `Devbox@20260726`，`root` / `Root@20260726`
   （可用环境变量 `DEV_PASSWORD` / `ROOT_PASSWORD` 覆盖）
 
-导航页第 5 张卡片「AI DevBox」指向上述预览地址。
+发布命令：
+```bash
+node <skill>/scripts/publish.js --dir /workspace/ai-docker/deploy/workbuddy/portal --language node
+```
 
 ## 4. 运维
 

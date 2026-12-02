@@ -15,8 +15,14 @@ SSH_PORT="${SSH_PORT:-2222}"
 DATA_DIR="${DEVBOX_DATA_DIR:-/workspace/ai-docker/solutions/devbox/data}"
 DEV_PASSWORD="${DEV_PASSWORD:-Devbox@20260726}"
 ROOT_PASSWORD="${ROOT_PASSWORD:-Root@20260726}"
-PUBLIC_URL="${PUBLIC_URL:-https://c4867fc4b5bf48b8adda8007b7f26a95-8080.sg2.sandbox.cloudstudio.club}"
+# 公网入口：WorkBuddy 发布链接（导航门户同域反代到本容器网关）
+PUBLIC_HOST="${PUBLIC_HOST:-a6bd1092e395a48f7.apps.workbuddy.host}"
+PUBLIC_URL="${PUBLIC_URL:-https://${PUBLIC_HOST}}"
+DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-https://${PUBLIC_HOST}/dsh/}"
+MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-https://${PUBLIC_HOST}/magpie/}"
 PREVIEW_HOST="c4867fc4b5bf48b8adda8007b7f26a95-8080.sg2.sandbox.cloudstudio.club"
+# DSH/Magpie 的 Origin/Host fence 需信任公网域名，否则反代场景 401
+TRUSTED_HOSTS="${PUBLIC_HOST} ${PREVIEW_HOST}"
 
 log() { echo "[start-devbox] $*"; }
 
@@ -60,13 +66,15 @@ exec docker run --rm --name "$NAME" \
   -e DEV_PASSWORD="$DEV_PASSWORD" \
   -e ROOT_PASSWORD="$ROOT_PASSWORD" \
   -e PUBLIC_URL="$PUBLIC_URL" \
+  -e DSH_PUBLIC_URL="$DSH_PUBLIC_URL" \
+  -e MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
   -e WEB_PORT="$WEB_PORT" \
   -e SSH_PORT="$SSH_PORT" \
   -e ENABLE_TLS=0 \
   -e ENABLE_TAILSCALE=0 \
   -e ENABLE_DSH=1 \
   -e ENABLE_MAGPIE=1 \
-  -e DEVBOX_EXTRA_TRUSTED_HOSTS="$PREVIEW_HOST" \
+  -e DEVBOX_EXTRA_TRUSTED_HOSTS="$TRUSTED_HOSTS" \
   -e SKIP_KEY_CONFIRM=1 \
   -e TZ=Asia/Shanghai \
   -v "$DATA_DIR:/home/dev/data" \
