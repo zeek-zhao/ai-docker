@@ -406,7 +406,8 @@ start_magpie() {
         if [ -s /var/lib/devbox/magpie-web-key ]; then
           MAGPIE_WEB_KEY="$(cat /var/lib/devbox/magpie-web-key)"
         else
-          MAGPIE_WEB_KEY="$(tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 16)"
+          # SIGPIPE 防护：tr 在 head 退出后收 SIGPIPE(141)，pipefail+set -e 下会杀掉整个启动脚本（M35 CI 实证）
+          MAGPIE_WEB_KEY="$( { tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null || true; } | head -c 16 )"
           mkdir -p /var/lib/devbox && printf '%s' "$MAGPIE_WEB_KEY" > /var/lib/devbox/magpie-web-key && chmod 600 /var/lib/devbox/magpie-web-key
         fi
       fi
@@ -467,11 +468,11 @@ start_magpie
 # ---------- 6.1) 服务汇总文件（TD-009/T13.4；TD-022/T1 改 gen-services-md.sh 统一生成+即用链接） ----------
 SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" \
-  /usr/local/share/devbox/tools/gen-services-md.sh
+  /usr/local/share/devbox/tools/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
 log "服务汇总已生成: docker exec $(hostname) cat /run/devbox/SERVICES.md"
 # TD-022/T1：启动即打印唯一凭据视图（替代散落的完成提示）
 echo "===== DevBox 服务一览（凭据与即用链接） ====="
-cat "$SUMMARY"
+cat "$SUMMARY" || true
 echo "===== 以上为唯一凭据视图，重跑 gen-services-md.sh 可刷新 ====="
 
 # M19/T19.7：Magpie 每日自动备份（默认关；ENABLE_MAGPIE_BACKUP=1 开启，GH_TOKEN 走容器 env 或密文还原产物）
