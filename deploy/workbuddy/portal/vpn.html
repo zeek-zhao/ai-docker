@@ -9,8 +9,8 @@
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     background:var(--bg);color:var(--text);min-height:100vh;padding:36px 24px;-webkit-font-smoothing:antialiased}
-  .wrap{max-width:920px;margin:0 auto}
-  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+  .wrap{max-width:980px;margin:0 auto}
+  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:26px}
   h1{font-size:30px;font-weight:700;letter-spacing:-.02em}
   .sub{color:var(--muted);font-size:14px;margin-top:8px;line-height:1.6}
   .live{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#9fc0ff;background:rgba(91,140,255,.1);
@@ -21,25 +21,37 @@
   .card h2{font-size:15px;color:#cfe0ff;margin-bottom:16px;letter-spacing:.02em;display:flex;align-items:center;gap:9px}
   .card h2 svg{width:18px;height:18px}
   .kv{display:grid;grid-template-columns:130px 1fr;gap:11px 16px;font-size:13.5px;line-height:1.5}
-  .kv .k{color:#6b7a92}
-  .kv .v{font-family:ui-monospace,Menlo,Consolas,monospace;color:#dbe7ff;word-break:break-all;user-select:all}
+  .kv .k{color:#6b7a92} .kv .v{font-family:ui-monospace,Menlo,Consolas,monospace;color:#dbe7ff;word-break:break-all;user-select:all}
   .kv .v.hl{color:#6ee7b7}
   .note{color:#9fb0cc;font-size:12.5px;line-height:1.7;background:rgba(91,140,255,.05);
     border:1px solid rgba(91,140,255,.15);border-radius:10px;padding:12px 15px;margin-top:14px}
+  .note.warn{background:rgba(251,191,36,.06);border-color:rgba(251,191,36,.2);color:#f0c987}
   pre{background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:10px;padding:15px 17px;
-    overflow-x:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.65;color:#cfe0ff;user-select:all}
-  pre .c{color:#5f6c80}
+    overflow:auto;max-height:230px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;color:#cfe0ff;user-select:all}
   .steps{counter-reset:s;list-style:none;font-size:13.5px;line-height:1.75;color:#c4d0e2}
   .steps li{padding-left:30px;position:relative;margin-bottom:7px}
   .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:1px;width:20px;height:20px;
     border-radius:6px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.3);color:#6ee7b7;
     font-size:11px;display:grid;place-items:center;font-weight:700}
-  .warn{color:#fbbf24}
-  .foot{margin-top:20px;color:#4e5a6d;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
-  a{color:#9fc0ff;text-decoration:none}
-  code{background:rgba(91,140,255,.1);padding:1px 6px;border-radius:5px;font-family:ui-monospace,Menlo,monospace;color:#cfe0ff}
-  .btn{display:inline-block;margin-top:4px;padding:9px 15px;border-radius:9px;font-size:13px;cursor:pointer;
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:720px){.grid2{grid-template-columns:1fr}}
+  .qr-card{text-align:center}
+  .qr-box{display:inline-block;background:#fff;border-radius:12px;padding:12px;margin:6px auto 12px;line-height:0}
+  .qr-box canvas,.qr-box img{display:block;width:180px;height:180px}
+  .qr-title{font-size:14px;font-weight:650;color:#e8edf5;margin-bottom:2px}
+  .qr-desc{font-size:12px;color:#7d8ba3;margin-bottom:10px;line-height:1.5}
+  .btnrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .btn{display:inline-block;padding:8px 13px;border-radius:9px;font-size:12.5px;cursor:pointer;
     background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);color:#6ee7b7;text-decoration:none}
+  .btn.alt{background:rgba(91,140,255,.12);border-color:rgba(91,140,255,.3);color:#9fc0ff}
+  .seg{display:inline-flex;background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:10px;padding:3px;margin-bottom:18px}
+  .seg button{background:transparent;border:none;color:var(--muted);padding:8px 18px;border-radius:8px;font-size:13px;cursor:pointer}
+  .seg button.on{background:rgba(52,211,153,.16);color:#6ee7b7}
+  .foot{margin-top:20px;color:#4e5a6d;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  a{color:#9fc0ff;text-decoration:none} code{background:rgba(91,140,255,.1);padding:1px 6px;border-radius:5px;font-family:ui-monospace,Menlo,monospace;color:#cfe0ff}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.05)}
+  th{color:#7d8ba3;font-weight:600} td{color:#c4d0e2} td.mode{color:#6ee7b7;font-family:ui-monospace,monospace}
 </style>
 </head>
 <body>
@@ -47,7 +59,7 @@
   <div class="top">
     <div>
       <h1>VPN 代理 · VLESS-XHTTP</h1>
-      <div class="sub">AI DevBox 内置 Xray 代理服务 · 经公网域名 <code>__PUBLIC_HOST__</code> 的 <code>/vless/</code> 路径接入</div>
+      <div class="sub">AI DevBox 内置 Xray 代理 · 扫码导入配置，支持 Clash Meta / Clash Verge / v2rayN / sing-box 等客户端</div>
     </div>
     <div class="live"><span class="dot __DOT_CLASS__"></span> <span id="state">__STATE_TEXT__</span></div>
   </div>
@@ -59,61 +71,120 @@
       <div class="k">地址 (Server)</div><div class="v">__PUBLIC_HOST__</div>
       <div class="k">端口 (Port)</div><div class="v">443</div>
       <div class="k">UUID</div><div class="v">__UUID__</div>
-      <div class="k">传输路径 (Path)</div><div class="v">__VPATH__</div>
-      <div class="k">传输方式</div><div class="v">xhttp</div>
-      <div class="k">TLS</div><div class="v">true（公网域名由发布网关终结 TLS）</div>
-      <div class="k">网关入口</div><div class="v">https://__PUBLIC_HOST____VPATH__/</div>
+      <div class="k">传输路径 (Path)</div><div class="v">__VPATH__/</div>
+      <div class="k">传输方式</div><div class="v">xhttp (GET)</div>
+      <div class="k">TLS</div><div class="v">true · SNI=__PUBLIC_HOST__</div>
+      <div class="k">网关分享码</div><div class="v">__SHARECODE__</div>
     </div>
     <div class="note">
-      端口填 <b>443</b>、TLS 开启：公网地址 <code>https://__PUBLIC_HOST__</code> 已由发布网关终结 TLS，
-      客户端走标准 HTTPS 端口即可。网关把 <code>/vless/*</code> 反代到容器内 Xray 的 10000 端口，
-      该路径<b>免网页登录鉴权</b>，仅凭 UUID 校验。
+      客户端请求路径需携带分享码 <code>?sharecode=__SHARECODE__</code> 以穿过发布网关鉴权，下方订阅/二维码已自动包含。
+      路径 <code>/vless/*</code> 免网页登录，仅凭 UUID 校验。
     </div>
   </div>
 
   <div class="card">
-    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Clash Verge 配置片段</h2>
-    <pre><span class="c"># 复制以下节点到 Clash Verge → 代理 → 从剪贴板导入</span>
-proxies:
-  - name: "AI-DevBox-VLESS-XHTTP"
-    type: vless
-    server: __PUBLIC_HOST__
-    port: 443
-    uuid: __UUID__
-    network: xhttp
-    tls: true
-    servername: __PUBLIC_HOST__
-    udp: true
-    xhttp-opts:
-      path: __VPATH__</pre>
-    <button class="btn" onclick="copyCfg()">复制配置片段</button>
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>扫码导入</h2>
+    <div class="seg">
+      <button id="tab-global" class="on" onclick="showMode('global')">全局代理</button>
+      <button id="tab-rule" onclick="showMode('rule')">局部代理 / 智能分流</button>
+    </div>
+    <div class="grid2">
+      <div class="qr-card">
+        <div class="qr-title">Clash Meta / Clash Verge</div>
+        <div class="qr-desc">客户端「扫码导入订阅」或复制订阅链接</div>
+        <div class="qr-box"><div id="qr-clash"></div></div>
+        <div class="btnrow">
+          <button class="btn" onclick="copySub('clash')">复制订阅链接</button>
+          <a class="btn alt" id="dl-clash" href="#" download>下载配置</a>
+        </div>
+      </div>
+      <div class="qr-card">
+        <div class="qr-title">v2rayN / NekoRay / Shadowrocket</div>
+        <div class="qr-desc">客户端「扫二维码」添加 VLESS 节点</div>
+        <div class="qr-box"><div id="qr-vless"></div></div>
+        <div class="btnrow">
+          <button class="btn" onclick="copySub('vless')">复制 vless:// 链接</button>
+          <a class="btn alt" href="/vpn/sub/singbox.json" download="singbox.json">sing-box 配置</a>
+        </div>
+      </div>
+    </div>
+    <div class="note" id="mode-note"></div>
+  </div>
+
+  <div class="card">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/></svg>分流规则一览</h2>
+    <table>
+      <thead><tr><th>规则</th><th>目标</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>127/10/172.16/192.168 网段</td><td class="mode">DIRECT</td><td>本地与内网直连，不代理</td></tr>
+        <tr><td>baidu / qq / taobao / jd / alipay…</td><td class="mode">DIRECT</td><td>国内常用站点直连，避免绕行</td></tr>
+        <tr><td>GEOIP:CN</td><td class="mode">DIRECT</td><td>中国大陆 IP 直连</td></tr>
+        <tr><td>doubleclick / googleadservices…</td><td class="mode">REJECT</td><td>常见广告域名拦截</td></tr>
+        <tr><td>MATCH（其余全部）</td><td class="mode">PROXY</td><td>未命中规则的流量走 Xray 代理</td></tr>
+      </tbody>
+    </table>
+    <div class="note">「全局代理」模式下所有流量走节点（不分流）；「局部代理」模式按上表智能分流。二维码随所选模式切换。</div>
   </div>
 
   <div class="card">
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>客户端导入步骤</h2>
     <ol class="steps">
-      <li>安装 <b>Clash Verge</b>（Windows / macOS / Linux）或支持 VLESS-XHTTP 的客户端（v2rayN / NekoRay / Stash）。</li>
-      <li>复制上方配置片段，在客户端选择「从剪贴板导入」或手动新建 VLESS 节点。</li>
-      <li>按连接参数填写：地址 <code>__PUBLIC_HOST__</code>、端口 <code>443</code>、UUID、路径 <code>__VPATH__</code>、传输 <code>xhttp</code>、TLS 开启。</li>
-      <li>在「代理）」里选择该节点，开启系统代理或 TUN 模式即可使用。</li>
+      <li>安装 <b>Clash Meta / Clash Verge Rev</b>（推荐，规则最全）或 v2rayN / NekoRay / Shadowrocket。</li>
+      <li>选择上方的「全局代理」或「局部代理」，用客户端<b>扫对应二维码</b>导入订阅。</li>
+      <li>在客户端「代理 / 节点」里选 <code>AI-DevBox-XHTTP</code> 节点，开启系统代理或 TUN 模式。</li>
+      <li>验证：访问 <code>ipinfo.io</code> 或 <code>google.com</code>，确认出口 IP 已变更。</li>
     </ol>
-    <div class="note warn">
-      注意：本服务位于 WorkBuddy 分享链接鉴权之后。若客户端握手异常（返回登录页 HTML），
-      需确认网关 <code>/vless/*</code> 未被通用鉴权拦截——当前部署已将其置于鉴权之前，正常返回 Xray 协议响应。
-    </div>
+    <div class="note warn">节点 UUID 与分享码为敏感凭证，请勿公开转发二维码/订阅链接。凭证更新后需重新扫码导入。</div>
   </div>
 
   <div class="foot">
-    <span>数据源：容器内 <code>/run/devbox/xray/status.json</code> · 网关路径 <code>/vless/</code> · 端口 10000</span>
-    <span><a href="/">← 返回导航中心</a></span>
+    <span>数据源：容器 <code>/run/devbox/xray/status.json</code> · 网关 <code>/vless/</code> · 端口 10000</span>
+    <span><a href="/">← 返回导航中心</a> · <a href="/logout">退出登录</a></span>
   </div>
 </div>
+
+<script src="/assets/qrcode.min.js"></script>
 <script>
-function copyCfg(){
-  var t=document.querySelector('pre').innerText;
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){var b=document.querySelector('.btn');b.textContent='已复制 ✓';setTimeout(function(){b.textContent='复制配置片段'},1500)})}
+var ORIGIN = '__PUBLIC_ORIGIN__';
+// Clash Meta/Verge 扫描 clash://install-config?url=... 二维码会直接弹出"导入订阅"确认
+var SUBS = {
+  global: 'clash://install-config?url=' + encodeURIComponent(ORIGIN + '/vpn/sub/clash-global.yaml'),
+  rule:   'clash://install-config?url=' + encodeURIComponent(ORIGIN + '/vpn/sub/clash-rule.yaml')
+};
+var SUBURLS = {
+  global: ORIGIN + '/vpn/sub/clash-global.yaml',
+  rule:   ORIGIN + '/vpn/sub/clash-rule.yaml'
+};
+var VLESS = ORIGIN + '/vpn/sub/vless.txt';
+var mode = 'global';
+var qrClash = null, qrVless = null;
+
+function makeQr(elId, text){
+  var el = document.getElementById(elId);
+  el.innerHTML = '';
+  return new QRCode(el, { text: text, width: 180, height: 180, colorDark:'#0a0e17', colorLight:'#ffffff', correctLevel: QRCode.CorrectLevel.M });
+}
+function showMode(m){
+  mode = m;
+  document.getElementById('tab-global').className = (m==='global'?'on':'');
+  document.getElementById('tab-rule').className = (m==='rule'?'on':'');
+  document.getElementById('mode-note').innerHTML = (m==='global')
+    ? '当前：<b>全局代理</b> — 全部流量经 Xray 节点转发。适合需要完整代理的场景。'
+    : '当前：<b>局部代理 / 智能分流</b> — 国内直连、广告拦截、其余走代理。适合日常使用，省流量、速度快。';
+  if(qrClash) { document.getElementById('qr-clash').innerHTML=''; }
+  qrClash = makeQr('qr-clash', SUBS[m]);
+  document.getElementById('dl-clash').href = SUBURLS[m];
+}
+function copyText(t){
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t)}
   else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta)}
 }
+function copySub(kind){ copyText(kind==='clash'?SUBURLS[mode]:VLESS); }
+
+// 初始化：先取 vless:// 真实内容生成节点二维码，订阅二维码直接用 URL
+showMode('global');
+qrVless = makeQr('qr-vless', VLESS);
+fetch('/vpn/sub/vless.txt').then(function(r){return r.text()}).then(function(t){ t=t.trim(); if(t.indexOf('vless://')===0 && qrVless){ document.getElementById('qr-vless').innerHTML=''; makeQr('qr-vless', t); } }).catch(function(){});
 </script>
 </body>
 </html>

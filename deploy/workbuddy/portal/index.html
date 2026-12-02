@@ -80,13 +80,16 @@
     <header>
       <div class="badge"><span class="dot"></span> 服务运行中 · 公网可访问</div>
       <h1>运维导航中心</h1>
-      <p class="subtitle">点击卡片打开对应服务 · 首次进入 DevBox 服务需用开发账号登录一次</p>
+      <p class="subtitle">点击卡片打开对应服务 · 已通过统一鉴权登录，全部服务免二次登录</p>
     </header>
 
     <div class="section">
       <div class="section-label">AI DevBox · 在线服务</div>
       <main class="cards" id="devbox-cards"></main>
-      <div class="login-note">DevBox 首次登录账号：<code>dev</code> / <code>Devbox@20260726</code>（root：<code>Root@20260726</code>）。登录后 7 天内免重复登录。SSH：<code>ssh -p 2222 dev@&lt;沙箱IP&gt;</code></div>
+      <div class="login-note">
+        已通过统一鉴权登录，进入各服务无需二次登录。SSH（ port 2222 ）账号：<code>dev</code> / 密码见《认证与凭证管理方案》。
+        <a href="/logout" style="color:#9fc0ff;text-decoration:none;float:right">退出登录 ›</a>
+      </div>
     </div>
 
     <footer>

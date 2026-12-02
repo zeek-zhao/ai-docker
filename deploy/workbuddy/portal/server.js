@@ -1,23 +1,25 @@
 'use strict';
 // =============================================================================
-// wb-portal —— WorkBuddy 公网门户：导航页 + 反向代理 AI DevBox + 容器监控
+// wb-portal —— WorkBuddy 公网门户：统一鉴权 + 导航页 + 反代 DevBox + 容器监控 + VPN 订阅
 // 分支：deploy/workbuddy
 // 职责：
 //   - 监听 $PORT（发布平台注入），0.0.0.0 绑定
-//   - / 与 /index.html → 返回导航页（含全部 DevBox 服务卡片）
-//   - /monitor → 容器监控页；/monitor/api/stats → docker stats 实时数据
-//   - /devbox-home → 反代到 DevBox 首页（/）
-//   - 其余所有路径 → 透传反代到 DevBox 网关 127.0.0.1:8080
-//   - 支持 WebSocket 升级（ttyd Web 终端、DSH 依赖）
-//   - 透传 Set-Cookie / Location（DevBox 用相对路径，天然同域可用）
-// 说明：发布网关已对整域做 sharecode 鉴权（__wb_rsc cookie，Path=/），
-//       故所有子路径自动复用同一鉴权，无需逐卡片携带 sharecode。
+//   - 统一登录：/login 校验凭证（credentials.json）→ 签发 HMAC 会话 cookie（wb_auth）
+//     并对 / /vpn /monitor 及所有反代服务做登录守卫；未登录跳 /login?next=
+//   - 登录成功后后端静默调用 DevBox auth-gate 换取 devbox_auth cookie 一并下发，
+//     实现"一次登录，导航页 + 全部 DevBox 服务通用"（用户无需二次登录）
+//   - / → 导航页；/monitor → 容器监控；/vpn → VPN 说明 + 订阅二维码
+//   - /vpn/sub/* → Clash Meta / vless 订阅（全局代理 + 局部代理）
+//   - 其余路径 → 透传反代到 DevBox 网关 127.0.0.1:8080，支持 WebSocket
+// 说明：最外层 WorkBuddy 发布网关的 sharecode 鉴权（__wb_rsc）与本层登录叠加；
+//       /vless/* 为 VPN 协议路径，不做本层会话守卫（客户端用 UUID + sharecode）。
 // 变更记录：见同目录 CHANGELOG.md（每次变动均登记）
 // =============================================================================
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -25,9 +27,91 @@ const UPSTREAM = { host: '127.0.0.1', port: 8080 };
 const PUBLIC_HOST = process.env.PUBLIC_HOST || 'a6bd1092e395a48f7.apps.workbuddy.host';
 const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || 'https://' + PUBLIC_HOST;
 const INDEX_FILE = path.join(__dirname, 'index.html');
+const LOGIN_FILE = path.join(__dirname, 'login.html');
 const MONITOR_FILE = path.join(__dirname, 'monitor.html');
 const VPN_FILE = path.join(__dirname, 'vpn.html');
+const CRED_FILE = path.join(__dirname, 'credentials.json');
 const DEVBOX_CONTAINER = process.env.DEVBOX_CONTAINER || 'workbuddy-devbox';
+
+// ---------------------------------------------------------------------------
+// 凭证集中读取（环境变量可覆盖，便于生产不落盘明文）
+// ---------------------------------------------------------------------------
+function loadCreds() {
+  let c = {};
+  try { c = JSON.parse(fs.readFileSync(CRED_FILE, 'utf8')); } catch (_) {}
+  return {
+    portalUser: process.env.PORTAL_USER || (c.portal && c.portal.user) || 'admin',
+    portalPass: process.env.PORTAL_PASSWORD || (c.portal && c.portal.password) || 'WnMPrvsGNkvLHz',
+    devUser: (c.devbox && c.devbox.user) || 'dev',
+    devPass: process.env.DEVBOX_PASSWORD || (c.devbox && c.devbox.password) || 'Devbox@20260726',
+    secret: process.env.SESSION_SECRET || (c.session && c.session.secret) || 'devbox-portal-default-secret-change-me',
+    ttlDays: (c.session && c.session.ttlDays) || 7,
+    uuid: process.env.VLESS_UUID || (c.vpn && c.vpn.uuid) || '447097c3-f570-4477-a5d9-04a9e2efc1fe',
+    vpath: (c.vpn && c.vpn.path) || '/vless',
+    sharecode: process.env.SHARECODE || (c.gateway && c.gateway.sharecode) || 'SRLG5VBYGQ',
+  };
+}
+const CREDS = loadCreds();
+const COOKIE_NAME = 'wb_auth';
+const SESSION_MAX_AGE = CREDS.ttlDays * 24 * 3600;
+
+// ---------------------------------------------------------------------------
+// 签名会话：payload = base64url(json).base64url(hmac-sha256)，防篡改、带过期
+// ---------------------------------------------------------------------------
+function signSession(user) {
+  const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + SESSION_MAX_AGE * 1000 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', CREDS.secret).update(payload).digest('base64url');
+  return payload + '.' + sig;
+}
+function verifySession(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expect = crypto.createHmac('sha256', CREDS.secret).update(payload).digest('base64url');
+  const a = Buffer.from(sig), b = Buffer.from(expect);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data.exp || data.exp < Date.now()) return null;
+    if (data.u !== CREDS.portalUser) return null;
+    return data.u;
+  } catch (_) { return null; }
+}
+function parseCookies(header) {
+  const out = {};
+  (header || '').split(';').forEach((seg) => {
+    const i = seg.indexOf('=');
+    if (i > 0) out[seg.slice(0, i).trim()] = decodeURIComponent(seg.slice(i + 1).trim());
+  });
+  return out;
+}
+function isAuthed(req) {
+  return !!verifySession(parseCookies(req.headers.cookie)[COOKIE_NAME]);
+}
+
+// 登录成功后，后端静默登录 DevBox auth-gate，拿 devbox_auth cookie 一起下发给浏览器。
+// 这样用户点导航卡片进入 DevBox 服务时不再需要二次登录。
+function silentDevboxLogin() {
+  return new Promise((resolve) => {
+    const body = new URLSearchParams({ username: CREDS.devUser, password: CREDS.devPass, next: '/' }).toString();
+    const r = http.request({
+      hostname: UPSTREAM.host, port: UPSTREAM.port, path: '/login', method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
+    }, (res) => {
+      const sc = res.headers['set-cookie'] || [];
+      const db = sc.find((x) => /^devbox_auth=/.test(x));
+      res.resume();
+      resolve(db ? db.split(';')[0] : null);
+    });
+    r.on('error', () => resolve(null));
+    r.setTimeout(6000, () => { try { r.destroy(); } catch (_) {} resolve(null); });
+    r.end(body);
+  });
+}
+function cookieAttrs(maxAge) {
+  return `Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=None`;
+}
 
 // ---------------------------------------------------------------------------
 // DevBox 的 DSH token / Magpie key 每次容器重启都会变化，按当前实际值注入导航页。
@@ -73,14 +157,17 @@ function vpnStatus() {
   let data = {
     enabled: false, running: false,
     protocol: 'VLESS-XHTTP',
-    uuid: '447097c3-f570-4477-a5d9-04a9e2efc1fe',
-    path: '/vless', port: 10000,
+    uuid: CREDS.uuid,
+    path: CREDS.vpath, port: 10000,
   };
   try {
     const raw = dockerExec('cat /run/devbox/xray/status.json 2>/dev/null');
     const j = JSON.parse(raw.trim());
     data = Object.assign(data, j);
   } catch (_) {}
+  // 以凭证文件为准（单一事实源）
+  data.uuid = CREDS.uuid;
+  data.path = CREDS.vpath;
   vpnCache = { data, at: now };
   return data;
 }
@@ -90,12 +177,130 @@ function renderVpn() {
   const running = v.enabled !== false && v.running !== false;
   html = html
     .replace(/__PUBLIC_HOST__/g, PUBLIC_HOST)
+    .replace(/__PUBLIC_ORIGIN__/g, PUBLIC_ORIGIN)
     .replace(/__PROTOCOL__/g, v.protocol || 'VLESS-XHTTP')
     .replace(/__UUID__/g, v.uuid || '')
     .replace(/__VPATH__/g, v.path || '/vless')
+    .replace(/__SHARECODE__/g, CREDS.sharecode)
     .replace(/__DOT_CLASS__/g, running ? '' : 'off')
     .replace(/__STATE_TEXT__/g, running ? '服务运行中' : '服务未运行');
   return html;
+}
+
+// ---------------------------------------------------------------------------
+// VPN 订阅生成：Clash Meta（全局代理 / 局部代理）+ vless 通用链接 + sing-box
+// 全部走公网域名 /vless/，并在 path 携带 sharecode 穿过发布网关鉴权。
+// ---------------------------------------------------------------------------
+function vlessUri() {
+  const v = vpnStatus();
+  const rawPath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
+  // URLSearchParams.toString() 会对每个值编码一次；这里传原始 path，避免双重编码
+  const q = new URLSearchParams({
+    encryption: 'none', security: 'tls', type: 'xhttp', network: 'xhttp',
+    host: PUBLIC_HOST, path: rawPath, sni: PUBLIC_HOST, fp: 'chrome',
+  });
+  return `vless://${v.uuid}@${PUBLIC_HOST}:443?${q.toString()}#AI-DevBox-XHTTP`;
+}
+function clashYaml(mode) {
+  const v = vpnStatus();
+  const vpath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
+  const global = mode === 'global';
+  const head = [
+    '# AI DevBox · VLESS-XHTTP 订阅（' + (global ? '全局代理' : '局部代理/智能分流') + '）',
+    '# 生成时间：' + new Date().toISOString(),
+    'port: 7890',
+    'socks-port: 7891',
+    'allow-lan: false',
+    'mode: ' + (global ? 'global' : 'rule'),
+    'log-level: info',
+    '',
+    'proxies:',
+    '  - name: "AI-DevBox-XHTTP"',
+    '    type: vless',
+    `    server: ${PUBLIC_HOST}`,
+    '    port: 443',
+    `    uuid: ${v.uuid}`,
+    '    tls: true',
+    `    servername: ${PUBLIC_HOST}`,
+    '    network: xhttp',
+    '    udp: true',
+    '    xhttp-opts:',
+    '      method: GET',
+    '      path:',
+    `        - "${vpath}"`,
+    '      headers:',
+    '        Host:',
+    `          - ${PUBLIC_HOST}`,
+    '',
+    'proxy-groups:',
+    '  - name: "PROXY"',
+    '    type: select',
+    '    proxies:',
+    '      - "AI-DevBox-XHTTP"',
+    '      - DIRECT',
+  ];
+  let rules;
+  if (global) {
+    rules = ['', '# 全局代理：所有流量走节点', 'rules:', '  - MATCH,PROXY'];
+  } else {
+    rules = [
+      '',
+      '# 局部代理（智能分流）：国内/私有网络直连，广告拦截，其余走代理',
+      'rules:',
+      '  # 局域网与本地直连',
+      '  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
+      '  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+      '  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
+      '  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+      '  - DOMAIN-SUFFIX,localhost,DIRECT',
+      '  # 国内常见域名直连',
+      '  - DOMAIN-SUFFIX,baidu.com,DIRECT',
+      '  - DOMAIN-SUFFIX,qq.com,DIRECT',
+      '  - DOMAIN-SUFFIX,taobao.com,DIRECT',
+      '  - DOMAIN-SUFFIX,tmall.com,DIRECT',
+      '  - DOMAIN-SUFFIX,jd.com,DIRECT',
+      '  - DOMAIN-SUFFIX,alipay.com,DIRECT',
+      '  - DOMAIN-SUFFIX,163.com,DIRECT',
+      '  - DOMAIN-SUFFIX,mi.com,DIRECT',
+      '  - DOMAIN-SUFFIX,zhihu.com,DIRECT',
+      '  - DOMAIN-SUFFIX,bilibili.com,DIRECT',
+      '  - DOMAIN-SUFFIX,ctrip.com,DIRECT',
+      '  - DOMAIN-SUFFIX,amap.com,DIRECT',
+      '  - DOMAIN-SUFFIX,127.0.0.1.nip.io,DIRECT',
+      '  # 广告拦截',
+      '  - DOMAIN-KEYWORD,adservice,REJECT',
+      '  - DOMAIN-SUFFIX,doubleclick.net,REJECT',
+      '  - DOMAIN-SUFFIX,googleadservices.com,REJECT',
+      '  # 其余走代理',
+      '  - GEOIP,CN,DIRECT,no-resolve',
+      '  - MATCH,PROXY',
+    ];
+  }
+  return head.concat(rules).join('\n') + '\n';
+}
+function singboxJson() {
+  const v = vpnStatus();
+  const vpath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
+  return JSON.stringify({
+    log: { level: 'info' },
+    inbounds: [{ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: 7890 }],
+    outbounds: [
+      {
+        type: 'vless', tag: 'proxy', server: PUBLIC_HOST, server_port: 443, uuid: v.uuid,
+        tls: { enabled: true, server_name: PUBLIC_HOST },
+        transport: { type: 'http', path: vpath, headers: { Host: PUBLIC_HOST } },
+      },
+      { type: 'direct', tag: 'direct' },
+      { type: 'block', tag: 'block' },
+    ],
+    route: {
+      rules: [
+        { ip_cidr: ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], outbound: 'direct' },
+        { geoip: ['cn'], outbound: 'direct' },
+      ],
+      default_outbound: 'proxy',
+    },
+  }, null, 2) + '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -116,7 +321,6 @@ function containerStats() {
   if (statsCache.data && now - statsCache.at < 2000) return statsCache.data;
   let containers = [];
   try {
-    // 一次拿全部容器的单行 JSON 快照；--format 用 Go 模板拼接字段，Tab 分隔避免字段内含空格干扰
     const fmt = '{{.Name}}\t{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}';
     const out = execFileSync('docker', ['stats', '--no-stream', '--no-trunc', '--format', fmt], {
       encoding: 'utf8', timeout: 12000,
@@ -141,10 +345,7 @@ function containerStats() {
         pids: parseInt(p[7], 10) || 0,
       };
     });
-  } catch (e) {
-    // docker stats 失败时仍返回空数组，前端展示降级信息
-  }
-  // 补全状态/镜像/端口（docker ps，含停止容器另计）
+  } catch (e) {}
   let meta = {};
   try {
     const out = execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}\t{{.Status}}\t{{.Image}}\t{{.Ports}}'], {
@@ -156,12 +357,10 @@ function containerStats() {
     });
   } catch (_) {}
   containers.forEach((c) => Object.assign(c, meta[c.name] || {}));
-  // 磁盘占用
   let disk = null;
   try {
     disk = execFileSync('df', ['-h', '/workspace', '/var/lib/docker'], { encoding: 'utf8', timeout: 5000 });
   } catch (_) {}
-
   const data = {
     ts: new Date().toISOString(),
     host: PUBLIC_HOST,
@@ -181,9 +380,30 @@ function sendJson(res, code, obj) {
   });
   res.end(JSON.stringify(obj));
 }
+function sendText(res, code, text, ctype) {
+  res.writeHead(code, { 'Content-Type': (ctype || 'text/plain') + '; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(text);
+}
+function redirect(res, location, extraHeaders) {
+  res.writeHead(302, Object.assign({ Location: location, 'Cache-Control': 'no-store' }, extraHeaders || {}));
+  res.end();
+}
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let body = ''; const max = limit || 16384;
+    req.on('data', (c) => { body += c; if (body.length > max) { reject(new Error('too large')); req.destroy(); } });
+    req.on('end', () => resolve(body));
+    req.on('error', reject);
+  });
+}
+function safeNext(next) {
+  // 仅允许站内相对路径，避免开放重定向
+  if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')) return next;
+  return '/';
+}
 
 // ---------------------------------------------------------------------------
-// 路径改写
+// 路径改写 & 反代
 // ---------------------------------------------------------------------------
 function upstreamPath(reqPathname, reqSearch) {
   if (reqPathname === '/devbox-home' || reqPathname === '/devbox-home/') {
@@ -191,9 +411,6 @@ function upstreamPath(reqPathname, reqSearch) {
   }
   return reqPathname + (reqSearch || '');
 }
-
-// magpie 面板在 key 校验成功后会返回 303 Location:/ —— 在同域门户下会被浏览器
-// 带回导航首页（根路径），表现为「magpie 进不去」。这里把裸根重定向改写回 /magpie/。
 function rewriteLocation(reqPathname, statusCode, location) {
   if (!location) return location;
   if (statusCode < 300 || statusCode >= 400) return location;
@@ -201,7 +418,6 @@ function rewriteLocation(reqPathname, statusCode, location) {
   if (location === '/' || location === '') return '/magpie/';
   return location;
 }
-
 function proxyHeaders(req) {
   return Object.assign({}, req.headers, {
     host: PUBLIC_HOST,
@@ -209,73 +425,55 @@ function proxyHeaders(req) {
     'x-forwarded-proto': 'https',
   });
 }
-
 function proxyRequest(req, res, pathname) {
   const u = new URL(req.url, 'http://' + PUBLIC_HOST);
   const target = upstreamPath(u.pathname, u.search);
-
   const opts = {
-    hostname: UPSTREAM.host,
-    port: UPSTREAM.port,
-    method: req.method,
-    path: target,
-    headers: proxyHeaders(req),
+    hostname: UPSTREAM.host, port: UPSTREAM.port, method: req.method,
+    path: target, headers: proxyHeaders(req),
   };
-
   const upstream = http.request(opts, (upRes) => {
     const outHeaders = Object.assign({}, upRes.headers);
-    // 修正 magpie key 校验后的裸根重定向
     if (outHeaders.location) {
       outHeaders.location = rewriteLocation(pathname, upRes.statusCode || 0, outHeaders.location);
     }
     res.writeHead(upRes.statusCode || 502, outHeaders);
     upRes.pipe(res);
   });
-
   upstream.on('error', (err) => {
     if (!res.headersSent) {
       res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('DevBox 服务暂不可用：' + err.message);
-    } else {
-      res.end();
-    }
+    } else { res.end(); }
   });
-
   req.pipe(upstream);
 }
-
 function proxyUpgrade(req, socket, head) {
+  // WebSocket 也需会话守卫（终端/DSH 依赖），未登录直接断开
+  const cookies = parseCookies(req.headers.cookie);
+  if (!verifySession(cookies[COOKIE_NAME])) {
+    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
   const u = new URL(req.url, 'http://' + PUBLIC_HOST);
   const target = upstreamPath(u.pathname, u.search);
-
   const upstream = http.request({
-    hostname: UPSTREAM.host,
-    port: UPSTREAM.port,
-    method: req.method,
-    path: target,
-    headers: proxyHeaders(req),
+    hostname: UPSTREAM.host, port: UPSTREAM.port, method: req.method,
+    path: target, headers: proxyHeaders(req),
   });
-
-  // 关键修复：原实现手写 101 响应丢失了上游 Sec-WebSocket-Accept，浏览器校验失败
-  // 导致 /term/ 终端连不上。改为原样透传上游 101 的全部响应头。
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
-    const statusLine = 'HTTP/1.1 ' + (upRes.statusCode || 101) + ' ' + (upRes.statusMessage || 'Switching Protocols') + '\r\n';
-    let head = statusLine;
+    let hdr = 'HTTP/1.1 ' + (upRes.statusCode || 101) + ' ' + (upRes.statusMessage || 'Switching Protocols') + '\r\n';
     for (const [k, v] of Object.entries(upRes.headers)) {
-      if (Array.isArray(v)) v.forEach((x) => { head += k + ': ' + x + '\r\n'; });
-      else head += k + ': ' + v + '\r\n';
+      if (Array.isArray(v)) v.forEach((x) => { hdr += k + ': ' + x + '\r\n'; });
+      else hdr += k + ': ' + v + '\r\n';
     }
-    head += '\r\n';
-    socket.write(head);
+    hdr += '\r\n';
+    socket.write(hdr);
     if (upHead && upHead.length) socket.write(upHead);
-    upSocket.pipe(socket);
-    socket.pipe(upSocket);
+    upSocket.pipe(socket); socket.pipe(upSocket);
   });
-
-  upstream.on('error', () => {
-    try { socket.destroy(); } catch (_) {}
-  });
-
+  upstream.on('error', () => { try { socket.destroy(); } catch (_) {} });
   if (head && head.length) upstream.write(head);
   upstream.end();
 }
@@ -283,56 +481,122 @@ function proxyUpgrade(req, socket, head) {
 // ---------------------------------------------------------------------------
 // 主路由
 // ---------------------------------------------------------------------------
-const server = http.createServer((req, res) => {
-  let pathname;
-  try {
-    pathname = new URL(req.url, 'http://' + PUBLIC_HOST).pathname;
-  } catch (_) {
-    pathname = req.url;
-  }
+const server = http.createServer(async (req, res) => {
+  let url;
+  try { url = new URL(req.url, 'http://' + PUBLIC_HOST); }
+  catch (_) { url = new URL('/', 'http://' + PUBLIC_HOST); }
+  const pathname = url.pathname;
 
-  if (pathname === '/' || pathname === '/index.html') {
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-cache',
+  // ---- 登录页 & 登录提交（免守卫）----
+  if (pathname === '/login') {
+    if (req.method === 'GET') {
+      let html = fs.readFileSync(LOGIN_FILE, 'utf8');
+      const next = safeNext(url.searchParams.get('next'));
+      html = html.replace(/__NEXT__/g, next.replace(/&/g, '&amp;').replace(/"/g, '&quot;'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(html);
+      return;
+    }
+    if (req.method === 'POST') {
+      let fields = {};
+      try { fields = Object.fromEntries(new URLSearchParams(await readBody(req))); } catch (_) {}
+      const okUser = String(fields.username || '') === CREDS.portalUser;
+      const okPass = String(fields.password || '') === CREDS.portalPass;
+      if (!okUser || !okPass) {
+        redirect(res, '/login?err=1&next=' + encodeURIComponent(safeNext(fields.next)));
+        return;
+      }
+      const token = signSession(CREDS.portalUser);
+      const dbCookie = await silentDevboxLogin();
+      const cookies = [`${COOKIE_NAME}=${token}; ${cookieAttrs(SESSION_MAX_AGE)}`];
+      if (dbCookie) cookies.push(`${dbCookie}; ${cookieAttrs(SESSION_MAX_AGE)}`);
+      redirect(res, safeNext(fields.next), { 'Set-Cookie': cookies });
+      return;
+    }
+  }
+  // ---- 登出 ----
+  if (pathname === '/logout') {
+    redirect(res, '/login', {
+      'Set-Cookie': [
+        `${COOKIE_NAME}=; ${cookieAttrs(0)}`,
+        `devbox_auth=; ${cookieAttrs(0)}`,
+      ],
     });
-    res.end(renderIndex());
+    return;
+  }
+  // ---- 健康检查（免守卫，供探活）----
+  if (pathname === '/healthz') { sendJson(res, 200, { ok: true, ts: new Date().toISOString() }); return; }
+
+  // ---- 静态资源（免守卫，登录页/VPN页依赖）----
+  if (pathname.startsWith('/assets/')) {
+    const rel = path.basename(pathname); // 仅允许单层文件名，防目录穿越
+    const fp = path.join(__dirname, 'assets', rel);
+    try {
+      const buf = fs.readFileSync(fp);
+      const ct = rel.endsWith('.js') ? 'application/javascript' : rel.endsWith('.css') ? 'text/css' : 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': ct + '; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      res.end(buf);
+    } catch (_) { res.writeHead(404); res.end('not found'); }
     return;
   }
 
-  // 容器监控页 + API（同域，复用 sharecode 鉴权）
+  // ---- VPN 协议路径：不做门户会话守卫（客户端用 UUID + sharecode）----
+  // /vless、/vless/* 原样透传到 Xray
+  if (pathname === '/vless' || pathname.startsWith('/vless/')) {
+    proxyRequest(req, res, pathname);
+    return;
+  }
+
+  // ---- 统一登录守卫：其余所有路径需会话 ----
+  if (!isAuthed(req)) {
+    const full = pathname + (url.search || '');
+    redirect(res, '/login?next=' + encodeURIComponent(full));
+    return;
+  }
+
+  // ---- VPN 订阅（登录后可访问，供客户端导入）----
+  if (pathname === '/vpn/sub/clash-global.yaml' || pathname === '/vpn/sub/clash-global.yml') {
+    sendText(res, 200, clashYaml('global'), 'application/yaml'); return;
+  }
+  if (pathname === '/vpn/sub/clash-rule.yaml' || pathname === '/vpn/sub/clash-rule.yml') {
+    sendText(res, 200, clashYaml('rule'), 'application/yaml'); return;
+  }
+  if (pathname === '/vpn/sub/vless.txt' || pathname === '/vpn/sub/vless') {
+    sendText(res, 200, vlessUri(), 'text/plain'); return;
+  }
+  if (pathname === '/vpn/sub/singbox.json') {
+    sendText(res, 200, singboxJson(), 'application/json'); return;
+  }
+
+  // ---- 导航页 ----
+  if (pathname === '/' || pathname === '/index.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(renderIndex()); return;
+  }
+
+  // ---- 容器监控页 + API ----
   if (pathname === '/monitor' || pathname === '/monitor/' || pathname === '/monitor/index.html') {
     let html = fs.readFileSync(MONITOR_FILE, 'utf8');
     html = html.replace(/__PUBLIC_ORIGIN__/g, PUBLIC_ORIGIN);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(html);
-    return;
+    res.end(html); return;
   }
-  if (pathname === '/monitor/api/stats') {
-    sendJson(res, 200, containerStats());
-    return;
-  }
-  if (pathname === '/monitor/api/health') {
-    sendJson(res, 200, { ok: true, ts: new Date().toISOString() });
-    return;
-  }
+  if (pathname === '/monitor/api/stats') { sendJson(res, 200, containerStats()); return; }
+  if (pathname === '/monitor/api/health') { sendJson(res, 200, { ok: true, ts: new Date().toISOString() }); return; }
 
-  // VPN 说明页（同域；/vless/* 协议路径不走这里，继续透传到 Xray）
+  // ---- VPN 说明页 ----
   if (pathname === '/vpn' || pathname === '/vpn/' || pathname === '/vpn/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(renderVpn());
-    return;
+    res.end(renderVpn()); return;
   }
-  if (pathname === '/vpn/api/status') {
-    sendJson(res, 200, vpnStatus());
-    return;
-  }
+  if (pathname === '/vpn/api/status') { sendJson(res, 200, vpnStatus()); return; }
 
+  // ---- 其余：透传到 DevBox 网关 ----
   proxyRequest(req, res, pathname);
 });
 
 server.on('upgrade', proxyUpgrade);
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}`);
+  console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}, auth=on`);
 });

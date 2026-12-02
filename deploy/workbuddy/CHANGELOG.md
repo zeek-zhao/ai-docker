@@ -2,7 +2,32 @@
 
 > 分支：`deploy/workbuddy`（基于 `ai-devbox`）
 > 规则：**每次变动都先写进本文件，再提交**。条目按时间倒序，最新在最上。
-> 关联设计/方案见同目录 `README.md`、`docs/文件浏览器挂载方案.md`、`docs/VPN-Xray集成说明.md`。
+> 关联设计/方案见同目录 `README.md`、`docs/文件浏览器挂载方案.md`、`docs/VPN-Xray集成说明.md`、`docs/认证与凭证管理方案.md`。
+
+---
+
+## 2026-12-02 · 统一登录鉴权 + VPN 扫码导入（全局/局部）+ 凭证集中管理
+
+**背景**：用户要求：VPN 加二维码扫码导入（支持 Clash Meta 等）、参考网上配置增加域名分流（全局代理 / 局部代理）、整理容器内所有认证账号并给管理方案、通过分享链接进入也需登录且登录后才可访问各服务。
+
+### 变更内容
+
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `portal/credentials.json` | **新增凭证单一事实源**：门户账号/密码、会话密钥、DevBox dev/root 密码、VLESS UUID/path、分享码集中管理；全部支持环境变量覆盖。 |
+| 2 | `portal/server.js` | **新增统一登录鉴权**：`/login` 校验凭证 → 签发 HMAC 签名会话 `wb_auth`（7 天，防篡改+过期）；`/logout` 双清；对所有页面/反代服务/Ws 加登录守卫，未登录 302 `/login?next=`；登录成功后后端静默登录 auth-gate 下发 `devbox_auth`，一次登录全局通用。`/vless/*` 免会话守卫（客户端用 UUID+sharecode）。 |
+| 3 | `portal/login.html` | **新增登录页**：深色风格、账号密码表单、错误提示、next 回跳。 |
+| 4 | `portal/server.js` | **新增 VPN 订阅生成**：`/vpn/sub/clash-global.yaml`（全局代理）、`/vpn/sub/clash-rule.yaml`（局部代理：国内/内网直连、广告拦截、GEOIP:CN 直连、其余走代理）、`/vpn/sub/vless.txt`、`/vpn/sub/singbox.json`；订阅 path 自动携带 sharecode 穿网关。 |
+| 5 | `portal/vpn.html` | **重做 VPN 页**：Clash Meta 扫码（`clash://install-config`）+ vless:// 节点二维码（内嵌 qrcode.min.js）、全局/局部模式切换、订阅链接复制与配置下载、分流规则一览表。 |
+| 6 | `portal/assets/qrcode.min.js` | **新增**内嵌二维码库（20KB，无外部依赖），静态路由免守卫。 |
+| 7 | `portal/index.html` | 更新登录提示（统一登录后免二次登录）、新增退出登录入口、隐藏页面内口令明文。 |
+| 8 | `docs/认证与凭证管理方案.md` | **新增**完整方案：四层鉴权架构、12 项凭证清单、分类更新流程、环境变量强化、安全约束、变更登记规范。 |
+
+### 验证
+- 未登录访问 `/`、`/term/` → 302 `/login?next=`；`/assets`、`/healthz` 免守卫正常。
+- 正确密码登录 → 下发 `wb_auth` + `devbox_auth` 双 cookie；带会话访问导航页/各服务/监控/VPN 均 200。
+- 订阅生成：`clash-global.yaml` mode=global、`clash-rule.yaml` mode=rule 且含分流规则；vless 链接 path 正确解码为 `/vless/?sharecode=SRLG5VBYGQ`（无双重编码）。
+- 登录凭证：**`admin` / `WnMPrvsGNkvLHz`**（请上线后更改并登记）。
 
 ---
 
