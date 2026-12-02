@@ -2,6 +2,23 @@
   "log": { "loglevel": "warning" },
   "inbounds": [
     {
+      "tag": "vless-ws",
+      "port": 10001,
+      "listen": "0.0.0.0",
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          { "id": "447097c3-f570-4477-a5d9-04a9e2efc1fe", "level": 0, "email": "openrt@vless-ws" }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": { "path": "/vws", "headers": { "Host": "a6bd1092e395a48f7.apps.workbuddy.host" } }
+      },
+      "sniffing": { "enabled": true, "destOverride": ["http", "tls"] }
+    },
+    {
       "tag": "vless-xhttp",
       "port": 10000,
       "listen": "0.0.0.0",

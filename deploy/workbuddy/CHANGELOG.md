@@ -6,6 +6,37 @@
 
 ---
 
+## 2026-12-02（二）· 修复 v2rayN/Clash 连不上（WS 传输）+ devbox age 私钥入库与全量解密还原
+
+**背景**：用户反馈 v2rayN 可导入、TCP 测试通但 HTTP/TLS 超时不可用，Clash Meta 无法导入；要求 credentials.json 新增 devbox age 私钥、把所有加密内容解开使用，并确认一切正常。
+
+### 根因
+- XHTTP 传输的 `stream-up`/`stream-down` 模式经本发布网关会超时（实测），v2rayN 默认落到此模式 → "net/http TLS 超时"。
+- 旧版 Clash Meta 不支持 `network: xhttp`，订阅导入直接失败。
+- XHTTP 把 `?sharecode=` 塞进 path，客户端拼接 session id 后路径处理各异，进一步加剧不兼容。
+
+### 修复
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `docker/xray/config.json` | 新增 **VLESS-WS** inbound（:10001，path `/vws`，Host 校验公网域名），与 VLESS-XHTTP（:10000）并存；两者共用 UUID。 |
+| 2 | `docker/entrypoint-vpn.sh` | 渲染两个 inbound，新增 `VLESS_WS_PORT`(10001) 覆盖；status.json 报 `wsPort` 与 `VLESS-WS / VLESS-XHTTP`。 |
+| 3 | `docker/caddy/Caddyfile` | 新增 `/vws` `/vws/*` 免鉴权路由 → :10001；`@dsh_xhr` 排除 `/vws*`。 |
+| 4 | `portal/server.js` | 新增 `wsUpstream()`（动态解析容器 bridge IP，缓存 30s），`/vws` 的 HTTP 与 WS 升级直连容器 :10001（该端口未发布到宿主机），**绕过 Caddy**，不依赖网页会话守卫；`proxyUpgrade` 对 `/vws`/`/vless` 免会话。 |
+| 5 | `portal/server.js` | **订阅改用 WS 为主**：`vlessUri()` 默认 `type=ws` + `path=/vws?sharecode=`（新增 `vless-xhttp.txt` 兼容端点）；`clashYaml()` 首节点 `AI-DevBox-WS`(ws-opts)，保留 `AI-DevBox-XHTTP` 回退；`GLOBAL`/`PROXY` 组首项改为 WS；`singboxJson()` 改 `transport.type=ws`。 |
+| 6 | `portal/vpn.html` | 协议/路径/传输方式文案改 VLESS-WS；默认节点改 `AI-DevBox-WS`，说明 WS 全客户端兼容、XHTTP 仅回退。 |
+| 7 | `portal/credentials.json` | devbox 段新增 `ageSecretKey`（用户提供的 X25519 私钥，对应 `key.pub`），作为全量密文解密的单一凭证；生产建议环境变量 `AGE_SECRET_KEY` 覆盖。 |
+| 8 | `docs/认证与凭证管理方案.md` | 新增 age 私钥(#15) 清单与"已解密还原"记录；补充 WS 传输与订阅节点说明。 |
+| 9 | `docs/VPN-Xray集成说明.md` | §7/§6b 更新为 WS 主传输 + XHTTP 回退，记录双传输端到端验证。 |
+
+### 验证（真实工具，非占位）
+- **WS 端到端**：从公网订阅取回 `vless://…type=ws#AI-DevBox-WS`，真实 Xray 26.11.9 客户端经公网网关连 `ipinfo.io` → 返回合法 JSON（SG 出口），日志 `accepted tcp:ipinfo.io:443 [proxy]`。
+- **XHTTP 回退**：`vless-xhttp.txt` 客户端 auto 模式同样连通（IP 正常）。
+- **订阅**：公网 `/vpn/sub/clash.yaml` → 200（2 节点：WS 主 + XHTTP 回退，23 条规则，YAML 合法）；无 token → 403；sing-box 配置 `transport.type=ws`。
+- **页面**：Playwright 渲染 `/vpn`，协议显示 `VLESS-WS / VLESS-XHTTP`、路径含 `/vws`、两枚二维码、无占位符。
+- **解密还原**：用提供的 age 私钥解密 `secrets/*.age`，经修复版 `decrypt.sh`（含 `--strip-components=1` 与越权防护）还原到容器 `/home/dev`：3 把 SSH 私钥 `ssh-keygen -y` 均可导出公钥、`.gitconfig` 身份正确、`tokens.env`/tailscale 双 key 全部到位，属主 `dev:dev`、私钥 0600、无 `.ssh/.ssh` 嵌套。
+
+---
+
 ## 2026-12-02 · 修复 VPN 订阅导入 + 单一二维码切换 + 加解密脚本实测修复
 
 **背景**：用户反馈"VPN 无法正常使用"，要求修复并用合适工具测试；全局/局部改为一个二维码、使用时切换；

@@ -127,6 +127,25 @@ function dockerExec(script, timeout) {
     encoding: 'utf8', timeout: timeout || 5000,
   });
 }
+// VPN WS 直连上游：/vws 走 Xray WS :10001。该端口未发布到宿主机，
+// 但宿主机可直接访问容器 bridge IP（docker0），故动态解析容器 IP 并缓存。
+// 失败时回退到 127.0.0.1（若将来改成 --publish 10001 亦兼容）。
+const WS_UPSTREAM_PORT = Number(process.env.VLESS_WS_PORT || 10001);
+let wsIpCache = { ip: '', at: 0 };
+function wsUpstream() {
+  const now = Date.now();
+  if (now - wsIpCache.at < 30000 && wsIpCache.ip) return { host: wsIpCache.ip, port: WS_UPSTREAM_PORT };
+  let ip = process.env.DEVBOX_BRIDGE_IP || '';
+  if (!ip) {
+    try {
+      ip = execFileSync('docker', ['inspect', '-f', '{{.NetworkSettings.IPAddress}}', DEVBOX_CONTAINER], {
+        encoding: 'utf8', timeout: 4000,
+      }).trim();
+    } catch (_) {}
+  }
+  if (ip) wsIpCache = { ip, at: now };
+  return { host: ip || '127.0.0.1', port: WS_UPSTREAM_PORT };
+}
 function devboxTokens() {
   const now = Date.now();
   if (now - tokenCache.at < 15000 && tokenCache.token && tokenCache.key) return tokenCache;
@@ -161,7 +180,7 @@ function vpnStatus() {
   if (vpnCache.data && now - vpnCache.at < 10000) return vpnCache.data;
   let data = {
     enabled: false, running: false,
-    protocol: 'VLESS-XHTTP',
+    protocol: 'VLESS-WS / VLESS-XHTTP',
     uuid: CREDS.uuid,
     path: CREDS.vpath, port: 10000,
   };
@@ -197,28 +216,39 @@ function renderVpn() {
 
 // ---------------------------------------------------------------------------
 // VPN 订阅生成：单一 Clash Meta 配置（全局/局部在客户端内切换）+ vless + sing-box
-// 关键改动：全局与局部合并为「一个二维码/一个订阅」——配置默认 mode: rule（智能分流），
-//   并显式提供 GLOBAL / PROXY 两个策略组；用户在客户端顶部「模式」切换 Global/Rule 即可，
-//   无需两个二维码、两次扫码。旧路径 clash-global.yaml / clash-rule.yaml 保留为同一配置别名。
-// 全部走公网域名 /vless/，path 携带 sharecode 穿过发布网关鉴权。
+// 关键改动：
+//   1) 单一二维码/订阅，默认 mode: rule，显式 GLOBAL / PROXY 两个策略组，用户在客户端切模式。
+//   2) 传输以 WebSocket（/vws，:10001）为主——v2rayN / Clash Meta 全版本原生支持；
+//      保留 XHTTP（/vless，:10000）节点作兼容回退。XHTTP 的 stream-up/down 经发布网关会超时。
+//      sharecode 走 query 穿过发布网关 L1 鉴权，UUID 交 Xray 校验。
+//   3) 旧路径 clash-global.yaml / clash-rule.yaml 保留为同一配置别名。
 // ---------------------------------------------------------------------------
-function vlessUri() {
+const WS_NODE = 'AI-DevBox-WS';
+const XHTTP_NODE = 'AI-DevBox-XHTTP';
+function wsPath() { return '/vws?sharecode=' + CREDS.sharecode; }
+function xhttpPath() { return (vpnStatus().path || '/vless') + '/?sharecode=' + CREDS.sharecode; }
+
+function vlessUri(transport) {
   const v = vpnStatus();
-  const rawPath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
+  const useWs = transport !== 'xhttp';
+  const rawPath = useWs ? wsPath() : xhttpPath();
   // URLSearchParams.toString() 会对每个值编码一次；这里传原始 path，避免双重编码
   const q = new URLSearchParams({
-    encryption: 'none', security: 'tls', type: 'xhttp', network: 'xhttp',
+    encryption: 'none', security: 'tls',
+    type: useWs ? 'ws' : 'xhttp', network: useWs ? 'ws' : 'xhttp',
     host: PUBLIC_HOST, path: rawPath, sni: PUBLIC_HOST, fp: 'chrome',
   });
-  return `vless://${v.uuid}@${PUBLIC_HOST}:443?${q.toString()}#AI-DevBox-XHTTP`;
+  return `vless://${v.uuid}@${PUBLIC_HOST}:443?${q.toString()}#${useWs ? WS_NODE : XHTTP_NODE}`;
 }
 function clashYaml() {
   const v = vpnStatus();
-  const vpath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
+  const wpath = wsPath();
+  const xpath = xhttpPath();
   return [
-    '# AI DevBox · VLESS-XHTTP 订阅（单一配置，全局/局部在客户端切换）',
+    '# AI DevBox · VLESS-WS 订阅（单一配置，全局/局部在客户端切换）',
     '# 生成时间：' + new Date().toISOString(),
-    '# 用法：客户端顶部「模式」选 Global=全局代理 / Rule=智能分流；节点选 AI-DevBox-XHTTP',
+    '# 用法：客户端顶部「模式」选 Global=全局代理 / Rule=智能分流；节点默认 AI-DevBox-WS（WS 全版本兼容）。',
+    '# 若 WS 不可用可切换节点 AI-DevBox-XHTTP（XHTTP 仅 auto 模式可用）。',
     'port: 7890',
     'socks-port: 7891',
     'allow-lan: false',
@@ -226,7 +256,20 @@ function clashYaml() {
     'log-level: info',
     '',
     'proxies:',
-    '  - name: "AI-DevBox-XHTTP"',
+    '  - name: "' + WS_NODE + '"',
+    '    type: vless',
+    `    server: ${PUBLIC_HOST}`,
+    '    port: 443',
+    `    uuid: ${v.uuid}`,
+    '    tls: true',
+    `    servername: ${PUBLIC_HOST}`,
+    '    network: ws',
+    '    udp: true',
+    '    ws-opts:',
+    `      path: "${wpath}"`,
+    '      headers:',
+    `        Host: ${PUBLIC_HOST}`,
+    '  - name: "' + XHTTP_NODE + '"',
     '    type: vless',
     `    server: ${PUBLIC_HOST}`,
     '    port: 443',
@@ -238,7 +281,7 @@ function clashYaml() {
     '    xhttp-opts:',
     '      method: GET',
     '      path:',
-    `        - "${vpath}"`,
+    `        - "${xpath}"`,
     '      headers:',
     '        Host:',
     `          - ${PUBLIC_HOST}`,
@@ -248,13 +291,15 @@ function clashYaml() {
     '  - name: "GLOBAL"',
     '    type: select',
     '    proxies:',
-    '      - "AI-DevBox-XHTTP"',
+    '      - "' + WS_NODE + '"',
+    '      - "' + XHTTP_NODE + '"',
     '      - DIRECT',
-    // PROXY 组：Rule 模式下未命中规则的流量走该组
+    // PROXY 组：Rule 模式下未命中规则的流量走该组（首项为默认节点）
     '  - name: "PROXY"',
     '    type: select',
     '    proxies:',
-    '      - "AI-DevBox-XHTTP"',
+    '      - "' + WS_NODE + '"',
+    '      - "' + XHTTP_NODE + '"',
     '      - DIRECT',
     '',
     '# 智能分流规则：切到 Global 模式时全部忽略规则走 GLOBAL 节点',
@@ -291,7 +336,7 @@ function clashYaml() {
 }
 function singboxJson() {
   const v = vpnStatus();
-  const vpath = (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode;
+  const wpath = wsPath();
   return JSON.stringify({
     log: { level: 'info' },
     inbounds: [{ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: 7890 }],
@@ -299,7 +344,7 @@ function singboxJson() {
       {
         type: 'vless', tag: 'proxy', server: PUBLIC_HOST, server_port: 443, uuid: v.uuid,
         tls: { enabled: true, server_name: PUBLIC_HOST },
-        transport: { type: 'http', path: vpath, headers: { Host: PUBLIC_HOST } },
+        transport: { type: 'ws', path: wpath, headers: { Host: PUBLIC_HOST } },
       },
       { type: 'direct', tag: 'direct' },
       { type: 'block', tag: 'block' },
@@ -466,17 +511,26 @@ function proxyRequest(req, res, pathname) {
   req.pipe(upstream);
 }
 function proxyUpgrade(req, socket, head) {
-  // WebSocket 也需会话守卫（终端/DSH 依赖），未登录直接断开
-  const cookies = parseCookies(req.headers.cookie);
-  if (!verifySession(cookies[COOKIE_NAME])) {
-    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-    socket.destroy();
-    return;
-  }
   const u = new URL(req.url, 'http://' + PUBLIC_HOST);
+  // VPN WS 握手：/vws（主）/vless（兼容）不做网页会话守卫，认证交给 Xray UUID + 网关 sharecode。
+  // 必须放行，否则 Clash Meta/v2rayN 的 WS 升级被 403，客户端连不上。
+  const isVpnWs = u.pathname === '/vws' || u.pathname.startsWith('/vws/') ||
+                  u.pathname === '/vless' || u.pathname.startsWith('/vless/');
+  if (!isVpnWs) {
+    // 其余 WebSocket（终端/DSH 依赖）需会话守卫，未登录直接断开
+    const cookies = parseCookies(req.headers.cookie);
+    if (!verifySession(cookies[COOKIE_NAME])) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+  }
   const target = upstreamPath(u.pathname, u.search);
+  // /vws 直连容器 Xray WS(:10001)（经 bridge IP），其余仍走 Caddy:8080
+  const isWsVpn = u.pathname === '/vws' || u.pathname.startsWith('/vws/');
+  const up = isWsVpn ? wsUpstream() : UPSTREAM;
   const upstream = http.request({
-    hostname: UPSTREAM.host, port: UPSTREAM.port, method: req.method,
+    hostname: up.host, port: up.port, method: req.method,
     path: target, headers: proxyHeaders(req),
   });
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
@@ -558,8 +612,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- VPN 协议路径：不做门户会话守卫（客户端用 UUID + sharecode）----
-  // /vless、/vless/* 原样透传到 Xray
-  if (pathname === '/vless' || pathname.startsWith('/vless/')) {
+  // /vws（WS 主通道）、/vless（XHTTP 兼容）原样透传到 Xray
+  if (pathname === '/vws' || pathname.startsWith('/vws/') ||
+      pathname === '/vless' || pathname.startsWith('/vless/')) {
     proxyRequest(req, res, pathname);
     return;
   }
@@ -577,7 +632,10 @@ const server = http.createServer(async (req, res) => {
       sendText(res, 200, clashYaml(), 'application/yaml'); return; // 统一配置，所有别名同内容
     }
     if (pathname === '/vpn/sub/vless.txt' || pathname === '/vpn/sub/vless') {
-      sendText(res, 200, vlessUri(), 'text/plain'); return;
+      sendText(res, 200, vlessUri(), 'text/plain'); return; // 默认 WS
+    }
+    if (pathname === '/vpn/sub/vless-xhttp.txt') {
+      sendText(res, 200, vlessUri('xhttp'), 'text/plain'); return; // 兼容回退
     }
     if (pathname === '/vpn/sub/singbox.json') {
       sendText(res, 200, singboxJson(), 'application/json'); return;

@@ -31,10 +31,19 @@
 			}
 		}
 
-		# ---------- VPN: VLESS-XHTTP 入口 ----------
-		# 必须置于 forward_auth 之前：VPN 客户端（Clash/v2rayN）无法携带 devbox 网页会话 cookie，
+		# ---------- VPN: VLESS-WS 入口（主，兼容所有客户端）----------
+		# 必须置于 forward_auth 之前：VPN 客户端（Clash Meta/v2rayN）无法携带 devbox 网页会话 cookie，
 		# 若被 forward_auth 拦截会 302 到 /login 返回 HTML，客户端握手失败。鉴权交给 Xray 的 UUID。
-		# 客户端把公网地址配为 https://<域名>/vless（XHTTP path=/vless）。
+		# WebSocket 被所有客户端原生支持，path 用 /vws 与 XHTTP 分流；sharecode 走 query 穿过发布网关。
+		handle /vws {
+			reverse_proxy 127.0.0.1:10001
+		}
+		handle /vws/* {
+			reverse_proxy 127.0.0.1:10001
+		}
+
+		# ---------- VPN: VLESS-XHTTP 入口（兼容回退）----------
+		# XHTTP 的 stream-up/stream-down 经本发布网关会超时，仅 auto/默认模式可用；保留给已导入的旧客户端。
 		handle /vless {
 			reverse_proxy 127.0.0.1:10000
 		}
@@ -95,7 +104,7 @@
 
 		# / → HomePage 导航首页（兜底，必须置于 route 末位）
 		@dsh_xhr {
-			not path /term* /file-share* /v1/* /vless* /dsh/* /magpie* /_auth* /login /logout /api/*
+			not path /term* /file-share* /v1/* /vless* /vws* /dsh/* /magpie* /_auth* /login /logout /api/*
 			header_regexp Referer "/dsh(/|$)"
 		}
 		handle @dsh_xhr {

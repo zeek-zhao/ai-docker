@@ -73,11 +73,18 @@ cd /workspace/ai-docker/deploy/workbuddy
 ## 7. 客户端接入
 
 见门户 `/vpn` 页（连接参数 + 单一二维码 + 导入步骤）。要点：
-- 地址 `a6bd1092e395a48f7.apps.workbuddy.host`，端口 `443`，TLS 开，network `xhttp`，path `/vless`，UUID 见上。
-- 公网域名由发布网关终结 TLS；网关把 `/vless/*` 反代到容器 Xray，该路径免网页登录鉴权。
+- 地址 `a6bd1092e395a48f7.apps.workbuddy.host`，端口 `443`，TLS 开，UUID 见上。
+- **传输以 WebSocket 为主**（`network: ws`，path `/vws?sharecode=…`，Xray inbound :10001），
+  v2rayN / Clash Meta / Clash Verge / NekoRay / Shadowrocket 全版本原生支持。
+- **XHTTP 回退**（`network: xhttp`，path `/vless/?sharecode=…`，:10000）：仅 `auto`/默认模式可用；
+  `stream-up`/`stream-down` 经本发布网关会超时。独立端点 `/vpn/sub/vless-xhttp.txt` 供需要的客户端取用。
+- 公网域名由发布网关终结 TLS；门户把 `/vws` 直连容器 Xray WS（bridge IP，绕过 Caddy），`/vless` 经 Caddy 反代；两路径均免网页登录鉴权。
 - **单一二维码**：全局/局部合并为一个 Clash 订阅（`/vpn/sub/clash.yaml`，默认 `mode: rule`，含 `GLOBAL`/`PROXY` 策略组），
-  导入后在客户端顶部「模式」切换 `Global`（全局）/ `Rule`（智能分流），节点选 `AI-DevBox-XHTTP`，无需二次扫码。
-  旧 `clash-global.yaml` / `clash-rule.yaml` 保留为同一配置的别名以兼容已导入客户端。
+  订阅含两个节点：`AI-DevBox-WS`（默认，WS）+ `AI-DevBox-XHTTP`（回退）。导入后在客户端顶部「模式」切换
+  `Global`（全局）/ `Rule`（智能分流），无需二次扫码。旧 `clash-global.yaml` / `clash-rule.yaml` 保留为同内容别名。
+
+> 为什么从 XHTTP 改 WS：实测 v2rayN 默认 XHTTP 模式会 "net/http TLS 超时"，旧版 Clash Meta 无法识别 `network: xhttp`；
+> XHTTP 把 `?sharecode=` 塞进 path 后客户端拼接 session id 的处理也各不相同。WS 把 sharecode 放在 query、path 固定 `/vws`，兼容性最佳。
 
 ### 7.1 订阅鉴权（重要）
 
@@ -90,11 +97,23 @@ Xray 隧道本身一直可用（真实客户端实测握手/转发正常），�
 | 订阅路径 | `/vpn/sub/*`，**前移到 L2 守卫之前**，不做网页会话校验 |
 | 鉴权方式 | URL 携带 `?sub=<SUB_TOKEN>&sharecode=<分享码>`；SUB_TOKEN 由 `session.secret` 派生，随二维码下发 |
 | 无 token 请求 | 返回 403（公网实测确认） |
-| sharecode | 穿过发布网关 L1 鉴权；XHTTP path 内也带 sharecode（`/vless/?sharecode=…`） |
+| sharecode | 穿过发布网关 L1 鉴权；WS 用 query（`/vws?sharecode=…`），XHTTP 用 path（`/vless/?sharecode=…`） |
 
 因此订阅链接 = 凭证本身，请勿公开转发。轮换会话密钥/分享码/UUID 后需重新扫码导入。
 
 ## 6b. 订阅修复验证（2026-12-02，真实客户端 + 浏览器 MCP）
+
+### 6b.2 WS 传输修复 v2rayN/Clash（2026-12-02（二），公网实测）
+
+- **症状/根因**：v2rayN 可导入、TCP 测试通但 `net/http TLS 超时`；Clash Meta 无法导入。
+  实测 XHTTP `stream-up`/`stream-down` 经发布网关超时（仅 `auto`/默认可用），旧 Clash Meta 不支持 `network: xhttp`。
+- **WS 端到端**：公网订阅取回 `vless://…type=ws#AI-DevBox-WS`，真实 Xray 26.11.9 客户端经公网网关连 `ipinfo.io`
+  → 返回合法 JSON（SG 出口 AS132203），日志 `accepted tcp:ipinfo.io:443 [proxy]`。
+- **XHTTP 回退 E2E**：`vless-xhttp.txt` 的 auto 模式客户端同样连通。
+- **订阅/页面**：公网 `clash.yaml` → 200，2 节点（WS 主 + XHTTP 回退）、23 条规则、YAML 合法；sing-box `transport.type=ws`；
+  Playwright 渲染 `/vpn` 显示 `VLESS-WS / VLESS-XHTTP`、路径含 `/vws`、两枚二维码、无占位符。
+
+### 6b.1 订阅鉴权修复验证（2026-12-02）
 
 - **根因复现**：无网页会话抓取 `/vpn/sub/clash-global.yaml` → `302 → /login`（HTML），Clash 无法导入；
   `/vless/?sharecode=` 经公网网关返回 400 + X-Padding（Xray 协议层拒绝非法握手，证明隧道路径正常）。

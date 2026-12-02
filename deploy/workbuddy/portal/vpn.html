@@ -58,7 +58,7 @@
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>VPN 代理 · VLESS-XHTTP</h1>
+      <h1>VPN 代理 · VLESS-WS</h1>
       <div class="sub">AI DevBox 内置 Xray 代理 · 扫码导入配置，支持 Clash Meta / Clash Verge / v2rayN / sing-box 等客户端</div>
     </div>
     <div class="live"><span class="dot __DOT_CLASS__"></span> <span id="state">__STATE_TEXT__</span></div>
@@ -71,15 +71,15 @@
       <div class="k">地址 (Server)</div><div class="v">__PUBLIC_HOST__</div>
       <div class="k">端口 (Port)</div><div class="v">443</div>
       <div class="k">UUID</div><div class="v">__UUID__</div>
-      <div class="k">传输路径 (Path)</div><div class="v">__VPATH__/</div>
-      <div class="k">传输方式</div><div class="v">xhttp (GET)</div>
+      <div class="k">传输路径 (Path)</div><div class="v">/vws（WS 主） · __VPATH__/（XHTTP 回退）</div>
+      <div class="k">传输方式</div><div class="v">WebSocket（全客户端兼容）</div>
       <div class="k">TLS</div><div class="v">true · SNI=__PUBLIC_HOST__</div>
       <div class="k">网关分享码</div><div class="v">__SHARECODE__</div>
       <div class="k">订阅 Token</div><div class="v">__SUB_TOKEN__</div>
     </div>
     <div class="note">
       客户端请求路径需携带分享码 <code>?sharecode=__SHARECODE__</code> 以穿过发布网关鉴权，下方订阅/二维码已自动包含。
-      路径 <code>/vless/*</code> 免网页登录，仅凭 UUID 校验。
+      路径 <code>/vws</code> / <code>/vless</code> 免网页登录，仅凭 UUID 校验。
     </div>
   </div>
 
@@ -108,7 +108,7 @@
     <div class="note">
       <b>全局 / 局部只用一个二维码：</b>导入后，在 Clash 客户端顶部「模式」处切换——
       <code>Global</code>＝全局代理（全部流量走节点），<code>Rule</code>＝智能分流（国内直连 + 广告拦截 + 其余走代理）。
-      节点均选 <code>AI-DevBox-XHTTP</code>，无需重新扫码。
+      节点选 <code>AI-DevBox-WS</code>（默认，全客户端兼容）；若不可用可切 <code>AI-DevBox-XHTTP</code>，无需重新扫码。
     </div>
   </div>
 
@@ -132,14 +132,14 @@
     <ol class="steps">
       <li>安装 <b>Clash Meta / Clash Verge Rev</b>（推荐，规则最全）或 v2rayN / NekoRay / Shadowrocket。</li>
       <li>用客户端<b>扫上方唯一的 Clash 二维码</b>导入订阅（含 sub token，无需网页登录）。</li>
-      <li>在客户端「模式」处按需切换 <code>Global</code>（全局）或 <code>Rule</code>（局部），节点选 <code>AI-DevBox-XHTTP</code>。</li>
-      <li>开启系统代理或 TUN 模式；验证：访问 <code>ipinfo.io</code> 或 <code>google.com</code>，确认出口 IP 已变更。</li>
+      <li>在客户端「模式」处按需切换 <code>Global</code>（全局）或 <code>Rule</code>（局部），节点选默认的 <code>AI-DevBox-WS</code>。</li>
+      <li>开启系统代理或 TUN 模式；验证：访问 <code>ipinfo.io</code> 或 <code>google.com</code>，确认出口 IP 已变更。若 WS 连不上，切到 <code>AI-DevBox-XHTTP</code> 节点重试。</li>
     </ol>
     <div class="note warn">订阅链接内含 sub token + 网关分享码 + UUID，三者任一泄漏都等于入口开放，请勿公开转发二维码/订阅链接。凭证更新后需重新扫码导入。</div>
   </div>
 
   <div class="foot">
-    <span>数据源：容器 <code>/run/devbox/xray/status.json</code> · 网关 <code>/vless/</code> · 端口 10000</span>
+    <span>数据源：容器 <code>/run/devbox/xray/status.json</code> · 网关 <code>/vws</code>(WS:10001) / <code>/vless</code>(XHTTP:10000)</span>
     <span><a href="/">← 返回导航中心</a> · <a href="/logout">退出登录</a></span>
   </div>
 </div>
