@@ -128,10 +128,10 @@
   ];
 
   const shortcutCards = [
-    { title:'容器信息监控', desc:'查看容器运行状态与资源占用', path:'#', ph:true, color:'#60a5fa', icon:ICON.cube },
-    { title:'文件浏览器', desc:'在线浏览与文件管理', path:'#', ph:true, color:'#a78bfa', icon:ICON.folder },
+    { title:'容器信息监控', desc:'实时 CPU / 内存 / 网络 / 磁盘', path:'/monitor', color:'#60a5fa', icon:ICON.cube },
+    { title:'文件浏览器', desc:'在线浏览与管理 DevBox 数据目录', path:'/file-share/', color:'#a78bfa', icon:ICON.folder },
     { title:'VPN 代理设置', desc:'配置 VPN 连接与代理规则', path:'#', ph:true, color:'#34d399', icon:ICON.shield },
-    { title:'Shell 网站', desc:'Web Shell 终端', path:'#', ph:true, color:'#fb923c', icon:ICON.terminal }
+    { title:'Shell 网站', desc:'Web Shell 终端（ttyd）', path:'/term/', color:'#fb923c', icon:ICON.terminal }
   ];
 
   function hexToRgba(hex,a){const n=parseInt(hex.replace('#',''),16);return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`}

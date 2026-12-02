@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>容器监控 · AI DevBox</title>
+<style>
+  :root{
+    --bg:#0a0e17;--card:rgba(255,255,255,.04);--border:rgba(255,255,255,.08);
+    --text:#e8edf5;--muted:#8b97ab;--up:#f87171;--down:#4ade80;--accent:#5b8cff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;padding:32px 24px;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1180px;margin:0 auto}
+  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:26px}
+  h1{font-size:30px;font-weight:700;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:13px;margin-top:8px}
+  .live{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#9fc0ff;
+    background:rgba(91,140,255,.1);border:1px solid rgba(91,140,255,.22);padding:7px 14px;border-radius:999px}
+  .live .dot{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80;animation:pulse 2s infinite}
+  @keyframes pulse{50%{opacity:.4}}
+  .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:26px}
+  .stat{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px}
+  .stat .k{font-size:12px;color:var(--muted);letter-spacing:.04em}
+  .stat .v{font-size:26px;font-weight:700;margin-top:8px}
+  .stat .v small{font-size:13px;color:var(--muted);font-weight:400}
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+  .panel h2{font-size:14px;font-weight:600;padding:18px 22px;border-bottom:1px solid var(--border);color:#cfe0ff;letter-spacing:.02em}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:13px 18px;border-bottom:1px solid rgba(255,255,255,.05);white-space:nowrap}
+  th{color:#6b7a92;font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+  tr:last-child td{border-bottom:none}
+  tr:hover td{background:rgba(255,255,255,.02)}
+  .cname{font-weight:600;color:#e8edf5;font-family:ui-monospace,Menlo,monospace}
+  .cid{color:#5f6c80;font-family:ui-monospace,Menlo,monospace;font-size:11px}
+  .pill{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:6px;letter-spacing:.03em}
+  .pill.run{color:#4ade80;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.28)}
+  .pill.stop{color:#f87171;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.28)}
+  .bar{width:80px;height:6px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px}
+  .bar i{display:block;height:100%;border-radius:4px}
+  .num{font-family:ui-monospace,Menlo,monospace}
+  .foot{margin-top:18px;color:#4e5a6d;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  a{color:#9fc0ff;text-decoration:none}
+  .disk{white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#9fb0cc;line-height:1.7}
+  .err{color:#f87171;padding:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>容器监控</h1>
+      <div class="sub">AI DevBox · 宿主 <span class="num" id="host"></span> · 每 3 秒自动刷新</div>
+    </div>
+    <div class="live"><span class="dot"></span> <span id="status">连接中…</span></div>
+  </div>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="panel">
+    <h2>容器实时状态</h2>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr>
+          <th>容器</th><th>状态</th><th>CPU</th><th>内存</th><th>网络 I/O</th><th>磁盘 I/O</th><th>PID</th><th>镜像</th>
+        </tr></thead>
+        <tbody id="rows"><tr><td colspan="8" class="err">加载中…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:18px">
+    <h2>磁盘占用</h2>
+    <div class="disk" id="disk">—</div>
+  </div>
+
+  <div class="foot">
+    <span>数据源：<code style="color:#9fb0cc">docker stats --no-stream</code> · 经门户同域反代，复用分享链接鉴权</span>
+    <span><a href="/">← 返回导航中心</a></span>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function fmtPct(v){return (Number(v)||0).toFixed(2)+'%'}
+function bar(v,color){const n=Math.min(100,Number(v)||0);return `<span class="bar"><i style="width:${n}%;background:${color}"></i></span>`}
+function colorFor(v){v=Number(v)||0;return v>80?'#f87171':v>50?'#fbbf24':'#4ade80'}
+
+async function load(){
+  try{
+    const r = await fetch('/monitor/api/stats',{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const d = await r.json();
+    $('host').textContent = d.host || '—';
+    $('status').textContent = '实时监控中';
+    const cs = d.containers||[];
+    const running = cs.filter(c=>/^Up/i.test(c.status||'')).length;
+    const totalMem = cs.reduce((a,c)=>a+(c.memUsageBytes||0),0);
+    const totalCpu = cs.reduce((a,c)=>a+(Number(c.cpu)||0),0);
+    const totalPid = cs.reduce((a,c)=>a+(c.pids||0),0);
+    $('summary').innerHTML = `
+      <div class="stat"><div class="k">容器总数</div><div class="v">${cs.length} <small>个</small></div></div>
+      <div class="stat"><div class="k">运行中</div><div class="v" style="color:#4ade80">${running} <small>个</small></div></div>
+      <div class="stat"><div class="k">总 CPU</div><div class="v">${totalCpu.toFixed(1)}<small>%</small></div></div>
+      <div class="stat"><div class="k">总内存</div><div class="v">${(totalMem/1024/1024).toFixed(0)}<small> MB</small></div></div>
+      <div class="stat"><div class="k">总进程</div><div class="v">${totalPid} <small>PID</small></div></div>`;
+    if(!cs.length){
+      $('rows').innerHTML='<tr><td colspan="8" class="err">暂无容器数据（docker stats 不可用）</td></tr>';
+    }else{
+      $('rows').innerHTML = cs.map(c=>{
+        const run=/^Up/i.test(c.status||'');
+        return `<tr>
+          <td><div class="cname">${esc(c.name)}</div><div class="cid">${esc(c.id)}</div></td>
+          <td><span class="pill ${run?'run':'stop'}">${run?'运行中':'已停止'}</span></td>
+          <td class="num">${bar(c.cpu,colorFor(c.cpu))}${fmtPct(c.cpu)}</td>
+          <td class="num">${bar(c.memPerc,colorFor(c.memPerc))}${esc(c.memUsage)}${c.memLimit?' / '+esc(c.memLimit):''}</td>
+          <td class="num">↓ ${esc(c.netIn)}<br>↑ ${esc(c.netOut)}</td>
+          <td class="num">↓ ${esc(c.blockIn)}<br>↑ ${esc(c.blockOut)}</td>
+          <td class="num">${c.pids}</td>
+          <td class="cid" title="${esc(c.image||'')}">${esc((c.image||'').split('/').pop())}</td>
+        </tr>`;
+      }).join('');
+    }
+    $('disk').textContent = d.disk || '—';
+  }catch(e){
+    $('status').textContent='连接失败';
+    $('rows').innerHTML=`<tr><td colspan="8" class="err">无法获取监控数据：${esc(e.message)}</td></tr>`;
+  }
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+load();
+setInterval(load,3000);
+</script>
+</body>
+</html>
