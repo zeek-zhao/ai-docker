@@ -124,6 +124,16 @@ Xray 隧道本身一直可用（真实客户端实测握手/转发正常），�
 - **浏览器验证（Playwright MCP）**：`/vpn` 页状态「服务运行中」、单个 Clash 二维码 + 单 vless 节点二维码、
   无旧 Global/Rule 切换按钮、订阅 URL 含 token、YAML 校验含 `GLOBAL`+`PROXY` 组与 23 条分流规则。
 
+### 6b.2 Clash Meta 扫码「不支持的 URL」修复（2026-12-02（二））
+
+- **症状**：v2rayN 扫码导入正常；Clash Meta / Clash Verge 扫 Clash 码提示「不支持的 URL」，无法下载订阅。
+- **根因**：Clash 二维码原编码 `clash://install-config?url=<编码后的订阅URL>`。该 scheme 是 Clash for Windows
+  私有安装深链，Clash Meta（Mihomo）内核的「扫描订阅码」只识别**纯 http(s) 订阅 URL**，扫到 `clash://` 即判为不支持。
+- **修复**（`portal/vpn.html`）：Clash 二维码改为直接编码**纯 https 订阅链接**（`SUB_INSTALL = SUB_URL`）；
+  另保留 `clashmeta://install-config?url=` 深链作为「复制 Meta 安装链接」备选按钮，兼容需在客户端内深链打开的场景。
+- **验证（Playwright）**：渲染后 `SUB_INSTALL` = `https://…/vpn/sub/clash.yaml?sub=…&sharecode=…`（纯 https，无 `clash://` 前缀）；
+  两枚二维码均正常渲染、无占位符残留；公网带 token 抓订阅 200、无 token 403。
+
 ## 8. 变更安全提示
 
 - UUID 为联调默认值，长期/公网使用请用 `VLESS_UUID` 环境变量注入随机 UUID 后重建并重新发布。

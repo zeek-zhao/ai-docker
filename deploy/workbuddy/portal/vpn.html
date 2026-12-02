@@ -92,6 +92,7 @@
         <div class="qr-box"><div id="qr-clash"></div></div>
         <div class="btnrow">
           <button class="btn" onclick="copySub('clash')">复制订阅链接</button>
+          <button class="btn alt" onclick="copyText(SUB_MIHOMO_DEEPLINK)">复制 Meta 安装链接</button>
           <a class="btn alt" id="dl-clash" href="#" download>下载配置</a>
         </div>
       </div>
@@ -109,6 +110,10 @@
       <b>全局 / 局部只用一个二维码：</b>导入后，在 Clash 客户端顶部「模式」处切换——
       <code>Global</code>＝全局代理（全部流量走节点），<code>Rule</code>＝智能分流（国内直连 + 广告拦截 + 其余走代理）。
       节点选 <code>AI-DevBox-WS</code>（默认，全客户端兼容）；若不可用可切 <code>AI-DevBox-XHTTP</code>，无需重新扫码。
+    </div>
+    <div class="note">
+      <b>关于「不支持的 URL」：</b>本码编码的是<b>纯 https 订阅链接</b>（Clash Meta / Clash Verge / Mihomo / Stash 等通用）。
+      若个别客户端扫码无反应，可点「复制 Meta 安装链接」用 <code>clashmeta://</code> 深链在客户端内打开，或直接「复制订阅链接」后手动粘贴到「订阅 → 导入」。
     </div>
   </div>
 
@@ -153,7 +158,12 @@ var VLESS_URI = '__VLESS_URI__';
 // 单一统一订阅：全局/局部在客户端内切换，二维码只有一个。
 // sub token 作为 bearer 凭证随链接下发，sharecode 穿过发布网关鉴权。
 var SUB_URL = ORIGIN + '/vpn/sub/clash.yaml?sub=' + encodeURIComponent(SUBTOKEN) + '&sharecode=' + encodeURIComponent(SHARECODE);
-var SUB_INSTALL = 'clash://install-config?url=' + encodeURIComponent(SUB_URL);
+// Clash Meta / Clash Verge / Mihomo 的「扫描订阅码」只认纯 http(s) 订阅 URL。
+// 旧版 clash://install-config?url= 是 Clash for Windows 私有 scheme，Clash Meta 扫描会提示「不支持的 URL」。
+// 因此二维码直接编码纯 https 订阅链接；安装用的 clash:// 深链仅作为「复制」备选保留。
+var SUB_INSTALL = SUB_URL;
+var SUB_CLASH_DEEPLINK = 'clash://install-config?url=' + encodeURIComponent(SUB_URL);
+var SUB_MIHOMO_DEEPLINK = 'clashmeta://install-config?url=' + encodeURIComponent(SUB_URL);
 var SINGBOX_URL = ORIGIN + '/vpn/sub/singbox.json?sub=' + encodeURIComponent(SUBTOKEN) + '&sharecode=' + encodeURIComponent(SHARECODE);
 
 function makeQr(elId, text){

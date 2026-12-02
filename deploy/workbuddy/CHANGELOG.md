@@ -6,6 +6,26 @@
 
 ---
 
+## 2026-12-02（三）· Clash Meta 扫码「不支持的 URL」修复 + DevBox 全部静态凭证纳入 credentials.json
+
+**背景**：用户反馈 v2rayN 已可正常使用，但 Clash Meta 扫描二维码提示「不支持的 URL」、无法下载订阅；并要求把 DevBox 所有要设置的配置加入 `credentials.json` 并测试无误。
+
+### 修复
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `portal/vpn.html` | Clash 二维码由 `clash://install-config?url=…`（Clash for Windows 私有 scheme，Clash Meta 扫到即报「不支持的 URL」）改为**直接编码纯 https 订阅链接**（`SUB_INSTALL = SUB_URL`）。Clash Meta / Verge / Mihomo / Stash 通用。 |
+| 2 | `portal/vpn.html` | 新增「复制 Meta 安装链接」按钮（`clashmeta://install-config?url=` 深链）作为个别客户端备选；补充说明「不支持的 URL」的成因与三种导入方式。 |
+| 3 | `portal/credentials.json` | devbox 段补齐**全部静态凭证**：`ssh.rsa/ed25519/ecdsa`（private+public）、`git`（name/email/defaultBranch）、`tokens.GH_TOKEN`、`tailscale.apiKey/authKey`；与门户凭证共用单一事实源。文件设 `chmod 600`。 |
+| 4 | `scripts/verify-credentials.py` | 新增校验脚本：JSON 值与容器 `/home/dev` 实际文件逐项比对，`ssh-keygen -y`/`age-keygen -y` 验证私钥派生公钥匹配。 |
+| 5 | `docs/认证与凭证管理方案.md` | 新增 §2.1：DevBox 静态凭证纳入清单与校验方法。 |
+| 6 | `docs/VPN-Xray集成说明.md` | 新增 §6b.2：Clash Meta 扫码根因与修复记录。 |
+
+### 验证（真实工具）
+- **Clash 扫码**：Playwright 渲染 `/vpn`，`SUB_INSTALL` = 纯 `https://…/clash.yaml?sub=…&sharecode=…`（无 `clash://` 前缀），两枚二维码正常渲染、无占位符；公网带 token 抓订阅 200、无 token 403。
+- **凭证一致性**：`verify-credentials.py` **ALL PASS**——SSH 三算法私钥/公钥与容器一致且 `ssh-keygen -y` 派生匹配、git/token/tailscale 逐项一致、age 私钥派生公钥 = `key.pub`。
+
+---
+
 ## 2026-12-02（二）· 修复 v2rayN/Clash 连不上（WS 传输）+ devbox age 私钥入库与全量解密还原
 
 **背景**：用户反馈 v2rayN 可导入、TCP 测试通但 HTTP/TLS 超时不可用，Clash Meta 无法导入；要求 credentials.json 新增 devbox age 私钥、把所有加密内容解开使用，并确认一切正常。
