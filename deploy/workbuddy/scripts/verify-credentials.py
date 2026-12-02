@@ -43,12 +43,18 @@ for algo in ('rsa','ed25519','ecdsa'):
 print('== 3. git / tokens / tailscale 与容器比对 ==')
 chk('git.name', db['git']['name'] == 'zeek.zhao')
 chk('git.email', db['git']['email'] == 'zeek.zhao@foxmail.com')
-tok = dx('/home/dev/.config/devbox/tokens.env')
+tok_file = dx('/home/dev/.config/devbox/tokens.env') or ''
+# 解析 GH_TOKEN= 行（渲染后的文件带注释头，不能整文件比对）
+tok = ''
+for line in tok_file.splitlines():
+    if line.startswith('GH_TOKEN='):
+        tok = line.split('=', 1)[1].strip()
+        break
 gh_raw = db['tokens']['GH_TOKEN']
 # 完整值 = 前缀 + 主体（拆分存储以避开 GitHub push protection 对明文 PAT 的扫描）
 if not gh_raw.startswith('ghp_'):
     gh_raw = db['tokens'].get('_GH_TOKEN_prefix', 'ghp_') + gh_raw
-chk('GH_TOKEN == 容器 tokens.env', f"GH_TOKEN={gh_raw}" == tok)
+chk('GH_TOKEN == 容器 tokens.env', gh_raw == tok, f'len json={len(gh_raw)} container={len(tok)}')
 chk('tailscale.apiKey == 容器', db['tailscale']['apiKey'] == dx('/home/dev/.config/devbox/tailscale-api-key'))
 chk('tailscale.authKey == 容器', db['tailscale']['authKey'] == dx('/home/dev/.config/devbox/tailscale-authkey'))
 
