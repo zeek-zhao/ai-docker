@@ -228,8 +228,9 @@ jobs:
           export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
           [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
           export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
-          # 默认 key（CI 容器未挂 .env，upgrade.sh 默认 devbox-magpie-key）
-          export MAGPIE_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
+          # 真实 key：M35/O2 起面板 key 默认随机并持久化，从 SERVICES.md 的 ?k= 解析（D38），缺失回落默认
+          export MAGPIE_KEY="$(grep -oE 'magpie/\?k=[^ |）)]+' /run/devbox/SERVICES.md | head -1 | sed 's|^magpie/?k=||')"
+          [ -n "$MAGPIE_KEY" ] || export MAGPIE_KEY="devbox-magpie-key"
           echo "KEYLEN=${#MAGPIE_KEY}"
           node e2e.mjs
           EOS
