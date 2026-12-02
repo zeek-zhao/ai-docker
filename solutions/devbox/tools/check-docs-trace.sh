@@ -32,7 +32,7 @@ done
 # 3) FM-001 引用键存在性提示（WARN 级，人工确认运行时键）
 for k in $(grep -oE '[A-Z][A-Z0-9_]{4,}' docs/01-功能全景矩阵.md | sort -u); do
   case "$k" in TS_HOSTNAME|DEV_USER|DEV_PASSWORD|WEB_PORT|SSH_PORT|ENABLE_*|PUBLIC_URL|DEVBOX_*|MAGPIE_*|TS_AUTHKEY|TAILSCALE_*|DSH_*) ;; *) continue;; esac
-  grep -qE "^#?$k=" .env.example 2>/dev/null || echo "[trace] WARN: FM-001 引用键 $k 不在 .env.example（人工确认是否运行时键）"
+  grep -qE "^#[[:space:]]*$k=" .env.example || grep -qE "^$k=" .env.example 2>/dev/null || echo "[trace] WARN: FM-001 引用键 $k 不在 .env.example（人工确认是否运行时键）"
 done
 
 [ "$FAIL" -eq 0 ] && echo "[trace] OK：文档追溯校验通过" || exit 1

@@ -7,10 +7,19 @@ on:
   push:
     branches: [ai-devbox, main]
   workflow_dispatch:
+    inputs:
+      auto_update_deps:
+        description: '1=构建期依赖更新到最新（TD-022/T3，默认）；0=固定当前 latest 镜像版本仅重建'
+        required: false
+        default: '1'
 
 permissions:
   contents: read
   packages: write # 含 GHCR 包版本删除（M19 保留策略）
+
+# TD-022/T3：依赖更新开关——手动触发用 inputs.auto_update_deps 覆盖；仓库 Variables.AUTO_UPDATE_DEPS 可全局关；默认开
+env:
+  AUTO_UPDATE_DEPS: ${{ inputs.auto_update_deps != '' && inputs.auto_update_deps || vars.AUTO_UPDATE_DEPS || '1' }}
 
 concurrency:
   group: docker-image-${{ github.ref }}
@@ -23,6 +32,9 @@ jobs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Update mode summary
+        run: echo "依赖更新模式（TD-022/T3）：AUTO_UPDATE_DEPS=${AUTO_UPDATE_DEPS}（1=取最新 / 0=固定当前镜像版本）" >> "$GITHUB_STEP_SUMMARY"
 
       # 等效 scripts/build.sh 的 CA 兜底：公网标准环境无宿主私有 CA，
       # 空目录 + .gitkeep 使 Dockerfile 的 COPY .buildctx/ca/ 等效 no-op。
@@ -41,6 +53,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # TD-022/T3：关闭更新时，从当前 ghcr latest 镜像内读取实际版本并逐项固定（只重建不升级）；
+      # 任一版本读取失败 → 按计划回退为跳过构建（不静默升级）
+      - name: Resolve pinned versions (AUTO_UPDATE_DEPS=0)
+        if: env.AUTO_UPDATE_DEPS != '1'
+        id: pin
+        run: |
+          docker pull ghcr.io/zeek-zhao/devbox:latest
+          V="$(docker run --rm --entrypoint sh ghcr.io/zeek-zhao/devbox:latest -lc '
+            echo NVM_VERSION=$(ls /opt/nvm/versions/node 2>/dev/null | head -1)
+            echo GO_VERSION=$(go version 2>/dev/null | grep -oE "go[0-9.]+" | head -1)
+            echo BUN_VERSION=v$(bun --version 2>/dev/null)
+            echo TTYD_VERSION=$(ttyd --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
+            echo LAZYGIT_VERSION=$(lazygit --version 2>/dev/null | grep -oE "v?[0-9]+\.[0-9]+\.[0-9]+" | head -1)
+            echo DUST_VERSION=v$(dust --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
+            echo FILEBROWSER_VERSION=v$(filebrowser version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
+            echo TAILSCALE_VERSION=$(tailscale version 2>/dev/null | head -1)
+            echo MAGPIE_VERSION=v$(magpie version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
+          ' 2>/dev/null || true)"
+          echo "$V"
+          if [ "$(printf '%s\n' "$V" | grep -c '=$')" -gt 0 ] || [ -z "$V" ]; then
+            echo "::error::AUTO_UPDATE_DEPS=0 但镜像内版本探测失败——按计划回退为跳过构建"; exit 1
+          fi
+          {
+            echo "args<<EOF"
+            printf '%s\n' "$V"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         id: push
         uses: docker/build-push-action@v6
@@ -55,6 +95,7 @@ jobs:
           tags: |
             ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}
             ghcr.io/zeek-zhao/devbox:latest
+          build-args: ${{ env.AUTO_UPDATE_DEPS != '1' && steps.pin.outputs.args || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -130,7 +171,7 @@ jobs:
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
           echo "BATS RESULT: PASS=$PASS FAIL=$FAIL"
-          [ "$FAIL" = "0" ] && [ "$PASS" -ge 35 ] || { echo "Bats 门禁未通过"; exit 1; }
+          [ "$FAIL" = "0" ] && [ "$PASS" -ge 39 ] || { echo "Bats 门禁未通过"; exit 1; }
 
       - name: M28 install.sh 交互契约（非交互子集：B7.4/B7.5/B8.4/B8.6；pty 用例 LOCAL-ONLY）
         run: |

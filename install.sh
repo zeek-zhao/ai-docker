@@ -352,10 +352,10 @@ PUBLIC_URL_HOST="$(printf '%s' "$PUBLIC_URL" | sed -E 's|^https?://([^/:]+).*|\1
 [ -n "$PUBLIC_URL_HOST" ] || PUBLIC_URL_HOST="127.0.0.1"
 BASE="$SCHEME://$PUBLIC_URL_HOST:$WEB_PORT"
 DEV_PW=$(docker exec "$NAME" sh -c "grep -oP 'dev / \\K[^ ]+' /run/devbox/SERVICES.md 2>/dev/null | head -1" 2>/dev/null || echo "见 SERVICES.md")
-DSH_URL=$(docker exec "$NAME" cat /run/devbox/dsh/url.txt 2>/dev/null || echo "（稍后生成：docker exec $NAME cat /run/devbox/dsh/url.txt）")
 echo "=============================================="
 echo " DevBox 已就绪：$BASE/"
 echo " 登录密码（dev 用户）：$DEV_PW（来源：${DEV_PW_SRC:-自设}；固定不变，见 $DIR/.env）"
+# TD-022/T1：完成提示 = 唯一凭据视图全文（SERVICES.md 内含即用链接，勿再散落打印）
 # M29：绑定信任来源汇总（宿主侧探测：局域网 IP/Tailscale/PUBLIC_URL/用户额外项；容器内探测另见 trusted-hosts.txt）
 _TH_LIST="$PUBLIC_URL_HOST"
 for _ip in $(hostname -I 2>/dev/null | tr ' ' '\n' | grep -v '^$'); do
@@ -365,16 +365,14 @@ _TSH="$(docker exec "$NAME" cat /run/devbox/dsh/trusted-hosts.txt 2>/dev/null | 
 [ -n "$_TSH" ] && _TH_LIST="$_TH_LIST $_TSH"
 _TH_N=$(printf '%s\n' $_TH_LIST | tr ' ' '\n' | sed '/^$/d' | sort -u | grep -c . || true)
 echo " DSH 绑定信任来源 $_TH_N 个：$(printf '%s\n' $_TH_LIST | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ')"
-[ "$ENABLE_DSH" = "1" ] && echo " DSH 登录链接：$DSH_URL"
-[ "$ENABLE_MAGPIE" = "1" ] && echo " Magpie：$BASE/magpie/?k=<MAGPIE_WEB_KEY>（key 见 .env）"
-[ "$ENABLE_TLS" = "1" ] && echo " HTTPS 访问（自签证书）：$BASE/ ｜ $BASE/term/ ｜ $BASE/file-share/$( [ "$ENABLE_MAGPIE" = 1 ] && echo " ｜ $BASE/magpie/" )"
-[ "$ENABLE_TLS" = 0 ] && echo " HTTP 访问：$BASE/ ｜ $BASE/term/ ｜ $BASE/file-share/$( [ "$ENABLE_MAGPIE" = 1 ] && echo " ｜ $BASE/magpie/" )"
-echo " 全部服务入口：docker exec $NAME cat /run/devbox/SERVICES.md"
+echo " ----- 服务一览（唯一凭据视图 /run/devbox/SERVICES.md 全文） -----"
+docker exec "$NAME" cat /run/devbox/SERVICES.md 2>/dev/null || echo "（SERVICES.md 未就绪：docker exec $NAME cat /run/devbox/SERVICES.md）"
+echo " -----------------------------------------------"
 echo " SSH: ssh -p $SSH_PORT dev@<宿主IP>（密码同上；root 禁登）"
 echo " 管理: docker logs -f $NAME ｜ 卸载: $0 --uninstall"
 echo "----------------------------------------------"
 echo " 验证测试（在哪里执行、怎么看结果）："
-echo "   1) 功能自检（32 项，PASS=通过/FAIL=失败）："
+echo "   1) 功能自检（39 项，PASS=通过/FAIL=失败）："
 echo "      docker exec $NAME bats /usr/local/share/devbox/tests/smoke.bats"
 echo "   2) 启动与恢复状态（含 Tailscale/密钥链路日志）："
 echo "      docker logs $NAME | grep entrypoint"

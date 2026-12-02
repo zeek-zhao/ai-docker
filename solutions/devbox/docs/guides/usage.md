@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh
 - 自动推断：UID/GID、WEB/SSH 端口（占用自动 +1）、TS 主机名；密码留空=容器自动生成 24 位随机
 - 可用环境变量覆盖：`HOST_UID/HOST_GID/WEB_PORT/SSH_PORT/ENABLE_TLS(默认 1)/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/TS_HOSTNAME/ENABLE_TS_EXIT_NODE(默认 0)/DEVBOX_NAME`
 - key.txt 放 `~/.devbox/key.txt`（或 `DEVBOX_KEY_FILE=` 指定）重跑即启用加密相关功能；缺 key 启动时容器会醒目提醒受影响功能
-- 装完查看凭证：`docker exec devbox cat /run/devbox/SERVICES.md`
+- 装完凭证唯一视图：安装完成提示与容器启动日志均打印 `/run/devbox/SERVICES.md` 全文（TD-022/T1）；内含 Magpie `?k=`、DSH token 即用链接与 MagicDNS 完整链接；重跑 `docker exec devbox /usr/local/share/devbox/tools/gen-services-md.sh` 可刷新。代理/出口说明：docs/guides/caddy-proxy.md。
 - 卸载：`./install.sh --uninstall`（仅卸载本脚本安装的实例，防误伤手工部署）
 
 ## 4 快速开始（.env 集中配置，M15+）
@@ -60,7 +60,7 @@ cp .env.example .env && vi .env     # 一次编辑全部参数（端口/开关/T
 docker compose -p devbox up -d
 ```
 
-`.env` 主要参数：`WEB_PORT`/`SSH_PORT`/`HOST_UID`(=id -u)/`HOST_GID`/`DEV_PASSWORD`(留空=自动生成 24 位随机)/`ENABLE_DSH`/`ENABLE_MAGPIE`/`ENABLE_TAILSCALE`/`ENABLE_TS_EXIT_NODE`(默认 0)/`PUBLIC_URL`/`MAGPIE_WEB_KEY`。环境变量前缀传参（`WEB_PORT=9090 docker compose -p devbox up -d`）仍兼容且优先于 .env。
+`.env` 主要参数：`WEB_PORT`/`SSH_PORT`/`HOST_UID`(=id -u)/`HOST_GID`/`DEV_PASSWORD`(留空=自动生成 24 位随机)/`ENABLE_DSH`/`ENABLE_MAGPIE`/`ENABLE_TAILSCALE`/`ENABLE_TS_EXIT_NODE`(默认 0)/`PUBLIC_URL`/`MAGPIE_WEB_KEY`(留空=随机生成并持久化，TD-022/O2)。环境变量前缀传参（`WEB_PORT=9090 docker compose -p devbox up -d`）仍兼容且优先于 .env。
 
 ## 5 访问入口（登录账号 dev / 密码见服务汇总文件）
 

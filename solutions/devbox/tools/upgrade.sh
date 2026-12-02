@@ -129,4 +129,8 @@ if [ "${MAGPIE_UPGRADED:-0}" = "1" ]; then
     sh -c 'exec magpie web --addr 127.0.0.1:3430 --no-open --gateway >>/tmp/magpie-web.log 2>&1' &) || warn "magpie 重启失败（查看 /tmp/magpie-web.log）"
 fi
 [ -n "$RESTART_NOTE" ] && log "已重启服务:${RESTART_NOTE}（token 链接如有变化见 /run/devbox/dsh/url.txt）"
+# TD-022/T1：升级/重启后刷新 SERVICES.md（DSH token/对外链接可能变化）
+if [ -x /usr/local/share/devbox/tools/gen-services-md.sh ]; then
+  /usr/local/share/devbox/tools/gen-services-md.sh && log "SERVICES.md 已刷新"
+fi
 log "升级流程结束"

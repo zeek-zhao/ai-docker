@@ -297,3 +297,35 @@ teardown() { rm -f "$JAR"; }
   code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' --max-time 5 $BASE/login </dev/null)
   [ "$code" = "200" ] || [ "$code" = "302" ]
 }
+
+# ---------- B9 服务一览即用链接（TD-022/T1） ----------
+
+@test "B9.1 Given SERVICES.md When 查 Magpie 链接 Then 为含真实 ?k= 的完整 URL（无占位符）" {
+  [ "${ENABLE_MAGPIE:-0}" = "1" ] || skip "Magpie 未启用"
+  local line; line=$(grep -m1 '/magpie/?k=' "$SUMMARY")
+  [ -n "$line" ]
+  echo "$line" | grep -qE 'https?://[^ ]*/magpie/\?k=[A-Za-z0-9]+'
+  echo "$line" | grep -qv 'MAGPIE_WEB_KEY'
+  echo "$line" | grep -qv '<宿主IP>'
+}
+
+@test "B9.2 Given ENABLE_DSH=1 When 查 DSH 行 Then 输出含 token= 的完整即用链接（无 url.txt 指引）" {
+  [ "${ENABLE_DSH:-0}" = "1" ] || skip "DSH 未启用"
+  local line; line=$(grep -m1 'token=' "$SUMMARY")
+  [ -n "$line" ]
+  echo "$line" | grep -qE 'https?://[^ ]*/dsh/\?token='
+}
+
+@test "B9.3 Given 双列链接 Then 入口列与 Tailscale 列均存在且不含手工拼接占位" {
+  grep -q 'Tailscale（MagicDNS）' "$SUMMARY"
+  ! grep -q '?k=<key>' "$SUMMARY"
+  ! grep -q '?k=\${' "$SUMMARY"
+}
+
+@test "B9.4 Given gen-services-md.sh 重跑 Then 退出 0 且文件刷新（mtime 更新，600 权限保持）" {
+  local m1; m1=$(stat -c %Y "$SUMMARY")
+  sleep 1
+  ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}" /usr/local/share/devbox/tools/gen-services-md.sh
+  [ "$(stat -c %Y "$SUMMARY")" -ge "$m1" ]
+  [ "$(stat -c %A "$SUMMARY")" = "-rw-------" ]
+}

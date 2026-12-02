@@ -306,6 +306,11 @@ start_dsh() {
       if [ -z "${DSH_PUBLIC_URL:-}" ] && [ -n "${PUBLIC_URL:-}" ]; then
         DSH_PUBLIC_URL="${PUBLIC_URL%/}/dsh/"
       fi
+      if [ -z "${DSH_PUBLIC_URL:-}" ] && [ "$ENABLE_TAILSCALE" = "1" ] && [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
+        _dhost="$(grep -v '^100\.' "$RUN_DIR/dsh/ts-hosts" 2>/dev/null | head -1)"; [ -z "$_dhost" ] && _dhost="$(head -1 "$RUN_DIR/dsh/ts-hosts")"
+        DSH_PUBLIC_URL="${SCHEME}://${_dhost}:${WEB_PORT:-8080}/dsh/"
+        log "DSH_PUBLIC_URL 采用 Tailscale 探测地址：$DSH_PUBLIC_URL"
+      fi
       if [ -z "${DSH_PUBLIC_URL:-}" ]; then
         _CIP="$(hostname -I 2>/dev/null | awk '{print $1}')"
         [ -n "$_CIP" ] && DSH_PUBLIC_URL="${SCHEME}://${_CIP}:8080/dsh/"
@@ -384,7 +389,27 @@ start_magpie() {
   if [ "$ENABLE_MAGPIE" = "1" ]; then
     if command -v magpie >/dev/null 2>&1; then
       mkdir -p "$RUN_DIR/magpie"
-      MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-${SCHEME}://127.0.0.1:8080/magpie/}"
+      # TD-022/O3：对外地址回落链——MAGPIE_WEB_URL 显式 > PUBLIC_URL > ts-hosts(MagicDNS) > 容器 IP > 127.0.0.1
+      if [ -z "${MAGPIE_WEB_URL:-}" ]; then
+        if [ -n "${PUBLIC_URL:-}" ]; then
+          MAGPIE_WEB_URL="${PUBLIC_URL%/}/magpie/"
+        elif [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
+          _mhost="$(grep -v '^100\.' "$RUN_DIR/dsh/ts-hosts" 2>/dev/null | head -1)"; [ -z "$_mhost" ] && _mhost="$(head -1 "$RUN_DIR/dsh/ts-hosts")"
+          MAGPIE_WEB_URL="${SCHEME}://${_mhost}:${WEB_PORT:-8080}/magpie/"
+        else
+          _CIP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+          [ -n "$_CIP" ] && MAGPIE_WEB_URL="${SCHEME}://${_CIP}:8080/magpie/" || MAGPIE_WEB_URL="${SCHEME}://127.0.0.1:8080/magpie/"
+        fi
+      fi
+      # TD-022/O2：面板 key 默认随机并持久化（/var/lib/devbox/magpie-web-key），显式传 env 时尊重用户值
+      if [ -z "${MAGPIE_WEB_KEY:-}" ]; then
+        if [ -s /var/lib/devbox/magpie-web-key ]; then
+          MAGPIE_WEB_KEY="$(cat /var/lib/devbox/magpie-web-key)"
+        else
+          MAGPIE_WEB_KEY="$(tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 16)"
+          mkdir -p /var/lib/devbox && printf '%s' "$MAGPIE_WEB_KEY" > /var/lib/devbox/magpie-web-key && chmod 600 /var/lib/devbox/magpie-web-key
+        fi
+      fi
       # M15：去掉 --gateway——gateway 模式会禁用面板的 Agents/Sessions/Library（用户「找不到 agent」根因）；
       # 实测无 --gateway 时网关 3425 照常监听，DSH 供给链路（M11）不受影响
       runuser -u "$DEV_USER" -- env \
@@ -392,7 +417,7 @@ start_magpie() {
         MAGPIE_TRUST_PROXY=1 \
         sh -c 'cd "$HOME" && exec magpie web --addr 127.0.0.1:3430 --no-open >/tmp/magpie-web.log 2>&1' &
       touch "$RUN_DIR/magpie/enabled"
-      log "Magpie 已启动（面板 127.0.0.1:3430 + 网关 3425；入口 /magpie/?k= 和 MAGPIE_WEB_KEY，默认 devbox-magpie-key）"
+      log "Magpie 已启动（面板 127.0.0.1:3430 + 网关 3425；入口 /magpie/?k=，key 见 SERVICES.md；对外 URL $MAGPIE_WEB_URL）"
     else
       log "警告：ENABLE_MAGPIE=1 但镜像内未找到 magpie 可执行，/magpie 将返回 503"
     fi
@@ -439,43 +464,15 @@ log "Caddy 就绪（等待 ${_wait_i}s），启动 DSH/Magpie"
 start_dsh
 start_magpie
 
-# ---------- 6.1) 服务汇总文件（TD-009/T13.4：启动后一览全部服务/入口/密钥位置） ----------
+# ---------- 6.1) 服务汇总文件（TD-009/T13.4；TD-022/T1 改 gen-services-md.sh 统一生成+即用链接） ----------
 SUMMARY="${RUN_DIR}/SERVICES.md"
-cat > "$SUMMARY" <<EOF
-# DevBox 服务一览（容器启动时自动生成）
-
-## 登录凭证
-- 网页/网关登录：dev / ${DEV_PASSWORD}$([ "$DEV_PW_GENERATED" = "1" ] && echo '（本次为随机生成，请立即保存；下次重启将重新生成，可用 -e DEV_PASSWORD 固定）')
-- root 密码：${ROOT_PASSWORD}
-- Magpie 面板 key：${MAGPIE_WEB_KEY:-devbox-magpie-key}（?k= 兑换链接见下方）
-
-## 服务入口（宿主映射 ${SCHEME}://<宿主IP>:${WEB_PORT:-8080}）
-| 服务 | 入口 | 用途 |
-|------|------|------|
-| 首页 | / | HomePage 导航面板 |
-| Web 终端 | /term/ | ttyd（dev 用户 zsh，自动进入 tmux） |
-| 文件共享 | /file-share/ | File Browser（dev 数据目录） |
-| DSH | /dsh/ | DeepSeek Harness Web（token 链接见 /run/devbox/dsh/url.txt） |
-| Magpie | /magpie/?k=<key> | AI 网关面板（API 网关 /v1/* 直通免网页登录） |
-| SSH | ssh -p ${SSH_PORT:-2222} dev@<宿主IP> | 密码同上；root 禁登 |
-| Tailscale | tailscale status | 见 Tailscale 段（ENABLE_TAILSCALE=1 时） |
-
-## 密钥与状态位置
-| 项 | 位置 |
-|------|------|
-| age 私钥（运行期） | /run/devbox/key.txt（宿主只读挂载，勿入镜像/仓库） |
-| 内置密文 | /usr/local/share/devbox/secrets/*.age（镜像内，需私钥解密） |
-| Tailscale state | docker 卷 devbox-tailscale:/var/lib/tailscale（免登录持久化） |
-| DSH 会话 token 链接 | /run/devbox/dsh/url.txt |
-| 本汇总文件 | /run/devbox/SERVICES.md（docker exec $(hostname) cat /run/devbox/SERVICES.md） |
-
-## 升级与维护
-- 容器内一键升级（Tailscale/DSH/Magpie+插件自动匹配）：bash /usr/local/share/devbox/tools/upgrade.sh
-- 镜像级升级：改 docker-compose ARG / 拉取 ghcr.io/zeek-zhao/devbox:latest（docs/guides/upgrade.md）
-- 故障排查：docs/guides/troubleshooting.md；Tailscale 访问各服务：docs/guides/tailscale-access.md
-EOF
-chmod 600 "$SUMMARY"
+ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" \
+  /usr/local/share/devbox/tools/gen-services-md.sh
 log "服务汇总已生成: docker exec $(hostname) cat /run/devbox/SERVICES.md"
+# TD-022/T1：启动即打印唯一凭据视图（替代散落的完成提示）
+echo "===== DevBox 服务一览（凭据与即用链接） ====="
+cat "$SUMMARY"
+echo "===== 以上为唯一凭据视图，重跑 gen-services-md.sh 可刷新 ====="
 
 # M19/T19.7：Magpie 每日自动备份（默认关；ENABLE_MAGPIE_BACKUP=1 开启，GH_TOKEN 走容器 env 或密文还原产物）
 if [ "${ENABLE_MAGPIE_BACKUP:-0}" = "1" ]; then
