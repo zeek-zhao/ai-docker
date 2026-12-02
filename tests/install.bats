@@ -99,7 +99,7 @@ teardown() {
   ! grep -q 'SKIP_CONFIRM' install.sh
   grep -q '请输入 age 私钥 key.txt 的完整路径' install.sh
   grep -q '无法交互输入' install.sh
-  grep -q 'DSH 登录链接' install.sh
+  grep -q 'SERVICES.md' install.sh
   grep -q 'Magpie' install.sh
   grep -q '登录密码' install.sh
   sh -n install.sh
