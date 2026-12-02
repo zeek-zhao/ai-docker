@@ -43,10 +43,10 @@ solutions/repo-mirror-sync/reports/test-report.json
 # =============================================================
 # deploy/workbuddy · 配置渲染体系（2026-12）
 # =============================================================
-# values.yaml 为唯一事实源但含明文凭证：禁止入库（示例见 config/values.example.yaml）
-deploy/workbuddy/config/values.yaml
+# values.yaml 为唯一事实源但含明文凭证：禁止入库（示例见 solutions/devbox/config/values.example.yaml）
+solutions/devbox/config/values.yaml
 # 门户凭证由 values.yaml 渲染生成，不再手工维护入库
 deploy/workbuddy/portal/credentials.json
 deploy/workbuddy/portal/credentials.json.bak.*
 # 渲染器构建产物
-deploy/workbuddy/scripts/render-config/bin/
+solutions/devbox/scripts/render-config/bin/

@@ -31,11 +31,10 @@ teardown() { rm -f "$JAR"; }
     PATH="'"$NB"':$PATH" dsh --version | grep -q "^0\." '
 }
 
-@test "B1.2 Given 镜像内环境 When 查询常用 CLI Then rg/tmux/age/fzf/vim/lf 全部在 PATH" {
-  for c in rg tmux age fzf vim lf; do command -v "$c" >/dev/null; done
+@test "B1.2 Given 镜像内环境 When 查询常用 CLI Then rg/tmux/fzf/vim/lf 全部在 PATH" {
+  for c in rg tmux fzf vim lf; do command -v "$c" >/dev/null; done
   rg --version | grep -q ripgrep
   tmux -V | grep -q tmux
-  age --version | grep -qE "(^age|^[0-9]+\.)"
   vim --version | grep -q "^VIM"
 }
 
@@ -265,15 +264,15 @@ teardown() { rm -f "$JAR"; }
   rm -f "$HOME/.env.b5"
 }
 
-@test "B5.4 Given ts-cleanup 密文 Then 有 key 走解密链，无 key 明确跳过（M21 CI 环境兼容）" {
-  [ -f /usr/local/share/devbox/secrets/tailscale-api-key.age ]
-  out=$(TS_API_KEY_FILE=/usr/local/share/devbox/secrets/tailscale-api-key.age TS_AGE_KEY=/run/devbox/key.txt ts-cleanup.sh devbox 2>&1 || true)
-  if [ -f /run/devbox/key.txt ]; then
-    [[ "$out" == *"已从内置密文解密"* ]]
-    [[ "$out" == *"无同名设备"* || "$out" == *"删除设备"* || "$out" == *"清理完成"* ]]
-  else
-    [[ "$out" == *"无可用 API Key"* ]]
-  fi
+@test "B5.4 Given ts-cleanup 凭证来源 Then 有渲染文件则读取，无则明确跳过（age 已废弃）" {
+  # 有文件：应输出「已从 ... 读取 API Key」（3s 超时，避免真实调用外部 API）
+  tmp=$(mktemp); printf 'tskey-api-fake\n' > "$tmp"
+  out=$(TS_API_KEY_FILE="$tmp" timeout 3 ts-cleanup.sh devbox 2>&1 || true)
+  [[ "$out" == *"读取 API Key"* ]]
+  rm -f "$tmp"
+  # 无文件：应明确跳过且一次性调用立即返回（不常驻空转）
+  out=$(TS_API_KEY_FILE=/nonexistent timeout 3 ts-cleanup.sh devbox 2>&1 || true)
+  [[ "$out" == *"无可用 API Key"* ]]
 }
 
 # ---- B6（M19/T19.2）：瘦身交付态 / 真实链路 ----

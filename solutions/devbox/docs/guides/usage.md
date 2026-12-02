@@ -29,8 +29,9 @@
 2. DEV_PASSWORD / ROOT_PASSWORD（回车=留空，启动生成 24 位随机，见 SERVICES.md；输入不回显）
 3. PUBLIC_URL（默认 http://<宿主局域网IP>:<WEB_PORT>；NAT/远程环境必配）
 4. ENABLE_TLS / ENABLE_DSH / ENABLE_MAGPIE / ENABLE_TAILSCALE（y/n，默认 1）
-5. TS_HOSTNAME（多实例须唯一）/ MAGPIE_WEB_KEY（默认自动随机 16 位）/ TAILSCALE_API_KEY（回车=用镜像内置密文）/ TZ
-6. **age 私钥 key.txt 的完整路径（必答，M28）**：输入文件完整路径即启用加密功能；输入 `skip` 跳过（后续可用 `cp <key.txt> ~/.devbox/secrets/key.txt && docker restart <实例名>` 或 `install.sh --enable-key` 启用）。安装器不搜索、不猜测路径。
+5. TS_HOSTNAME（多实例须唯一）/ MAGPIE_WEB_KEY（默认自动随机 16 位）/ TAILSCALE_API_KEY（回车=启动时读渲染产物）/ TZ
+
+> 凭证类配置统一写在 `config/values.yaml`（唯一事实源），容器启动时由 `render-config` 渲染落位；不再需要 age 私钥。
 
 完成后输出**配置摘要**：回车=开始、`e`=逐项重改、`q`=退出。跳问覆盖：`--env-key KEY=VAL`。
 完成提示（M28/M29）：显示登录密码（DEV_PASSWORD，标注来源 自设/随机生成，写入 .env 固定不变）、DSH 登录链接、Magpie 链接、全部 HTTP/HTTPS 访问链接，以及**DSH 绑定信任来源清单**（探测到的 IP/域名逐个列举）。
@@ -48,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh
 
 - 自动推断：UID/GID、WEB/SSH 端口（占用自动 +1）、TS 主机名；密码留空=容器自动生成 24 位随机
 - 可用环境变量覆盖：`HOST_UID/HOST_GID/WEB_PORT/SSH_PORT/ENABLE_TLS(默认 1)/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/TS_HOSTNAME/ENABLE_TS_EXIT_NODE(默认 0)/DEVBOX_NAME`
-- key.txt 放 `~/.devbox/key.txt`（或 `DEVBOX_KEY_FILE=` 指定）重跑即启用加密相关功能；缺 key 启动时容器会醒目提醒受影响功能
+- 凭证走 `config/values.yaml`（不入库，异地备份在 backup 仓 `devbox-workbuddy/`）；未提供时用镜像内置 `values.default.yaml`，VPN 开箱可用、家目录凭证跳过
 - 装完凭证唯一视图：安装完成提示与容器启动日志均打印 `/run/devbox/SERVICES.md` 全文（TD-022/T1）；内含 Magpie `?k=`、DSH token 即用链接与 MagicDNS 完整链接；重跑 `docker exec devbox /usr/local/share/devbox/tools/gen-services-md.sh` 可刷新。代理/出口说明：docs/guides/caddy-proxy.md。
 - 卸载：`./install.sh --uninstall`（仅卸载本脚本安装的实例，防误伤手工部署）
 
@@ -86,28 +87,29 @@ docker exec devbox cat /run/devbox/dsh/url.txt   # DSH 免登 token 链接
 
 ## 6 Tailscale 首启自动登录（D29，免重登录）
 
-原理：auth key 以 age 密文随镜像分发（公开镜像只含密文），私钥仅在启动时挂载进容器解密；机器身份存命名卷，重建免重登录。
+原理：auth key 明文写在 `config/values.yaml` 的 `devbox.tailscale.authKey`，容器启动时渲染到
+`~/.config/devbox/tailscale-authkey`（0600），entrypoint 首启读取它登录；机器身份存命名卷，重建免重登录。
 
-**一次性准备（构建/部署机）**：
+**一次性准备**：
 
 1. 管理台生成 **reusable auth key**；
-2. 生成 age 私钥并加密 auth key（私钥 `secrets/key.txt` **严禁入库/入镜像**，密文允许入库）：
+2. 写入 `config/values.yaml`：
 
-```bash
-bash scripts/age-keygen.sh                                  # 生成 secrets/key.txt（0600）与 key.pub
-printf '%s' "<你的 auth key>" | age -R secrets/key.pub -o secrets/tailscale-authkey.age
-# 或用封装脚本：TS_KEY="<auth key>" bash scripts/encrypt.sh（详见 docs/guides/maintenance.md §2）
+```yaml
+devbox:
+  tailscale:
+    authKey: "tskey-auth-xxxx"
+    apiKey:  "tskey-api-xxxx"
 ```
 
-**启用（部署机）**：
+**启用**：
 
 3. `.env` 设 `ENABLE_TAILSCALE=1`（模板默认已开）；
-4. 编辑 `docker-compose.yml` volumes，取消 key.txt 挂载注释：`- ./secrets/key.txt:/run/devbox/key.txt:ro`；
-5. `docker compose -p devbox up -d`。
+4. `docker compose -p devbox up -d`（启动时自动渲染，无需再挂载 key.txt）。
 
 **验证与行为**：
 
-- 首启日志出现「Tailscale 首启：使用解密 auth key 登录」→「Tailscale 已连接（首次登录）」（`docker logs devbox | grep -i tailscale`）；
+- 首启日志出现「Tailscale 首启：使用 auth key 登录」→「Tailscale 已连接（首次登录）」（`docker logs devbox | grep -i tailscale`）；
 - 固定机器名 `TS_HOSTNAME`（默认 devbox，重名自动 -1 后缀）；自动广播出口节点（`--advertise-exit-node`，需管理台 approve 才生效）；
 - 此后容器重启/重建：state 命名卷命中即免登录保持连接（日志「Tailscale 已连接（免登录）」）；state 失效自动回退 authkey 重登（R21）；
 - 管理台访问：`http://<tailscale-ip>:8080/`，或 `tailscale status` 查看 IP；轮换流程见 `docs/guides/maintenance.md` §2。
@@ -143,7 +145,7 @@ docker exec devbox tools/dshmarket-restore.sh       # 从 DSH_MARKET_GIST（.env
 
 ## 8 容器内预置能力速览
 
-zsh(ys)+oh-my-zsh / tmux(oh-my-tmux+`tmuxs` 四预设 dev/ops/ai/write+临时 N 窗) / vim 9.1(websimple+中文帮助) / nvim(LazyVim) / node LTS+pnpm+bats / Go / rg / lf / yq / hadolint / repo / age / dsh CLI / magpie CLI / bun / `tools/upgrade.sh`（运行期升级）与 `tools/plugin-version-match.sh`。
+zsh(ys)+oh-my-zsh / tmux(oh-my-tmux+`tmuxs` 四预设 dev/ops/ai/write+临时 N 窗) / vim 9.1(websimple+中文帮助) / nvim(LazyVim) / node LTS+pnpm+bats / Go / rg / lf / yq / hadolint / repo / dsh CLI / magpie CLI / bun / `tools/upgrade.sh`（运行期升级）与 `tools/plugin-version-match.sh`。
 
 ## 9 修订历史
 

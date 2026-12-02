@@ -6,6 +6,52 @@
 
 ---
 
+## 2026-12-02（六）· devbox/workbuddy 归位 + Dockerfile 合一 + 废弃 age 加密 + 凭证入私有备份仓
+
+**背景**：四项诉求——①values.yaml 备份到 `zeek-zhao/backup`；②Dockerfile 合成一个且 devbox 自带 VPN；③废弃 age 加密并删代码/文档；④按归属重新归类。
+
+### 归位（devbox 归 devbox，workbuddy 归 workbuddy）
+| 从 | 到 |
+|---|---|
+| `deploy/workbuddy/docker/entrypoint-vpn.sh` | `solutions/devbox/entrypoint-vpn.sh` |
+| `deploy/workbuddy/docker/Dockerfile` | 删除（并入 `solutions/devbox/Dockerfile`） |
+| `deploy/workbuddy/config/templates/{xray,caddy}` | `solutions/devbox/config/vpn/`（Caddyfile 收敛为含 VPN 路由的单一版本） |
+| `deploy/workbuddy/config/templates/devbox` | `solutions/devbox/config/devbox/` |
+| `deploy/workbuddy/scripts/{render-config,build-render.sh}` | `solutions/devbox/scripts/` |
+| `deploy/workbuddy/config/{values.yaml,values.example.yaml}` | `solutions/devbox/config/` |
+| `deploy/workbuddy/config/manifest.yaml` | 拆分为 `solutions/devbox/config/manifest.yaml`（DevBox）+ `deploy/workbuddy/config/manifest.yaml`（门户） |
+
+### Dockerfile 合一
+- `solutions/devbox/Dockerfile` 成为唯一文件：源码链 `final` 末尾叠加 VPN（Xray + render-config + 入口 + 内置默认配置），CI `--target final` 发布即含 VPN。
+- 新增 `deploy` 阶段：`FROM ${DEVBOX_BASE}` + 同一组叠加，秒级出镜像（本机无基座构建缓存，只能走这条）。
+- 叠加层同时更新 `tools/` 与 `tests/`，脚本/用例修复可随 VPN 层发布，无需重建 4.9GB 基座。
+- 配置**不 COPY 进镜像**：`config/values.yaml` 被 `.dockerignore` 排除；镜像只带 `values.default.yaml`（空壳默认）与模板。
+
+### 废弃 age 加密
+| 删除 | 说明 |
+|---|---|
+| `solutions/devbox/secrets/`（*.age、key.pub、manifest.json） | 密文与公钥 |
+| `scripts/{age-keygen,decrypt,encrypt,restore}.sh` | 加解密与还原 |
+| `docs/guides/backup-secrets.md` | 加密备份专文 |
+| `deploy/workbuddy/config/secrets/` | 迁移副本 |
+| renderer 的 `age`/`age-dir` 类型与 `--age-key` | 渲染器 v2.0.0 |
+
+改造：`entrypoint.sh` 删除 age 还原段；Tailscale authkey 改读渲染产物 `~/.config/devbox/tailscale-authkey`；`ts-cleanup.sh` 读 `~/.config/devbox/tailscale-api-key`；compose 去掉 key.txt/secrets-pkg 挂载；`install.sh` 去掉 key.txt 交互；CI 两个 workflow 移除 age 加密步骤（FR-B4 废弃，制品改明文 tar + sha256）。
+
+### 新增
+- `scripts/backup-values.sh`：一键把 values.yaml 同步到私有仓 `zeek-zhao/backup` 的 `devbox-workbuddy/`（内容未变跳过）。
+- `config/values.default.yaml`：镜像内置默认值，**VPN 开箱可用**（无挂载也能起 Xray）。
+- 渲染器 `skipEmpty`：值为空则跳过，默认值下不写空文件覆盖家目录。
+
+### 实测
+- 无挂载启动：渲染 2 项（xray/caddy）+ 10 项按空跳过，Xray `:10001`/`:10000` 监听。
+- 挂载真实值：12 项全 OK，SSH 三把私钥可派生公钥、权限 600 dev:dev。
+- 公网 E2E：真实 Xray 客户端经网关访问 `ipinfo.io` 返回 SG IP；Mihomo `-t` successful。
+- 冒烟测试 36/39 通过、2 跳过；3 项失败均为环境因素（本部署 `ENABLE_TLS=0` 导致 https 断言失败 ×2、无 GH_TOKEN 导致 magpie 备份上传失败 ×1），非本次改动引入。
+- 顺带修复：`ts-cleanup.sh` 内含 2 个 SOH 控制字符导致 `command not found`；一次性调用不再常驻空转。
+
+---
+
 ## 2026-12-02（五）· 配置渲染体系（values+manifest+render-config）+ Dockerfile 合并与配置外挂
 
 **背景**：配置散落在 `credentials.json`、镜像内 COPY 的 xray/Caddy 配置、`*.age` 密文三套机制里，改一次配置要重建 4.9GB 镜像。目标是「一份值 + 一份声明 + 一个渲染器」，配置外挂、启动时按声明落位。

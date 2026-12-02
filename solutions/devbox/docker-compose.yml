@@ -16,13 +16,21 @@ services:
     container_name: ${DEVBOX_NAME:-devbox}-ts-cleanup
     restart: unless-stopped   # M19/T19.8 常驻周期化
     environment:
-      TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空=跳过清理
+      TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空则读渲染产物
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"
-      TS_API_KEY_FILE: /usr/local/share/devbox/secrets/tailscale-api-key.age   # 方式二：镜像内置密文（M18，优先级低于 env）
-      TS_AGE_KEY: /run/devbox/key.txt
+      # 方式二：明文文件——本容器启动时自行渲染该条目（只渲染 tailscale-api-key，开销极小）
+      TS_API_KEY_FILE: /home/dev/.config/devbox/tailscale-api-key
     volumes:
-      - .//secrets/key.txt:/run/devbox/key.txt:ro   # 解密 API Key 密文（与 devbox 主服务同一把部署私钥）
-    entrypoint: ["bash", "/usr/local/bin/ts-cleanup.sh", "${TS_HOSTNAME:-devbox}", "--loop"]
+      - ./config:/run/wb-config:ro   # values.yaml + manifest + templates（只读）
+    # 先渲染 API Key 再进入常驻清理循环；渲染失败不影响清理脚本自身的降级逻辑
+    entrypoint:
+      - bash
+      - -lc
+      - >-
+        render-config --manifest /opt/devbox/config/manifest.yaml
+        --values /run/wb-config/values.yaml --config-root /opt/devbox/config
+        --only tailscale-api-key --mode apply >/dev/null 2>&1 || true;
+        exec bash /usr/local/bin/ts-cleanup.sh "$${TS_HOSTNAME:-devbox}" --loop
 
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
@@ -53,10 +61,10 @@ services:
       SSH_PORT: "${SSH_PORT:-2222}"              # 透传宿主 SSH 端口（同上）
       TZ: "${TZ:-Asia/Shanghai}"
       ENABLE_TLS: "${ENABLE_TLS:-1}"          # 1=自签 https（默认，T22.2）；secure context 下 tmux 拖选即复制
-      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # 1=启用用户态 tailscale（首启自动解密 auth key，见 volumes 注释）
+      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # 1=启用用户态 tailscale（首启读渲染产物 tailscale-authkey）
       TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"       # Tailscale 固定机器名（与认证绑定，勿随意更改）
       ENABLE_TS_EXIT_NODE: "${ENABLE_TS_EXIT_NODE:-0}"  # TD-021 T5：1=广播出口节点（默认关；须管理台 approve）
-      TS_AGE_KEY_FILE: "${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"  # 解密 auth key 密文的 age 私钥路径
+      WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"   # 挂载的配置目录（values.yaml 优先）
       ENABLE_DSH: "${ENABLE_DSH:-0}"              # 1=启用 /dsh 反代（dsh web 3081，镜像内置）
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 1=启用 /magpie 反代（面板 3430 + 网关 3425，镜像内置）
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
@@ -71,11 +79,8 @@ services:
       - ./data:/home/dev/data            # 唯一数据挂载目录（PLAN §7.3）
       # Tailscale state 持久化（M12/D29：命名卷，容器重建免重登录）
       - devbox-tailscale:/var/lib/tailscale
-      # ---- 可选挂载（按需取消注释）----
-      # age 私钥（只读；严禁提交仓库，严禁打入镜像；Tailscale 首启自动登录依赖它解密密文）
-      - ./secrets/key.txt:/run/devbox/key.txt:ro
-      # 加密发布包目录（manifest + *.age；restore.sh 依次探测 /secrets-pkg 等）
-      - ./secrets:/secrets-pkg:ro
+      # 配置目录（只读）：values.yaml 含凭证，严禁入库；未挂载则用镜像内置 values.default.yaml
+      - ./config:/run/wb-config:ro
       # docker socket（默认不挂；只读挂载仍有提权面，仅可信环境）
       # - /var/run/docker.sock:/var/run/docker.sock:ro
       # DSH 网关/面板二进制注入点（ENABLE_DSH=1 时需要）

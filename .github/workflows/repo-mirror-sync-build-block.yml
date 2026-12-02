@@ -41,9 +41,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 age（FR-B4 加密工具；runner 无预装）
-        run: sudo apt-get update && sudo apt-get install -y age
-
       - name: 构建 L0 工具链镜像（ubuntu:24.04，digest 固定；维护时点实测值见验收记录）
         run: |
           docker build -f docker/toolchain.Dockerfile \
@@ -77,22 +74,20 @@ jobs:
             -f /opt/block/bindings.json
           echo "绑定表检查通过（镜像内 /opt/block/bindings.json）"
 
-      - name: 导出镜像层并全层加密（FR-B4，age）与 sha256
-        env:
-          AGE_RECIPIENTS: ${{ secrets.AGE_RECIPIENTS }}
+      # FR-B4（age 全层加密）已于 2026-12-02 按用户决定废弃：制品改为明文 tar + sha256 校验。
+      # 制品保留期 7 天，仅在同一私有仓库的 Actions 内可见。
+      - name: 导出镜像层与 sha256
         run: |
           mkdir -p out
           docker save "block-${BLOCK_ID:-verify-block}:${{ github.run_number }}" -o out/block.tar
           sha256sum out/block.tar | tee out/block.tar.sha256
-          age -encrypt -r "$AGE_RECIPIENTS" -o out/block.tar.age out/block.tar
-          rm -f out/block.tar
 
-      - name: 上传加密制品
+      - name: 上传制品
         uses: actions/upload-artifact@v4
         with:
           name: block-${{ inputs.block_id || 'verify-block' }}-${{ github.run_number }}
           path: |
-            solutions/repo-mirror-sync/out/block.tar.age
+            solutions/repo-mirror-sync/out/block.tar
             solutions/repo-mirror-sync/out/block.tar.sha256
           retention-days: 7
 

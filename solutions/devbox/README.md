@@ -34,13 +34,13 @@ solutions/devbox/
 ├── Dockerfile                    # 多阶段分层构建（ARG 参数化，升级只改这里）
 ├── docker-compose.yml            # 编排模板（构建期 COPY 进镜像 /opt/devbox/compose.yaml——镜像内置模板的唯一来源）
 ├── .env.example                  # 集中配置模板（cp 为 .env；安装器亦可交互生成）
-├── entrypoint.sh                 # 启动入口：权限对齐/密码/解密还原/Tailscale/起服务
-├── config/                       # caddy(Caddyfile+authgate)/dsh/magpie/zsh/vim/tmux/homepage/gitconfig/tools
-├── secrets/
-│   ├── manifest.json             # 加密条目清单
-│   ├── tailscale-authkey.age     # Tailscale auth key 密文（D29：允许入库/入镜像，私钥须本地）
-│   └── README.md                 # 密钥与加解密流程说明（私钥 key.txt 不入库）
-├── scripts/                      # build/age-keygen/encrypt/pack/decrypt/restore（运行入口=compose）
+├── entrypoint.sh                 # 启动入口：权限对齐/密码/Tailscale/起服务
+├── entrypoint-vpn.sh             # 外层入口：渲染配置 → 起 Xray → exec entrypoint.sh
+├── config/                       # 产品配置：vpn(xray+Caddyfile)/devbox(gitconfig,tokens 模板)/
+│                                 #   manifest.yaml(落位声明)/values.default.yaml(默认值)/
+│                                 #   caddy(仅 authgate 源码)/dsh/magpie/zsh/tmux/homepage
+│                                 #   values.yaml（本部署真实值，gitignore，不入库）
+├── scripts/                      # build / build-render / render-config / pack（运行入口=compose）
 ├── tools/                        # upgrade.sh（运行期升级）/plugin-version-match.sh
 ├── tests/                        # Bats 冒烟测试（run-tests.sh + smoke.bats，BTS-001）
 └── docs/                         # 文档体系（见 docs/README.md 索引）

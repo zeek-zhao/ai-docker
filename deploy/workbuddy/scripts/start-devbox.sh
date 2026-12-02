@@ -14,8 +14,9 @@ NAME="${DEVBOX_NAME:-workbuddy-devbox}"
 WEB_PORT="${WEB_PORT:-8080}"
 SSH_PORT="${SSH_PORT:-2222}"
 DATA_DIR="${DEVBOX_DATA_DIR:-/workspace/ai-docker/solutions/devbox/data}"
-# 配置目录（外挂只读）：values.yaml + manifest.yaml + templates/ + secrets/，由容器内 render-config 渲染落位
-CONFIG_DIR="${DEVBOX_CONFIG_DIR:-/workspace/ai-docker/deploy/workbuddy/config}"
+# 配置目录（外挂只读）：values.yaml + manifest.yaml + templates/，由容器内 render-config 渲染落位
+# 归属 solutions/devbox（产品自带配置）；本部署的实际值 values.yaml 也放这里（不入库）
+CONFIG_DIR="${WB_CONFIG_SRC:-/workspace/ai-docker/solutions/devbox/config}"
 DEV_PASSWORD="${DEV_PASSWORD:-Devbox@20260726}"
 ROOT_PASSWORD="${ROOT_PASSWORD:-Root@20260726}"
 # 公网入口：WorkBuddy 发布链接（导航门户同域反代到本容器网关）

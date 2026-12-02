@@ -17,8 +17,6 @@
     "password_comment": "DevBox 网页密码，同时是 SSH 密码（高敏感）。更新：改 values.yaml→同步 start-devbox.sh 的 DEV_PASSWORD→重启容器。环境变量 DEVBOX_PASSWORD 可覆盖。",
     "rootPassword": "{{ .devbox.rootPassword | jsonescape }}",
     "rootPassword_comment": "容器 root 密码（高敏感）。更新：改 values.yaml→同步 start-devbox.sh 的 ROOT_PASSWORD→重启容器。环境变量 ROOT_PASSWORD 可覆盖。",
-    "ageSecretKey": "{{ .devbox.ageSecretKey | jsonescape }}",
-    "ageSecretKey_comment": "age X25519 私钥（极高敏感，解密一切 *.age 的根钥）。对应公钥见 config/secrets/key.pub。轮换需重新 age-keygen→用新公钥重加密全部密文→改 values.yaml。生产用 AGE_SECRET_KEY 环境变量注入，不落盘。泄露即全部静态凭证失守。",
     "git": {
       "_comment": "【Git 身份】渲染到容器 ~/.gitconfig。用途：容器内 git commit 署名。更新：改 values.yaml→重新渲染。",
       "name": "{{ .devbox.git.name | jsonescape }}",

@@ -4,7 +4,8 @@
 # 分支：deploy/workbuddy
 #
 # 背景：门户（portal/server.js）运行在宿主，读取 deploy/workbuddy/portal/credentials.json。
-#       容器内不渲染此项（manifest 中 disabled），故由本脚本在宿主显式渲染。
+#       容器内只渲染 DevBox 系统配置（solutions/devbox/config/manifest.yaml），
+#       门户凭证由本脚本在宿主用 workbuddy 侧清单渲染。
 #
 # 用法：./scripts/render-portal-credentials.sh [--check|--dry-run]
 #   --check     只校验模板与值，不落盘
@@ -14,9 +15,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ROOT="$(pwd)"
-BIN="$ROOT/scripts/render-config/bin/render-config"
+REPO="$(cd "$ROOT/../.." && pwd)"
+BIN="$REPO/solutions/devbox/scripts/render-config/bin/render-config"
 MANIFEST="$ROOT/config/manifest.yaml"
-VALUES="$ROOT/config/values.yaml"
+TEMPLATES_ROOT="$ROOT/config"
+VALUES="${WB_VALUES:-$REPO/solutions/devbox/config/values.yaml}"
 PORTAL="$ROOT/portal"
 MODE="apply"
 
@@ -27,8 +30,8 @@ case "${1:-}" in
   *) echo "未知参数：$1（可用 --check / --dry-run）" >&2; exit 2 ;;
 esac
 
-[ -x "$BIN" ] || { echo "缺少 $BIN，请先执行 ./scripts/build-render.sh" >&2; exit 1; }
-[ -f "$VALUES" ] || { echo "缺少 $VALUES（从 config/values.example.yaml 复制并填值）" >&2; exit 1; }
+[ -x "$BIN" ] || { echo "缺少 $BIN，请先执行 solutions/devbox/scripts/build-render.sh" >&2; exit 1; }
+[ -f "$VALUES" ] || { echo "缺少 $VALUES（从 solutions/devbox/config/values.example.yaml 复制并填值）" >&2; exit 1; }
 
 # 备份原文件（仅 apply 且文件存在时）
 if [ "$MODE" = "apply" ] && [ -f "$PORTAL/credentials.json" ]; then
@@ -36,7 +39,7 @@ if [ "$MODE" = "apply" ] && [ -f "$PORTAL/credentials.json" ]; then
 fi
 
 "$BIN" --manifest "$MANIFEST" --values "$VALUES" \
-       --config-root "$ROOT/config" \
+       --config-root "$TEMPLATES_ROOT" \
        --portal-root "$PORTAL" \
        --only portal-credentials \
        --mode "$MODE"

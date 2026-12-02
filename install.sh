@@ -1,7 +1,7 @@
 #!/bin/sh
 # devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
 # 用法：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
-#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--enable-key]
+#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall]
 # 全部参数可用环境变量覆盖（无变量则自动推断）：
 #   HOST_UID/HOST_GID（默认 id -u/-g）、WEB_PORT（默认 8080，占用自动 +1）、SSH_PORT（默认 2222，同上）
 #   ENABLE_TLS（默认 1，自签 https；tmux 拖选即复制需 secure context）、ENABLE_DSH/MAGPIE/TAILSCALE（默认 1）
@@ -30,7 +30,6 @@ while [ $# -gt 0 ]; do
     --no-magpie) ENABLE_MAGPIE=0; shift;;
     --no-tailscale) ENABLE_TAILSCALE=0; shift;;
     --uninstall) ACT=uninstall; shift;;
-    --enable-key) ACT=enable-key; shift;;
     -h|--help) usage;;
     --yes|-y) echo "[!] --yes/-y 已移除：M28 起所有选项必须交互确认，无 TTY 将报错退出。"; exit 1;;
     *) echo "未知参数: $1（--help 查看用法）"; exit 1;;
@@ -70,28 +69,6 @@ if [ "$ACT" = "uninstall" ]; then
   exit 0
 fi
 
-if [ "$ACT" = "enable-key" ]; then
-  # M24：后期热启用加密功能（无需重跑安装）
-  KEY_SRC="${DEVBOX_KEY_FILE:-$DIR/key.txt}"
-  if [ ! -s "$KEY_SRC" ]; then
-    echo "[!] 未在 $KEY_SRC 检测到非空 key.txt，无法启用。"; exit 1
-  fi
-  mkdir -p "$DIR/secrets"; cp "$KEY_SRC" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-  # 容器名以实例目录 .env 为准（多实例场景 DEVBOX_NAME env 缺省时不能误重启其他实例）
-  CNAME="$(grep '^DEVBOX_NAME=' "$DIR/.env" 2>/dev/null | cut -d= -f2)"; [ -n "$CNAME" ] || CNAME="$NAME"
-  echo ">> ✓ 密钥已就位（$(wc -c < "$DIR/secrets/key.txt") 字节），重启容器使加密功能生效..."
-  docker restart "$CNAME" >/dev/null
-  echo ">> 等待就绪（最长 ${WAIT}s）..."
-  _i=0
-  while [ "$_i" -lt "$WAIT" ]; do
-    H=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}}' "$CNAME" 2>/dev/null || echo missing)
-    [ "$H" = healthy ] && break
-    _i=$((_i+2)); sleep 2
-  done
-  [ "$H" = healthy ] && echo ">> ✓ 容器已就绪（恢复状态见: docker logs $CNAME | grep entrypoint）" \
-    || { echo "[!] 等待超时（状态=$H），查看日志: docker logs $CNAME"; exit 1; }
-  exit 0
-fi
 
 HOST_UID="${HOST_UID:-$REAL_UID}"
 HOST_GID="${HOST_GID:-$REAL_GID}"
@@ -194,7 +171,7 @@ TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "留空=内置密文" "Tailscale
 case "$TAILSCALE_API_KEY" in 留空*|"") TAILSCALE_API_KEY="";; esac
 TZ=$(ask_var "TZ" "${TZ:-Asia/Shanghai}" "容器时区")
 ENABLE_TLS=$(ask_var "ENABLE_TLS" "${ENABLE_TLS:-1}" "启用自签 HTTPS（tmux 拖选复制需 secure context）" yn)
-KEY_SRC="${DEVBOX_KEY_FILE:-$DIR/key.txt}"
+CFG_DIR="$DIR/config"
 
 echo "=============================================="
 echo " DevBox 一键安装（镜像 $IMAGE）"
@@ -203,9 +180,7 @@ echo " 用户映射: UID=$HOST_UID GID=$HOST_GID（自动推断，可用 env 覆
 echo " 端口: WEB=$WEB_PORT SSH=$SSH_PORT（占用自动避让）"
 echo " TLS: $([ "$ENABLE_TLS" = 1 ] && echo '启用（自签 https，浏览器首次访问需信任证书）' || echo '关闭（http）')"
 echo " DSH/Magpie/Tailscale: $ENABLE_DSH/$ENABLE_MAGPIE/$ENABLE_TAILSCALE  主机名: $TS_HOSTNAME"
-[ -f "$KEY_SRC" ] && echo " 密钥: $KEY_SRC（将挂载，加密相关功能启用）" || echo " 密钥: 未提供 $KEY_SRC"
-
-if [ -f "$KEY_SRC" ]; then mkdir -p "$DIR/secrets"; cp "$KEY_SRC" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"; fi
+[ -f "$CFG_DIR/values.yaml" ] && echo " 配置: $CFG_DIR/values.yaml（将挂载渲染）" || echo " 配置: 未提供 values.yaml（使用镜像内置默认值，VPN 可用）"
 
 if [ -f "$DIR/.env" ] && grep -q '^DEVBOX_NAME=' "$DIR/.env" && [ "$(grep '^DEVBOX_NAME=' "$DIR/.env" | cut -d= -f2)" != "$NAME" ]; then
   echo "[!] 安装目录 $DIR 已被实例 \"$(grep '^DEVBOX_NAME=' "$DIR/.env" | cut -d= -f2)\" 占用（.env 不匹配）。"
@@ -225,7 +200,7 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
   if [ -f "$REAL_HOME/.devbox/$_new/.env" ] || [ -f "$REAL_HOME/.devbox/$_new/compose.yaml" ]; then
     echo "[!] 目录 $REAL_HOME/.devbox/$_new 已被占用，退出（可改用 DEVBOX_DIR 指定独立目录）。"; exit 1
   fi
-  NAME="$_new"; DIR="$REAL_HOME/.devbox/$_new"; KEY_SRC="$DIR/key.txt"
+  NAME="$_new"; DIR="$REAL_HOME/.devbox/$_new"
   echo ">> 将以实例名 \"$NAME\"（目录 $DIR）继续安装。"
 fi
 
@@ -239,8 +214,8 @@ while [ "$_round" -lt 3 ]; do
  端口: WEB=$WEB_PORT($([ "$ENABLE_TLS" = 1 ] && echo https || echo http)) SSH=$SSH_PORT   主机名: $TS_HOSTNAME   时区: $TZ
  账号: dev（密码=$(_pwdisp "$DEV_PASSWORD")） root（密码=$(_pwdisp "$ROOT_PASSWORD")）  UID/GID=$HOST_UID/$HOST_GID
  功能: DSH=$ENABLE_DSH Magpie=$ENABLE_MAGPIE Tailscale=$ENABLE_TAILSCALE   MagpieKey=$(_mkkdisp)
- 对外地址: $PUBLIC_URL   TS_API: $([ -n "$TAILSCALE_API_KEY" ] && echo 已配置 || echo 内置密文)
- 低频项(默认): IMAGE=$IMAGE USER=$DEV_USER TS_AGE_KEY=${TS_AGE_KEY_FILE:-/run/devbox/key.txt}
+ 对外地址: $PUBLIC_URL   TS_API: $([ -n "$TAILSCALE_API_KEY" ] && echo 已配置 || echo 读渲染产物)
+ 低频项(默认): IMAGE=$IMAGE USER=$DEV_USER
 ----------------------------------------------
 SUMMARY
   printf "确认开始安装？[回车=开始 / e=逐项重改 / q=退出]: "
@@ -274,35 +249,15 @@ mkdir -p "$DIR"
 echo ">> 从镜像导出部署模板（脱离仓库）..."
 docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"
 if [ ! -s "$DIR/compose.yaml" ]; then echo "[!] 模板导出失败"; exit 1; fi
-# M28：密钥处理——交互询问 key 文件完整路径（不猜测、不搜索；skip 可跳过加密功能）
-KEY_OK=0
-while true; do
-  printf "请输入 age 私钥 key.txt 的完整路径（输入 skip 跳过加密功能）: "
-  tty_read; _kp="$_a"
-  [ "$_st" -ne 0 ] && { echo "[!] 终端输入通道不可用，退出。"; exit 1; }
-  case "$_kp" in
-    skip|SKIP|Skip)
-      mkdir -p "$DIR/secrets"; : > "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-      echo ">> 已跳过加密功能（占位已挂载）；后期启用：$0 --enable-key"
-      break;;
-    *)
-      if [ -s "$_kp" ]; then
-        # M33 O4：格式预校验——age 私钥首行必须是 AGE-SECRET-KEY- 前缀，防贴错文件
-        if ! head -c 64 "$_kp" | grep -q 'AGE-SECRET-KEY-1'; then
-          echo "[!] 内容不是 age 私钥格式（缺少 AGE-SECRET-KEY- 头），请确认文件：$_kp"
-          continue
-        fi
-        mkdir -p "$DIR/secrets"; cp "$_kp" "$DIR/secrets/key.txt"; chmod 600 "$DIR/secrets/key.txt"
-        case "$(stat -c '%a' "$DIR/secrets/key.txt" 2>/dev/null)" in
-          600) : ;;
-          *) chmod 600 "$DIR/secrets/key.txt" 2>/dev/null || echo "[i] 提示：无法收紧权限，请手动 chmod 600 $DIR/secrets/key.txt";;
-        esac
-        echo ">> ✓ 密钥已就位（$(wc -c < "$DIR/secrets/key.txt") 字节，权限 600），加密相关功能启用"
-        KEY_OK=1; break
-      fi
-      echo "[!] 文件不存在或为空：$_kp，请重新输入完整路径";;
-  esac
-done
+# 配置目录：values.yaml 由用户自备（唯一事实源），未提供则用镜像内置默认值
+mkdir -p "$CFG_DIR"
+if [ -f "$CFG_DIR/values.yaml" ]; then
+  chmod 600 "$CFG_DIR/values.yaml" 2>/dev/null || true
+  echo ">> 使用 $CFG_DIR/values.yaml（容器启动时渲染落位）"
+else
+  echo ">> 未提供 values.yaml：使用镜像内置 values.default.yaml（VPN 开箱可用，家目录凭证跳过）"
+  echo "   补充方式：把 values.yaml 放到 $CFG_DIR/ 后 docker restart <实例名>"
+fi
 
 cat > "$DIR/.env" <<ENVEOF
 DEVBOX_NAME=$NAME
@@ -374,8 +329,8 @@ echo "----------------------------------------------"
 echo " 验证测试（在哪里执行、怎么看结果）："
 echo "   1) 功能自检（39 项，PASS=通过/FAIL=失败）："
 echo "      docker exec $NAME bats /usr/local/share/devbox/tests/smoke.bats"
-echo "   2) 启动与恢复状态（含 Tailscale/密钥链路日志）："
+echo "   2) 启动与配置渲染状态（含 Tailscale 链路）："
 echo "      docker logs $NAME | grep entrypoint"
-echo "   3) 加密功能后期启用：$0 --enable-key"
+echo "   3) 配置补充：把 values.yaml 放入 $DIR/config/ 后 docker restart $NAME"
 echo "=============================================="
 [ "$H" = healthy ] || echo "[!] 等待超时（状态=$H），查看日志: docker logs $NAME"

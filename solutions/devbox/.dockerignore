@@ -2,7 +2,12 @@
 data/
 run/
 docs/
-*.age
-!secrets/*.age
-*.tar.age
-secrets/key.txt
+
+# 敏感值：绝不进入构建上下文（镜像只带 values.default.yaml 与模板）
+config/values.yaml
+config/*.bak.*
+
+# 渲染器源码：只需 bin/render-config 静态二进制
+scripts/render-config/*.go
+scripts/render-config/go.mod
+scripts/render-config/go.sum

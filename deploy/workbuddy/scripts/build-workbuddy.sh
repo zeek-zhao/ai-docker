@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-# build-workbuddy.sh —— 构建 workbuddy 增量镜像并管理时间戳 tag
+# build-workbuddy.sh —— 构建 WorkBuddy 部署镜像（devbox + VPN）并管理时间戳 tag
 # 分支：deploy/workbuddy
+#
+# 说明：镜像定义已合并到 solutions/devbox/Dockerfile（唯一 Dockerfile）。
+#       本脚本用 --target deploy 基于已发布基座叠加 VPN，秒级出镜像。
+#       若要连基座一起从源码构建（含全部工具链），用：
+#         (cd ../../solutions/devbox && TARGET=final TAG=workbuddy:latest ./scripts/build.sh)
+#
 # 规则：
 #   1) 每次构建打两个 tag：workbuddy:YYYYMMDD-HHMM（精确到分）+ workbuddy:latest
 #   2) 只保留最近 3 个时间戳 tag，更早的自动删除（latest 始终指向本次最新）
@@ -10,27 +16,29 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
+WORKBUDDY_DIR="$(pwd)"
+DEVBOX_DIR="$WORKBUDDY_DIR/../../solutions/devbox"
 
 IMAGE="${WB_IMAGE:-workbuddy}"
 KEEP="${WB_KEEP:-3}"
 STAMP="$(date +%Y%m%d-%H%M)"          # 年月日-时分，如 20261202-1745
 STAMP_TAG="${IMAGE}:${STAMP}"
 LATEST_TAG="${IMAGE}:latest"
-DOCKERFILE="docker/Dockerfile"
-# 上下文=deploy/workbuddy（Dockerfile 需 COPY scripts/render-config/bin/render-config）
-CONTEXT="."
+DOCKERFILE="$DEVBOX_DIR/Dockerfile"
+CONTEXT="$DEVBOX_DIR"
+TARGET="${WB_TARGET:-deploy}"
 LOG_FILE="${WB_BUILD_LOG:-/run/devbox/workbuddy-builds.log}"
 
-echo "[build] stamp=${STAMP} tags=${STAMP_TAG}, ${LATEST_TAG} keep=${KEEP}"
+echo "[build] stamp=${STAMP} tags=${STAMP_TAG}, ${LATEST_TAG} keep=${KEEP} target=${TARGET}"
 
-# 0) 先产出 render-config 静态二进制（Dockerfile 会 COPY 它）
-if [ ! -x scripts/render-config/bin/render-config ] || [ "${WB_REBUILD_RENDER:-0}" = "1" ]; then
+# 0) 先产出 render-config 静态二进制（Dockerfile 的 VPN 叠加段会 COPY 它）
+if [ ! -x "$DEVBOX_DIR/scripts/render-config/bin/render-config" ] || [ "${WB_REBUILD_RENDER:-0}" = "1" ]; then
   echo "[build] 构建 render-config"
-  ./scripts/build-render.sh
+  ( cd "$DEVBOX_DIR" && ./scripts/build-render.sh )
 fi
 
 # 1) 构建（时间戳 tag + latest 指向本次）
-docker build -f "$DOCKERFILE" -t "$STAMP_TAG" -t "$LATEST_TAG" "$@" "$CONTEXT"
+docker build -f "$DOCKERFILE" --target "$TARGET" -t "$STAMP_TAG" -t "$LATEST_TAG" "$@" "$CONTEXT"
 
 # 2) 记录构建清单
 DIGEST="$(docker image inspect "$STAMP_TAG" --format '{{.Id}}' 2>/dev/null | cut -c1-19 || true)"

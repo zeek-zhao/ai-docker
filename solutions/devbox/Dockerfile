@@ -9,6 +9,14 @@
 
 # 可按需换基础镜像源，如 docker.m.daocloud.io/library/ubuntu:24.04
 ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b # 固定 digest（TD-012/T17.2）：基础镜像内容不可变，构建可复现；升级需显式更新此哈希
+# 已发布的 devbox 基座（用于 deploy 阶段做「不改基座、只叠 VPN」的快速构建）
+ARG DEVBOX_BASE=ghcr.io/zeek-zhao/devbox:latest
+ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
+
+# -----------------------------------------------------------------------------
+# Stage -1: xray-src —— 从官方 distroless 镜像提取静态二进制（仅取 bin）
+# -----------------------------------------------------------------------------
+FROM ${XRAY_IMAGE} AS xray-src
 
 # -----------------------------------------------------------------------------
 # Stage 0: base —— 系统基座：国内源 / UTF-8 / 时区 / 系统工具 / C&C++ 工具链 / Git 预设
@@ -410,18 +418,15 @@ COPY --from=services /out/ /usr/local/bin/
 COPY --from=homepage-src /app/ /opt/homepage/
 
 # 4) 配置与启动入口
-COPY config/caddy/Caddyfile /etc/devbox/caddy/Caddyfile
+#    Caddyfile 使用含 VPN 路由（/vless /vws）的版本，VPN 已成为 devbox 内置能力
+COPY config/vpn/Caddyfile /etc/devbox/caddy/Caddyfile
 COPY config/homepage/ /opt/homepage/config/
 # M11/D28：版本匹配工具入镜像（dev 用户可直接使用）
 COPY tools/ /usr/local/share/devbox/tools/
 # M17：还原/维护工具直接进 PATH（启动即用，无需全路径）
 COPY tools/*.sh /usr/local/bin/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY scripts/decrypt.sh scripts/restore.sh /usr/local/bin/
-COPY secrets/manifest.json /usr/local/share/devbox/manifest.json
-# M12/D29：Tailscale 等运行凭证的 age 密文随镜像分发（公开镜像仅含密文；解密私钥 key.txt 须 compose 挂载，严禁入库）
-COPY secrets/*.age /usr/local/share/devbox/secrets/
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/decrypt.sh /usr/local/bin/restore.sh \
+RUN chmod +x /usr/local/bin/entrypoint.sh \
       /usr/local/bin/ttyd /usr/local/bin/filebrowser \
       /usr/local/bin/caddy /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/auth-gate \
  && mkdir -p /home/dev/data /run/devbox \
@@ -445,4 +450,69 @@ RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb
 # M24：冒烟测试随镜像分发（任何环境 docker exec 即测，31 项 PASS/FAIL）
 COPY tests/smoke.bats /usr/local/share/devbox/tests/smoke.bats
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+# ENTRYPOINT 由下方「VPN 叠加」段统一设置（entrypoint-vpn.sh → 再 exec entrypoint.sh）
+
+# -----------------------------------------------------------------------------
+# Stage 5: VPN 叠加（final 与 deploy 共用同一组步骤，改动须同步两处）
+#   · Xray 静态二进制（多阶段 COPY，零编译依赖）
+#   · render-config：启动时按 config/manifest.yaml 把 values 渲染落位
+#   · 镜像内置 config/{manifest.yaml,values.default.yaml,vpn/,devbox/}：
+#     未挂载配置时用默认值渲染，VPN 开箱可用；挂载 /run/wb-config 时以挂载值覆盖
+#   · 配置本身不 COPY 进镜像（values.yaml 含凭证，仅 values.default.yaml 为空壳默认）
+# -----------------------------------------------------------------------------
+COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
+COPY scripts/render-config/bin/render-config /usr/local/bin/render-config
+COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
+COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
+COPY config/vpn/ /opt/devbox/config/vpn/
+COPY config/devbox/ /opt/devbox/config/devbox/
+# 维护脚本随镜像更新（ts-cleanup/gen-services-md 等修复可随 VPN 层一起发布，无需重建基座）
+COPY tools/ /usr/local/share/devbox/tools/
+COPY tools/*.sh /usr/local/bin/
+# 冒烟测试随层更新，保证镜像内测试与实现同步
+COPY tests/ /usr/local/share/devbox/tests/
+RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
+ && chmod +x /usr/local/bin/*.sh 2>/dev/null || true
+RUN mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
+ && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
+
+ENV ENABLE_VPN=1 \
+    VLESS_PORT=10000 \
+    VLESS_WS_PORT=10001 \
+    DEVBOX_CONFIG_DIR=/opt/devbox/config \
+    WB_CONFIG_DIR=/run/wb-config
+
+EXPOSE 10000 10001
+ENTRYPOINT ["/usr/local/bin/entrypoint-vpn.sh"]
+
+# -----------------------------------------------------------------------------
+# Stage 6: deploy —— 快速部署镜像（默认目标）
+#   基于已发布基座 + 同一组 VPN 叠加步骤，秒级出镜像，用于「只更新 VPN/渲染器」。
+#   与 Stage 5 的叠加步骤必须保持一致。
+# -----------------------------------------------------------------------------
+FROM ${DEVBOX_BASE} AS deploy
+
+COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
+COPY scripts/render-config/bin/render-config /usr/local/bin/render-config
+COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
+COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
+COPY config/vpn/ /opt/devbox/config/vpn/
+COPY config/devbox/ /opt/devbox/config/devbox/
+# 维护脚本随镜像更新（ts-cleanup/gen-services-md 等修复可随 VPN 层一起发布，无需重建基座）
+COPY tools/ /usr/local/share/devbox/tools/
+COPY tools/*.sh /usr/local/bin/
+# 冒烟测试随层更新，保证镜像内测试与实现同步
+COPY tests/ /usr/local/share/devbox/tests/
+RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
+ && chmod +x /usr/local/bin/*.sh 2>/dev/null || true
+RUN mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
+ && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
+
+ENV ENABLE_VPN=1 \
+    VLESS_PORT=10000 \
+    VLESS_WS_PORT=10001 \
+    DEVBOX_CONFIG_DIR=/opt/devbox/config \
+    WB_CONFIG_DIR=/run/wb-config
+
+EXPOSE 10000 10001
+ENTRYPOINT ["/usr/local/bin/entrypoint-vpn.sh"]

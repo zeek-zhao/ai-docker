@@ -1,0 +1,36 @@
+# ============================================================
+# values.default.yaml —— DevBox 镜像内置默认值（可入库，无敏感信息）
+#
+# 用途：镜像自带一份最小默认值，使「不挂载任何配置」时也能渲染出可用的
+#       Xray / Caddy 配置，VPN 开箱可用。
+# 优先级：运行时挂载的 /run/wb-config/values.yaml > 本文件。
+# 敏感字段（SSH/Git/Token/Tailscale）留空，渲染器会因「内容为空」跳过对应条目，
+# 不会把空文件写进家目录。
+# ============================================================
+version: 1
+
+devbox:
+  user: "dev"
+  password: ""
+  rootPassword: ""
+  git:
+    name: ""
+    email: ""
+    defaultBranch: "main"
+  ssh:
+    rsa: { private: "", public: "" }
+    ed25519: { private: "", public: "" }
+    ecdsa: { private: "", public: "" }
+  tokens:
+    _GH_TOKEN_prefix: "ghp_"
+    GH_TOKEN: ""
+  tailscale:
+    apiKey: ""
+    authKey: ""
+
+vpn:
+  uuid: "447097c3-f570-4477-a5d9-04a9e2efc1fe"   # 与 start-devbox.sh 默认 VLESS_UUID 一致
+  path: "/vless"
+
+# 公网域名留空：模板会省略 WS 的 Host 头（不强制校验 Host，兼容直连 IP 访问）
+publicHost: ""

@@ -14,7 +14,7 @@
       },
       "streamSettings": {
         "network": "ws",
-        "wsSettings": { "path": "/vws", "headers": { "Host": "{{ .publicHost }}" } }
+        "wsSettings": { "path": "/vws"{{ if .publicHost }}, "headers": { "Host": "{{ .publicHost }}" }{{ end }} }
       },
       "sniffing": { "enabled": true, "destOverride": ["http", "tls"] }
     },

@@ -4,8 +4,8 @@
 #   --loop：常驻模式——首轮立即清理，之后每 6 小时重复（M19/T19.8 周期化）
 # 凭证来源（按优先级）：
 #   1) 环境变量 TAILSCALE_API_KEY（.env 直接注入）
-#   2) 加密文件 TS_API_KEY_FILE（镜像内置 /usr/local/share/devbox/secrets/tailscale-api-key.age，
-#      以 TS_AGE_KEY（部署 key.txt，compose 挂载 /run/devbox/key.txt:ro）解密——免 .env 配置）
+#   2) 明文文件 TS_API_KEY_FILE（默认 ~/.config/devbox/tailscale-api-key，
+#      由 render-config 从 values.yaml 渲染落位）
 #   两者皆无 → 跳过清理（警告，不阻塞启动）
 # 行为：调 Tailscale 管理 API，删除 tailnet 内与 <hostname> 同名（含 -N 后缀变体）的旧设备。
 set -u
@@ -13,18 +13,19 @@ HOST="${1:-devbox}"
 LOOP=0
 [ "${2:-}" = "--loop" ] && LOOP=1
 KEY="${TAILSCALE_API_KEY:-}"
-KEY_FILE="${TS_API_KEY_FILE:-}"
-AGE_KEY="${TS_AGE_KEY:-}"
+KEY_FILE="${TS_API_KEY_FILE:-$HOME/.config/devbox/tailscale-api-key}"
 
-# 凭证解析：env > 加密文件
-if [ -z "$KEY" ] && [ -n "$KEY_FILE" ] && [ -f "$KEY_FILE" ] && [ -n "$AGE_KEY" ] && [ -f "$AGE_KEY" ]; then
-  KEY=$(age -d -i "$AGE_KEY" "$KEY_FILE" 2>/dev/null | tr -d '[:space:]')
-  [ -n "$KEY" ] && echo "[ts-cleanup] 已从内置密文解密 API Key（$KEY_FILE）"
+# 凭证解析：env > 渲染产物文件
+if [ -z "$KEY" ] && [ -n "$KEY_FILE" ] && [ -f "$KEY_FILE" ]; then
+  KEY=$(tr -d '[:space:]' < "$KEY_FILE" 2>/dev/null)
+  [ -n "$KEY" ] && echo "[ts-cleanup] 已从 $KEY_FILE 读取 API Key"
 fi
 if [ -z "$KEY" ]; then
-  echo "[ts-cleanup] 无可用 API Key（env TAILSCALE_API_KEY 或密文+key.txt 均缺失），跳过同名设备清理"
-# 常驻空转（unless-stopped 下 exit 会导致 Restarting 循环刷日志）
-exec sleep 2147483647
+  echo "[ts-cleanup] 无可用 API Key（env TAILSCALE_API_KEY 或 $KEY_FILE 均缺失），跳过同名设备清理"
+  # 仅在 --loop 常驻模式空转（unless-stopped 下 exit 会导致 Restarting 循环刷日志）；
+  # 一次性调用直接返回，便于测试与手工排查
+  [ "$LOOP" = "1" ] && exec sleep 2147483647
+  exit 0
 fi
 API="https://api.tailscale.com/api/v2"
 AUTH="Authorization: Bearer ${KEY}"

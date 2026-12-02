@@ -1,8 +1,8 @@
 // render-config —— 声明式配置渲染器
 //
 // 读取 values.yaml（值）+ manifest.yaml（目标位置/权限/模板），按清单把配置还原到各目标位置。
-// 支持：template（Go text/template 渲染）/ age（age 解密）/ age-dir（age 解密 tar 目录）
-//       / value（直接写值）/ raw（原样拷贝）。
+// 支持：template（Go text/template 渲染）/ value（直接写值）/ raw（原样拷贝）。
+// 空值保护：skipEmpty=true 时，渲染结果为空则跳过，不写空文件。
 // 安全：target 必须相对路径，拒绝绝对路径与 .. 越权；原子写 + 备份 + 权限对齐。
 // 模式：--check（校验）/ --dry-run（预演）/ --apply（落盘，默认）。
 //
@@ -28,7 +28,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const version = "1.0.0"
+const version = "2.0.0"
 
 // ---------------------------------------------------------------------------
 // 数据结构
@@ -42,31 +42,32 @@ type Manifest struct {
 }
 
 type ItemDefaults struct {
-	Owner  string `yaml:"owner"`
-	Mode   string `yaml:"mode"`
-	Backup *bool  `yaml:"backup"`
-	When   string `yaml:"when"`
+	Owner     string `yaml:"owner"`
+	Mode      string `yaml:"mode"`
+	Backup    *bool  `yaml:"backup"`
+	When      string `yaml:"when"`
+	SkipEmpty *bool  `yaml:"skipEmpty"`
 }
 
 type Item struct {
-	Name     string  `yaml:"name"`
-	Type     string  `yaml:"type"` // template | age | age-dir | value | raw
-	Source   string  `yaml:"source"`
-	Target   string  `yaml:"target"`
-	Root     string  `yaml:"root"` // image | home | portal（对应 roots）
-	Mode     string  `yaml:"mode"`
-	Owner    string  `yaml:"owner"`
-	When     string  `yaml:"when"`     // always | not_exists | changed
-	Backup   *bool   `yaml:"backup"`
-	Validate string  `yaml:"validate"` // json | yaml | ssh-key | ""（空则不校验）
-	Value    string  `yaml:"value"`
-	Disabled bool    `yaml:"disabled"` // true 时默认跳过，仅 --only <name> 显式点名才执行
+	Name      string `yaml:"name"`
+	Type      string `yaml:"type"` // template | value | raw
+	Source    string `yaml:"source"`
+	Target    string `yaml:"target"`
+	Root      string `yaml:"root"` // image | home | portal（对应 roots）
+	Mode      string `yaml:"mode"`
+	Owner     string `yaml:"owner"`
+	When      string `yaml:"when"` // always | not_exists | changed
+	Backup    *bool  `yaml:"backup"`
+	Validate  string `yaml:"validate"` // json | yaml | ssh-key | ""（空则不校验）
+	Value     string `yaml:"value"`
+	Disabled  bool   `yaml:"disabled"`  // true 时默认跳过，仅 --only <name> 显式点名才执行
+	SkipEmpty *bool  `yaml:"skipEmpty"` // true 时渲染结果为空则跳过
 }
 
 type Options struct {
 	Manifest   string
 	Values     string
-	AgeKey     string
 	ConfigRoot string // 相对 source 的基准目录（默认 manifest 所在目录）
 	RootRoot   string // 覆盖 roots.image
 	HomeRoot   string // 覆盖 roots.home
@@ -85,7 +86,6 @@ func run() int {
 	fs := flag.NewFlagSet("render-config", flag.ContinueOnError)
 	fs.StringVar(&o.Manifest, "manifest", "/run/wb-config/manifest.yaml", "清单路径")
 	fs.StringVar(&o.Values, "values", "/run/wb-config/values.yaml", "值文件路径")
-	fs.StringVar(&o.AgeKey, "age-key", "", "age 私钥路径（覆盖环境变量 AGE_KEY_FILE）")
 	fs.StringVar(&o.ConfigRoot, "config-root", "", "source 相对基准目录（默认 manifest 所在目录）")
 	fs.StringVar(&o.RootRoot, "root-root", "", "覆盖 roots.image（宿主侧渲染用）")
 	fs.StringVar(&o.HomeRoot, "home-root", "", "覆盖 roots.home")
@@ -173,18 +173,6 @@ func (r *Renderer) load() error {
 	r.cfgRoot = r.o.ConfigRoot
 	if r.cfgRoot == "" {
 		r.cfgRoot = filepath.Dir(r.o.Manifest)
-	}
-	// age key
-	if r.o.AgeKey == "" {
-		r.o.AgeKey = os.Getenv("AGE_KEY_FILE")
-	}
-	if r.o.AgeKey == "" {
-		for _, c := range []string{"/secrets/key.txt", "/run/devbox/key.txt", "/secrets-pkg/key.txt"} {
-			if st, err := os.Stat(c); err == nil && st.Size() > 0 {
-				r.o.AgeKey = c
-				break
-			}
-		}
 	}
 	// only 集合
 	r.only = map[string]bool{}
@@ -277,13 +265,6 @@ func (r *Renderer) check() error {
 			if !fileExists(filepath.Join(r.cfgRoot, it.Source)) {
 				return fmt.Errorf("%s: 模板不存在: %s", it.Name, it.Source)
 			}
-		case "age", "age-dir":
-			if it.Source == "" {
-				return fmt.Errorf("%s: %s 缺少 source", it.Name, it.Type)
-			}
-			if !fileExists(filepath.Join(r.cfgRoot, it.Source)) {
-				return fmt.Errorf("%s: 密文不存在: %s", it.Name, it.Source)
-			}
 		case "value", "raw":
 			// value 用 Value 字段；raw 用 Source
 		default:
@@ -340,6 +321,10 @@ func (r *Renderer) apply() (applied, skipped, failed int) {
 		if it.Backup != nil {
 			backup = *it.Backup
 		}
+		skipEmpty := r.manifest.Defaults.SkipEmpty != nil && *r.manifest.Defaults.SkipEmpty
+		if it.SkipEmpty != nil {
+			skipEmpty = *it.SkipEmpty
+		}
 
 		// when 判断
 		if when == "not_exists" && pathExists(target) && !r.o.Force {
@@ -348,34 +333,17 @@ func (r *Renderer) apply() (applied, skipped, failed int) {
 			continue
 		}
 
-		// age-dir：解密后按 tar 解包到目标目录，不走单文件原子写
-		if it.Type == "age-dir" {
-			applied++
-			if err := r.applyAgeDir(it, target, mode); err != nil {
-				if err == errDryRun {
-					// 预演已在 applyAgeDir 内打印，不再重复输出 OK
-					continue
-				}
-				fmt.Printf("  FAIL  %-22s → %s：%v\n", it.Name, target, err)
-				failed++
-				applied--
-				continue
-			}
-			fmt.Printf("  OK    %-22s → %s/ (tar 解包, mode=%s)\n", it.Name, target, mode)
-			continue
-		}
-
-		// dry-run 下 age 单文件无需私钥，直接预演
-		if r.o.Mode == "dry-run" && it.Type == "age" {
-			fmt.Printf("  DRY   %-22s → %s (age 解密，跳过私钥校验)\n", it.Name, target)
-			applied++
-			continue
-		}
-
 		content, err := r.renderItem(it)
 		if err != nil {
 			fmt.Printf("  FAIL  %-22s → %s：%v\n", it.Name, target, err)
 			failed++
+			continue
+		}
+
+		// 空值保护：内容为空则跳过，避免写空文件覆盖家目录配置
+		if skipEmpty && len(bytes.TrimSpace(content)) == 0 {
+			fmt.Printf("  SKIP  %-22s → %s（值为空）\n", it.Name, target)
+			skipped++
 			continue
 		}
 
@@ -413,54 +381,6 @@ func (r *Renderer) apply() (applied, skipped, failed int) {
 	return
 }
 
-// errDryRun 用于 dry-run 时短路 age-dir 流程（已在内部打印 DRY 行）
-var errDryRun = errors.New("dry-run")
-
-// applyAgeDir 解密 age 密文（tar.gz）并解包到目标目录，带 --strip-components=1
-func (r *Renderer) applyAgeDir(it Item, target, modeStr string) error {
-	if r.o.Mode == "dry-run" {
-		fmt.Printf("  DRY   %-22s → %s/ (age-dir 解包，跳过私钥校验)\n", it.Name, target)
-		return errDryRun
-	}
-	if r.o.AgeKey == "" {
-		return errors.New("未提供 age 私钥（--age-key 或 AGE_KEY_FILE）")
-	}
-	enc := filepath.Join(r.cfgRoot, it.Source)
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		return err
-	}
-	// age -d | tar -xzf - -C target --strip-components=1
-	ageCmd := exec.Command("age", "-d", "-i", r.o.AgeKey, enc)
-	tarCmd := exec.Command("tar", "-xzf", "-", "-C", target, "--strip-components=1")
-	tarCmd.Stdin, _ = ageCmd.StdoutPipe()
-	var errBuf bytes.Buffer
-	tarCmd.Stderr = &errBuf
-	ageCmd.Stderr = &errBuf
-	if err := tarCmd.Start(); err != nil {
-		return err
-	}
-	if err := ageCmd.Run(); err != nil {
-		return fmt.Errorf("age 解密失败: %w (%s)", err, errBuf.String())
-	}
-	if err := tarCmd.Wait(); err != nil {
-		return fmt.Errorf("tar 解包失败: %w (%s)", err, errBuf.String())
-	}
-	if modeStr != "" {
-		if m, err := strconv.ParseUint(strings.TrimPrefix(modeStr, "0"), 8, 32); err == nil {
-			_ = os.Chmod(target, os.FileMode(m))
-		}
-	}
-	// owner（best-effort）
-	if it.Owner != "" || r.manifest.Defaults.Owner != "" {
-		owner := it.Owner
-		if owner == "" {
-			owner = r.manifest.Defaults.Owner
-		}
-		_ = exec.Command("chown", "-R", owner, target).Run()
-	}
-	return nil
-}
-
 func (r *Renderer) renderItem(it Item) ([]byte, error) {
 	switch it.Type {
 	case "template":
@@ -493,23 +413,6 @@ func (r *Renderer) renderItem(it Item) ([]byte, error) {
 	case "raw":
 		return os.ReadFile(filepath.Join(r.cfgRoot, it.Source))
 
-	case "age", "age-dir":
-		enc := filepath.Join(r.cfgRoot, it.Source)
-		if r.o.AgeKey == "" {
-			return nil, errors.New("未提供 age 私钥（--age-key 或 AGE_KEY_FILE）")
-		}
-		cmd := exec.Command("age", "-d", "-i", r.o.AgeKey, enc)
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return nil, fmt.Errorf("age 解密失败: %w", err)
-		}
-		if it.Type == "age" {
-			return out.Bytes(), nil
-		}
-		// age-dir 由 applyAgeDir 单独处理，不应到这里
-		return nil, errors.New("age-dir 应由 applyAgeDir 处理")
 	}
 	return nil, fmt.Errorf("未知 type %q", it.Type)
 }

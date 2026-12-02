@@ -37,19 +37,22 @@ docker exec devbox tailscale ping <对端>      # 连通性
 ## 4. 免重登录机制（D29）
 
 - state 持久化于命名卷 `devbox-tailscale` → 重启容器免登录；
-- 认证 Key 以 age 加密随镜像分发（`/usr/local/share/devbox/secrets/tailscale-authkey.age`），私钥只在宿主（挂载 `/run/devbox/key.txt`）；
+- 认证 Key 明文写在 `config/values.yaml` 的 `devbox.tailscale.authKey`，启动时渲染到 `~/.config/devbox/tailscale-authkey`（0600）；
 - 换机部署：复制私钥文件+启动容器即可自动登录。
 
 ## 5. API Key 获取（TAILSCALE_API_KEY，M17 防重名清理用）
 
-`TAILSCALE_API_KEY` 是 **Tailscale 管理 API 的访问令牌**，供容器启动前 `ts-cleanup` 服务删除同名旧设备（§6.1/usage.md）。它与节点登录用的 **auth key**（已加密内置镜像）是两种不同凭证，互不通用。
+`TAILSCALE_API_KEY` 是 **Tailscale 管理 API 的访问令牌**，供容器启动前 `ts-cleanup` 服务删除同名旧设备（§6.1/usage.md）。它与节点登录用的 **auth key**（`devbox.tailscale.authKey`）是两种不同凭证，互不通用。
 
 ### 5.0 零配置形态（M18 默认）
 
-仓库已内置 `secrets/tailscale-api-key.age`（部署私钥 key.txt 解密）：`.env` **无需配置** `TAILSCALE_API_KEY`，`ts-cleanup` 自动「内置密文→key.txt 解密→调 API」。仅当轮换/更换 tailnet 时按 §5.1 重新生成，并重加密入库：
+API Key 写在 `config/values.yaml` 的 `devbox.tailscale.apiKey`，启动时渲染到 `~/.config/devbox/tailscale-api-key`：
+`.env` **无需配置** `TAILSCALE_API_KEY`，`ts-cleanup` 自动「读渲染文件→调 API」。轮换时只改 values.yaml 并重启：
 
-```bash
-printf '%s' "<新 API Key>" | age -R secrets/key.pub -o secrets/tailscale-api-key.age
+```yaml
+devbox:
+  tailscale:
+    apiKey: "tskey-api-xxxx"
 ```
 
 ### 5.1 获取步骤

@@ -34,9 +34,9 @@ DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
 DSH_SUFFIX=""; [ -n "$DSH_TOKEN_URL" ] && DSH_SUFFIX="$(url_suffix "$DSH_TOKEN_URL")"
 MAGPIE_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
 
-# O5：age 私钥存在性警示
+# O5：配置渲染状态（age 体系已废弃，改为 values.yaml + render-config）
 KEY_WARN=""
-[ ! -s "$RUN_DIR/key.txt" ] && KEY_WARN="> ⚠ 警告：${RUN_DIR}/key.txt 缺失或为空——内置密文（*.age）无法解密，DSH/Magpie 备份还原等功能不可用，请检查宿主挂载。"$'\n'
+[ ! -s "$HOME/.gitconfig" ] && KEY_WARN="> ⚠ 提示：未检测到 ~/.gitconfig——多半是未挂载 values.yaml（当前用镜像内置默认值），家目录凭证已跳过。"$'\n'
 
 _row() { # 服务 | 入口链接 | Tailscale 链接
   printf '| %s | %s | %s |\n' "$1" "$2" "$3"
@@ -94,8 +94,8 @@ echo
 echo "## 密钥与状态位置"
 echo "| 项 | 位置 |"
 echo "|------|------|"
-echo "| age 私钥（运行期） | ${RUN_DIR}/key.txt（宿主只读挂载，勿入镜像/仓库） |"
-echo "| 内置密文 | /usr/local/share/devbox/secrets/*.age（镜像内，需私钥解密） |"
+echo "| 配置源 | config/values.yaml（宿主挂载 → /run/wb-config，启动时渲染） |"
+echo "| 渲染产物 | ~/.gitconfig、~/.ssh/id_*、~/.config/devbox/*、/etc/devbox/xray/config.json |"
 echo "| Tailscale state | docker 卷 devbox-tailscale:/var/lib/tailscale（免登录持久化） |"
 echo "| DSH 会话 token 链接 | ${RUN_DIR}/dsh/url.txt（已并入上表） |"
 echo "| 本汇总文件 | ${SUMMARY}（docker exec \$(hostname) cat ${SUMMARY}） |"

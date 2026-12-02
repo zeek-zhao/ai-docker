@@ -13,7 +13,6 @@ devbox:
   user: "dev"                        # DevBox 网页/SSH 账号
   password: "<DEVBOX_PASSWORD>"      # 高敏感，改后同步 start-devbox.sh 并重启容器
   rootPassword: "<ROOT_PASSWORD>"    # 高敏感
-  ageSecretKey: "<AGE-SECRET-KEY>"   # 极高敏感，解密一切 *.age 的根钥
   git:
     name: "<GIT_NAME>"
     email: "<GIT_EMAIL>"

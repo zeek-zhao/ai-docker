@@ -24,7 +24,7 @@ tailscaled(用户态) ──> Tailscale 网状网（state 卷持久化）
 | toolchain-build | NVM+Node LTS+pnpm、Go、DSH CLI（`DSH_NPM_SPEC` ARG）、bun、DSH 插件档案（jq 剔除不可装插件+`--allow-build`）、auth-gate 编译 |
 | config | zsh/oh-my-zsh/ys 主题、tmux(oh-my-tmux+tmuxs)、vim-fast 编译+中文帮助、LazyVim、字体 |
 | services | ttyd/filebrowser/caddy/homepage(ghcr 镜像提取)/tailscale/yq/hadolint/repo/magpie |
-| final | 汇总+entrypoint+decrypt/restore+manifest+secrets/*.age 密文 |
+| final | 汇总+entrypoint+render-config+config/{manifest,values.default,vpn,devbox}（配置由挂载渲染，镜像不存凭证） |
 
 ## 4 关键设计决策索引
 

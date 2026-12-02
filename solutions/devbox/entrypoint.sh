@@ -5,7 +5,7 @@ SCHEME=$([ "${ENABLE_TLS:-1}" = "1" ] && echo https || echo http)
 # =============================================================================
 # entrypoint.sh —— devbox 启动入口（PLAN §7.2 六步序列）
 # 文档编号：RT-001 · 版本：v1.0 · 2026-11-27 · 维护人：zeek.zhao
-# 序列：1权限对齐 → 2密码 → 3age解密还原 → 4目录准备 → 5拉起服务 → 6Caddy前台守护
+# 序列：1权限对齐 → 2密码 → 3配置渲染(见 entrypoint-vpn) → 4目录准备 → 5拉起服务 → 6Caddy前台守护
 # =============================================================================
 set -euo pipefail
 
@@ -65,38 +65,10 @@ echo "$DEV_USER:$DEV_PASSWORD" | chpasswd
 echo "root:$ROOT_PASSWORD" | chpasswd
 log "密码已写入（dev/root${DEV_PW_GENERATED:+，dev 密码为随机生成，见服务汇总文件}）"
 
-# ---------- 2.5) 缺 key 醒目提醒（T22.3：明示受影响功能，倒计时后不中断启动） ----------
-if [ ! -s /secrets/key.txt ] && [ ! -s /run/devbox/key.txt ] && [ ! -s /secrets-pkg/key.txt ]; then
-  log "=================================================================="
-  log "!! 未提供 key，加密相关功能无法使用"
-  log "   受影响功能清单："
-  log "     1) Tailscale 组网（authkey 密文无法解密，将保持未登录）"
-  log "     2) 加密配置还原（restore.sh 解密 *.age 需 key.txt）"
-  log "     3) ts-cleanup API 链（内置 API Key 密文无法解密）"
-  log "     4) magpie 备份包 age 解密"
-  log "   挂载 key.txt 后重启即可启用全部功能。"
-  log "=================================================================="
-  if [ "${SKIP_KEY_CONFIRM:-0}" = "1" ]; then
-    log "SKIP_KEY_CONFIRM=1，跳过等待直接继续"
-  elif [ -t 0 ]; then
-    read -t 10 -p "按回车立即继续，10 秒后自动继续: " _kc || true
-  else
-    log "非交互环境，3 秒后继续启动..."
-    sleep 3
-  fi
-fi
-
-# ---------- 3) 解密还原配置（age + manifest，PLAN §7.2.3 / §8） ----------
-if [ -s /secrets/key.txt ]; then
-  if [ -x /usr/local/bin/restore.sh ]; then
-    log "检测到 age 私钥，执行配置还原"
-    /usr/local/bin/restore.sh || log "警告：配置还原失败，继续启动"
-  else
-    log "警告：缺少 /usr/local/bin/restore.sh，跳过还原"
-  fi
-else
-  log "未提供 /secrets/key.txt，跳过配置还原"
-fi
+# ---------- 2.5/3) 配置落位说明 ----------
+# 配置由入口 entrypoint-vpn.sh 用 render-config 按 config/manifest.yaml 渲染落位
+# （values.yaml 挂载优先，镜像内置 values.default.yaml 兜底）。此阶段不再做 age 解密还原。
+log "配置由 render-config 渲染落位（见 entrypoint-vpn 日志）"
 
 # ---------- 4) 准备目录（PLAN §7.2.4） ----------
 mkdir -p "/home/$DEV_USER/data" "/home/$DEV_USER/.config" "/home/$DEV_USER/go" \
@@ -169,9 +141,10 @@ else
   log "警告：node 或 /opt/homepage/server.js 缺失，HomePage 未启动"
 fi
 
-# 5.6 Tailscale（用户态模式；M12/D29：凭证加密固化 + state 卷持久化免重登录）
-# 首启链路：state 缺失时从 age 密文解密 auth key（密文随镜像/挂载包分发，私钥 key.txt 仅本地/compose 挂载，
-# 公开镜像只含密文不含密钥）；一旦 /var/lib/tailscale/tailscaled.state 由 named volume 持久化，
+# 5.6 Tailscale（用户态模式；state 卷持久化免重登录）
+# 首启链路：state 缺失时取 auth key —— 优先 TS_AUTHKEY 环境变量，
+# 其次读渲染产物 ~/.config/devbox/tailscale-authkey（由 render-config 从 values.yaml 落位）。
+# 一旦 /var/lib/tailscale/tailscaled.state 由 named volume 持久化，
 # 后续重启走免登录路径（机器身份已在 state 内，仅 up 保持连接）。
 if [ "$ENABLE_TAILSCALE" = "1" ]; then
   mkdir -p /var/lib/tailscale
@@ -192,10 +165,10 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
   ts_resolve_authkey() {
     TS_AUTHKEY_RESOLVED="${TS_AUTHKEY:-}"
     if [ -z "$TS_AUTHKEY_RESOLVED" ]; then
-      for AGE_PKG in /secrets-pkg/tailscale-authkey.age /usr/local/share/devbox/secrets/tailscale-authkey.age; do
-        AGE_KEY_FILE="${TS_AGE_KEY_FILE:-/run/devbox/key.txt}"
-        if [ -s "$AGE_PKG" ] && [ -s "$AGE_KEY_FILE" ]; then
-          TS_AUTHKEY_RESOLVED="$(age -d -i "$AGE_KEY_FILE" "$AGE_PKG" 2>/dev/null)" && break
+      # 渲染产物（values.yaml → ~/.config/devbox/tailscale-authkey）
+      for f in "/home/$DEV_USER/.config/devbox/tailscale-authkey" /run/devbox/tailscale-authkey; do
+        if [ -s "$f" ]; then
+          TS_AUTHKEY_RESOLVED="$(tr -d '[:space:]' < "$f")" && [ -n "$TS_AUTHKEY_RESOLVED" ] && break
         fi
       done
     fi
@@ -224,7 +197,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
         log "警告：tailscale 首启登录未在 15s 内完成（authkey 失效/网络受限），后台重试中；核心服务不受影响"
       fi
     else
-      log "提示：state 缺失且未提供 TS_AUTHKEY/可解密密文，tailscaled 已就绪待登录（免重登录需挂载 key.txt 或命名卷）"
+      log "提示：state 缺失且未提供 TS_AUTHKEY/tailscale-authkey 文件，tailscaled 已就绪待登录（免重登录需挂载 values.yaml 或命名卷）"
     fi
   else
     log "Tailscale：检测到持久化 state，尝试免登录保持连接"
@@ -241,7 +214,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
           log "警告：Tailscale 重登失败（不阻塞核心服务；检查 authkey 有效期/网络）"
         fi
       else
-        log "警告：无可用 authkey（TS_AUTHKEY/key.txt），Tailscale 保持未登录；核心服务不受影响"
+        log "警告：无可用 authkey（TS_AUTHKEY/tailscale-authkey），Tailscale 保持未登录；核心服务不受影响"
       fi
     fi
   fi

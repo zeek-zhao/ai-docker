@@ -1,83 +1,93 @@
-# GD-006：加密、解密与备份管理指南
+# GD-006：凭证与配置管理指南
 
-> 文档编号：GD-006 · 版本：v1.0 · 日期：2026-11-29 · 维护人：zeek.zhao · 关联：D29/T13.8/M18/T19
+> 文档编号：GD-006 · 版本：v2.0 · 日期：2026-12-02 · 维护人：zeek.zhao
+> v2.0 变更：**age 静态凭证加密体系已废弃**，改为「values.yaml 单一事实源 + render-config 启动渲染」。
 
 ## 1. 总览
 
-DevBox 的密钥体系 = **一把部署私钥（key.txt）解密一切入库密文（*.age）** + **口令加密的备份包（openssl）**。
-所有密文随镜像分发，运行/还原时用 key.txt（挂载）解密为可用状态——镜像本身不含任何明文凭证。
+DevBox 的凭证管理 = **一份值文件（values.yaml）** + **一份落位声明（manifest.yaml）** + **一个渲染器（render-config）**。
 
 ```
-secrets/key.txt（本地保管，不入库）
-   │ age 解密（公钥=key.pub）
-   ├── tailscale-authkey.age   → 节点自动登录
-   ├── tailscale-api-key.age   → API 清理同名设备
-   ├── ssh.tar.age             → SSH 三算法密钥还原
-   ├── gitconfig.age           → git 身份还原
-   ├── tokens.env.age          → GH_TOKEN 还原
-   └── devbox-secrets.tar.age  → 以上密文的打包快照（灾备/跨机）
-备份仓（zeek-zhao/backup）
-   ├── devbox-secrets/         → 打包密文+key.pub+README
-   ├── devbox-keys/            → key.txt 备份（严禁外泄）
-   └── magpie/*.enc            → Magpie 配置备份（口令加密）
+solutions/devbox/config/
+├── values.yaml          # 唯一事实源（明文，不入库；异地备份在 backup 仓 devbox-workbuddy/）
+├── values.default.yaml  # 镜像内置默认值（无凭证，保证 VPN 开箱可用）
+├── manifest.yaml        # 声明：写到哪 / 什么权限 / 归谁 / 怎么校验
+├── vpn/                 # xray 配置模板 + Caddyfile（含 /vless /vws 路由）
+└── devbox/              # gitconfig / tokens.env 模板
+        │
+        ▼ 容器启动时 render-config --mode apply
+   /etc/devbox/xray/config.json      /etc/devbox/caddy/Caddyfile
+   ~/.gitconfig                      ~/.config/devbox/tokens.env
+   ~/.config/devbox/tailscale-*      ~/.ssh/id_{rsa,ed25519,ecdsa}(+.pub)
 ```
 
-## 2. 密钥清单总表
+**为什么废弃 age**：原方案用 age 把凭证加密入库/入镜像，运行时用 `key.txt` 解密还原。
+问题有三：① 私钥丢失即全部凭证不可解，单点风险高；② 多一层手工加密步骤，轮换易漏；
+③ 镜像内密文与仓库密文需保持同步，实际维护中反复不一致。
+现在改为「值文件不入库 + 私有备份仓 + 启动渲染」，链路更短、状态更少。
 
-| 条目 | 作用 | 加密方式 | 能否提交仓库 | 定时更新时机 | 解密/使用方式 |
+## 2. 凭证清单
+
+| 条目 | 作用 | 存放 | 能否提交仓库 | 更新时机 | 生效方式 |
 |---|---|---|---|---|---|
-| `secrets/key.txt`（部署私钥） | 解密一切 .age 的根钥 | —（明文，0600） | **严禁**（仅本地+backup 仓 devbox-keys/） | 泄露/换机时轮换：重生成后重加密全部密文 | compose 挂载 `/run/devbox/key.txt:ro` |
-| `secrets/key.pub` | 加密公钥 | — | ✅ | 随私钥轮换 | `age -R key.pub` 加密新密文 |
-| `tailscale-authkey.age` | 节点免重登录（state 失效时回退重登） | age 公钥 | ✅ | auth key 过期（默认 90d）前重新生成并重加密 | entrypoint §5.6 首启链 |
-| `tailscale-api-key.age` | 启动/周期清理 tailnet 同名设备 | age 公钥 | ✅ | API token 过期（90d）前：管理台生成新 token→重加密（§4.2） | ts-cleanup.sh（env > 内置密文） |
-| `ssh.tar.age` / `gitconfig.age` / `tokens.env.age` | 家目录密钥/git 身份/GH token 还原 | age 公钥 | ✅ | 凭证变更后重新 encrypt+pack | 挂载 /secrets-pkg 或镜像内置→restore.sh |
-| `devbox-secrets.tar.age` | 上述密文+脚本的打包快照 | age 公钥 | ✅ | 每次密文变更后 `scripts/pack.sh` 重打包 | `scripts/decrypt.sh --key ... --pack` |
-| `MAGPIE_BACKUP_PASSPHRASE`（口令，.env） | Magpie 备份包加密/还原 | —（口令本身不入库） | **严禁**（.env/local） | 换口令时新旧口令均需保留到旧备份消化完 | magpie-backup/restore.sh 传递 |
-| `backup 仓 magpie/*.enc` | Magpie 配置备份（plugins/gateway/identity…） | openssl aes-256-cbc+pbkdf2 口令 | ✅（密文） | magpie 配置变更后手动 `tools/magpie-backup.sh`；或 ENABLE_MAGPIE_BACKUP=1 每日自动 | `tools/magpie-restore.sh`（取最新解密还原+重启） |
-| `MAGPIE_GATEWAY_KEY` / `MAGPIE_WEB_KEY`（.env） | 网关 3425/面板 3430 访问 key | —（明文 env） | **严禁** | 泄露时换（.env 即可，不入库） | entrypoint env 注入 |
-| `GH_TOKEN`（.env 或 tokens.env.age 内） | GitHub 操作（备份上传/CI） | env 明文 / tokens.env.age 加密 | .env 严禁；**tokens.env.age 可** | token 过期/泄露时 | backup-daemon/手动备份脚本 |
+| `config/values.yaml` | **唯一事实源**（全部凭证） | 本地 + backup 仓 `devbox-workbuddy/` | **严禁**（gitignore） | 任一凭证变更 | 重启容器（自动渲染） |
+| `config/values.default.yaml` | 镜像默认值（无凭证） | 仓库 + 镜像 | ✅ | 默认 UUID/path 变化时 | 重建镜像 |
+| `config/manifest.yaml` | 落位声明 | 仓库 + 镜像 | ✅ | 新增/调整落位项 | 重建镜像或挂载覆盖 |
+| `devbox.git.*` | git 署名 | values.yaml | 严禁 | 换身份 | 重启容器 |
+| `devbox.ssh.*` | SSH 三算法密钥对 | values.yaml | 严禁 | 轮换密钥 | 重启容器 |
+| `devbox.tokens.GH_TOKEN` | GitHub 操作 | values.yaml（拆分存储） | 严禁 | 过期/泄露 | 重启容器 |
+| `devbox.tailscale.*` | 节点登录 / API 清理 | values.yaml | 严禁 | 90 天过期前 | 重启容器 |
+| `devbox.password` / `rootPassword` | 容器登录 | values.yaml + `start-devbox.sh` 默认值 | 严禁 | 换口令 | 重启容器 |
+| `session.secret` | 门户会话签名 + 订阅 token 派生 | values.yaml | 严禁 | 强制全员重登 | 重启 portal |
+| `vpn.uuid` | VLESS 客户端身份 | values.yaml | 严禁 | 泄露/轮换 | 重启容器 + 客户端重扫码 |
+| `gateway.sharecode` | L1 发布网关分享码 | values.yaml | 严禁 | 重新发布 | 重启 portal + 重导订阅 |
+| `.env`（compose） | 端口/开关/面板 key | 本地 | 严禁（模板 `.env.example`） | 按需 | `docker compose up -d` |
+| `MAGPIE_BACKUP_PASSPHRASE` | Magpie 备份包口令 | .env | 严禁 | 换口令（旧备份需保留旧口令） | magpie-backup/restore |
 
 ## 3. 能提交 / 不能提交（速查）
 
-- ✅ **可提交**：`secrets/*.age`（全部密文）、`secrets/key.pub`、`secrets/manifest.json`、backup 仓密文与 key.pub
-- ❌ **严禁提交**：`secrets/key.txt`（gitignore 覆盖）、`.env`（gitignore 覆盖，模板=.env.example）、一切明文 token/口令/私钥、`local/`、`data/`、`run/`
+- ✅ **可提交**：`config/values.default.yaml`、`config/manifest.yaml`、`config/vpn/`、`config/devbox/*.tpl`、`.env.example`、渲染器源码
+- ❌ **严禁提交**：`config/values.yaml`、`portal/credentials.json`、`.env`、一切明文 token/口令/私钥、`local/`、`data/`、`run/`
 
 ## 4. 标准流程
 
-### 4.1 新机器部署（五步）
+### 4.1 新机器部署
 
-1. `git clone` 仓库 → `solutions/devbox/`
-2. 从 backup 仓 `devbox-keys/` 取 `key.txt` 放工程根 `/secrets/key.txt`（0600）
-3. `cp .env.example .env` → 填 `HOST_UID/GID`、`WEB_PORT/SSH_PORT`（其余默认即可）
-4. `./tools/env-check.sh --env .env` 自检 → `docker compose -p devbox up -d`
-5. `docker exec devbox cat /run/devbox/SERVICES.md` 取凭证与入口
+1. `git clone` 仓库 → `cd solutions/devbox && ./scripts/build-render.sh`
+2. 从 backup 仓 `devbox-workbuddy/values.yaml` 取回 → 放到 `solutions/devbox/config/values.yaml`（0600）
+3. 校验：`./scripts/render-config/bin/render-config --manifest config/manifest.yaml --values config/values.yaml --config-root config --mode check`
+4. `cp .env.example .env` → 填端口/UID；`docker compose -p devbox up -d`
+5. `docker logs devbox | grep entrypoint-vpn` 确认 12 项渲染 OK；`docker exec devbox cat /run/devbox/SERVICES.md` 取入口
 
-### 4.2 轮换某一项密钥
+### 4.2 轮换某一项凭证
 
 ```bash
 # 例：轮换 Tailscale API Key
-printf '%s' "<新 tskey-api-...>" | age -R secrets/key.pub -o secrets/tailscale-api-key.age
-git add secrets/tailscale-api-key.age && git commit -m "chore(devbox): 轮换 tailscale api key" && git push   # CI 重建镜像
-# 轮换部署私钥（影响一切密文，慎重）：重新 age-keygen → 新 key.txt+key.pub → 对每个源明文重新 encrypt → pack → 上传 backup 仓
+vi solutions/devbox/config/values.yaml          # 改 devbox.tailscale.apiKey
+docker rm -f devbox                             # supervisor/compose 重启 → 启动时自动渲染
+cd deploy/workbuddy && ./scripts/backup-values.sh   # 推回备份仓
 ```
+
+无需重加密、无需重建镜像。SSH 密钥成对替换 `private`/`public` 后重启即可。
 
 ### 4.3 灾备还原（新机/误删）
 
-- 容器数据：镜像内置密文自动还原（首启链）；完整家目录密钥：挂载 `-v ./devbox-secrets.tar.age 解密产物:/secrets-pkg` → entrypoint 自动 restore
-- Magpie：`docker exec devbox magpie-restore.sh`（自动取 backup 仓最新 .enc→口令解密→还原→重启）
+- 配置与凭证：从 backup 仓 `devbox-workbuddy/values.yaml` 取回 → 重启容器（见 4.1）
+- Magpie 配置：`docker exec devbox magpie-restore.sh`（取 backup 仓最新 .enc → 口令解密 → 还原 → 重启）
 
 ### 4.4 手动备份 / 定时备份
 
-- 手动：`docker exec -e GH_TOKEN=... devbox magpie-backup.sh`
-- 定时：`.env` 加 `ENABLE_MAGPIE_BACKUP=1`（每日一次；GH_TOKEN 缺失自动跳过并记日志）
+- values.yaml：`cd deploy/workbuddy && ./scripts/backup-values.sh`（内容未变自动跳过）
+- Magpie：`docker exec -e GH_TOKEN=... devbox magpie-backup.sh`；定时用 `.env` 的 `ENABLE_MAGPIE_BACKUP=1`
 
 ## 5. 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
-| v1.0 | 2026-11-29 | 初稿（M19/T19.3：密钥清单总表+四流程） |
+| v1.0 | 2026-11-29 | 初稿（M19/T19.3：密钥清单总表+四流程，age 体系） |
+| v2.0 | 2026-12-02 | **age 加密体系废弃**：改为 values.yaml + render-config；删除 secrets/、加解密脚本与备份密文；凭证异地备份改存 backup 仓 `devbox-workbuddy/` |
 
-## M26 补充：面板 key 与 .env 权限
+## 6. 面板 key 与 .env 权限
 
 - `MAGPIE_WEB_KEY`：install.sh 默认自动生成 16 位随机串写入 .env；手工部署请同样随机化（`head -c12 /dev/urandom | base64 | tr -d '+/=' | cut -c1-16`）。
 - `.env` 含 dev/root 密码与面板 key，install.sh 生成时即 `chmod 600`；手工 `cp .env.example .env` 后请同样收紧权限。
