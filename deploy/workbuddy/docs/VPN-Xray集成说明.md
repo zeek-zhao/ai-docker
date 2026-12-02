@@ -23,14 +23,20 @@
 
 ```
 deploy/workbuddy/docker/
-├── Dockerfile                  # 增量镜像：FROM devbox + COPY xray，多阶段提取
-├── entrypoint-vpn.sh           # 入口封装：起 Xray → exec 原 entrypoint
-├── xray/config.json            # VLESS-XHTTP 配置模板（env 可覆盖）
-└── caddy/Caddyfile             # 覆盖版：新增 /vless/* 路由
+├── Dockerfile                  # 唯一镜像定义：devbox 基座 + xray + render-config（不 COPY 配置）
+└── entrypoint-vpn.sh           # 入口：渲染配置 → 起 Xray → exec 原 entrypoint
+deploy/workbuddy/config/        # 配置源（只读挂载到 /run/wb-config）
+├── values.yaml                 # 唯一事实源（uuid/path 等，敏感不入库）
+├── manifest.yaml               # 声明 xray config / Caddyfile 的落位与权限
+└── templates/{xray,caddy}/     # 配置模板（启动时渲染，不再构建期写入镜像）
 deploy/workbuddy/scripts/
 ├── build-workbuddy.sh          # 构建 + 时间戳 tag 轮转
-└── start-devbox.sh             # supervisor 拉起，默认用 workbuddy:latest + ENABLE_VPN=1
+└── start-devbox.sh             # supervisor 拉起，默认 workbuddy:latest + 配置只读挂载
 ```
+
+> **变化（2026-12-02）**：`docker/xray/config.json` 与 `docker/caddy/Caddyfile` 已迁为
+> `config/templates/` 下的模板，容器启动时由 `render-config` 渲染到 `/etc/devbox/...`。
+> 改 UUID/path 只需改 `values.yaml` 并重启容器，**无需重建镜像**。
 
 ## 3. 为什么是增量镜像（体积优化）
 

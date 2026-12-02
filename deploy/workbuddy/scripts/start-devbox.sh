@@ -14,6 +14,8 @@ NAME="${DEVBOX_NAME:-workbuddy-devbox}"
 WEB_PORT="${WEB_PORT:-8080}"
 SSH_PORT="${SSH_PORT:-2222}"
 DATA_DIR="${DEVBOX_DATA_DIR:-/workspace/ai-docker/solutions/devbox/data}"
+# 配置目录（外挂只读）：values.yaml + manifest.yaml + templates/ + secrets/，由容器内 render-config 渲染落位
+CONFIG_DIR="${DEVBOX_CONFIG_DIR:-/workspace/ai-docker/deploy/workbuddy/config}"
 DEV_PASSWORD="${DEV_PASSWORD:-Devbox@20260726}"
 ROOT_PASSWORD="${ROOT_PASSWORD:-Root@20260726}"
 # 公网入口：WorkBuddy 发布链接（导航门户同域反代到本容器网关）
@@ -76,6 +78,7 @@ exec docker run --rm --name "$NAME" \
   -e ENABLE_DSH=1 \
   -e ENABLE_MAGPIE=1 \
   -e ENABLE_VPN="${ENABLE_VPN:-1}" \
+  -e WB_CONFIG_DIR=/run/wb-config \
   -e VLESS_PORT="${VLESS_PORT:-10000}" \
   -e VLESS_PATH="${VLESS_PATH:-/vless}" \
   -e VLESS_UUID="${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}" \
@@ -83,4 +86,5 @@ exec docker run --rm --name "$NAME" \
   -e SKIP_KEY_CONFIRM=1 \
   -e TZ=Asia/Shanghai \
   -v "$DATA_DIR:/home/dev/data" \
+  -v "$CONFIG_DIR:/run/wb-config:ro" \
   "$IMAGE"

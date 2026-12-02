@@ -8,13 +8,13 @@
       "protocol": "vless",
       "settings": {
         "clients": [
-          { "id": "447097c3-f570-4477-a5d9-04a9e2efc1fe", "level": 0, "email": "openrt@vless-ws" }
+          { "id": "{{ .vpn.uuid }}", "level": 0, "email": "openrt@vless-ws" }
         ],
         "decryption": "none"
       },
       "streamSettings": {
         "network": "ws",
-        "wsSettings": { "path": "/vws", "headers": { "Host": "a6bd1092e395a48f7.apps.workbuddy.host" } }
+        "wsSettings": { "path": "/vws", "headers": { "Host": "{{ .publicHost }}" } }
       },
       "sniffing": { "enabled": true, "destOverride": ["http", "tls"] }
     },
@@ -25,13 +25,13 @@
       "protocol": "vless",
       "settings": {
         "clients": [
-          { "id": "447097c3-f570-4477-a5d9-04a9e2efc1fe", "level": 0, "email": "openrt@vless" }
+          { "id": "{{ .vpn.uuid }}", "level": 0, "email": "openrt@vless" }
         ],
         "decryption": "none"
       },
       "streamSettings": {
         "network": "xhttp",
-        "xhttpSettings": { "path": "/vless" }
+        "xhttpSettings": { "path": "{{ .vpn.path }}" }
       },
       "sniffing": { "enabled": true, "destOverride": ["http", "tls"] }
     }

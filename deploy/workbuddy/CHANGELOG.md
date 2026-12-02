@@ -6,6 +6,43 @@
 
 ---
 
+## 2026-12-02（五）· 配置渲染体系（values+manifest+render-config）+ Dockerfile 合并与配置外挂
+
+**背景**：配置散落在 `credentials.json`、镜像内 COPY 的 xray/Caddy 配置、`*.age` 密文三套机制里，改一次配置要重建 4.9GB 镜像。目标是「一份值 + 一份声明 + 一个渲染器」，配置外挂、启动时按声明落位。
+
+### 新增
+| # | 文件 | 说明 |
+|---|------|------|
+| 1 | `config/values.yaml` | 全局唯一事实源（敏感，gitignore）。由原 `credentials.json` 迁移，含 portal/devbox(SSH×3/git/tokens/tailscale)/session/vpn/gateway/publicHost。 |
+| 2 | `config/values.example.yaml` | 结构示例，全占位，可入库。 |
+| 3 | `config/manifest.yaml` | 声明式清单：每条声明 source→target(相对路径+root)→mode/owner→validate，支持 `when`/`backup`/`disabled`。 |
+| 4 | `config/templates/**` | 5 个模板：portal credentials.json / xray config.json / Caddyfile / gitconfig / tokens.env。 |
+| 5 | `config/secrets/*.age` | age 密文迁入（过渡期并存）。 |
+| 6 | `scripts/render-config/` | Go 静态渲染器（3.3MB，零运行时依赖），`--mode check/dry-run/apply`、`--only`、`--force`、原子写、内容未变跳过、可选备份。 |
+| 7 | `scripts/build-render.sh` | 编译渲染器。 |
+| 8 | `scripts/render-portal-credentials.sh` | 宿主侧渲染 `portal/credentials.json`（容器内 disabled）。 |
+| 9 | `docs/配置渲染与镜像整合方案.md` | 方案 + 运维手册 + 实测结论。 |
+
+### 变更
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `docker/Dockerfile` | **合并为单一 Dockerfile**：基座 + Xray + render-config；**不再 COPY 任何业务配置**（xray/Caddyfile 全部由挂载渲染）；`SLIM=1` 默认清理缓存。 |
+| 2 | `docker/entrypoint-vpn.sh` | 新增渲染门禁（check→apply，失败降级不阻断）；Xray 从 `/etc/devbox/xray/config.json` 启动；写 status.json。 |
+| 3 | `scripts/start-devbox.sh` | 新增 `-v $CONFIG_DIR:/run/wb-config:ro` 与 `WB_CONFIG_DIR`。 |
+| 4 | `scripts/build-workbuddy.sh` | 构建上下文改为 `deploy/workbuddy`，构建前自动编译渲染器。 |
+| 5 | `.dockerignore` | 排除 `values.yaml`、`secrets/`、`credentials.json`、渲染器源码等。 |
+| 6 | `.gitignore` | 忽略 `values.yaml`、`portal/credentials.json`、渲染器 bin。 |
+| 7 | `portal/credentials.json` | 改为**生成物**，从 git 移除跟踪（`git rm --cached`），由 `render-portal-credentials.sh` 生成。 |
+
+### 实测
+- 渲染器：13 项落位、权限/归属正确、SSH 三把私钥 `ssh-keygen -y` 匹配且与容器原文件逐字节一致；幂等复跑 `applied=0 skipped=14`。
+- 容器（新镜像 + 只读挂载）：渲染全 OK，Xray `:10001`/`:10000` 监听，`status.json` running；未挂载时降级不阻断。
+- Mihomo v1.19.34 `-t`：successful；真实 Xray 客户端经公网网关访问 `ipinfo.io` 返回 SG 出口 IP。
+- `verify-credentials.py`：ALL PASS。
+- **体积说明**：镜像 4.95→4.96GB；`SLIM` 在派生镜像里 `rm` 不减小拉取体积（whiteout 机制），真减重需从源码重建基座。收益在于改配置不再重建/重推 4.9GB 层。
+
+---
+
 ## 2026-12-02（四）· 修复 Clash Meta xhttp-opts 类型错误 + credentials.json 全项加注释
 
 **背景**：用户反馈 Clash Meta 已能导入，但报 `xhttp-opts.path` / `headers[Host]` expected string got `[]interface{}`；并要求 credentials.json 每项加 `_comment` 说明用途/更新/使用。

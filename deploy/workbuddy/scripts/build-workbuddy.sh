@@ -17,10 +17,17 @@ STAMP="$(date +%Y%m%d-%H%M)"          # 年月日-时分，如 20261202-1745
 STAMP_TAG="${IMAGE}:${STAMP}"
 LATEST_TAG="${IMAGE}:latest"
 DOCKERFILE="docker/Dockerfile"
-CONTEXT="docker"
+# 上下文=deploy/workbuddy（Dockerfile 需 COPY scripts/render-config/bin/render-config）
+CONTEXT="."
 LOG_FILE="${WB_BUILD_LOG:-/run/devbox/workbuddy-builds.log}"
 
 echo "[build] stamp=${STAMP} tags=${STAMP_TAG}, ${LATEST_TAG} keep=${KEEP}"
+
+# 0) 先产出 render-config 静态二进制（Dockerfile 会 COPY 它）
+if [ ! -x scripts/render-config/bin/render-config ] || [ "${WB_REBUILD_RENDER:-0}" = "1" ]; then
+  echo "[build] 构建 render-config"
+  ./scripts/build-render.sh
+fi
 
 # 1) 构建（时间戳 tag + latest 指向本次）
 docker build -f "$DOCKERFILE" -t "$STAMP_TAG" -t "$LATEST_TAG" "$@" "$CONTEXT"

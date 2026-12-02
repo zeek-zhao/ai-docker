@@ -1,0 +1,171 @@
+# ============================================================
+# manifest.yaml —— 声明式配置清单（可入库，无敏感值）
+# 每条声明：值/密文(source) → 写到哪里(target + root) → 权限(mode/owner) → 模板/校验。
+# 由 render-config 在启动时消费。字段说明见 docs/配置渲染与镜像整合方案.md §6。
+#
+# target 必须是相对路径；root 决定基准：
+#   image  = /            （容器系统配置）
+#   home   = /home/dev    （开发用户家目录）
+#   portal = portal 目录  （宿主 portal，渲染时由 --portal-root 覆盖）
+#     · 容器内默认无此 root，宿主侧渲染 credentials.json 时用 --portal-root 指定
+# 模式：check（校验）/ dry-run（预演）/ apply（落盘，默认）
+# ============================================================
+version: 2
+
+roots:
+  image: "/"
+  home: "/home/dev"
+  portal: "/opt/devbox-portal"   # 占位；宿主渲染时用 --portal-root 覆盖
+
+defaults:
+  owner: "dev:dev"
+  mode: "0644"
+  backup: true
+  when: "changed"
+
+items:
+  # ---------- portal（宿主侧渲染：--portal-root 指向 deploy/workbuddy/portal）----------
+  # 门户跑在宿主，容器内不渲染此项；宿主侧用 scripts/render-portal-credentials.sh 显式渲染
+  - name: portal-credentials
+    type: template
+    source: templates/portal/credentials.json.tpl
+    target: credentials.json
+    root: portal
+    mode: "0600"
+    owner: ""                 # 宿主侧不 chown
+    validate: json
+    disabled: true
+
+  # ---------- 镜像内 app 配置（template 渲染，值来自 values.yaml）----------
+  - name: xray-config
+    type: template
+    source: templates/xray/config.json.tpl
+    target: etc/devbox/xray/config.json
+    root: image
+    mode: "0644"
+    owner: "root:root"
+    validate: json
+
+  - name: caddyfile
+    type: template
+    source: templates/caddy/Caddyfile.tpl
+    target: etc/devbox/caddy/Caddyfile
+    root: image
+    mode: "0644"
+    owner: "root:root"
+
+  # age 私钥落到 /run/devbox/key.txt：供 decrypt.sh 手工还原、DSH/Magpie 备份等场景使用。
+  # 说明：基座 entrypoint 的自动还原链（读 /secrets/key.txt）默认不触发——本渲染体系已
+  #       按 manifest 把 SSH/Git/Token/Tailscale 全部落位，无需再跑一遍 age 还原。
+  - name: age-key-runtime
+    type: value
+    value: |
+      {{ .devbox.ageSecretKey }}
+    target: run/devbox/key.txt
+    root: image
+    mode: "0600"
+    owner: "root:root"
+
+  # ---------- DevBox 家目录配置（template 渲染）----------
+  - name: gitconfig
+    type: template
+    source: templates/devbox/gitconfig.tpl
+    target: .gitconfig
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+
+  - name: tokens-env
+    type: template
+    source: templates/devbox/tokens.env.tpl
+    target: .config/devbox/tokens.env
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+
+  - name: tailscale-api-key
+    type: value
+    value: "{{ .devbox.tailscale.apiKey }}"
+    target: .config/devbox/tailscale-api-key
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+
+  - name: tailscale-authkey
+    type: value
+    value: "{{ .devbox.tailscale.authKey }}"
+    target: .config/devbox/tailscale-authkey
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+
+  # ---------- SSH 密钥：age 体系保留（两套并存过渡）----------
+  # 说明：ssh.tar.age 由旧 encrypt.sh 打包，归档内自带 .ssh/ 顶层，需 strip-components=1。
+  #       若 values.yaml 中的 SSH 私钥与密文不一致，以 values.yaml（template）为准——
+  #       过渡期两条并存，render-config 先渲染 value 版 SSH，再可选 age 还原。
+  - name: ssh-rsa
+    type: value
+    value: |
+      {{ .devbox.ssh.rsa.private }}
+    target: .ssh/id_rsa
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+    validate: ssh-key
+
+  - name: ssh-rsa-pub
+    type: value
+    value: "{{ .devbox.ssh.rsa.public }}"
+    target: .ssh/id_rsa.pub
+    root: home
+    mode: "0644"
+    owner: "dev:dev"
+
+  - name: ssh-ed25519
+    type: value
+    value: |
+      {{ .devbox.ssh.ed25519.private }}
+    target: .ssh/id_ed25519
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+    validate: ssh-key
+
+  - name: ssh-ed25519-pub
+    type: value
+    value: "{{ .devbox.ssh.ed25519.public }}"
+    target: .ssh/id_ed25519.pub
+    root: home
+    mode: "0644"
+    owner: "dev:dev"
+
+  - name: ssh-ecdsa
+    type: value
+    value: |
+      {{ .devbox.ssh.ecdsa.private }}
+    target: .ssh/id_ecdsa
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+    validate: ssh-key
+
+  - name: ssh-ecdsa-pub
+    type: value
+    value: "{{ .devbox.ssh.ecdsa.public }}"
+    target: .ssh/id_ecdsa.pub
+    root: home
+    mode: "0644"
+    owner: "dev:dev"
+
+  # ---------- 演示：age 体系条目（保留作为回退，默认 disabled 不执行）----------
+  # 过渡期两套并存：主路径是上面的 value 模板渲染；此条仅在缺失时手动启用：
+  #   render-config --only ssh-keys-age --force   （需 --age-key 或 AGE_KEY_FILE）
+  - name: ssh-keys-age
+    type: age-dir
+    source: secrets/ssh.tar.age
+    target: .ssh
+    root: home
+    mode: "0700"
+    owner: "dev:dev"
+    when: "not_exists"
+    disabled: true

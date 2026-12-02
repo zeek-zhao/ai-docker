@@ -1,0 +1,27 @@
+# .dockerignore —— 构建上下文收敛（上下文=deploy/workbuddy）
+# 目的：只保留 Dockerfile 真正需要的二进制与脚本；敏感值与文档一律不进上下文。
+
+# 敏感配置：绝不进入构建上下文（镜像不 COPY 配置，配置走只读挂载）
+config/values.yaml
+config/secrets/
+portal/credentials.json
+
+# 文档与本地产物
+docs/
+*.md
+CHANGELOG.md
+**/*.log
+
+# 渲染器源码（只需 bin/render-config 静态二进制）
+scripts/render-config/*.go
+scripts/render-config/go.mod
+scripts/render-config/go.sum
+scripts/render-config/.gocache/
+scripts/render-config/.gomodcache/
+
+# 其他无关目录
+portal/
+tests/
+.git/
+node_modules/
+**/node_modules/
