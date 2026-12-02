@@ -2,7 +2,40 @@
 
 > 分支：`deploy/workbuddy`（基于 `ai-devbox`）
 > 规则：**每次变动都先写进本文件，再提交**。条目按时间倒序，最新在最上。
-> 关联设计/方案见同目录 `README.md`、`docs/文件浏览器挂载方案.md`。
+> 关联设计/方案见同目录 `README.md`、`docs/文件浏览器挂载方案.md`、`docs/VPN-Xray集成说明.md`。
+
+---
+
+## 2026-12-02 · VPN(Xray) 集成 devbox 镜像 + 时间戳 tag 轮转 + 导航页精简
+
+**背景**：用户提供 `zeek-zhao/ai-server` 的 `deploy/workbuddy-subdomain` 分支作参考，要求把其 VPN(Xray VLESS-XHTTP) 实现集成进 devbox 镜像、优化镜像大小、构建 `workbuddy` tag 镜像（时间戳 tag 保留 3 次、latest 指向最新）、VPN 卡片移入「在线服务」、删除「待接入」区，并完整部署验证。
+
+### 变更内容
+
+| # | 文件 | 变动 |
+|---|------|------|
+| 1 | `docker/Dockerfile` | **新增增量镜像**：`FROM ghcr.io/zeek-zhao/devbox:latest` + 多阶段从 `ghcr.io/xtls/xray-core:latest` COPY 静态 Xray 二进制，仅 +67MB（不重建 4.88GB 工具链），ENTRYPOINT 指向 VPN 封装脚本。 |
+| 2 | `docker/xray/config.json` | **新增 VLESS-XHTTP 配置**：UUID `447097c3-…`、path `/vless`、端口 10000；routing 用内联私网 CIDR 替代 `geoip:private`（精简镜像无 geoip.dat，避免配置校验失败）。 |
+| 3 | `docker/caddy/Caddyfile` | **新增覆盖版**：`/vless` 与 `/vless/*` 反代 `127.0.0.1:10000`，置于 `forward_auth` 之前（VPN 客户端无网页会话 cookie）；`@dsh_xhr` 排除路径加 `/vless*`。 |
+| 4 | `docker/entrypoint-vpn.sh` | **新增入口封装**：env（VLESS_UUID/PATH/PORT）渲染配置 → `xray -test` 校验 → 后台启动 → 写 `status.json` → exec 原 entrypoint。 |
+| 5 | `scripts/build-workbuddy.sh` | **新增构建脚本**：时间戳 tag `YYYYMMDD-HHMM` + `latest`，保留最近 3 个时间戳 tag，清单写 `/run/devbox/workbuddy-builds.log`。已验证轮转逻辑。 |
+| 6 | `scripts/start-devbox.sh` | 默认镜像改为 `workbuddy:latest`（可用 `DEVBOX_IMAGE` 回退）；docker run 增加 `ENABLE_VPN` / `VLESS_*` 环境变量。 |
+| 7 | `portal/index.html` | VPN 卡片（`/vpn`）移入「AI DevBox · 在线服务」；删除整个「快捷入口·待接入」section 及渲染逻辑与占位标签样式。现 7 张卡片全部在线。 |
+| 8 | `portal/vpn.html` | **新增 VPN 说明页**：连接参数、Clash Verge 配置片段（一键复制）、客户端导入步骤；占位符由服务端动态注入。 |
+| 9 | `portal/server.js` | 新增 `/vpn` 页与 `/vpn/api/status` 路由；读取容器 `status.json` 动态注入 UUID/path/运行状态。 |
+| 10 | `docs/VPN-Xray集成说明.md` | **新增**：架构、目录、体积优化理由、构建/tag 策略、验证记录、客户端接入。 |
+
+### 验证结果（公网域名实测）
+
+- 镜像：`workbuddy:20261202-1711` + `workbuddy:latest`（sha256:918ab0b…），4.95GB（+67MB）。
+- tag 轮转：模拟 5 个时间戳 tag，执行后仅保留 3 个最新，`latest` 独立指向最新。
+- Caddy `caddy validate` = Valid；Xray `-test` = Configuration OK。
+- 容器重启后：Xray 进程运行、监听 `*:10000`；`status.json` running:true。
+- 网关：`/login` 200、`/term/` 302、`/file-share/` 302（原服务不受影响）；`/vless/` 经 Caddy 返回 400，与直连 Xray 响应一致（含 `X-Padding` 头），证明 forward_auth 已绕过、协议栈正常。
+- 门户：`/vpn` 页无占位符残留、状态「服务运行中」；`/vless/` 经门户透传 400。
+
+### 安全提示
+- UUID 为联调默认值，长期公网使用请用 `VLESS_UUID` 注入随机 UUID 后重建。
 
 ---
 

@@ -8,7 +8,8 @@
 # =============================================================================
 set -euo pipefail
 
-IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
+# 默认使用 workbuddy 增量镜像（devbox + Xray VPN）；如需回退原镜像，设置 DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox:latest
+IMAGE="${DEVBOX_IMAGE:-workbuddy:latest}"
 NAME="${DEVBOX_NAME:-workbuddy-devbox}"
 WEB_PORT="${WEB_PORT:-8080}"
 SSH_PORT="${SSH_PORT:-2222}"
@@ -74,6 +75,10 @@ exec docker run --rm --name "$NAME" \
   -e ENABLE_TAILSCALE=0 \
   -e ENABLE_DSH=1 \
   -e ENABLE_MAGPIE=1 \
+  -e ENABLE_VPN="${ENABLE_VPN:-1}" \
+  -e VLESS_PORT="${VLESS_PORT:-10000}" \
+  -e VLESS_PATH="${VLESS_PATH:-/vless}" \
+  -e VLESS_UUID="${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}" \
   -e DEVBOX_EXTRA_TRUSTED_HOSTS="$TRUSTED_HOSTS" \
   -e SKIP_KEY_CONFIRM=1 \
   -e TZ=Asia/Shanghai \

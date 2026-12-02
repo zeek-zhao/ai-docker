@@ -26,6 +26,7 @@ const PUBLIC_HOST = process.env.PUBLIC_HOST || 'a6bd1092e395a48f7.apps.workbuddy
 const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || 'https://' + PUBLIC_HOST;
 const INDEX_FILE = path.join(__dirname, 'index.html');
 const MONITOR_FILE = path.join(__dirname, 'monitor.html');
+const VPN_FILE = path.join(__dirname, 'vpn.html');
 const DEVBOX_CONTAINER = process.env.DEVBOX_CONTAINER || 'workbuddy-devbox';
 
 // ---------------------------------------------------------------------------
@@ -59,6 +60,41 @@ function renderIndex() {
   let html = fs.readFileSync(INDEX_FILE, 'utf8');
   const t = devboxTokens();
   html = html.replace(/__DSH_TOKEN__/g, t.token).replace(/__MG_KEY__/g, t.key);
+  return html;
+}
+
+// ---------------------------------------------------------------------------
+// VPN：读取容器内 Xray 运行状态，注入说明页（UUID / path / 协议 / 运行状态）
+// ---------------------------------------------------------------------------
+let vpnCache = { data: null, at: 0 };
+function vpnStatus() {
+  const now = Date.now();
+  if (vpnCache.data && now - vpnCache.at < 10000) return vpnCache.data;
+  let data = {
+    enabled: false, running: false,
+    protocol: 'VLESS-XHTTP',
+    uuid: '447097c3-f570-4477-a5d9-04a9e2efc1fe',
+    path: '/vless', port: 10000,
+  };
+  try {
+    const raw = dockerExec('cat /run/devbox/xray/status.json 2>/dev/null');
+    const j = JSON.parse(raw.trim());
+    data = Object.assign(data, j);
+  } catch (_) {}
+  vpnCache = { data, at: now };
+  return data;
+}
+function renderVpn() {
+  let html = fs.readFileSync(VPN_FILE, 'utf8');
+  const v = vpnStatus();
+  const running = v.enabled !== false && v.running !== false;
+  html = html
+    .replace(/__PUBLIC_HOST__/g, PUBLIC_HOST)
+    .replace(/__PROTOCOL__/g, v.protocol || 'VLESS-XHTTP')
+    .replace(/__UUID__/g, v.uuid || '')
+    .replace(/__VPATH__/g, v.path || '/vless')
+    .replace(/__DOT_CLASS__/g, running ? '' : 'off')
+    .replace(/__STATE_TEXT__/g, running ? '服务运行中' : '服务未运行');
   return html;
 }
 
@@ -278,6 +314,17 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === '/monitor/api/health') {
     sendJson(res, 200, { ok: true, ts: new Date().toISOString() });
+    return;
+  }
+
+  // VPN 说明页（同域；/vless/* 协议路径不走这里，继续透传到 Xray）
+  if (pathname === '/vpn' || pathname === '/vpn/' || pathname === '/vpn/index.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(renderVpn());
+    return;
+  }
+  if (pathname === '/vpn/api/status') {
+    sendJson(res, 200, vpnStatus());
     return;
   }
 

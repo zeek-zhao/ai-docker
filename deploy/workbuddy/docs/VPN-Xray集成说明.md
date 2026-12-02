@@ -1,0 +1,82 @@
+# VPN（Xray VLESS-XHTTP）集成说明
+
+> 分支：`deploy/workbuddy` · 更新：2026-12-02 · 维护人：zeek.zhao
+> 来源：参考 `zeek-zhao/ai-server` 分支 `deploy/workbuddy-subdomain` 的 Xray VLESS-XHTTP 实现。
+
+## 1. 概述
+
+把 AI DevBox 原本独立的 Xray VPN 服务，集成进 devbox 镜像，形成单一容器同时提供
+终端 / 文件 / DSH / Magpie / **VPN**。做法采用**增量镜像**，不重建 devbox 的 4.88GB 工具链。
+
+| 项 | 值 |
+|----|----|
+| 协议 | VLESS over XHTTP |
+| Xray 版本 | 26.11.9（从 `ghcr.io/xtls/xray-core:latest` 提取静态二进制） |
+| 容器内监听 | `0.0.0.0:10000` |
+| 公网入口 | `https://a6bd1092e395a48f7.apps.workbuddy.host/vless/` |
+| 网关路径 | Caddy `/vless/*` → `127.0.0.1:10000`（置于 `forward_auth` 之前，免网页登录鉴权） |
+| UUID | `447097c3-f570-4477-a5d9-04a9e2efc1fe`（可用 `VLESS_UUID` 覆盖） |
+| XHTTP path | `/vless`（可用 `VLESS_PATH` 覆盖） |
+| 鉴权 | 仅 UUID；routing 阻断私网段（内联 CIDR，不依赖 geoip.dat） |
+
+## 2. 目录结构
+
+```
+deploy/workbuddy/docker/
+├── Dockerfile                  # 增量镜像：FROM devbox + COPY xray，多阶段提取
+├── entrypoint-vpn.sh           # 入口封装：起 Xray → exec 原 entrypoint
+├── xray/config.json            # VLESS-XHTTP 配置模板（env 可覆盖）
+└── caddy/Caddyfile             # 覆盖版：新增 /vless/* 路由
+deploy/workbuddy/scripts/
+├── build-workbuddy.sh          # 构建 + 时间戳 tag 轮转
+└── start-devbox.sh             # supervisor 拉起，默认用 workbuddy:latest + ENABLE_VPN=1
+```
+
+## 3. 为什么是增量镜像（体积优化）
+
+- 原 devbox 镜像含 Node/Go/Bun/Chrome/playwright 等 4.88GB 工具链，完整重建耗时且易因外网下载失败。
+- 增量方案：`FROM ghcr.io/zeek-zhao/devbox:latest`，多阶段从 xray 官方镜像 COPY 静态二进制。
+- 实测最终镜像 `4.95GB`，比基座仅 **+67MB**（34MB Xray 二进制 + 层元数据），构建耗时数秒。
+- Xray 为静态链接 ELF，无需 apt 安装任何依赖；routing 规则改用内联私网 CIDR，去掉对 `geoip.dat` 数据文件的依赖（精简镜像无该文件）。
+
+## 4. 构建与 tag 策略
+
+```bash
+cd /workspace/ai-docker/deploy/workbuddy
+./scripts/build-workbuddy.sh
+```
+
+规则（`build-workbuddy.sh`）：
+1. 每次构建打两个 tag：`workbuddy:YYYYMMDD-HHMM`（精确到分，如 `20261202-1711`）+ `workbuddy:latest`。
+2. 只保留最近 **3** 个时间戳 tag，更早的自动删除。
+3. `workbuddy:latest` 始终指向本次最新镜像。
+4. 构建清单追加到 `/run/devbox/workbuddy-builds.log`（时间 / tag / digest）。
+
+环境变量：`WB_IMAGE`（镜像名，默认 workbuddy）、`WB_KEEP`（保留数，默认 3）、`WB_BUILD_LOG`。
+
+## 5. 启动与运行
+
+- supervisor `program:workbuddy-devbox` 调用 `start-devbox.sh`，默认 `DEVBOX_IMAGE=workbuddy:latest`。
+- 回退原镜像：`DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox:latest`（此时无 VPN）。
+- `entrypoint-vpn.sh` 流程：渲染 Xray 配置 → `xray -test` 校验 → 后台启动 → 写 `/run/devbox/xray/status.json` → exec 原 entrypoint。
+- 状态文件 `status.json` 供门户 `/vpn` 页与 `/vpn/api/status` 动态读取。
+
+## 6. 验证记录（2026-12-02，公网域名实测）
+
+- 容器内 Xray 进程运行，监听 `*:10000`；`status.json` = running:true。
+- Caddy：`/login` 200、`/term/` 302、`/file-share/` 302（原有服务不受影响）。
+- `/vless/` 经 Caddy 返回 **400**，与直连 `127.0.0.1:10000` 响应完全一致（含特征头 `X-Padding`、`Access-Control-Allow-Origin: *`），
+  证明请求正确反代到 Xray、forward_auth 已绕过、协议栈工作正常（400 = 拒绝非法握手，符合预期）。
+- Caddyfile `caddy validate` = Valid；Xray `-test` = Configuration OK。
+- 门户 `/vpn` 页无占位符残留，状态「服务运行中」；`/vless/` 经门户透传返回 400。
+
+## 7. 客户端接入
+
+见门户 `/vpn` 页（连接参数 + Clash Verge 配置片段 + 导入步骤）。要点：
+- 地址 `a6bd1092e395a48f7.apps.workbuddy.host`，端口 `443`，TLS 开，network `xhttp`，path `/vless`，UUID 见上。
+- 公网域名由发布网关终结 TLS；网关把 `/vless/*` 反代到容器 Xray，该路径免网页登录鉴权。
+
+## 8. 变更安全提示
+
+- UUID 为联调默认值，长期/公网使用请用 `VLESS_UUID` 环境变量注入随机 UUID 后重建并重新发布。
+- 本说明与导航页 `/vpn` 页均不暴露 web 登录口令；DevBox 口令仍见 `start-devbox.sh`（建议改为 env 注入强口令）。

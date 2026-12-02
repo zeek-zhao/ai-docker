@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VPN 代理 · AI DevBox</title>
+<style>
+  :root{--bg:#0a0e17;--card:rgba(255,255,255,.04);--border:rgba(255,255,255,.08);--text:#e8edf5;--muted:#8b97ab;--accent:#34d399}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;padding:36px 24px;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:920px;margin:0 auto}
+  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+  h1{font-size:30px;font-weight:700;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:14px;margin-top:8px;line-height:1.6}
+  .live{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#9fc0ff;background:rgba(91,140,255,.1);
+    border:1px solid rgba(91,140,255,.22);padding:7px 14px;border-radius:999px}
+  .live .dot{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80}
+  .live .dot.off{background:#f87171;box-shadow:0 0 10px #f87171}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px 24px;margin-bottom:16px}
+  .card h2{font-size:15px;color:#cfe0ff;margin-bottom:16px;letter-spacing:.02em;display:flex;align-items:center;gap:9px}
+  .card h2 svg{width:18px;height:18px}
+  .kv{display:grid;grid-template-columns:130px 1fr;gap:11px 16px;font-size:13.5px;line-height:1.5}
+  .kv .k{color:#6b7a92}
+  .kv .v{font-family:ui-monospace,Menlo,Consolas,monospace;color:#dbe7ff;word-break:break-all;user-select:all}
+  .kv .v.hl{color:#6ee7b7}
+  .note{color:#9fb0cc;font-size:12.5px;line-height:1.7;background:rgba(91,140,255,.05);
+    border:1px solid rgba(91,140,255,.15);border-radius:10px;padding:12px 15px;margin-top:14px}
+  pre{background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:10px;padding:15px 17px;
+    overflow-x:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.65;color:#cfe0ff;user-select:all}
+  pre .c{color:#5f6c80}
+  .steps{counter-reset:s;list-style:none;font-size:13.5px;line-height:1.75;color:#c4d0e2}
+  .steps li{padding-left:30px;position:relative;margin-bottom:7px}
+  .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:1px;width:20px;height:20px;
+    border-radius:6px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.3);color:#6ee7b7;
+    font-size:11px;display:grid;place-items:center;font-weight:700}
+  .warn{color:#fbbf24}
+  .foot{margin-top:20px;color:#4e5a6d;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  a{color:#9fc0ff;text-decoration:none}
+  code{background:rgba(91,140,255,.1);padding:1px 6px;border-radius:5px;font-family:ui-monospace,Menlo,monospace;color:#cfe0ff}
+  .btn{display:inline-block;margin-top:4px;padding:9px 15px;border-radius:9px;font-size:13px;cursor:pointer;
+    background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);color:#6ee7b7;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>VPN 代理 · VLESS-XHTTP</h1>
+      <div class="sub">AI DevBox 内置 Xray 代理服务 · 经公网域名 <code>__PUBLIC_HOST__</code> 的 <code>/vless/</code> 路径接入</div>
+    </div>
+    <div class="live"><span class="dot __DOT_CLASS__"></span> <span id="state">__STATE_TEXT__</span></div>
+  </div>
+
+  <div class="card">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>连接参数</h2>
+    <div class="kv">
+      <div class="k">协议</div><div class="v hl">__PROTOCOL__</div>
+      <div class="k">地址 (Server)</div><div class="v">__PUBLIC_HOST__</div>
+      <div class="k">端口 (Port)</div><div class="v">443</div>
+      <div class="k">UUID</div><div class="v">__UUID__</div>
+      <div class="k">传输路径 (Path)</div><div class="v">__VPATH__</div>
+      <div class="k">传输方式</div><div class="v">xhttp</div>
+      <div class="k">TLS</div><div class="v">true（公网域名由发布网关终结 TLS）</div>
+      <div class="k">网关入口</div><div class="v">https://__PUBLIC_HOST____VPATH__/</div>
+    </div>
+    <div class="note">
+      端口填 <b>443</b>、TLS 开启：公网地址 <code>https://__PUBLIC_HOST__</code> 已由发布网关终结 TLS，
+      客户端走标准 HTTPS 端口即可。网关把 <code>/vless/*</code> 反代到容器内 Xray 的 10000 端口，
+      该路径<b>免网页登录鉴权</b>，仅凭 UUID 校验。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Clash Verge 配置片段</h2>
+    <pre><span class="c"># 复制以下节点到 Clash Verge → 代理 → 从剪贴板导入</span>
+proxies:
+  - name: "AI-DevBox-VLESS-XHTTP"
+    type: vless
+    server: __PUBLIC_HOST__
+    port: 443
+    uuid: __UUID__
+    network: xhttp
+    tls: true
+    servername: __PUBLIC_HOST__
+    udp: true
+    xhttp-opts:
+      path: __VPATH__</pre>
+    <button class="btn" onclick="copyCfg()">复制配置片段</button>
+  </div>
+
+  <div class="card">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>客户端导入步骤</h2>
+    <ol class="steps">
+      <li>安装 <b>Clash Verge</b>（Windows / macOS / Linux）或支持 VLESS-XHTTP 的客户端（v2rayN / NekoRay / Stash）。</li>
+      <li>复制上方配置片段，在客户端选择「从剪贴板导入」或手动新建 VLESS 节点。</li>
+      <li>按连接参数填写：地址 <code>__PUBLIC_HOST__</code>、端口 <code>443</code>、UUID、路径 <code>__VPATH__</code>、传输 <code>xhttp</code>、TLS 开启。</li>
+      <li>在「代理）」里选择该节点，开启系统代理或 TUN 模式即可使用。</li>
+    </ol>
+    <div class="note warn">
+      注意：本服务位于 WorkBuddy 分享链接鉴权之后。若客户端握手异常（返回登录页 HTML），
+      需确认网关 <code>/vless/*</code> 未被通用鉴权拦截——当前部署已将其置于鉴权之前，正常返回 Xray 协议响应。
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>数据源：容器内 <code>/run/devbox/xray/status.json</code> · 网关路径 <code>/vless/</code> · 端口 10000</span>
+    <span><a href="/">← 返回导航中心</a></span>
+  </div>
+</div>
+<script>
+function copyCfg(){
+  var t=document.querySelector('pre').innerText;
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){var b=document.querySelector('.btn');b.textContent='已复制 ✓';setTimeout(function(){b.textContent='复制配置片段'},1500)})}
+  else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta)}
+}
+</script>
+</body>
+</html>

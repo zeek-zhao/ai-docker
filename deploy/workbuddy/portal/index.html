@@ -64,7 +64,6 @@
   .card-foot{margin-top:auto;padding-top:16px;display:flex;align-items:center;gap:8px}
   .tag{font-size:9.5px;letter-spacing:.05em;color:#4ade80;background:rgba(74,222,128,.1);
     border:1px solid rgba(74,222,128,.3);padding:2px 7px;border-radius:6px}
-  .tag.ph{color:#c9a227;background:rgba(201,162,39,.1);border-color:rgba(201,162,39,.25)}
   .path{font-size:11px;color:#5f6c80;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .login-note{margin-top:6px;padding:12px 16px;border:1px solid rgba(91,140,255,.18);background:rgba(91,140,255,.05);
@@ -90,11 +89,6 @@
       <div class="login-note">DevBox 首次登录账号：<code>dev</code> / <code>Devbox@20260726</code>（root：<code>Root@20260726</code>）。登录后 7 天内免重复登录。SSH：<code>ssh -p 2222 dev@&lt;沙箱IP&gt;</code></div>
     </div>
 
-    <div class="section">
-      <div class="section-label">快捷入口 · 待接入</div>
-      <main class="cards" id="shortcut-cards"></main>
-    </div>
-
     <footer>
       <span class="lock">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -111,7 +105,8 @@
     cube:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
     shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
     key:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.5 12.5 8-8"/><path d="m16 5 3 3"/><path d="m14 7 3 3"/></svg>',
-    login:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>'
+    login:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>',
+    vpn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1.6"/><path d="M12 17.6v1.4"/></svg>'
   };
   const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>';
 
@@ -124,14 +119,8 @@
     { title:'文件共享', desc:'浏览、上传、管理 devbox 数据目录', path:'/file-share/', color:'#a78bfa', icon:ICON.folder },
     { title:'DSH 代理', desc:'DSH Web 会话与插件面板', path:'/dsh/?token=__DSH_TOKEN__', color:'#34d399', icon:ICON.shield },
     { title:'Magpie 面板', desc:'Agents / Sessions / Library 管理', path:'/magpie/?k=__MG_KEY__', color:'#fb923c', icon:ICON.cube },
+    { title:'VPN 代理', desc:'VLESS-XHTTP · 连接信息与客户端导入', path:'/vpn', color:'#34d399', icon:ICON.vpn },
     { title:'网关登录', desc:'DevBox 会话登录 / 凭证管理', path:'/login', color:'#f472b6', icon:ICON.login }
-  ];
-
-  const shortcutCards = [
-    { title:'容器信息监控', desc:'实时 CPU / 内存 / 网络 / 磁盘', path:'/monitor', color:'#60a5fa', icon:ICON.cube },
-    { title:'文件浏览器', desc:'在线浏览与管理 DevBox 数据目录', path:'/file-share/', color:'#a78bfa', icon:ICON.folder },
-    { title:'VPN 代理设置', desc:'配置 VPN 连接与代理规则', path:'#', ph:true, color:'#34d399', icon:ICON.shield },
-    { title:'Shell 网站', desc:'Web Shell 终端（ttyd）', path:'/term/', color:'#fb923c', icon:ICON.terminal }
   ];
 
   function hexToRgba(hex,a){const n=parseInt(hex.replace('#',''),16);return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`}
@@ -149,13 +138,12 @@
       a.innerHTML = `
         <div class="card-top"><div class="icon">${c.icon}</div><span class="arrow">${ARROW}</span></div>
         <div class="card-body"><div class="card-title">${c.title}</div><div class="card-desc">${c.desc}</div></div>
-        <div class="card-foot"><span class="tag ${c.ph?'ph':''}">${c.ph?'待接入':'在线'}</span><span class="path">${c.path}</span></div>`;
+        <div class="card-foot"><span class="tag">在线</span><span class="path">${c.path}</span></div>`;
       a.addEventListener('mousemove',e=>{const r=a.getBoundingClientRect();a.style.setProperty('--mx',(e.clientX-r.left)+'px');a.style.setProperty('--my',(e.clientY-r.top)+'px')});
       box.appendChild(a);
     });
   }
   render(devboxCards,'devbox-cards');
-  render(shortcutCards,'shortcut-cards');
 </script>
 </body>
 </html>
