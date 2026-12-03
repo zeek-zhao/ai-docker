@@ -18,6 +18,13 @@
 | `portal/` | 公网门户：`server.js` + 导航/登录/监控/VPN 页面 |
 | `README.md` | 本说明 |
 
+### 1.1 部署文档（WP 系列）
+
+| 文档 | 用途 |
+|---|---|
+| [`docs/从零部署指南.md`](docs/从零部署指南.md)（WP-002） | 下一个 AI/运维从空沙箱到公网可用的完整 SOP |
+| [`docs/部署问题与解法.md`](docs/部署问题与解法.md)（WP-001） | 实踩问题与根因速查（端口对齐/PUBLIC_HOST/sub token 等） |
+
 ## 2. 安装（一次性）
 
 主 supervisord.conf 的 `[include]` 已包含 `/usr/local/share/supervisor/*.conf`：

@@ -6,6 +6,50 @@
 
 ---
 
+## 2026-12-03（四）· DSH 安装重构 + ISO 文档归档 + Dockerfile 优化（M33）
+
+**背景**：用户要求审查 DSH 安装（基于 node 基础镜像做再 COPY）、DSH↔Node 版本绑定、插件动态生成升级到兼容最新版、镜像打 DSH 版本 tag（每版本留 3 个）、历史文件按 ISO 清理、docs 归类、Dockerfile 优化。保持功能不变。
+
+### 文档
+| # | 文件 | 变动 |
+|---|---|---|
+| 1 | `docs/部署问题与解法.md`（WP-001）、`docs/从零部署指南.md`（WP-002）、`docs/历史文件清理清单.md`（WP-003） | 新增：复盘 6 坑 / 8 步 SOP / 历史文件清单 |
+| 2 | `docs/配置渲染与镜像整合方案.md` | age 章节加历史横幅 |
+| 3 | `solutions/devbox/docs/guides/upgrade.md`（GD-002） | DSH 版本参数改 `DSH_VERSION`/`DSH_NODE_VERSION`，加 DSH↔Node 对应表、动态插件说明、tag 规则 |
+
+### DSH 重构（核心）
+| # | 文件 | 变动 |
+|---|---|---|
+| 4 | `solutions/devbox/Dockerfile` | 新增独立 `dsh-build` 阶段（`node:lts-bookworm-slim`）：解析 DSH latest→具体版本、校验 engines.node、动态生成插件清单、`pnpm install` 产出骨架；final 从该阶段 COPY 插件骨架 + DSH CLI 全局包（ABI 一致合入 nvm node）；加 `/opt/devbox/versions.json` |
+| 5 | B1 段 | 移除 DSH 全局安装（迁至 dsh-build） |
+| 6 | base 段 | apt 深度清理（man/info/changelog/cache） |
+
+### 工具与 tag
+| # | 文件 | 变动 |
+|---|---|---|
+| 7 | `solutions/devbox/tools/gen-dsh-plugin-list.sh`（新） | 从 `plugin-sources.yaml` 动态生成 package.json + bundles，复用 `plugin-version-match.sh` 选兼容最新版，peer 无果回退 latest |
+| 8 | `solutions/devbox/config/dsh/plugin-sources.yaml`（新） | 极简插件清单（包名/url/可选 range），替代静态 profile-package.json 的主导地位 |
+| 9 | `deploy/workbuddy/scripts/build-workbuddy.sh` | tag 改 `workbuddy:dsh-<版本>-<时间戳>` / `dsh-<版本>` / `latest`，每 DSH 版本保留最近 3 个时间戳 tag，注入 `--build-arg DSH_VERSION` + `--label dsh.version` |
+
+### ISO 归档
+| # | 文件 | 变动 |
+|---|---|---|
+| 10 | `solutions/devbox/docs/plans/` | 31 份历史任务书/计划 `git mv` 至 `archive/`，README 索引升级 DC-003，修正 2 处旧路径引用 |
+
+---
+
+## 2026-12-03（四）· 部署复盘文档 + 从零部署 SOP
+
+**背景**：2026-12-03 完成一次从0部署（门户发布 + DevBox 容器），把实际踩坑与可复制流程沉淀为受控文档，便于下一个 AI/运维直接接手。
+
+| # | 文件 | 变动 |
+|---|---|---|
+| 1 | `docs/部署问题与解法.md`（WP-001） | 新增：6 个实踩问题（端口对齐/PUBLIC_HOST 注入/username 字段/sub token/DSH↔Node 依赖/同链接覆盖）及解法，不含明文凭证 |
+| 2 | `docs/从零部署指南.md`（WP-002） | 新增：8 步完整 SOP（拉仓库→values→渲染→发布拿码→回填二次发布→起容器→验证→备份留存），每步含命令/预期/排查 |
+| 3 | `README.md` | 文档索引补 WP-001/WP-002 |
+
+---
+
 ## 2026-12-02（六）· Dockerfile 按类别重组 + 补 A 精简档软件 + 全阶段清缓存
 
 **背景**：参照 `zeek-zhao/docker-sample` 的 `docker/ubuntu24.04` 十类 Dockerfile（base/tool/dev/java/go/python/rust/cpp/fullstack/hexo），把其中「用得上」的软件补入 devbox，并按类别重组 Dockerfile。用户选定 **A 精简档**，确认排除 Python 数据科学栈。

@@ -12,6 +12,9 @@ ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd89
 # 已发布的 devbox 基座（用于 deploy 阶段做「不改基座、只叠 VPN」的快速构建）
 ARG DEVBOX_BASE=ghcr.io/zeek-zhao/devbox:latest
 ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
+# M33：DSH/Node 全局 ARG（FROM node:${DSH_NODE_VERSION} 必须用全局声明，故置于首个 FROM 之前）
+ARG DSH_VERSION=latest
+ARG DSH_NODE_VERSION=lts
 
 # -----------------------------------------------------------------------------
 # Stage -1: xray-src —— 从官方 distroless 镜像提取静态二进制（仅取 bin）
@@ -74,7 +77,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && update-locale LANG=${DEFAULT_LANG} \
  && ln -fs /usr/share/zoneinfo/${TIMEZONE} /etc/localtime \
  && dpkg-reconfigure -f noninteractive tzdata \
- && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb \
+    /usr/share/man/* /usr/share/info/* \
+    /usr/share/doc/*/changelog.Debian.gz /usr/share/doc/*/changelog.gz \
+    /root/.cache /tmp/*
 
 # 2.5) 企业网私有 CA 注入 + apt 源升级 https（PLAN §12.5 换源指引配套；公网标准环境仅 .gitkeep，等效 no-op）
 #      build.sh 构建前将宿主机 /usr/local/share/ca-certificates/*.crt 复制到 .buildctx/ca/；
@@ -116,8 +123,7 @@ ARG NVM_NODEJS_ORG_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG GO_VERSION=auto
 ARG GO_PROXY=https://goproxy.cn,direct
-# M12：DSH CLI 版本升级参数（升级方法见 docs/guides/upgrade.md；须在使用前声明）
-# M15/D38：auto = 构建时装最新（dist-tags.latest；插件兼容由 tools/plugin-version-match.sh 机制兜底）
+# 兼容保留：升级脚本/旧引用仍可传 DSH_NPM_SPEC，构建期以顶部 DSH_VERSION 为准
 ARG DSH_NPM_SPEC="@deepseek-ai/dsh@latest"
 
 ENV NVM_DIR=/opt/nvm \
@@ -137,8 +143,8 @@ RUN mkdir -p "${NVM_DIR}" \
  && nvm alias default 'lts/*' \
  && npm config set registry "${NPM_REGISTRY}" \
  && npm install -g pnpm yarn typescript tsx eslint prettier vite bats \
- && npm install -g --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs "${DSH_NPM_SPEC}" \
  && pnpm config set registry "${NPM_REGISTRY}" --global \
+ && echo "[toolchain] DSH 已迁至独立 dsh-build 阶段（见下方 Stage 1b）" \
  && npm cache clean --force \
  && pnpm store prune
 
@@ -186,27 +192,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
  && chmod +x /usr/local/bin/bun && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 \
  && bun --version
 
-# ── 类别 B6 · DSH 档案骨架（TD-003/D12 + M10/D26：快照结构 + 构建期 pnpm install；凭证零入库） ──
-#    M10 排障：23 依赖中 dsh-at-file 的 peer（@deepseek-ai/dsh-client-runtime）会拉整条私有 rc 依赖树
-#    （dsh-compact 等不在公共 registry）→ install 全断且被 `| tail` 管道吞错（exit=tail=0），镜像 node_modules 为空。
-#    D26：构建期 jq 剔除 dsh-at-file（22 个可装插件保留）+ set -o pipefail 让安装失败即断。
-#    产物 /out/skel-dsh/ → final 拷至 /etc/skel/.dsh/profiles/desktop/；web-profile 模板另出一份供 entrypoint 首启播种
-#    （DSH_NPM_SPEC 已在阶段顶部 ARG 区声明，见 GO_PROXY 下方）
-COPY config/dsh/profile-package.json /out/skel-dsh/package.json
-COPY config/dsh/cordis.yml config/dsh/cordis.patch.yml /out/skel-dsh/
-# M11/D27：pnpm store 固定到家目录（消除运行时「Switching to the store…requires purging」全量重装诱因——
-# 构建期 store 路径与运行时不同会触发该提示；固定后插件更新走增量下载，无需 purge）
-RUN printf 'store-dir=/home/dev/.pnpm-store\n' > /out/skel-dsh/.npmrc
-RUN cd /out/skel-dsh \
- && jq 'del(.dependencies."dsh-at-file", .dependencies."dsh-better-sidebar") | .dsh.profile.bundles |= map(select(. != "dsh-at-file" and . != "dsh-better-sidebar"))' package.json > p.tmp && mv p.tmp package.json \
- && . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
- && pnpm install --frozen-lockfile=false --prefer-offline \
-      --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 || { tail -20 /tmp/pi.log; exit 1; } \
- && tail -3 /tmp/pi.log \
- && [ -d node_modules/@deepseek-ai ] \
- && rm -rf node_modules/.cache /tmp/pi.log /root/.cache/pnpm /root/.local/share/pnpm/store
-
-
+# -----------------------------------------------------------------------------
 # ── 类别 B7 · Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install） ──
 #    产物 /out/skel-magpie/ → final 拷至 /etc/skel/.config/magpie/
 COPY config/magpie/plugins-package.json /out/skel-magpie/plugins/package.json
@@ -216,6 +202,66 @@ RUN cd /out/skel-magpie/plugins \
  && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true
 
 # -----------------------------------------------------------------------------
+# Stage 1b: dsh-build —— DSH CLI + 插件骨架（M33 重构）
+#   诉求：DSH 基于官方 node 镜像构建，做完 COPY 到 final；DSH 跟 latest 但解析成具体版本，
+#         Node 用最新 LTS（与 final 的 nvm LTS 同为 v26.x，ABI 一致可直接 COPY）；
+#         插件清单由 plugin-sources.yaml 动态生成 + plugin-version-match.sh 匹配兼容最新版。
+#   产物：/out/skel-dsh/（插件骨架，final 拷至 /etc/skel/.dsh/profiles/desktop/）
+#         /out/dsh-global/（DSH CLI 全局包，final 拷入 nvm node 的 lib/node_modules）
+#         /out/dsh-version.env（解析后的 DSH/Node/cordis 版本，供 LABEL 与 versions.json）
+# -----------------------------------------------------------------------------
+FROM node:${DSH_NODE_VERSION}-bookworm-slim AS dsh-build
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG DSH_VERSION=latest
+
+# 生成/匹配工具依赖：jq、python3（官方 slim 镜像默认无）
+RUN apt-get update && apt-get install -y --no-install-recommends jq python3 ca-certificates git \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm config set registry "${NPM_REGISTRY}" --global \
+ && npm install -g pnpm
+
+WORKDIR /build
+COPY tools/plugin-version-match.sh tools/gen-dsh-plugin-list.sh /build/tools/
+COPY config/dsh/plugin-sources.yaml /build/config/dsh/
+COPY config/dsh/cordis.yml config/dsh/cordis.patch.yml /build/config/dsh/
+RUN chmod +x /build/tools/*.sh
+
+# 解析 DSH latest → 具体版本；校验 engines.node；装 DSH CLI 到独立 prefix
+RUN set -eux; \
+    RESOLVED="$(npm view "@deepseek-ai/dsh@${DSH_VERSION}" version | tail -1 | tr -d '\"')"; \
+    echo "[dsh-build] resolved=${RESOLVED}"; \
+    ENGINE="$(npm view "@deepseek-ai/dsh@${RESOLVED}" engines.node 2>/dev/null | tr -d '\"' || true)"; \
+    NODEV="$(node --version | sed 's/^v//')"; \
+    echo "[dsh-build] engines.node=${ENGINE:-未声明} node=${NODEV}"; \
+    npm install -g --prefix=/out/dsh-prefix \
+      --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
+      "@deepseek-ai/dsh@${RESOLVED}" > /tmp/dshi.log 2>&1 || { tail -30 /tmp/dshi.log; exit 1; }; \
+    printf 'DSH_VERSION="%s"\nNODE_VERSION="%s"\nDSH_ENGINE_NODE="%s"\n' "${RESOLVED}" "${NODEV}" "${ENGINE:-}" > /out/dsh-version.env; \
+    cat /out/dsh-version.env
+
+# 动态生成插件清单（兼容最新版）→ pnpm install
+RUN set -eux; \
+    . /out/dsh-version.env; \
+    /build/tools/gen-dsh-plugin-list.sh --dsh-version "${DSH_VERSION}" \
+      --sources /build/config/dsh/plugin-sources.yaml --out /out/skel-dsh > /tmp/gen.log 2>&1 \
+      || { cat /tmp/gen.log; exit 1; }; \
+    tail -5 /tmp/gen.log; \
+    cp /build/config/dsh/cordis.yml /build/config/dsh/cordis.patch.yml /out/skel-dsh/; \
+    printf 'store-dir=/home/dev/.pnpm-store\n' > /out/skel-dsh/.npmrc; \
+    cd /out/skel-dsh; \
+    pnpm install --frozen-lockfile=false --prefer-offline \
+      --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 \
+      || { tail -30 /tmp/pi.log; exit 1; }; \
+    tail -3 /tmp/pi.log; \
+    [ -d node_modules/@deepseek-ai ] || { echo "插件安装产物缺失 @deepseek-ai"; exit 1; }; \
+    rm -rf node_modules/.cache /tmp/pi.log /tmp/gen.log /root/.cache/pnpm /root/.local/share/pnpm/store
+
+# 整理 DSH CLI 全局包目录（去掉 node 本体，只留 lib/node_modules 与 bin）
+RUN mkdir -p /out/dsh-global/node_modules /out/dsh-global/bin \
+ && cp -a /out/dsh-prefix/lib/node_modules/. /out/dsh-global/node_modules/ \
+ && cp -a /out/dsh-prefix/bin/. /out/dsh-global/bin/ \
+ && rm -rf /out/dsh-prefix
+
 # Stage 2: config —— 交互环境：Oh My Zsh(ys) / vim-fast / LazyVim / tmux / tmuxs
 # -----------------------------------------------------------------------------
 FROM base AS config
@@ -431,7 +477,22 @@ COPY --from=toolchain-build /out/gobin/ /usr/local/bin/
 COPY --from=toolchain-build /out/auth-gate /usr/local/bin/auth-gate
 COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
-COPY --from=toolchain-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
+# M33：DSH 插件骨架来自独立 dsh-build 阶段（官方 node 镜像 + 动态生成的兼容最新版清单）
+COPY --from=dsh-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
+COPY --from=dsh-build /out/dsh-global/ /opt/dsh-global/
+COPY --from=dsh-build /out/dsh-version.env /opt/devbox/dsh-version.env
+# DSH CLI 全局包装入 nvm LTS node（与 dsh-build 的 node:lts 同为 v26.x，ABI 一致）：
+# 动态解析 nvm node 目录，把 dsh-global 的 node_modules/bin 合并进去，保持 dsh 命令可用。
+RUN set -eux; \
+    NODE_ROOT="$(dirname "$(dirname "$(ls /opt/nvm/versions/node/*/bin/node | head -1)")")"; \
+    cp -a /opt/dsh-global/node_modules/. "${NODE_ROOT}/lib/node_modules/"; \
+    cp -a /opt/dsh-global/bin/. "${NODE_ROOT}/bin/"; \
+    chmod +x "${NODE_ROOT}/bin"/dsh* 2>/dev/null || true; \
+    rm -rf /opt/dsh-global; \
+    . /opt/devbox/dsh-version.env; \
+    python3 -c 'import json,sys; d={"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4]}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    cat /opt/devbox/versions.json; \
+    echo "[final] DSH CLI 已装入 ${NODE_ROOT}"
 # web-profile 插件模板（M10/D26）：dsh web 运行时用 web 档案（desktop 是 Electron 专属，web 版不读取），
 # 首启由 entrypoint 播种到 ~/.dsh/profiles/web，插件面板即出现完整插件列表
 # M19/T19.1 瘦身：web-profile 模板不再单独拷贝（省 ~627MB）——entrypoint 播种时

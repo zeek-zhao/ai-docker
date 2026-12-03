@@ -141,7 +141,7 @@ docker exec devbox tools/dshmarket-restore.sh       # 从 DSH_MARKET_GIST（.env
 ./tests/run-tests.sh            # 20 用例：软件版本/服务连通登录/凭证有效/动态文件真实可用
 ```
 
-镜像内置 bats；测试计划见 `docs/plans/21-测试计划-BTS-001.md`，用例 `tests/smoke.bats`（BDD：B1 软件/B2 服务/B3 凭证/B4 动态文件）。
+镜像内置 bats；测试计划见 `docs/plans/archive/21-测试计划-BTS-001.md`，用例 `tests/smoke.bats`（BDD：B1 软件/B2 服务/B3 凭证/B4 动态文件）。
 
 ## 8 容器内预置能力速览
 
