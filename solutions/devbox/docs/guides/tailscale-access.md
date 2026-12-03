@@ -78,10 +78,25 @@ TAILSCALE_API_KEY=tskey-api-xxxxxxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxx
 - 令牌到期后 `ts-cleanup` 会打印 API 不可达并跳过清理（不阻塞启动），重新生成并更新 `.env` 即可；
 - 验证是否生效：`docker logs devbox-ts-cleanup` 应出现「无同名设备」或「删除设备 → HTTP 204」。
 
-## 6. 修订历史
+## 6. WorkBuddy 部署启用记录（WP-004 v1.1，2026-12-03）
+
+需求方确认在 workbuddy 部署**实际启用** Tailscale。落地要点：
+
+- **开关来源**：`start-devbox.sh` 从硬编码 `ENABLE_TAILSCALE=0` 改为配置驱动，加载
+  `config/profiles/workbuddy.env`（`ENABLE_TAILSCALE=1`）；普通机器用 `local.env`（可按需 0/1）。
+  调用者显式 `export ENABLE_TAILSCALE=` 优先于 profile。
+- **authkey 实测有效**：2026-12-03 在运行容器内用渲染产物
+  `~/.config/devbox/tailscale-authkey` 实测 `tailscale up --authkey` 成功，
+  本机获 100.95.232.5、可见 tailnet 其余节点（探针节点已 logout 清理）。
+- **首启链**：authkey 由 `render-config` 从 `values.yaml` 渲染落位；`entrypoint.sh` 的
+  `ts_resolve_authkey()` 读取该文件；state 由命名卷持久化，重启走免登录路径。
+- **验证命令**：`docker exec workbuddy-devbox tailscale --socket=/run/devbox/tailscaled.sock status`。
+
+## 7. 修订历史
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| v1.3 | 2026-12-03 | 新增 §6：WorkBuddy 部署启用 Tailscale（profile 驱动 + authkey 实测有效） |
 | v1.2 | 2026-11-29 | §5.0 API Key 已加密内置（ts-cleanup 免 .env 配置）；§5.1 轮换重加密指引 |
 | v1.1 | 2026-11-29 | 新增 §5 API Key 获取（TAILSCALE_API_KEY 管理台步骤/安全/验证） |
 | v1.0 | 2026-11-28 | 首版 |

@@ -3,8 +3,9 @@
 # upgrade.sh —— DevBox 运行期一键升级（TD-009/T13.7/D34）
 # 文档编号：RT-003 · 版本：v1.0 · 2026-11-28 · 维护人：zeek.zhao
 # 通道：Tailscale（pkgs.tailscale.com stable）/ DSH（npm dist-tag latest）
-#       / Magpie（yetone/magpie GitHub release）/ DSH 插件（plugin-version-match.sh
-#       按 DSH 新版本自动匹配重装）。镜像级升级仍走 CI 构建期 auto-latest。
+#       / Magpie（WP-004：二进制来自 ghcr.io/yetone/magpie:<版本> 官方镜像，运行期只探测提示
+#       重建镜像，不直接替换二进制）/ DSH 插件（plugin-version-match.sh 按 DSH 新版本自动匹配重装）。
+#       镜像级升级仍走 CI 构建期 auto-latest。
 # 用法：upgrade.sh [--check]   # --check 只探测版本不执行
 # 注意：需容器可出外网；升级 dsh/magpie 后自动重启对应服务（不中断 Caddy/网关）
 # =============================================================================
@@ -62,18 +63,16 @@ else
   log "DSH 已是最新（或探测失败）"
 fi
 
-# ---------- 3) Magpie（GitHub release 二进制替换） ----------
+# ---------- 3) Magpie（WP-004：二进制来自官方版本镜像，运行期不直接替换） ----------
+# 旧逻辑从 GitHub release 下载二进制替换，与镜像化不一致（版本会漂移、不可追溯）。
+# 新策略：探测到新版本只记录并提示「重建镜像」，二进制版本由构建期 ARG MAGPIE_VERSION 固定。
 if [ -n "$new_magpie" ] && [ "$new_magpie" != "$cur_magpie" ]; then
-  if curl -fsSL -o /tmp/magpie.new \
-      "https://github.com/${MAGPIE_REPO}/releases/download/${new_magpie}/magpie-cli-linux-amd64" \
-     && chmod +x /tmp/magpie.new && mv /tmp/magpie.new /usr/local/bin/magpie 2>/dev/null; then
-    log "Magpie 已升级 → ${new_magpie}"
-    MAGPIE_UPGRADED=1
-  else
-    warn "Magpie 下载/替换失败（可能需 root），保留旧版本"
-  fi
+  log "Magpie 有新版本 ${new_magpie}（当前 ${cur_magpie}）"
+  warn "Magpie 二进制来自 ghcr.io/yetone/magpie:<版本>（构建期固定），运行期不直接替换。"
+  warn "升级请重建镜像：cd solutions/devbox && MAGPIE_VERSION=${new_magpie#v} WB_TARGET=final ../../deploy/workbuddy/scripts/build-workbuddy.sh"
+  MAGPIE_UPGRADED=0
 else
-  log "Magpie 已是最新（或探测失败）"
+  log "Magpie 已是最新（或探测失败）——当前 ${cur_magpie}"
 fi
 
 # ---------- 4) DSH 插件自动匹配升级（plugin-version-match.sh 按新 DSH 版本） ----------

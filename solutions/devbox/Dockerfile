@@ -15,11 +15,22 @@ ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
 # M33：DSH/Node 全局 ARG（FROM node:${DSH_NODE_VERSION} 必须用全局声明，故置于首个 FROM 之前）
 ARG DSH_VERSION=latest
 ARG DSH_NODE_VERSION=lts
+# WP-004：Magpie 官方镜像版本 tag（无 v 前缀，与 ghcr.io/yetone/magpie:<版本> 一致）。
+# 官方镜像有版本 tag（0.1.5473 等），直接引用，不再拉 latest 打 tag。升级=改此值重建。
+ARG MAGPIE_VERSION=0.1.5473
 
 # -----------------------------------------------------------------------------
 # Stage -1: xray-src —— 从官方 distroless 镜像提取静态二进制（仅取 bin）
 # -----------------------------------------------------------------------------
 FROM ${XRAY_IMAGE} AS xray-src
+
+# -----------------------------------------------------------------------------
+# Stage -2: magpie-src —— 从官方版本镜像提取静态二进制（WP-004 §1.2）
+#   官方 ghcr.io/yetone/magpie:<版本> 有版本 tag（非仅 latest）。/magpie 为纯静态
+#   Go 二进制，直接 COPY 进 final，替代原 GitHub release 下载方式。版本可追溯、
+#   可复现；devbox 内仍以 magpie web 模式运行（鉴权/反代链依赖 web 而非镜像的 serve 入口）。
+# -----------------------------------------------------------------------------
+FROM ghcr.io/yetone/magpie:${MAGPIE_VERSION} AS magpie-src
 
 # -----------------------------------------------------------------------------
 # Stage 0: base —— 系统基座：国内源 / UTF-8 / 时区 / 系统工具 / C&C++ 工具链 / Git 预设
@@ -373,7 +384,8 @@ ARG LAZYGIT_VERSION=auto
 ARG DUST_VERSION=auto
 ARG FILEBROWSER_VERSION=auto
 ARG TAILSCALE_VERSION=auto
-ARG MAGPIE_VERSION=auto
+# WP-004：Magpie 版本继承顶部全局 ARG（具体版本 tag），不再 auto 探测 release
+ARG MAGPIE_VERSION
 ARG CADDY_DOWNLOAD_URL="https://caddyserver.com/api/download?os=linux&arch=amd64"
 # 注：鉴权由独立 auth-gate + Caddy forward_auth 完成，无需额外 Caddy 模块
 
@@ -390,7 +402,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
     LG_V="${LAZYGIT_VERSION}"; [ "${LG_V}" = "auto" ]   && { LG_V="$(gh_latest jesseduffield/lazygit)" || LG_V=""; }; [ -z "${LG_V}" ] && LG_V="v0.66.3"; \
     DUST_V="${DUST_VERSION}";  [ "${DUST_V}" = "auto" ] && { DUST_V="$(gh_latest bootandy/dust)" || DUST_V=""; }; [ -z "${DUST_V}" ] && DUST_V="v1.2.8"; \
     FB_V="${FILEBROWSER_VERSION}"; [ "${FB_V}" = "auto" ] && { FB_V="$(gh_latest filebrowser/filebrowser)" || FB_V=""; }; [ -z "${FB_V}" ] && { echo "[filebrowser] 探测失败，回退 v2.63.23"; FB_V="v2.63.23"; }; \
-    MP_V="${MAGPIE_VERSION}";  [ "${MP_V}" = "auto" ]   && { MP_V="$(gh_latest yetone/magpie)" || MP_V=""; }; [ -z "${MP_V}" ] && MP_V="v0.1.4984"; \
+    MP_V="${MAGPIE_VERSION}";  [ -z "${MP_V}" ] && MP_V="0.1.5473"; \
     printf 'TTYD_V=%s\nLG_V=%s\nDUST_V=%s\nFB_V=%s\nMP_V=%s\n' "${TTYD_V}" "${LG_V}" "${DUST_V}" "${FB_V}" "${MP_V}" > /out/versions.env; \
     cat /out/versions.env
 
@@ -417,12 +429,11 @@ RUN . /out/versions.env \
 # ── 类别 E4 · Caddy（caddyserver.com 官方在线构建，标准模块） ──
 RUN curl -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && chmod +x /out/caddy
 
-# ── 类别 E5 · Magpie CLI（订阅池化网关，yetone/magpie release 单二进制；版本见 /out/versions.env。
-#     M15：官方无 Docker 镜像（ghcr.io/yetone/magpie 404 实测），维持 release 下载+auto 最新）
-RUN . /out/versions.env \
- && curl -fsSL -o /out/magpie \
-      "${GH_PROXY}https://github.com/yetone/magpie/releases/download/${MP_V}/magpie-cli-linux-amd64" \
- && chmod +x /out/magpie
+# ── 类别 E5 · Magpie CLI（WP-004）：从官方版本镜像 magpie-src 提取静态二进制，
+#     替代原 GitHub release 下载。版本由顶部 ARG MAGPIE_VERSION 固定（如 0.1.5473）。
+#     /magpie 为纯静态 Go 二进制，无 glibc 依赖，注入 devbox 单容器后以 magpie web 模式运行。
+COPY --from=magpie-src /magpie /out/magpie
+RUN chmod +x /out/magpie && /out/magpie --version
 
 # ── 类别 E6 · HomePage —— 已移除发布包下载（v2 起无二进制资产，D5 变更）；
 #    改由独立阶段 homepage-src 从官方镜像提取，见 final 之前定义。
@@ -461,6 +472,8 @@ FROM ghcr.io/gethomepage/homepage:latest AS homepage-src
 # -----------------------------------------------------------------------------
 FROM base AS final
 
+# WP-004：继承顶部全局 ARG，用于 versions.json 写入 magpie_version（与 DSH 一致可追溯）
+ARG MAGPIE_VERSION
 ARG DEFAULT_LANG=zh_CN.UTF-8
 ENV LANG=${DEFAULT_LANG} \
     TZ=Asia/Shanghai \
@@ -490,7 +503,7 @@ RUN set -eux; \
     chmod +x "${NODE_ROOT}/bin"/dsh* 2>/dev/null || true; \
     rm -rf /opt/dsh-global; \
     . /opt/devbox/dsh-version.env; \
-    python3 -c 'import json,sys; d={"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4]}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    python3 -c 'import json,sys; d={"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"magpie_version":sys.argv[4],"built_at":sys.argv[5]}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "${MAGPIE_VERSION}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
     cat /opt/devbox/versions.json; \
     echo "[final] DSH CLI 已装入 ${NODE_ROOT}"
 # web-profile 插件模板（M10/D26）：dsh web 运行时用 web 档案（desktop 是 Electron 专属，web 版不读取），
@@ -575,6 +588,8 @@ COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
 COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
+# WP-004 §3：场景 profile（workbuddy/local）随镜像分发，供开关默认值与 B10.3 自检
+COPY config/profiles/ /opt/devbox/config/profiles/
 # ── 类别 G3 · 维护脚本 + 冒烟测试（随层更新，无需重建基座） ──
 COPY tools/ /usr/local/share/devbox/tools/
 COPY tools/*.sh /usr/local/bin/
@@ -608,6 +623,8 @@ COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
 COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
+# WP-004 §3：场景 profile（workbuddy/local）随镜像分发，供开关默认值与 B10.3 自检
+COPY config/profiles/ /opt/devbox/config/profiles/
 # ── 类别 G3 · 维护脚本 + 冒烟测试（随层更新，无需重建基座） ──
 COPY tools/ /usr/local/share/devbox/tools/
 COPY tools/*.sh /usr/local/bin/

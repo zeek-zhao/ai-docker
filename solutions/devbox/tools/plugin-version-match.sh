@@ -49,7 +49,10 @@ if [ -z "$CORDIS_VER" ]; then
   # 自动探测本机核心库实际版本（npm 全局树或 dsh 嵌套依赖）
   CORDIS_VER="$(find "$(npm root -g 2>/dev/null || echo /nonexist)" /opt/nvm -path "*/node_modules/${CORE}/package.json" 2>/dev/null | head -1 | xargs -r grep -o '"version": *"[^"]*"' | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[^"]*' || true)"
 fi
-[ -n "$DSH_VER" ] || { echo "未提供 --dsh 且本机无 dsh 可执行" >&2; exit 2; }
+# WP-004：Magpie 插件只需 --magpie，不强制要求 DSH_VER；二者至少有一个即可。
+if [ -z "$DSH_VER" ] && [ -z "$MAGPIE_VER" ]; then
+  echo "未提供 --dsh/--magpie 且本机无 dsh/magpie 可执行" >&2; exit 2
+fi
 [ -n "$CORDIS_VER" ] || CORDIS_VER="0.0.0"  # 探测失败时 range 判定一律不满足，只走白名单/回退路径
 
 "$NODE_BIN" - "$PLUGIN" "$CORE" "$DSH_VER" "$MAGPIE_VER" "$CORDIS_VER" "$JSON_OUT" <<'JSEOF'

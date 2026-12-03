@@ -8,6 +8,33 @@
 # =============================================================================
 set -euo pipefail
 
+# ---------------------------------------------------------------------------
+# 场景 profile 加载（WP-004 §3 通用化）
+#   workbuddy 部署加载 config/profiles/workbuddy.env（Tailscale/VPN 等开关默认值）。
+#   原则：调用者显式 export 的变量优先，profile 仅提供默认值。
+#   用 WB_PROFILE_FILE 指向其它 profile（如 local.env）；WB_PROFILE=0 禁用加载。
+# ---------------------------------------------------------------------------
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEVBOX_ROOT="$(cd "$SCRIPT_DIR/../../../solutions/devbox" && pwd)"
+load_profile() {
+  local f="$1" line key val
+  [ -f "$f" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"; val="${line#*=}"
+    # 去行尾注释（形如 "1  # 说明"）：截掉 " #" 之后的空白与注释
+    val="$(printf '%s' "$val" | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+    # 去首尾双引号
+    val="${val%\"}"; val="${val#\"}"
+    case "$key" in ''|*[!A-Za-z0-9_]*) continue ;; esac
+    if [ -z "${!key+x}" ]; then export "$key=$val"; fi
+  done < "$f"
+}
+if [ "${WB_PROFILE:-1}" != "0" ]; then
+  PROFILE_FILE="${WB_PROFILE_FILE:-$DEVBOX_ROOT/config/profiles/workbuddy.env}"
+  load_profile "$PROFILE_FILE"
+fi
+
 # 默认使用 workbuddy 增量镜像（devbox + Xray VPN）；如需回退原镜像，设置 DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox:latest
 IMAGE="${DEVBOX_IMAGE:-workbuddy:latest}"
 NAME="${DEVBOX_NAME:-workbuddy-devbox}"
@@ -75,7 +102,7 @@ exec docker run --rm --name "$NAME" \
   -e WEB_PORT="$WEB_PORT" \
   -e SSH_PORT="$SSH_PORT" \
   -e ENABLE_TLS=0 \
-  -e ENABLE_TAILSCALE=0 \
+  -e ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-1}" \
   -e ENABLE_DSH=1 \
   -e ENABLE_MAGPIE=1 \
   -e ENABLE_VPN="${ENABLE_VPN:-1}" \

@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { rewriteLocation } = require('./lib/location-rewrite');
 
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = { host: '127.0.0.1', port: 8080 };
@@ -473,13 +474,7 @@ function upstreamPath(reqPathname, reqSearch) {
   }
   return reqPathname + (reqSearch || '');
 }
-function rewriteLocation(reqPathname, statusCode, location) {
-  if (!location) return location;
-  if (statusCode < 300 || statusCode >= 400) return location;
-  if (!reqPathname.startsWith('/magpie')) return location;
-  if (location === '/' || location === '') return '/magpie/';
-  return location;
-}
+// rewriteLocation 已抽到 lib/location-rewrite.js（纯函数，便于单测），见 WP-004 F1
 function proxyHeaders(req) {
   return Object.assign({}, req.headers, {
     host: PUBLIC_HOST,

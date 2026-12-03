@@ -45,3 +45,14 @@ LOCAL-ONLY 原因：pty 用例（script/python pty）回放对位不稳定（TD-
 
 ## 5. 缺陷记录联动
 E2E/冒烟发现缺陷 → 登记 `docs/issues/` R 编号 → 修复后在本文件补验证记录 → CH-001 同步。
+
+## 6. WP-004 双测试体系补充（2026-12-03）
+
+| 测试 | 位置 | 覆盖 | 运行 |
+|---|---|---|---|
+| 反代 Location 单测（11 例） | `tests/portal-location-rewrite.test.js` | Magpie settings/about 3xx 根路径 query/hash 改写（F1 回归） | `node tests/portal-location-rewrite.test.js`（仓库根） |
+| profile 加载（4 例） | `tests/profile-load.test.sh` | profile 路径/默认值/显式优先/行尾注释 | `bash tests/profile-load.test.sh`（仓库根） |
+| 浏览器 E2E（CDP） | `tests/browser-e2e.py` | 登录 + 8 页面渲染截图 + settings/about 专项（无浏览器 MCP 时的等价替代） | `python3 tests/browser-e2e.py --base <URL> --sharecode <CODE> --password <PW> --magpie-key <KEY>` |
+| 容器内冒烟（新增 B10×5） | `solutions/devbox/tests/smoke.bats` | Magpie 版本一致/插件清单合法/profile 内置/DSH bundles 防回归/`--magpie` 独立模式 | `tests/run-tests.sh`（容器内，共 44 例） |
+
+> 关系：bats + Node/Shell 单测做构建/容器内快速自检；browser-e2e.py 做公网端到端（部署后）。

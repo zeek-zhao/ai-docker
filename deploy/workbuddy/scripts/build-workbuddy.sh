@@ -16,6 +16,12 @@
 #      · latest      ：全局最新
 #   3) 按 DSH 版本分组，每个 dsh-V 只保留最近 KEEP(默认3) 个「时间戳 tag」，更早的删除
 #   4) 构建清单写入 /run/devbox/workbuddy-builds.log（tag / 时间 / digest / DSH 版本）
+#
+# WP-004（Magpie 版本可追溯）：
+#   · Magpie 二进制来自 Dockerfile 的 magpie-src 阶段（FROM ghcr.io/yetone/magpie:<版本>）。
+#   · 用 MAGPIE_VERSION 环境变量指定版本（默认跟随 Dockerfile ARG 0.1.5473），写入 LABEL + 清单。
+#   · --target deploy（默认）基于已发布基座只叠 VPN，Magpie 版本随基座；
+#     升级 Magpie 必须 WB_TARGET=final 全量重建（会重新 COPY magpie-src 二进制）。
 # 用法：./scripts/build-workbuddy.sh [--no-cache ...]  （额外参数透传 docker build）
 # =============================================================================
 set -euo pipefail
@@ -45,8 +51,10 @@ fi
 DSH_SLUG="$(printf '%s' "$DSH_RESOLVED" | tr '/ ' '--')"
 STAMP_TAG="${IMAGE}:dsh-${DSH_SLUG}-${STAMP}"
 VERSION_TAG="${IMAGE}:dsh-${DSH_SLUG}"
+# WP-004：Magpie 版本（默认取 Dockerfile ARG；可用 MAGPIE_VERSION 显式钉版本）
+MAGPIE_VERSION="${MAGPIE_VERSION:-0.1.5473}"
 
-echo "[build] stamp=${STAMP} dsh=${DSH_RESOLVED} tags=${STAMP_TAG}, ${VERSION_TAG}, ${LATEST_TAG} keep=${KEEP} target=${TARGET}"
+echo "[build] stamp=${STAMP} dsh=${DSH_RESOLVED} magpie=${MAGPIE_VERSION} tags=${STAMP_TAG}, ${VERSION_TAG}, ${LATEST_TAG} keep=${KEEP} target=${TARGET}"
 
 # 1) 先产出 render-config 静态二进制（Dockerfile 的 VPN 叠加段会 COPY 它）
 if [ ! -x "$DEVBOX_DIR/scripts/render-config/bin/render-config" ] || [ "${WB_REBUILD_RENDER:-0}" = "1" ]; then
@@ -54,17 +62,32 @@ if [ ! -x "$DEVBOX_DIR/scripts/render-config/bin/render-config" ] || [ "${WB_REB
   ( cd "$DEVBOX_DIR" && ./scripts/build-render.sh )
 fi
 
+# 1b) 构建上下文 CA 目录（Dockerfile base 阶段 COPY .buildctx/ca/ 必需）。
+#     --target deploy 基于基座不经 base 阶段，历史未暴露；--target final 全量构建必须准备。
+#     与 build.sh 同款：宿主私有 CA 存在则注入，否则放 .gitkeep 占位。
+mkdir -p "$DEVBOX_DIR/.buildctx/ca"
+if ls /usr/local/share/ca-certificates/*.crt >/dev/null 2>&1; then
+  cp /usr/local/share/ca-certificates/*.crt "$DEVBOX_DIR/.buildctx/ca/"
+  echo "[build] 注入私有 CA: $(ls "$DEVBOX_DIR/.buildctx/ca/" | tr '\n' ' ')"
+else
+  : > "$DEVBOX_DIR/.buildctx/ca/.gitkeep"
+fi
+cleanup_ca() { rm -rf "$DEVBOX_DIR/.buildctx"; }
+trap cleanup_ca EXIT
+
 # 2) 构建（dsh 版本 tag + 版本滚动 tag + latest），并写入 LABEL + 版本 build-arg
 docker build -f "$DOCKERFILE" --target "$TARGET" \
   --build-arg DSH_VERSION="${DSH_RESOLVED}" \
+  --build-arg MAGPIE_VERSION="${MAGPIE_VERSION}" \
   --label dsh.version="${DSH_RESOLVED}" \
+  --label magpie.version="${MAGPIE_VERSION}" \
   --label org.opencontainers.image.title="workbuddy devbox" \
   -t "$STAMP_TAG" -t "$VERSION_TAG" -t "$LATEST_TAG" "$@" "$CONTEXT"
 
 # 3) 记录构建清单
 DIGEST="$(docker image inspect "$STAMP_TAG" --format '{{.Id}}' 2>/dev/null | cut -c1-19 || true)"
 mkdir -p "$(dirname "$LOG_FILE")"
-printf '%s  %s  dsh=%s  %s\n' "$(date '+%F %T %Z')" "$STAMP_TAG" "$DSH_RESOLVED" "$DIGEST" >> "$LOG_FILE"
+printf '%s  %s  dsh=%s  magpie=%s  %s\n' "$(date '+%F %T %Z')" "$STAMP_TAG" "$DSH_RESOLVED" "$MAGPIE_VERSION" "$DIGEST" >> "$LOG_FILE"
 
 # 4) 同一 DSH 版本分组，只保留最近 KEEP 个时间戳 tag
 mapfile -t dsh_stamps < <(docker images "$IMAGE" --format '{{.Tag}}' \
@@ -80,4 +103,5 @@ echo "[build] 完成。当前 DSH=${DSH_RESOLVED} 的时间戳 tag:"
 docker images "$IMAGE" --format '{{.Tag}}\t{{.ID}}\t{{.CreatedSince}}' \
   | grep -E "^dsh-${DSH_SLUG}-[0-9]{8}-[0-9]{4}|^dsh-${DSH_SLUG}$|^latest" | sort -r || true
 echo "[build] latest -> $(docker image inspect "$LATEST_TAG" --format '{{.Id}}' 2>/dev/null | cut -c1-19)"
-echo "[build] 镜像 versions.json -> $(docker run --rm "$LATEST_TAG" cat /opt/devbox/versions.json 2>/dev/null || echo '（deploy 阶段继承基座，见基座镜像）')"
+# WP-004：用 --entrypoint 覆盖，避免 entrypoint-vpn.sh 抢先启动服务导致读不到 versions.json
+echo "[build] 镜像 versions.json -> $(docker run --rm --entrypoint cat "$LATEST_TAG" /opt/devbox/versions.json 2>/dev/null || echo '（读取失败，手动核对）')"

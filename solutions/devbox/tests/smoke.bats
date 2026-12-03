@@ -345,3 +345,48 @@ teardown() { rm -f "$JAR"; }
   [ "$(stat -c %Y "$SUMMARY")" -ge "$m1" ]
   [ "$(stat -c %A "$SUMMARY")" = "-rw-------" ]
 }
+
+# ---------- B10（WP-004）：Magpie 镜像化 / 通用化 / 防回归 ----------
+
+@test "B10.1 Given Magpie 镜像化 When 查版本 Then magpie --version 与 versions.json 的 magpie_version 一致" {
+  local mv; mv=$(magpie --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  [ -n "$mv" ]
+  if [ -f /opt/devbox/versions.json ]; then
+    local jv; jv=$(python3 -c "import json;print(json.load(open('/opt/devbox/versions.json')).get('magpie_version',''))" 2>/dev/null || true)
+    [ -z "$jv" ] || [ "$jv" = "$mv" ]
+  fi
+}
+
+@test "B10.2 Given Magpie 插件清单 When 校验 Then plugins.json 与 plugins-package.json 均为合法 JSON 且条目数一致" {
+  local pkg="/home/dev/.config/magpie/plugins/package.json" plug="/home/dev/.config/magpie/plugins.json"
+  [ -f "$pkg" ] && [ -f "$plug" ]
+  local nd np
+  nd=$(python3 -c "import json;print(len(json.load(open('$pkg'))['dependencies']))" 2>/dev/null)
+  np=$(python3 -c "import json;print(len(json.load(open('$plug'))['plugins']))" 2>/dev/null)
+  [ -n "$nd" ] && [ -n "$np" ] && [ "$nd" -eq "$np" ]
+}
+
+@test "B10.3 Given 通用化 profile When 查内置清单 Then 两个场景 profile 均存在且含开关声明" {
+  # 构建期随镜像分发到 /opt/devbox/config/profiles/
+  local d=/opt/devbox/config/profiles
+  [ -f "$d/workbuddy.env" ] && [ -f "$d/local.env" ]
+  grep -q 'ENABLE_TAILSCALE' "$d/workbuddy.env"
+  grep -q 'ENABLE_VPN' "$d/local.env"
+}
+
+@test "B10.4 Given DSH 动态插件 When 查 bundles Then 内置核心 bundle 齐全（M34 防回归）" {
+  local f="/home/dev/.dsh/profiles/desktop/package.json"
+  [ -f "$f" ]
+  local has_base has_web
+  has_base=$(python3 -c "import json;b=json.load(open('$f'))['dsh']['profile']['bundles'];print('dsh-base' in str(b))" 2>/dev/null)
+  has_web=$(python3 -c "import json;b=json.load(open('$f'))['dsh']['profile']['bundles'];print('dsh-web-app' in str(b))" 2>/dev/null)
+  [ "$has_base" = "True" ] && [ "$has_web" = "True" ]
+}
+
+@test "B10.5 Given plugin-version-match When --magpie 独立模式 Then 不因缺 --dsh 立即报错" {
+  # WP-004：修复前本命令会因「未提供 --dsh 且本机无 dsh 可执行」立即退出 2；
+  # 修复后应进入 npm 版本查询阶段（无网络时可能因查询失败退出 1，但不再是缺 --dsh 的 2）。
+  run plugin-version-match.sh "@magpie-community/tools-calc" --magpie 0.1.5473 </dev/null
+  [[ "$output" != *"未提供 --dsh"* ]]
+  [ "$status" -ne 2 ]
+}
