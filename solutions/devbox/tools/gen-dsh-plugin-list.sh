@@ -123,11 +123,19 @@ while IFS=$'\t' read -r name url range core; do
 done <<< "$MAP_TSV"
 
 # ---- 3) 生成 package.json ----------------------------------------------------
-python3 - "$OUT/package.json" "$DEPS" "$BUNDLES" "$DSH_VER" <<'PY'
+# M34 修复：DSH 内置核心 bundle（随 DSH CLI 分发，无需 npm 安装、不在 dependencies 中），
+# 必须置于 bundles 数组——它们提供 webServer/tools/llm/sessions/agents 等基础服务。
+# 缺失会导致所有第三方插件 pending（waiting for webServer/tools…）、3081 永不监听、/dsh 502。
+# 来源：旧稳定镜像 /etc/skel/.dsh/profiles/desktop/package.json 的 bundles 前缀。
+CORE_BUNDLES='@deepseek-ai/dsh-base,@deepseek-ai/dsh-web-app,@deepseek-ai/dsh-experimental-plugin-market-bundle,@deepseek-ai/dsh-experimental-auto-review,@deepseek-ai/dsh-personalized-recommendations,@deepseek-ai/dsh-experimental-terminal-bundle,@deepseek-ai/dsh-experimental-forge-bundle'
+python3 - "$OUT/package.json" "$DEPS" "$BUNDLES" "$DSH_VER" "$CORE_BUNDLES" <<'PY'
 import sys,json
-out,deps_f,bundles_f,dsh=sys.argv[1:5]
+out,deps_f,bundles_f,dsh,cores=sys.argv[1:6]
 deps=open(deps_f,encoding='utf-8').read().rstrip().rstrip(',')
-bundles=open(bundles_f,encoding='utf-8').read().rstrip().rstrip(',')
+third_party=open(bundles_f,encoding='utf-8').read().rstrip().rstrip(',')
+core_lines='\n'.join('        '+json.dumps(c)+',' for c in cores.split(',') if c)
+# 核心 bundle 在前，第三方插件在后（与旧稳定镜像顺序一致）
+bundles=(core_lines+'\n'+third_party).rstrip().rstrip(',')
 doc='''{
   "name": "dsh-profile-desktop",
   "private": true,
