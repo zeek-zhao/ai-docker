@@ -20,8 +20,13 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+// P1-6：同步 execFileSync 改异步 execFile（promisify），避免阻塞事件循环。
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 const { rewriteLocation } = require('./lib/location-rewrite');
+// P1-7：核心纯逻辑抽到 lib/portal-core.js，server 与单测共用同一份实现。
+const { createPortalCore } = require('./lib/portal-core');
 
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = { host: '127.0.0.1', port: 8080 };
@@ -62,36 +67,19 @@ const SUB_TOKEN = process.env.VPN_SUB_TOKEN
   || crypto.createHmac('sha256', CREDS.secret).update('wb-vpn-sub-v1').digest('hex').slice(0, 24);
 
 // ---------------------------------------------------------------------------
-// 签名会话：payload = base64url(json).base64url(hmac-sha256)，防篡改、带过期
+// 核心纯逻辑：由 lib/portal-core.js 提供（P1-7），此处注入真实凭证。
+//   signSession/verifySession：payload = base64url(json).base64url(hmac)，防篡改、带过期
 // ---------------------------------------------------------------------------
-function signSession(user) {
-  const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + SESSION_MAX_AGE * 1000 })).toString('base64url');
-  const sig = crypto.createHmac('sha256', CREDS.secret).update(payload).digest('base64url');
-  return payload + '.' + sig;
-}
-function verifySession(token) {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [payload, sig] = parts;
-  const expect = crypto.createHmac('sha256', CREDS.secret).update(payload).digest('base64url');
-  const a = Buffer.from(sig), b = Buffer.from(expect);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!data.exp || data.exp < Date.now()) return null;
-    if (data.u !== CREDS.portalUser) return null;
-    return data.u;
-  } catch (_) { return null; }
-}
-function parseCookies(header) {
-  const out = {};
-  (header || '').split(';').forEach((seg) => {
-    const i = seg.indexOf('=');
-    if (i > 0) out[seg.slice(0, i).trim()] = decodeURIComponent(seg.slice(i + 1).trim());
-  });
-  return out;
-}
+const core = createPortalCore({
+  secret: CREDS.secret,
+  portalUser: CREDS.portalUser,
+  maxAgeSec: SESSION_MAX_AGE,
+  subToken: SUB_TOKEN,
+});
+const {
+  signSession, verifySession, parseCookies, safeEqualStr,
+  validSubToken, safeNext, upstreamPath, csrfToken, csrfValid,
+} = core;
 function isAuthed(req) {
   return !!verifySession(parseCookies(req.headers.cookie)[COOKIE_NAME]);
 }
@@ -120,44 +108,93 @@ function cookieAttrs(maxAge) {
 }
 
 // ---------------------------------------------------------------------------
+// P1-1/P1-2/P1-3：登录限流 + 常量时间凭证比较 + CSRF（均为进程内、零外部依赖）
+//   safeEqualStr/csrfToken/csrfValid 由 lib/portal-core.js 提供（见顶部解构）。
+// ---------------------------------------------------------------------------
+// P1-1：按 IP + 用户名维度的进程内失败计数与临时锁定。单进程部署，与门户同生命周期。
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const loginFails = new Map(); // key -> { fails, firstAt, lockedUntil }
+function loginKey(ip, user) { return ip + '\u0000' + user; }
+function loginIsLocked(ip, user) {
+  const key = loginKey(ip, user);
+  const rec = loginFails.get(key);
+  if (!rec) return false;
+  const now = Date.now();
+  if (rec.lockedUntil && now < rec.lockedUntil) return true;
+  if (now - rec.firstAt >= LOGIN_WINDOW_MS) { loginFails.delete(key); return false; }
+  return false;
+}
+function loginNoteFail(ip, user) {
+  const key = loginKey(ip, user);
+  const now = Date.now();
+  let rec = loginFails.get(key);
+  if (!rec || now - rec.firstAt >= LOGIN_WINDOW_MS) rec = { fails: 0, firstAt: now, lockedUntil: 0 };
+  rec.fails += 1;
+  if (rec.fails >= LOGIN_MAX_FAILS) rec.lockedUntil = now + LOGIN_WINDOW_MS;
+  loginFails.set(key, rec);
+}
+function loginClear(ip, user) { loginFails.delete(loginKey(ip, user)); }
+// 过期记录定期清理，避免 Map 无限增长
+const loginSweeper = setInterval(() => {
+  const now = Date.now();
+  for (const [k, rec] of loginFails) {
+    if (now - rec.firstAt >= LOGIN_WINDOW_MS && (!rec.lockedUntil || now >= rec.lockedUntil)) loginFails.delete(k);
+  }
+}, 60 * 1000);
+if (loginSweeper.unref) loginSweeper.unref();
+
+// P1-3：CSRF token —— cookie 存随机 nonce（HttpOnly），表单存 HMAC(secret, nonce)。
+// 沿用现有 HMAC 工具与 SESSION_SECRET；不引入依赖，不改 SameSite=None 跨域能力。
+const CSRF_COOKIE = 'wb_csrf';
+function newCsrf() {
+  const nonce = crypto.randomBytes(18).toString('base64url');
+  return { nonce, token: csrfToken(nonce) };
+}
+// csrfValid 来自 core，签名为 (cookieHeader, tokenFromForm)
+
+// ---------------------------------------------------------------------------
 // DevBox 的 DSH token / Magpie key 每次容器重启都会变化，按当前实际值注入导航页。
 // ---------------------------------------------------------------------------
 let tokenCache = { token: '', key: '', at: 0 };
-function dockerExec(script, timeout) {
-  return execFileSync('docker', ['exec', DEVBOX_CONTAINER, 'sh', '-c', script], {
-    encoding: 'utf8', timeout: timeout || 5000,
-  });
+// P1-6：异步子进程执行器 —— promisify(execFile)，返回 Promise<{stdout,stderr}>。
+// 失败/超时由调用方 catch 后按既有降级口径处理（返回空值）。
+function execFileP(args, timeout) {
+  return execFileAsync('docker', args, { encoding: 'utf8', timeout: timeout || 5000 });
+}
+async function dockerExec(script, timeout) {
+  const { stdout } = await execFileP(['exec', DEVBOX_CONTAINER, 'sh', '-c', script], timeout);
+  return stdout;
 }
 // VPN WS 直连上游：/vws 走 Xray WS :10001。该端口未发布到宿主机，
 // 但宿主机可直接访问容器 bridge IP（docker0），故动态解析容器 IP 并缓存。
 // 失败时回退到 127.0.0.1（若将来改成 --publish 10001 亦兼容）。
 const WS_UPSTREAM_PORT = Number(process.env.VLESS_WS_PORT || 10001);
 let wsIpCache = { ip: '', at: 0 };
-function wsUpstream() {
+async function wsUpstream() {
   const now = Date.now();
   if (now - wsIpCache.at < 30000 && wsIpCache.ip) return { host: wsIpCache.ip, port: WS_UPSTREAM_PORT };
   let ip = process.env.DEVBOX_BRIDGE_IP || '';
   if (!ip) {
     try {
-      ip = execFileSync('docker', ['inspect', '-f', '{{.NetworkSettings.IPAddress}}', DEVBOX_CONTAINER], {
-        encoding: 'utf8', timeout: 4000,
-      }).trim();
+      const r = await execFileP(['inspect', '-f', '{{.NetworkSettings.IPAddress}}', DEVBOX_CONTAINER], 4000);
+      ip = String(r.stdout || '').trim();
     } catch (_) {}
   }
   if (ip) wsIpCache = { ip, at: now };
   return { host: ip || '127.0.0.1', port: WS_UPSTREAM_PORT };
 }
-function devboxTokens() {
+async function devboxTokens() {
   const now = Date.now();
   if (now - tokenCache.at < 15000 && tokenCache.token && tokenCache.key) return tokenCache;
   let token = '', key = '';
   try {
-    const url = dockerExec('cat /run/devbox/dsh/url.txt 2>/dev/null');
+    const url = await dockerExec('cat /run/devbox/dsh/url.txt 2>/dev/null');
     const m = url.match(/token=([A-Za-z0-9._-]+)/);
     if (m) token = m[1];
   } catch (_) {}
   try {
-    const svc = dockerExec('grep -oE "magpie/\\?k=[A-Za-z0-9]+" /run/devbox/SERVICES.md 2>/dev/null | head -1');
+    const svc = await dockerExec('grep -oE "magpie/\\?k=[A-Za-z0-9]+" /run/devbox/SERVICES.md 2>/dev/null | head -1');
     const m = svc.match(/k=([A-Za-z0-9]+)/);
     if (m) key = m[1];
   } catch (_) {}
@@ -165,9 +202,9 @@ function devboxTokens() {
   return tokenCache;
 }
 
-function renderIndex() {
+async function renderIndex() {
   let html = fs.readFileSync(INDEX_FILE, 'utf8');
-  const t = devboxTokens();
+  const t = await devboxTokens();
   html = html.replace(/__DSH_TOKEN__/g, t.token).replace(/__MG_KEY__/g, t.key);
   return html;
 }
@@ -176,7 +213,7 @@ function renderIndex() {
 // VPN：读取容器内 Xray 运行状态，注入说明页（UUID / path / 协议 / 运行状态）
 // ---------------------------------------------------------------------------
 let vpnCache = { data: null, at: 0 };
-function vpnStatus() {
+async function vpnStatus() {
   const now = Date.now();
   if (vpnCache.data && now - vpnCache.at < 10000) return vpnCache.data;
   let data = {
@@ -186,7 +223,7 @@ function vpnStatus() {
     path: CREDS.vpath, port: 10000,
   };
   try {
-    const raw = dockerExec('cat /run/devbox/xray/status.json 2>/dev/null');
+    const raw = await dockerExec('cat /run/devbox/xray/status.json 2>/dev/null');
     const j = JSON.parse(raw.trim());
     data = Object.assign(data, j);
   } catch (_) {}
@@ -196,9 +233,9 @@ function vpnStatus() {
   vpnCache = { data, at: now };
   return data;
 }
-function renderVpn() {
+async function renderVpn() {
   let html = fs.readFileSync(VPN_FILE, 'utf8');
-  const v = vpnStatus();
+  const v = await vpnStatus();
   const running = v.enabled !== false && v.running !== false;
   html = html
     .replace(/__PUBLIC_HOST__/g, PUBLIC_HOST)
@@ -209,7 +246,7 @@ function renderVpn() {
     .replace(/__SHARECODE__/g, CREDS.sharecode)
     .replace(/__SUB_TOKEN__/g, SUB_TOKEN)
     // 直接注入 vless:// 真实内容，页面无需再 fetch 订阅端点（后者已改为 token 鉴权）
-    .replace(/__VLESS_URI__/g, vlessUri())
+    .replace(/__VLESS_URI__/g, await vlessUri())
     .replace(/__DOT_CLASS__/g, running ? '' : 'off')
     .replace(/__STATE_TEXT__/g, running ? '服务运行中' : '服务未运行');
   return html;
@@ -227,12 +264,12 @@ function renderVpn() {
 const WS_NODE = 'AI-DevBox-WS';
 const XHTTP_NODE = 'AI-DevBox-XHTTP';
 function wsPath() { return '/vws?sharecode=' + CREDS.sharecode; }
-function xhttpPath() { return (vpnStatus().path || '/vless') + '/?sharecode=' + CREDS.sharecode; }
+async function xhttpPath() { const v = await vpnStatus(); return (v.path || '/vless') + '/?sharecode=' + CREDS.sharecode; }
 
-function vlessUri(transport) {
-  const v = vpnStatus();
+async function vlessUri(transport) {
+  const v = await vpnStatus();
   const useWs = transport !== 'xhttp';
-  const rawPath = useWs ? wsPath() : xhttpPath();
+  const rawPath = useWs ? wsPath() : await xhttpPath();
   // URLSearchParams.toString() 会对每个值编码一次；这里传原始 path，避免双重编码
   const q = new URLSearchParams({
     encryption: 'none', security: 'tls',
@@ -241,10 +278,10 @@ function vlessUri(transport) {
   });
   return `vless://${v.uuid}@${PUBLIC_HOST}:443?${q.toString()}#${useWs ? WS_NODE : XHTTP_NODE}`;
 }
-function clashYaml() {
-  const v = vpnStatus();
+async function clashYaml() {
+  const v = await vpnStatus();
   const wpath = wsPath();
-  const xpath = xhttpPath();
+  const xpath = await xhttpPath();
   return [
     '# AI DevBox · VLESS-WS 订阅（单一配置，全局/局部在客户端切换）',
     '# 生成时间：' + new Date().toISOString(),
@@ -325,18 +362,67 @@ function clashYaml() {
     '  - DOMAIN-SUFFIX,ctrip.com,DIRECT',
     '  - DOMAIN-SUFFIX,amap.com,DIRECT',
     '  - DOMAIN-SUFFIX,127.0.0.1.nip.io,DIRECT',
-    '  # 广告拦截',
+    // P2-4：扩充常见国内直连域名（不改变节点/端口/策略组与连接参数）
+    '  - DOMAIN-SUFFIX,baidu.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,sogou.com,DIRECT',
+    '  - DOMAIN-SUFFIX,so.com,DIRECT',
+    '  - DOMAIN-SUFFIX,sina.com.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,weibo.com,DIRECT',
+    '  - DOMAIN-SUFFIX,news.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,people.com.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,xinhuanet.com,DIRECT',
+    '  - DOMAIN-SUFFIX,weixin.qq.com,DIRECT',
+    '  - DOMAIN-SUFFIX,tencent.com,DIRECT',
+    '  - DOMAIN-SUFFIX,bytedance.com,DIRECT',
+    '  - DOMAIN-SUFFIX,douyin.com,DIRECT',
+    '  - DOMAIN-SUFFIX,toutiao.com,DIRECT',
+    '  - DOMAIN-SUFFIX,meituan.com,DIRECT',
+    '  - DOMAIN-SUFFIX,dianping.com,DIRECT',
+    '  - DOMAIN-SUFFIX,pinduoduo.com,DIRECT',
+    '  - DOMAIN-SUFFIX,1688.com,DIRECT',
+    '  - DOMAIN-SUFFIX,alipay.com,DIRECT',
+    '  - DOMAIN-SUFFIX,antgroup.com,DIRECT',
+    '  - DOMAIN-SUFFIX,126.com,DIRECT',
+    '  - DOMAIN-SUFFIX,139.com,DIRECT',
+    '  - DOMAIN-SUFFIX,outlook.com.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,huawei.com,DIRECT',
+    '  - DOMAIN-SUFFIX,honor.com,DIRECT',
+    '  - DOMAIN-SUFFIX,oppo.com,DIRECT',
+    '  - DOMAIN-SUFFIX,vivo.com,DIRECT',
+    '  - DOMAIN-SUFFIX,lenovo.com,DIRECT',
+    '  - DOMAIN-SUFFIX,12306.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,gov.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,edu.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,net.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,org.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,com.cn,DIRECT',
+    '  - DOMAIN-SUFFIX,cn,DIRECT',
+    '  # 广告拦截（P2-4：扩充常见广告/追踪域名）',
     '  - DOMAIN-KEYWORD,adservice,REJECT',
+    '  - DOMAIN-KEYWORD,adsby,REJECT',
+    '  - DOMAIN-KEYWORD,advertising,REJECT',
     '  - DOMAIN-SUFFIX,doubleclick.net,REJECT',
     '  - DOMAIN-SUFFIX,googleadservices.com,REJECT',
+    '  - DOMAIN-SUFFIX,googlesyndication.com,REJECT',
+    '  - DOMAIN-SUFFIX,google-analytics.com,REJECT',
+    '  - DOMAIN-SUFFIX,googletagmanager.com,REJECT',
+    '  - DOMAIN-SUFFIX,facebook.net,REJECT',
+    '  - DOMAIN-SUFFIX,connect.facebook.net,REJECT',
+    '  - DOMAIN-SUFFIX,scorecardresearch.com,REJECT',
+    '  - DOMAIN-SUFFIX,quantserve.com,REJECT',
+    '  - DOMAIN-SUFFIX,amazon-adsystem.com,REJECT',
+    '  - DOMAIN-SUFFIX,adnxs.com,REJECT',
+    '  - DOMAIN-SUFFIX,criteo.com,REJECT',
+    '  - DOMAIN-SUFFIX,taboola.com,REJECT',
+    '  - DOMAIN-SUFFIX,outbrain.com,REJECT',
     '  # 其余走代理',
     '  - GEOIP,CN,DIRECT,no-resolve',
     '  - MATCH,PROXY',
     '',
   ].join('\n');
 }
-function singboxJson() {
-  const v = vpnStatus();
+async function singboxJson() {
+  const v = await vpnStatus();
   const wpath = wsPath();
   return JSON.stringify({
     log: { level: 'info' },
@@ -352,7 +438,22 @@ function singboxJson() {
     ],
     route: {
       rules: [
+        // P2-4：顺序与 Clash 对齐 —— 私网 → 国内域名直连 → 广告拦截 → GEOIP:CN → default(proxy)。
         { ip_cidr: ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], outbound: 'direct' },
+        { domain_suffix: [
+          'baidu.com', 'qq.com', 'taobao.com', 'tmall.com', 'jd.com', 'alipay.com', '163.com',
+          'mi.com', 'zhihu.com', 'bilibili.com', 'ctrip.com', 'amap.com', 'sogou.com', 'so.com',
+          'sina.com.cn', 'weibo.com', 'news.cn', 'people.com.cn', 'xinhuanet.com', 'tencent.com',
+          'bytedance.com', 'douyin.com', 'toutiao.com', 'meituan.com', 'pinduoduo.com', '1688.com',
+          '126.com', '139.com', 'huawei.com', 'honor.com', 'oppo.com', 'vivo.com', 'lenovo.com',
+          '12306.cn', 'gov.cn', 'edu.cn', 'com.cn', 'cn',
+        ], outbound: 'direct' },
+        { domain_keyword: ['adservice', 'adsby', 'advertising'], outbound: 'block' },
+        { domain_suffix: [
+          'doubleclick.net', 'googleadservices.com', 'googlesyndication.com', 'google-analytics.com',
+          'googletagmanager.com', 'facebook.net', 'scorecardresearch.com', 'quantserve.com',
+          'amazon-adsystem.com', 'adnxs.com', 'criteo.com', 'taboola.com', 'outbrain.com',
+        ], outbound: 'block' },
         { geoip: ['cn'], outbound: 'direct' },
       ],
       default_outbound: 'proxy',
@@ -373,15 +474,14 @@ function parseSize(s) {
   const mul = { b: 1, kb: 1e3, mb: 1e6, gb: 1e9, tb: 1e12, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3 };
   return Math.round(n * (mul[u] || 1));
 }
-function containerStats() {
+async function containerStats() {
   const now = Date.now();
   if (statsCache.data && now - statsCache.at < 2000) return statsCache.data;
   let containers = [];
   try {
     const fmt = '{{.Name}}\t{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}';
-    const out = execFileSync('docker', ['stats', '--no-stream', '--no-trunc', '--format', fmt], {
-      encoding: 'utf8', timeout: 12000,
-    });
+    const r = await execFileP(['stats', '--no-stream', '--no-trunc', '--format', fmt], 12000);
+    const out = r.stdout;
     containers = out.trim().split('\n').filter(Boolean).map((line) => {
       const p = line.split('\t');
       const memParts = (p[3] || '').split('/').map((x) => x.trim());
@@ -405,24 +505,30 @@ function containerStats() {
   } catch (e) {}
   let meta = {};
   try {
-    const out = execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}\t{{.Status}}\t{{.Image}}\t{{.Ports}}'], {
-      encoding: 'utf8', timeout: 8000,
-    });
+    // P1-4/P1-5：不再取 {{.Ports}}（前端不用），收窄调用输出面。
+    const r = await execFileP(['ps', '-a', '--format', '{{.Names}}\t{{.Status}}\t{{.Image}}'], 8000);
+    const out = r.stdout;
     out.trim().split('\n').filter(Boolean).forEach((line) => {
       const p = line.split('\t');
-      meta[p[0]] = { status: p[1] || '', image: p[2] || '', ports: p[3] || '' };
+      meta[p[0]] = { status: p[1] || '', image: p[2] || '' };
     });
   } catch (_) {}
-  containers.forEach((c) => Object.assign(c, meta[c.name] || {}));
+  containers.forEach((c) => {
+    const m = meta[c.name] || {};
+    // P1-4：仅合并前端展示所需字段；ports（端口映射）monitor.html 未使用，不下发。
+    c.status = m.status || '';
+    c.image = m.image || '';
+  });
   let disk = null;
   try {
-    disk = execFileSync('df', ['-h', '/workspace', '/var/lib/docker'], { encoding: 'utf8', timeout: 5000 });
+    const r = await execFileAsync('df', ['-h', '/workspace', '/var/lib/docker'], { encoding: 'utf8', timeout: 5000 });
+    disk = r.stdout;
   } catch (_) {}
+  // P1-4：裁剪 monitor.html 未使用的明细字段（ts / uptime / ports）。
+  //   id/image/blockIn/blockOut/netIn/netOut 等面板实际展示项全部保留，字段名不变。
   const data = {
-    ts: new Date().toISOString(),
     host: PUBLIC_HOST,
     containers,
-    uptime: (() => { try { return fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]; } catch (_) { return ''; } })(),
     disk: disk || '',
   };
   statsCache = { data, at: now };
@@ -453,27 +559,11 @@ function readBody(req, limit) {
     req.on('error', reject);
   });
 }
-function safeNext(next) {
-  // 仅允许站内相对路径，避免开放重定向
-  if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')) return next;
-  return '/';
-}
-function validSubToken(url) {
-  // 订阅 token 用 timing-safe 比较，避免时序侧信道
-  const got = url.searchParams.get('sub') || '';
-  const a = Buffer.from(got), b = Buffer.from(SUB_TOKEN);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+// P1-7：safeNext / validSubToken / upstreamPath 已抽到 lib/portal-core.js（见顶部解构）。
 
 // ---------------------------------------------------------------------------
 // 路径改写 & 反代
 // ---------------------------------------------------------------------------
-function upstreamPath(reqPathname, reqSearch) {
-  if (reqPathname === '/devbox-home' || reqPathname === '/devbox-home/') {
-    return '/' + (reqSearch || '');
-  }
-  return reqPathname + (reqSearch || '');
-}
 // rewriteLocation 已抽到 lib/location-rewrite.js（纯函数，便于单测），见 WP-004 F1
 function proxyHeaders(req) {
   return Object.assign({}, req.headers, {
@@ -505,7 +595,7 @@ function proxyRequest(req, res, pathname) {
   });
   req.pipe(upstream);
 }
-function proxyUpgrade(req, socket, head) {
+async function proxyUpgrade(req, socket, head) {
   const u = new URL(req.url, 'http://' + PUBLIC_HOST);
   // VPN WS 握手：/vws（主）/vless（兼容）不做网页会话守卫，认证交给 Xray UUID + 网关 sharecode。
   // 必须放行，否则 Clash Meta/v2rayN 的 WS 升级被 403，客户端连不上。
@@ -523,7 +613,8 @@ function proxyUpgrade(req, socket, head) {
   const target = upstreamPath(u.pathname, u.search);
   // /vws 直连容器 Xray WS(:10001)（经 bridge IP），其余仍走 Caddy:8080
   const isWsVpn = u.pathname === '/vws' || u.pathname.startsWith('/vws/');
-  const up = isWsVpn ? wsUpstream() : UPSTREAM;
+  // P1-6：wsUpstream 异步解析容器 IP（TTL 30s 缓存命中时无子进程调用）
+  const up = isWsVpn ? await wsUpstream() : UPSTREAM;
   const upstream = http.request({
     hostname: up.host, port: up.port, method: req.method,
     path: target, headers: proxyHeaders(req),
@@ -558,20 +649,38 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       let html = fs.readFileSync(LOGIN_FILE, 'utf8');
       const next = safeNext(url.searchParams.get('next'));
-      html = html.replace(/__NEXT__/g, next.replace(/&/g, '&amp;').replace(/"/g, '&quot;'));
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      // P1-3：下发会话绑定 CSRF token（表单隐藏字段 + HttpOnly cookie）
+      const csrf = newCsrf();
+      html = html
+        .replace(/__NEXT__/g, next.replace(/&/g, '&amp;').replace(/"/g, '&quot;'))
+        .replace(/__CSRF__/g, csrf.token);
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+        'Set-Cookie': `${CSRF_COOKIE}=${csrf.nonce}; ${cookieAttrs(LOGIN_WINDOW_MS / 1000)}`,
+      });
       res.end(html);
       return;
     }
     if (req.method === 'POST') {
       let fields = {};
       try { fields = Object.fromEntries(new URLSearchParams(await readBody(req))); } catch (_) {}
-      const okUser = String(fields.username || '') === CREDS.portalUser;
-      const okPass = String(fields.password || '') === CREDS.portalPass;
+      const clientIp = req.socket.remoteAddress || 'unknown';
+      const username = String(fields.username || '');
+      const failRedirect = () => redirect(res, '/login?err=1&next=' + encodeURIComponent(safeNext(fields.next)));
+      // P1-1：超阈值临时锁定。锁定与凭证错误走同一提示，不泄露"账号存在/不存在"或剩余次数。
+      if (loginIsLocked(clientIp, username)) { failRedirect(); return; }
+      // P1-3：CSRF 校验失败按现有登录失败路径处理
+      if (!csrfValid(req.headers.cookie, String(fields.csrf || ''))) { failRedirect(); return; }
+      // P1-2：用户名与口令常量时间比较（不再用裸 ===）
+      const okUser = safeEqualStr(username, CREDS.portalUser);
+      const okPass = safeEqualStr(String(fields.password || ''), CREDS.portalPass);
       if (!okUser || !okPass) {
-        redirect(res, '/login?err=1&next=' + encodeURIComponent(safeNext(fields.next)));
+        loginNoteFail(clientIp, username);
+        failRedirect();
         return;
       }
+      // 成功登录：清零该维度失败计数
+      loginClear(clientIp, username);
       const token = signSession(CREDS.portalUser);
       const dbCookie = await silentDevboxLogin();
       const cookies = [`${COOKIE_NAME}=${token}; ${cookieAttrs(SESSION_MAX_AGE)}`];
@@ -624,16 +733,16 @@ const server = http.createServer(async (req, res) => {
       res.end('invalid subscription token'); return;
     }
     if (/^\/vpn\/sub\/clash(-[a-z]+)?\.ya?ml$/.test(pathname)) {
-      sendText(res, 200, clashYaml(), 'application/yaml'); return; // 统一配置，所有别名同内容
+      sendText(res, 200, await clashYaml(), 'application/yaml'); return; // 统一配置，所有别名同内容
     }
     if (pathname === '/vpn/sub/vless.txt' || pathname === '/vpn/sub/vless') {
-      sendText(res, 200, vlessUri(), 'text/plain'); return; // 默认 WS
+      sendText(res, 200, await vlessUri(), 'text/plain'); return; // 默认 WS
     }
     if (pathname === '/vpn/sub/vless-xhttp.txt') {
-      sendText(res, 200, vlessUri('xhttp'), 'text/plain'); return; // 兼容回退
+      sendText(res, 200, await vlessUri('xhttp'), 'text/plain'); return; // 兼容回退
     }
     if (pathname === '/vpn/sub/singbox.json') {
-      sendText(res, 200, singboxJson(), 'application/json'); return;
+      sendText(res, 200, await singboxJson(), 'application/json'); return;
     }
     res.writeHead(404); res.end('not found'); return;
   }
@@ -648,7 +757,7 @@ const server = http.createServer(async (req, res) => {
   // ---- 导航页 ----
   if (pathname === '/' || pathname === '/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(renderIndex()); return;
+    res.end(await renderIndex()); return;
   }
 
   // ---- 容器监控页 + API ----
@@ -658,21 +767,26 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html); return;
   }
-  if (pathname === '/monitor/api/stats') { sendJson(res, 200, containerStats()); return; }
+  if (pathname === '/monitor/api/stats') { sendJson(res, 200, await containerStats()); return; }
   if (pathname === '/monitor/api/health') { sendJson(res, 200, { ok: true, ts: new Date().toISOString() }); return; }
 
   // ---- VPN 说明页 ----
   if (pathname === '/vpn' || pathname === '/vpn/' || pathname === '/vpn/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(renderVpn()); return;
+    res.end(await renderVpn()); return;
   }
-  if (pathname === '/vpn/api/status') { sendJson(res, 200, vpnStatus()); return; }
+  if (pathname === '/vpn/api/status') { sendJson(res, 200, await vpnStatus()); return; }
 
   // ---- 其余：透传到 DevBox 网关 ----
   proxyRequest(req, res, pathname);
 });
 
-server.on('upgrade', proxyUpgrade);
+// P1-6：proxyUpgrade 已 async；捕获异常避免 unhandled rejection 击穿进程
+server.on('upgrade', (req, socket, head) => {
+  Promise.resolve(proxyUpgrade(req, socket, head)).catch(() => {
+    try { socket.destroy(); } catch (_) {}
+  });
+});
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}, auth=on`);

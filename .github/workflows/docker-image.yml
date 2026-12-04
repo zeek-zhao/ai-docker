@@ -26,6 +26,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # P1-7：门户纯逻辑单元测试（Node 内置 assert，无需起容器/无外部依赖）
+  portal-unit-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run portal unit tests (no container)
+        run: |
+          for f in tests/portal-*.test.js; do
+            echo "=== $f ==="
+            node "$f" || exit 1
+          done
+
   build-and-push:
     runs-on: ubuntu-latest
     outputs:

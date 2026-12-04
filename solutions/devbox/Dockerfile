@@ -157,7 +157,10 @@ RUN mkdir -p "${NVM_DIR}" \
  && pnpm config set registry "${NPM_REGISTRY}" --global \
  && echo "[toolchain] DSH 已迁至独立 dsh-build 阶段（见下方 Stage 1b）" \
  && npm cache clean --force \
- && pnpm store prune
+ && pnpm store prune \
+ && { yarn cache clean --global 2>/dev/null || true; \
+      rm -rf "${NVM_DIR}/.cache" /root/.cache/node/corepack /root/.cache/corepack /root/.yarn/cache \
+             /tmp/nvm.* /tmp/node-v* 2>/dev/null || true; }
 
 # ── 类别 B2 · Go 工具链（auto=从 go.dev 解析最新稳定版；PLAN §4.3） ──
 RUN set -eux; \
@@ -529,8 +532,9 @@ COPY --from=vim-fast /root/.vim/ /etc/skel/.vim/
 COPY config/tmux/tmuxs /usr/local/bin/tmuxs
 # TD-009/T13.5：鼠标默认开启（oh-my-tmux 用户覆写层；useradd cp -a skel 落家目录）
 COPY config/tmux/tmux.conf.local /etc/skel/.tmux.conf.local
-RUN fc-cache -f >/dev/null 2>&1 || true \
- && chmod +x /usr/local/bin/tmuxs
+# A5：镜像只装 fontconfig、无任何 TTF/OTF 字体（Meslo 段已移除），fc-cache 为空操作，去掉。
+#     保留 tmuxs 可执行权限。
+RUN chmod +x /usr/local/bin/tmuxs
 
 # ── 类别 F3 · 服务成品（ttyd / filebrowser / Caddy / Tailscale / HomePage） ──
 COPY --from=services /out/ /usr/local/bin/
@@ -568,12 +572,15 @@ EXPOSE 22 8080
 RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb
 
 # M24：冒烟测试随镜像分发（任何环境 docker exec 即测，31 项 PASS/FAIL）
-COPY tests/smoke.bats /usr/local/share/devbox/tests/smoke.bats
+# A1：整目录拷贝，保留 smoke.bats 与宿主侧 run-tests.sh 既有落位（G3 重复 COPY 已删）
+COPY tests/ /usr/local/share/devbox/tests/
 
 # ENTRYPOINT 由下方「VPN 叠加」段统一设置（entrypoint-vpn.sh → 再 exec entrypoint.sh）
 
 # -----------------------------------------------------------------------------
-# Stage 5: VPN 叠加（final 与 deploy 共用同一组步骤，改动须同步两处）
+# Stage 5: VPN 叠加（final 与 deploy 共用同一组步骤，改动须同步两处 = Stage 6 deploy 段）
+#   A4：本段 G1/G2/ENV/EXPOSE/ENTRYPOINT 与 Stage 6 deploy 段必须完全一致；改一处须同步另一处。
+#   G3 维护脚本/测试：final 由 F4/M24 提供（此处不重复），deploy 需自带刷新层（见 Stage 6）。
 #   · Xray 静态二进制（多阶段 COPY，零编译依赖）
 #   · render-config：启动时按 config/manifest.yaml 把 values 渲染落位
 #   · 镜像内置 config/{manifest.yaml,values.default.yaml,vpn/,devbox/}：
@@ -590,10 +597,10 @@ COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
 # WP-004 §3：场景 profile（workbuddy/local）随镜像分发，供开关默认值与 B10.3 自检
 COPY config/profiles/ /opt/devbox/config/profiles/
-# ── 类别 G3 · 维护脚本 + 冒烟测试（随层更新，无需重建基座） ──
-COPY tools/ /usr/local/share/devbox/tools/
-COPY tools/*.sh /usr/local/bin/
-COPY tests/ /usr/local/share/devbox/tests/
+# ── 类别 G3 · 维护脚本 + 冒烟测试 ──
+# A1：final 段 tools/tests 已在 F4（544/546）与 M24（571）整目录拷贝，此处不再重复。
+#     两次 COPY 之间无层修改 tools/tests，重复只会产生 whiteout 与冗余层。
+#     deploy 段的同名 COPY 必须保留（在已发布基座上刷新，见 Stage 6）。
 RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
  && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
  && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
@@ -611,7 +618,9 @@ ENTRYPOINT ["/usr/local/bin/entrypoint-vpn.sh"]
 # -----------------------------------------------------------------------------
 # Stage 6: deploy —— 快速部署镜像（默认目标）
 #   基于已发布基座 + 同一组 VPN 叠加步骤，秒级出镜像，用于「只更新 VPN/渲染器」。
-#   与 Stage 5 的叠加步骤必须保持一致。
+#   A4：本段 G1/G2/ENV/EXPOSE/ENTRYPOINT 与 Stage 5 final 段必须完全一致；改一处须同步另一处。
+#   G3：deploy 基于已发布基座、无法继承 final 构建层，故此处 tools/tests COPY 必须保留
+#       （脚本/用例修复随 VPN 层发布，不重建基座），非冗余。
 # -----------------------------------------------------------------------------
 FROM ${DEVBOX_BASE} AS deploy
 

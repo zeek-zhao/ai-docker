@@ -1,11 +1,14 @@
 # ai-docker · 多方案仓库
 
 > 本仓库承载多个独立问题方案的规划、实现与测试，每个方案在
-> `solutions/<方案ID>/` 下**目录隔离**。当前包含一个方案：
-> repo 多仓库「分层镜像 + 低频探测 + 标签编排」同步（`repo-mirror-sync`）：
-> 在 GitHub Actions 单次 5 GB 存储上限内，把 manifest 管理下的 N 个仓库按
-> topic/标签切片成多个加密镜像块，既支持「只拉自己开发的那一块」，
-> 又支持运行时把多个块 OverlayFS 融合为一个跨目录全量视图。
+> `solutions/<方案ID>/` 下**目录隔离**。当前包含三条主线：
+>
+> - `devbox`（`solutions/devbox/`）：全栈随身开发容器镜像（产品目录）。
+> - `workbuddy`（`deploy/workbuddy/`）：基于 devbox 的沙箱托管部署外壳（Node 门户 + 启动/supervisor 脚本）。
+> - `repo-mirror-sync`（`solutions/repo-mirror-sync/`）：repo 多仓分层镜像同步——
+>   在 GitHub Actions 单次 5 GB 存储上限内，把 manifest 管理下的 N 个仓库按
+>   topic/标签切片成多个加密镜像块，既支持「只拉自己开发的那一块」，
+>   又支持运行时把多个块 OverlayFS 融合为一个跨目录全量视图。
 
 ## 1. 全局规范
 
@@ -17,6 +20,8 @@
 | 方案 ID | 路径 | 主题 | 状态 | 入口 |
 |---|---|---|---|---|
 | `repo-mirror-sync` | `solutions/repo-mirror-sync/` | repo 多仓分层镜像同步 | M0~M10 已交付（85/85 绿：基础库/扫描/构建产物静态结构/求解/融合守卫/告警/漂移检测/非特权融合校验/CI 触发与还原验证/告警投递与缓存治理/合并裁决）；toolchain 基座 ubuntu:24.04（ADR-011，实际构建 V10~V14）；CI 三流水线已实测（V16~V18，ADR-012）+ 制品还原 T1~T7；告警 github-issue 真发验收（Issue #8）+1h 节流抑制、缓存 LRU 治理（FR-A2）、GH_TOKENS 轮转（FR-A3）；合并裁决已交付（`tools/merge_arbitration.py`，FR-D2/Issue #3 收口）；待执行：feishu webhook、dispatch/schedule 收口（合 main 后，PR #10） | [solutions/repo-mirror-sync/AGENT.md](solutions/repo-mirror-sync/AGENT.md) |
+| `devbox` | `solutions/devbox/` | 全栈随身开发容器镜像（产品目录） | 已发布（RD-001 v1.5）：Dockerfile 多阶段构建，预装 Node/Go/Python/DSH/Magpie/Tailscale/Xray/Caddy 等；`config/values.yaml` 为凭证唯一事实源；冒烟测试 `tests/smoke.bats` + 浏览器 E2E | [solutions/devbox/README.md](solutions/devbox/README.md) |
+| `workbuddy` | `deploy/workbuddy/` | DevBox 沙箱托管部署外壳（Node 门户 + 启动/supervisor 脚本） | 部署分支 `deploy/workbuddy`：门户统一鉴权 + 导航页 + 反代 DevBox + 监控 + VPN 订阅；脚本按 `config/profiles/*.env` 加载开关默认值 | [deploy/workbuddy/README.md](deploy/workbuddy/README.md) |
 
 每个方案目录内的固定结构（详细规则见该方案 `docs/04`）：
 

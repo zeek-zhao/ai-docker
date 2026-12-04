@@ -40,18 +40,22 @@ IMAGE="${DEVBOX_IMAGE:-workbuddy:latest}"
 NAME="${DEVBOX_NAME:-workbuddy-devbox}"
 WEB_PORT="${WEB_PORT:-8080}"
 SSH_PORT="${SSH_PORT:-2222}"
-DATA_DIR="${DEVBOX_DATA_DIR:-/workspace/ai-docker/solutions/devbox/data}"
+# P2-1：路径基于脚本位置推导（DEVBOX_ROOT 见顶部），不再写死 /workspace/ai-docker；
+#       环境变量 DEVBOX_DATA_DIR / WB_CONFIG_SRC 可覆盖。
+DATA_DIR="${DEVBOX_DATA_DIR:-$DEVBOX_ROOT/data}"
 # 配置目录（外挂只读）：values.yaml + manifest.yaml + templates/，由容器内 render-config 渲染落位
 # 归属 solutions/devbox（产品自带配置）；本部署的实际值 values.yaml 也放这里（不入库）
-CONFIG_DIR="${WB_CONFIG_SRC:-/workspace/ai-docker/solutions/devbox/config}"
+CONFIG_DIR="${WB_CONFIG_SRC:-$DEVBOX_ROOT/config}"
 DEV_PASSWORD="${DEV_PASSWORD:-Devbox@20260726}"
 ROOT_PASSWORD="${ROOT_PASSWORD:-Root@20260726}"
-# 公网入口：WorkBuddy 发布链接（导航门户同域反代到本容器网关）
-PUBLIC_HOST="${PUBLIC_HOST:-a6bd1092e395a48f7.apps.workbuddy.host}"
-PUBLIC_URL="${PUBLIC_URL:-https://${PUBLIC_HOST}}"
-DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-https://${PUBLIC_HOST}/dsh/}"
-MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-https://${PUBLIC_HOST}/magpie/}"
-PREVIEW_HOST="c4867fc4b5bf48b8adda8007b7f26a95-8080.sg2.sandbox.cloudstudio.club"
+# P2-1：公网入口改为环境变量驱动，默认值不再内联沙箱专用域名。
+#       生产须显式提供 PUBLIC_HOST（或 PUBLIC_URL）；未配置时回落到 localhost 仅用于本地联调。
+PUBLIC_HOST="${PUBLIC_HOST:-}"
+PUBLIC_URL="${PUBLIC_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}}}"
+DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}/dsh/}}"
+MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}/magpie/}}"
+# P2-1：预览域名环境变量驱动，默认空（不再写死 cloudstudio 沙箱域名）
+PREVIEW_HOST="${PREVIEW_HOST:-}"
 # DSH/Magpie 的 Origin/Host fence 需信任公网域名，否则反代场景 401
 TRUSTED_HOSTS="${PUBLIC_HOST} ${PREVIEW_HOST}"
 

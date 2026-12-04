@@ -11,3 +11,20 @@ config/*.bak.*
 scripts/render-config/*.go
 scripts/render-config/go.mod
 scripts/render-config/go.sum
+
+# A2：收窄构建上下文（只减传输，不减镜像层；不得误伤任何 COPY 源）
+# 必须保留的 COPY 源：config/（除 values 与备份）、tools/、tests/、
+#   scripts/render-config/bin/、entrypoint.sh、entrypoint-vpn.sh、
+#   docker-compose.yml、.buildctx/ca/ —— 均不在下列忽略项内。
+.git/
+*.log
+reports/
+local/
+out/
+__pycache__/
+.venv/
+*.pyc
+# 不入镜像的根级说明文件（Dockerfile 确认未 COPY）
+README.md
+.env.example
+.gitignore
