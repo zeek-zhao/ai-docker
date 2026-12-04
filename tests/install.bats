@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# BTS-002 install.sh 交互契约（M28：全部交互必答，无 TTY 报错退出；pty 用例 LOCAL-ONLY）
+# BTS-002 install.sh 交互契约（交互必答，无 TTY 报错退出；pty 用例 LOCAL-ONLY）
 TNAME="devbox-int"
 TDIR="$(mktemp -d /tmp/devbox-int.XXXXXX)"
 IMG="${INSTALL_IMG:-ghcr.io/zeek-zhao/devbox:latest}"
@@ -28,7 +28,7 @@ teardown() {
 
 # B7.3（q 取消零变更）语义由 B8.3 重改循环覆盖（script pty 对位不稳定，M26 记录）
 
-@test "B7.4 Given --yes When 安装 Then 显式拒绝（M28 移除非交互路径）" {
+@test "B7.4 Given 旧式快捷参数 When 安装 Then 显式拒绝非交互路径" {
   cd "$ROOT"
   out=$(DEVBOX_NAME="$TNAME" DEVBOX_DIR="$TDIR" sh install.sh --yes --port 18099 --ssh-port 12299 </dev/null 2>&1 || true)
   [[ "$out" == *"已移除"* ]]
@@ -50,7 +50,7 @@ teardown() {
 #   B8.1 Given --env-key 跳问覆盖 When 全默认安装 Then KEY=VAL 落 .env
 #   B8.2 Given 密码问答输入自定义串 When 摘要回车 Then DEV_PASSWORD=自定义值 且 .env 权限 600
 #   B8.3 Given 摘要输入 e When 重改一轮后回车 Then 摘要出现两次（重改循环）
-#   B8.4 Given --yes When 安装 Then 问答键全部落 .env（17 键）且无交互问句
+#   B8.4 Given 非交互配置 When 安装 Then 问答键全部落 .env（17 键）且无交互问句
 
 @test "B8.1 Given --env-key 跳问覆盖 When pty 全默认安装 Then KEY=VAL 落 .env" {
   cd "$ROOT"
@@ -73,7 +73,7 @@ teardown() {
 
 # B8.3（摘要 e 重改循环）人工已验证；script pty 对位不稳定故不自动化（TD-018 §5）
 
-@test "B8.4 Given installer When checked Then 无 --yes 自动默认路径且密钥必须显式输入" {
+@test "B8.4 Given installer When checked Then 无自动默认路径且密钥必须显式输入" {
   cd "$ROOT"
   ! grep -q 'SKIP_CONFIRM' install.sh
   ! grep -Eq -- '--yes\)\s*SKIP_CONFIRM' install.sh
@@ -91,7 +91,7 @@ teardown() {
   [[ "$out" != *"DevBox 已就绪"* ]]
 }
 
-@test "B8.6 Given M28 installer When checked Then POSIX-only read + 强制交互 + key 必答 + 完成提示" {
+@test "B8.6 Given installer When checked Then POSIX-only read + 交互必答 + key 必答 + 完成提示" {
   cd "$ROOT"
   ! grep -Eq 'read[[:space:]]+-[^[:space:]]*s' install.sh
   grep -q 'read -r -t 30' install.sh

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 代码目录：solutions/devbox/tools/
+# 分支：deploy/workbuddy
 # =============================================================================
 # upgrade.sh —— DevBox 运行期一键升级（TD-009/T13.7/D34）
 # 文档编号：RT-003 · 版本：v1.0 · 2026-11-28 · 维护人：zeek.zhao
@@ -124,7 +126,8 @@ fi
 if [ "${MAGPIE_UPGRADED:-0}" = "1" ]; then
   PID="$(pgrep -f 'magpie web' | head -1)"; [ -n "$PID" ] && kill "$PID" 2>/dev/null && RESTART_NOTE="${RESTART_NOTE} magpie"
   rm -f /tmp/magpie-web.log  # M31 D1：同上
-  (cd "$PROFILES_HOME" && MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}" MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" MAGPIE_TRUST_PROXY=1 \
+  _mweb="${MAGPIE_WEB_KEY:-}"; [ -z "$_mweb" ] && [ -s /var/lib/devbox/magpie-web-key ] && _mweb="$(cat /var/lib/devbox/magpie-web-key)"
+  (cd "$PROFILES_HOME" && MAGPIE_WEB_KEY="$_mweb" MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" MAGPIE_TRUST_PROXY=1 \
     sh -c 'exec magpie web --addr 127.0.0.1:3430 --no-open --gateway >>/tmp/magpie-web.log 2>&1' &) || warn "magpie 重启失败（查看 /tmp/magpie-web.log）"
 fi
 [ -n "$RESTART_NOTE" ] && log "已重启服务:${RESTART_NOTE}（token 链接如有变化见 /run/devbox/dsh/url.txt）"

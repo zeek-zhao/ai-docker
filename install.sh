@@ -1,9 +1,12 @@
 #!/bin/sh
+# 代码目录：.
+# 分支：deploy/workbuddy
 # devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
 # 用法（双模式）：
 #   交互模式：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
 #             或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--purge]
 #   非交互模式：./install.sh -f install.env --non-interactive      （CI/自动化，无 TTY）
+#   指定形态：./install.sh --profile local|workbuddy [--config-dir <path>]  （开关默认值取自 config/profiles/<name>.env）
 #   自动判定：有 TTY 走交互向导；无 TTY 且给了 -f 走非交互；无 TTY 且无 -f 报错退出。
 # 全部参数可用环境变量覆盖（无变量则自动推断）：
 #   HOST_UID/HOST_GID（默认 id -u/-g）、WEB_PORT（默认 8080，占用自动 +1）、SSH_PORT（默认 2222，同上）
@@ -28,11 +31,13 @@ while [ $# -gt 0 ]; do
     --port) WEB_PORT="$2"; shift 2;;
     --ssh-port) SSH_PORT="$2"; shift 2;;
     -f|--config) CONFIG_FILE="$2"; shift 2;;
+    --profile) DEVBOX_PROFILE="$2"; shift 2;;
+    --config-dir) DEVBOX_CONFIG_DIR_ARG="$2"; shift 2;;
     --non-interactive) NON_INTERACTIVE=1; shift;;
     --env-key)  # M26：跳问覆盖（KEY=VAL），问答默认值即该值
       case "$2" in *[!A-Za-z0-9_=./:@-]*|"") echo "[!] --env-key 仅支持 KEY=VAL 形式"; exit 1;; esac
       _ek="${2%%=*}"; _ev="${2#*=}"
-      case "$_ek" in *[!A-Z_]*|"") echo "[!] --env-key 变量名仅允许大写字母/下划线"; exit 1;; esac
+      case "$_ek" in *[!A-Z0-9_]*|"") echo "[!] --env-key 变量名仅允许大写字母/数字/下划线"; exit 1;; esac
       export "$_ek=$_ev"; shift 2;;  # W3/I2：禁用动态表达式求值，改为安全赋值
     --no-tls) ENABLE_TLS=0; shift;;
     --no-dsh) ENABLE_DSH=0; shift;;
@@ -54,8 +59,8 @@ load_config_file() {
   while IFS= read -r _line || [ -n "$_line" ]; do
     _ln=$((_ln+1))
     case "$_line" in ''|\#*) continue;; esac
-    # 去行尾 CR（Windows 换行）与首尾空白
-    _line="$(printf '%s' "$_line" | tr -d '\r' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    # 去行尾 CR（Windows 换行）、首尾空白与行内 # 注释（F6，与 profile 解析器一致：# 前须有空白）
+    _line="$(printf '%s' "$_line" | tr -d '\r' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+#.*$//')"
     case "$_line" in ''|\#*) continue;; esac
     case "$_line" in *=*) ;; *) echo "[!] 配置第 ${_ln} 行非法（缺 =）: $_line"; exit 2;; esac
     _k="${_line%%=*}"; _v="${_line#*=}"
@@ -68,7 +73,39 @@ load_config_file() {
 if [ -n "$CONFIG_FILE" ]; then
   load_config_file "$CONFIG_FILE"
   NON_INTERACTIVE=1  # 给 -f 即视为非交互意图；仍可用 --non-interactive 显式声明
+  # W7：非交互密码来自配置（必为用户自设），显式标注来源，避免完成提示误报"随机生成"
+  [ -n "${DEV_PASSWORD:-}" ] && DEV_PW_SRC=自设
 fi
+
+# W2-3：--profile local|workbuddy —— 读 solutions/devbox/config/profiles/<name>.env 作为开关默认值。
+# 优先级：显式 env / --env-key / -f 配置文件 > profile 默认。故仅在变量未设置时填入（且 profiles 可能不在安装目录，
+# 安装器脱离仓库运行时内嵌于镜像 /opt/devbox/config/profiles，故优先读镜像）。
+DEVBOX_PROFILE="${DEVBOX_PROFILE:-local}"
+case "$DEVBOX_PROFILE" in local|workbuddy) ;; *) echo "[!] 无效 profile: $DEVBOX_PROFILE（仅 local|workbuddy）"; exit 2;; esac
+load_profile_defaults() {
+  _pf="$1"
+  [ -f "$_pf" ] || return 0
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    case "$_line" in ''|\#*) continue;; esac
+    _line="$(printf '%s' "$_line" | tr -d '\r' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+#.*$//')"
+    case "$_line" in ''|\#*|*=*) ;; *) continue;; esac
+    _k="${_line%%=*}"; _v="${_line#*=}"
+    case "$_k" in *[!A-Z0-9_]*|"") continue;; esac
+    # 仅当变量未设置时用 profile 默认（显式参数/配置/env 优先）
+    eval "_set=\${${_k}+x}"
+    [ "$_set" = "x" ] || export "$_k=$_v"
+  done < "$_pf"
+}
+# 安装器自带（curl|sh 场景无仓库）：从镜像读取 profile 文件
+if command -v docker >/dev/null 2>&1; then
+  _profile_tmp="${TMPDIR:-/tmp}/.devbox-profile-${DEVBOX_PROFILE}.$$.env"
+  if docker run --rm --entrypoint cat "$IMAGE" "/opt/devbox/config/profiles/${DEVBOX_PROFILE}.env" > "$_profile_tmp" 2>/dev/null && [ -s "$_profile_tmp" ]; then
+    load_profile_defaults "$_profile_tmp"
+  fi
+  rm -f "$_profile_tmp"
+fi
+# 仓库内直接运行时用本地 profile 兜底（镜像内没有时）
+[ -f "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env" ] && load_profile_defaults "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env"
 
 command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
 # W3/I3：探测 compose（plugin v2 优先，回退 v1 独立命令），缺失即明确报错
@@ -219,7 +256,10 @@ ask_var() { # M28：交互必答；非交互模式直接回落默认值（必填
     esac
   done
 }
-LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"; LAN_IP="${LAN_IP:-127.0.0.1}"
+# W2-1：多网卡/WSL 下 hostname -I 首项常取错（如 docker0/虚拟网卡）；改用默认路由出口 IP
+LAN_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+[ -n "$LAN_IP" ] || LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+LAN_IP="${LAN_IP:-127.0.0.1}"
 DEV_USER="${DEV_USER:-dev}"; TZ="${TZ:-Asia/Shanghai}"
 TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || echo devbox)}"
 DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "" "网页/SSH 登录密码（回车=自动生成 24 位随机并固定）" pass)
@@ -234,14 +274,29 @@ ENABLE_DSH=$(ask_var "ENABLE_DSH" "${ENABLE_DSH:-1}" "启用 DSH（/dsh/）" yn)
 ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "${ENABLE_MAGPIE:-1}" "启用 Magpie（/magpie/ 面板+网关）" yn)
 ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "${ENABLE_TAILSCALE:-1}" "启用 Tailscale（密钥/密文链路）" yn)
 TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+# W5-3：preflight——TS_HOSTNAME 与本机其它 devbox 实例重名时告警（ts-cleanup 会互踢设备）
+if command -v docker >/dev/null 2>&1; then
+  for _cid in $(docker ps -a --format '{{.ID}}' 2>/dev/null); do
+    [ "$_cid" = "$NAME" ] && continue
+    _other_ts="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$_cid" 2>/dev/null | sed -n 's|^TS_HOSTNAME=||p' | head -1)"
+    if [ -n "$_other_ts" ] && [ "$_other_ts" = "$TS_HOSTNAME" ]; then
+      echo "[!] 警告：TS_HOSTNAME=$TS_HOSTNAME 与已有容器 $_cid 重名——Tailscale ts-cleanup 会互踢设备，请改用唯一名称。" >&2
+      break
+    fi
+  done
+fi
 DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
-MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}"   # 默认 key（含 workbuddy；Magpie 要求≥16字符）；面板即用 /magpie/?k=workbuddy-workbuddy；env 可覆盖
-MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
+# W2-2：把本机 LAN IP 并入信任列表（去重、空格分隔）——避免 DSH 经 LAN IP 访问时被 403
+case " $DEVBOX_EXTRA_TRUSTED_HOSTS " in *" $LAN_IP "*) ;; *) DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:+$DEVBOX_EXTRA_TRUSTED_HOSTS }$LAN_IP";; esac
+# W3-4：配置/env 优先；留空则随机生成并写入 .env（重启不变），≥16 字符满足 Magpie 约束
+MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}"
+MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key（留空=随机生成并持久化，≥16字符）")
 TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "" "Tailscale 管理台 API token（同名设备清理；非交互模式为必填项）" general)
 case "$TAILSCALE_API_KEY" in 留空*|"") TAILSCALE_API_KEY="";; esac
 TZ=$(ask_var "TZ" "${TZ:-Asia/Shanghai}" "容器时区")
 ENABLE_TLS=$(ask_var "ENABLE_TLS" "${ENABLE_TLS:-1}" "启用自签 HTTPS（tmux 拖选复制需 secure context）" yn)
-CFG_DIR="$DIR/config"
+# W2-6：--config-dir 显式指定配置目录，否则默认 $DIR/config
+CFG_DIR="${DEVBOX_CONFIG_DIR_ARG:-${DEVBOX_CONFIG_DIR:-$DIR/config}}"
 
 echo "=============================================="
 echo " DevBox 一键安装（镜像 $IMAGE）"
@@ -277,7 +332,7 @@ fi
 # M26/M28：完整配置摘要 + 确认（回车=开始 / e=逐项重改 / q=退出）
 # W3：非交互模式跳过确认环（必填已由 preflight 校验，--non-interactive/-f 即视为确认）
 _pwdisp() { [ -n "$1" ] && echo "已自定义" || echo "随机生成"; }
-_mkkdisp() { [ ${#MAGPIE_WEB_KEY} -ge 16 ] && echo "${MAGPIE_WEB_KEY%????????????}********" || echo "$MAGPIE_WEB_KEY"; }
+_mkkdisp() { [ -n "$MAGPIE_WEB_KEY" ] && printf '%*s' "${#MAGPIE_WEB_KEY}" '' | tr ' ' '*' || echo '（空）'; }  # W7：全掩码，不泄露任何字符
 _round=0
 if [ "$NON_INTERACTIVE" = "1" ]; then
   echo ">> 非交互模式：跳过配置确认（$([ -n "$CONFIG_FILE" ] && echo "配置 $CONFIG_FILE" || echo "环境变量")）。"
@@ -309,7 +364,7 @@ SUMMARY
       ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "$ENABLE_TAILSCALE" "启用 Tailscale" yn)
       TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
 DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
-      MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
+      MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key（留空=随机持久化）")
       TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "$TAILSCALE_API_KEY" "Tailscale 管理台 API token")
       continue;;
     *) echo ">> 无效输入（回车/e/q）" >&2; _round=$((_round-1)); continue;;
@@ -324,6 +379,19 @@ mkdir -p "$DIR"
 echo ">> 从镜像导出部署模板（脱离仓库）..."
 docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"
 if [ ! -s "$DIR/compose.yaml" ]; then echo "[!] 模板导出失败"; exit 1; fi
+# W1 防御性校验：通用模板绝不允许把宿主根 / 挂进容器（含 :/home/dev/workbuddy 形式）。
+# 命中即报错退出，防止带宿主根的旧模板被烘焙进镜像后被本安装器扩散。
+if grep -nE '^[[:space:]]*-[[:space:]]+/:' "$DIR/compose.yaml" >/dev/null 2>&1 \
+   || grep -nE '^[[:space:]]*-[[:space:]]+/[[:space:]]*:/home/dev/workbuddy' "$DIR/compose.yaml" >/dev/null 2>&1; then
+  echo "[!] 导出的 compose.yaml 含宿主根 / 挂载（W1 禁止），拒绝安装。"
+  grep -nE '^[[:space:]]*-[[:space:]]+/:' "$DIR/compose.yaml" >&2 || true
+  exit 1
+fi
+# W2-4：把 profile 文件导出到部署目录，供 compose 的 env_file 读取（直接 compose up 场景）
+mkdir -p "$CFG_DIR/profiles"
+for _pf in local workbuddy; do
+  docker run --rm --entrypoint cat "$IMAGE" "/opt/devbox/config/profiles/${_pf}.env" > "$CFG_DIR/profiles/${_pf}.env" 2>/dev/null || true
+done
 # 配置目录：values.yaml 由用户自备（唯一事实源），未提供则用镜像内置默认值
 mkdir -p "$CFG_DIR"
 if [ -f "$CFG_DIR/values.yaml" ]; then
@@ -334,6 +402,11 @@ else
   echo "   补充方式：把 values.yaml 放到 $CFG_DIR/ 后 docker restart <实例名>"
 fi
 
+# W3-4：Magpie web key 留空则随机（≥16 字符），写入 .env 持久化；重启不变
+if [ -z "$MAGPIE_WEB_KEY" ]; then
+  MAGPIE_WEB_KEY="$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
+  echo ">> Magpie key 留空，已随机生成并写入 .env（重启不变）：${MAGPIE_WEB_KEY%????????????}********"
+fi
 cat > "$DIR/.env" <<ENVEOF
 DEVBOX_NAME=$NAME
 HOST_UID=$HOST_UID
@@ -353,11 +426,20 @@ MAGPIE_WEB_KEY=$MAGPIE_WEB_KEY
 DEVBOX_EXTRA_TRUSTED_HOSTS=$DEVBOX_EXTRA_TRUSTED_HOSTS
 TAILSCALE_API_KEY=$TAILSCALE_API_KEY
 TZ=$TZ
+# W2 新增：profile 与配置目录（compose env_file / config 挂载源插值用）
+DEVBOX_PROFILE=$DEVBOX_PROFILE
+DEVBOX_CONFIG_DIR=$CFG_DIR
+ENABLE_VPN=${ENABLE_VPN:-1}
 ENVEOF
 chmod 600 "$DIR/.env"
 
 echo ">> 启动容器..."
 # 隔离调用方 shell 环境对 compose interpolation 的覆盖（模板变量唯一来源=.env；同名问名切换后 shell 值≠.env 值）
+# F7：按 .env 键名逐个 unset 调用方 shell 同名变量，确保 compose 插值唯一来源=.env
+# （原来只 unset 两个，调用方 shell 里若 export 了 WEB_PORT/ENABLE_TLS 等会静默覆盖 .env）
+for _ek in $(sed -nE 's/^[[:space:]]*([A-Z0-9_]+)=.*/\1/p' "$DIR/.env" 2>/dev/null); do
+  unset "$_ek" 2>/dev/null || true
+done
 unset DEVBOX_NAME DEVBOX_DIR 2>/dev/null || true
 $COMPOSE_CMD -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" up -d
 echo ">> 等待就绪（最长 ${WAIT}s）..."
@@ -402,7 +484,7 @@ echo " SSH: ssh -p $SSH_PORT dev@<宿主IP>（密码同上；root 禁登）"
 echo " 管理: docker logs -f $NAME ｜ 卸载: $0 --uninstall"
 echo "----------------------------------------------"
 echo " 验证测试（在哪里执行、怎么看结果）："
-echo "   1) 功能自检（39 项，PASS=通过/FAIL=失败）："
+echo "   1) 功能自检（44 项，PASS=通过/FAIL=失败）："   # F8：与 smoke.bats 实际 @test 数一致
 echo "      docker exec $NAME bats /usr/local/share/devbox/tests/smoke.bats"
 echo "   2) 启动与配置渲染状态（含 Tailscale 链路）："
 echo "      docker logs $NAME | grep entrypoint"

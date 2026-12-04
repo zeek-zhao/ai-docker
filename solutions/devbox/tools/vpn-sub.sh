@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# 代码目录：solutions/devbox/tools/
+# 分支：deploy/workbuddy
+# =============================================================================
+# vpn-sub.sh —— 本地 VPN 订阅输出（W4-3）
+# 读 /run/devbox/xray/status.json 与 /run/wb-config/values.yaml 的 vpn.*，
+# 复用 portal/lib/subscription.js（镜像内 /opt/devbox/subscription.js）生成三格式，
+# 输出 /run/devbox/vpn-sub/{vless.txt,clash.yaml,singbox.json}（权限 600），
+# 并在 SERVICES.md 追加「VPN（本地）」段。
+# 参数：--host <addr> --port <n> --tls 0|1（默认 host=ip route src, port=$WEB_PORT, tls=0）
+# =============================================================================
+set -uo pipefail
+RUN_DIR="${RUN_DIR:-/run/devbox}"
+SUB_DIR="$RUN_DIR/vpn-sub"
+SUMMARY="$RUN_DIR/SERVICES.md"
+STATUS="$RUN_DIR/xray/status.json"
+VALUES="/run/wb-config/values.yaml"
+SUBMOD="/usr/local/share/devbox/tools/subscription.js"   # 与 develop/devbox/workbuddy/portal/lib/subscription.js 同源同步
+NODE_BIN="$(ls -d /opt/nvm/versions/node/*/bin 2>/dev/null | head -1)"
+
+HOST="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+HOST="${HOST:-127.0.0.1}"
+PORT="${WEB_PORT:-8080}"
+TLS=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --host) HOST="$2"; shift 2;;
+    --port) PORT="$2"; shift 2;;
+    --tls) TLS="$2"; shift 2;;
+    *) echo "[vpn-sub] 未知参数 $1" >&2; shift;;
+  esac
+done
+case "$TLS" in 1|true) TLS_JS=true;; *) TLS_JS=false;; esac
+
+UUID="$(grep -oE '"uuid"[[:space:]]*:[[:space:]]*"[^"]+"' "$STATUS" 2>/dev/null | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+VPATH="$(grep -oE '"path"[[:space:]]*:[[:space:]]*"[^"]+"' "$STATUS" 2>/dev/null | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+# values.yaml 兜底（status.json 未就绪时）
+[ -n "$UUID" ] || UUID="$(sed -nE 's/^[[:space:]]*uuid:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
+[ -n "$VPATH" ] || VPATH="$(sed -nE 's/^[[:space:]]*path:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
+UUID="${UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}"
+VPATH="${VPATH:-/vless}"
+SHARE="$(sed -nE 's/^[[:space:]]*sharecode:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
+[ -n "$SHARE" ] || SHARE="$(grep -oE 'sharecode=[A-Za-z0-9]+' "$RUN_DIR/dsh/url.txt" 2>/dev/null | head -1 | cut -d= -f2)"
+
+if [ ! -f "$SUBMOD" ] || [ -z "$NODE_BIN" ]; then
+  echo "[vpn-sub] 缺少 $SUBMOD 或 node，跳过本地订阅输出" >&2
+  exit 0
+fi
+mkdir -p "$SUB_DIR"
+PATH="$NODE_BIN:$PATH" node - "$SUBMOD" "$HOST" "$PORT" "$TLS_JS" "$UUID" "$VPATH" "$SHARE" "$SUB_DIR" <<'NODE'
+const [mod, host, port, tls, uuid, vpath, share, outDir] = process.argv.slice(2);
+const fs = require('fs');
+const { buildVless, buildClash, buildSingbox } = require(mod);
+const wsPath = '/vws?sharecode=' + share;
+const xhttpPath = vpath + '/?sharecode=' + share;
+const base = { host, port: Number(port), tls: tls === 'true', uuid, sharecode: share };
+fs.writeFileSync(outDir + '/vless.txt', buildVless({ ...base, path: wsPath, transport: 'ws' }) + '\n', { mode: 0o600 });
+fs.writeFileSync(outDir + '/clash.yaml', buildClash({ ...base, wsPath, xhttpPath }), { mode: 0o600 });
+fs.writeFileSync(outDir + '/singbox.json', buildSingbox({ ...base, wsPath }), { mode: 0o600 });
+console.log('[vpn-sub] 已生成 vless.txt/clash.yaml/singbox.json');
+NODE
+chmod 600 "$SUB_DIR"/* 2>/dev/null || true
+
+# 追加「VPN（本地）」段到 SERVICES.md（幂等：先删旧段）
+if [ -f "$SUMMARY" ]; then
+  # 幂等：删除旧的「VPN（本地）」段（从该标题到下一个 ## 标题前），保留其余内容
+  if grep -q '^## VPN（本地）' "$SUMMARY" 2>/dev/null; then
+    awk 'BEGIN{skip=0} /^## VPN（本地）/{skip=1;next} /^## /{skip=0} !skip{print}' "$SUMMARY" > "$SUMMARY.tmp" && mv "$SUMMARY.tmp" "$SUMMARY"
+  fi
+  SCHEME=$([ "$TLS_JS" = "true" ] && echo https || echo http)
+  {
+    echo "## VPN（本地）"
+    echo "- 本地订阅（tls=${TLS}，port=${PORT}）："
+    echo "  - vless：\`$SUB_DIR/vless.txt\`"
+    echo "  - clash：\`$SUB_DIR/clash.yaml\`"
+    echo "  - singbox：\`$SUB_DIR/singbox.json\`"
+    echo "- 访问入口：\`${SCHEME}://${HOST}:${PORT}/\`"
+  } >> "$SUMMARY"
+  chmod 600 "$SUMMARY" 2>/dev/null || true
+fi

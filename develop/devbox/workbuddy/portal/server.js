@@ -27,11 +27,14 @@ const execFileAsync = promisify(execFile);
 const { rewriteLocation } = require('./lib/location-rewrite');
 // P1-7：核心纯逻辑抽到 lib/portal-core.js，server 与单测共用同一份实现。
 const { createPortalCore, createLoginLimiter } = require('./lib/portal-core');
+// W4：订阅三格式公共模块（与 vpn-sub.sh 共用），默认 host=PUBLIC_HOST port=443 tls=true
+const { buildVless, buildClash, buildSingbox } = require('./lib/subscription');
 
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = { host: '127.0.0.1', port: 8080 };
-const PUBLIC_HOST = process.env.PUBLIC_HOST || 'a6bd1092e395a48f7.apps.workbuddy.host';
-const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || 'https://' + PUBLIC_HOST;
+// F2：PUBLIC_HOST 默认不再写死他人沙箱域名；为空时启动告警并回落 127.0.0.1:${PORT}
+const PUBLIC_HOST = process.env.PUBLIC_HOST || '';
+const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || (PUBLIC_HOST ? 'https://' + PUBLIC_HOST : 'http://127.0.0.1:' + PORT);
 const INDEX_FILE = path.join(__dirname, 'index.html');
 const LOGIN_FILE = path.join(__dirname, 'login.html');
 const MONITOR_FILE = path.join(__dirname, 'monitor.html');
@@ -40,24 +43,79 @@ const CRED_FILE = path.join(__dirname, 'credentials.json');
 const DEVBOX_CONTAINER = process.env.DEVBOX_CONTAINER || 'workbuddy-devbox';
 
 // ---------------------------------------------------------------------------
-// 凭证集中读取（环境变量可覆盖，便于生产不落盘明文）
+// 凭证集中读取（W3-1：env → credentials.json → 交互询问/随机持久化）
+//   · 删除 5 处公开默认值（WnMPrvsGNkvLHz/Devbox@20260726/devbox-portal-default-secret-change-me/
+//     447097c3-f570-4477-a5d9-04a9e2efc1fe/SRLG5VBYGQ），不再有"人人皆知"的兜底口令。
+//   · 持久化目录 /var/lib/devbox/（权限 600），重启不变；无 TTY 默认随机并汇总列出。
+//   · STRICT_SECRETS=1 时缺项直接报错退出（生产强约束）。
 // ---------------------------------------------------------------------------
+const SECRET_PERSIST_DIR = '/var/lib/devbox';
+const _randomizedSecrets = [];
+function genSecret(kind) {
+  switch (kind) {
+    case 'secret': return crypto.randomBytes(24).toString('hex');
+    case 'sharecode': return crypto.randomBytes(6).toString('base64url').toUpperCase().slice(0, 10);
+    case 'uuid': return crypto.randomUUID();
+    default: return crypto.randomBytes(18).toString('hex');
+  }
+}
+function resolveSecret(name, envVal, credVal, kind, promptField) {
+  if (envVal) return envVal;                       // 1) 环境变量优先
+  if (credVal) return credVal;                     // 2) credentials.json
+  const persistFile = path.join(SECRET_PERSIST_DIR, name);
+  try {                                            // 3) 已持久化值（重启不变）
+    const v = fs.readFileSync(persistFile, 'utf8').trim();
+    if (v) return v;
+  } catch (_) {}
+  // 4) 缺配置：交互询问 [Y/n]，非交互默认随机 + 持久化
+  const msg = `[!] 未检测到 ${name}。继续将随机生成并持久化到 ${SECRET_PERSIST_DIR}/，重启不变。是否继续？[Y/n] `;
+  let answer = 'y';
+  if (process.stdin.isTTY) {
+    try {
+      process.stderr.write(msg);
+      const buf = Buffer.alloc(64);
+      const n = fs.readSync(0, buf, 0, buf.length, null);
+      answer = (buf.toString('utf8', 0, n).trim() || 'y').toLowerCase();
+    } catch (_) { answer = 'y'; }
+  }
+  if (answer === 'n' || answer === 'no') {
+    console.error(`[!] 已拒绝随机生成。请填写字段：${promptField}（或设置对应环境变量）后重启。`);
+    process.exit(2);
+  }
+  if (process.env.STRICT_SECRETS === '1') {
+    console.error(`[!] STRICT_SECRETS=1 且缺少 ${name}，拒绝随机生成。请填写 ${promptField}。`);
+    process.exit(2);
+  }
+  const val = genSecret(kind);
+  try {
+    fs.mkdirSync(SECRET_PERSIST_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(persistFile, val, { mode: 0o600 });
+  } catch (e) {
+    console.error(`[!] 无法持久化 ${persistFile}（${e.message}），本次使用内存随机值，重启将变化。`);
+  }
+  _randomizedSecrets.push(`${name} → ${promptField}`);
+  return val;
+}
 function loadCreds() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CRED_FILE, 'utf8')); } catch (_) {}
   return {
     portalUser: process.env.PORTAL_USER || (c.portal && c.portal.user) || 'admin',
-    portalPass: process.env.PORTAL_PASSWORD || (c.portal && c.portal.password) || 'WnMPrvsGNkvLHz',
+    portalPass: resolveSecret('portal-password', process.env.PORTAL_PASSWORD, c.portal && c.portal.password, 'secret', 'credentials.json → portal.password / PORTAL_PASSWORD'),
     devUser: (c.devbox && c.devbox.user) || 'dev',
-    devPass: process.env.DEVBOX_PASSWORD || (c.devbox && c.devbox.password) || 'Devbox@20260726',
-    secret: process.env.SESSION_SECRET || (c.session && c.session.secret) || 'devbox-portal-default-secret-change-me',
-    ttlDays: (c.session && c.session.ttlDays) || 7,
-    uuid: process.env.VLESS_UUID || (c.vpn && c.vpn.uuid) || '447097c3-f570-4477-a5d9-04a9e2efc1fe',
+    devPass: resolveSecret('devbox-password', process.env.DEVBOX_PASSWORD, c.devbox && c.devbox.password, 'secret', 'credentials.json → devbox.password / DEVBOX_PASSWORD'),
+    secret: resolveSecret('secret', process.env.SESSION_SECRET, c.session && c.session.secret, 'secret', 'credentials.json → session.secret / SESSION_SECRET'),
+    ttlDays: (c.session && c.session.ttlDays) || 7,   // 会话有效期不动（"绝对不要动"约束）
+    uuid: resolveSecret('vless-uuid', process.env.VLESS_UUID, c.vpn && c.vpn.uuid, 'uuid', 'credentials.json → vpn.uuid / VLESS_UUID'),
     vpath: (c.vpn && c.vpn.path) || '/vless',
-    sharecode: process.env.SHARECODE || (c.gateway && c.gateway.sharecode) || 'SRLG5VBYGQ',
+    sharecode: resolveSecret('sharecode', process.env.SHARECODE, c.gateway && c.gateway.sharecode, 'sharecode', 'credentials.json → gateway.sharecode / SHARECODE'),
   };
 }
 const CREDS = loadCreds();
+if (_randomizedSecrets.length) {
+  console.warn('[wb-portal] 本次随机生成并持久化了以下凭证（请登记到 values.yaml）：');
+  _randomizedSecrets.forEach(s => console.warn('  - ' + s));
+}
 const COOKIE_NAME = 'wb_auth';
 const SESSION_MAX_AGE = CREDS.ttlDays * 24 * 3600;
 // 订阅专用 token：从会话密钥派生，可由 VPN_SUB_TOKEN 覆盖。
@@ -255,195 +313,21 @@ async function vlessUri(transport) {
   const v = await vpnStatus();
   const useWs = transport !== 'xhttp';
   const rawPath = useWs ? wsPath() : await xhttpPath();
-  // URLSearchParams.toString() 会对每个值编码一次；这里传原始 path，避免双重编码
-  const q = new URLSearchParams({
-    encryption: 'none', security: 'tls',
-    type: useWs ? 'ws' : 'xhttp', network: useWs ? 'ws' : 'xhttp',
-    host: PUBLIC_HOST, path: rawPath, sni: PUBLIC_HOST, fp: 'chrome',
-  });
-  return `vless://${v.uuid}@${PUBLIC_HOST}:443?${q.toString()}#${useWs ? WS_NODE : XHTTP_NODE}`;
+  // W4：委托公共模块（默认 host=PUBLIC_HOST port=443 tls=true，输出逐字节一致）
+  return buildVless({ host: PUBLIC_HOST, port: 443, tls: true, uuid: v.uuid, path: rawPath, sharecode: CREDS.sharecode, transport: useWs ? 'ws' : 'xhttp' });
 }
 async function clashYaml() {
   const v = await vpnStatus();
   const wpath = wsPath();
   const xpath = await xhttpPath();
-  return [
-    '# AI DevBox · VLESS-WS 订阅（单一配置，全局/局部在客户端切换）',
-    '# 生成时间：' + new Date().toISOString(),
-    '# 用法：客户端顶部「模式」选 Global=全局代理 / Rule=智能分流；节点默认 AI-DevBox-WS（WS 全版本兼容）。',
-    '# 若 WS 不可用可切换节点 AI-DevBox-XHTTP（XHTTP 仅 auto 模式可用）。',
-    'port: 7890',
-    'socks-port: 7891',
-    'allow-lan: false',
-    'mode: rule',
-    'log-level: info',
-    '',
-    'proxies:',
-    '  - name: "' + WS_NODE + '"',
-    '    type: vless',
-    `    server: ${PUBLIC_HOST}`,
-    '    port: 443',
-    `    uuid: ${v.uuid}`,
-    '    tls: true',
-    `    servername: ${PUBLIC_HOST}`,
-    '    network: ws',
-    '    udp: true',
-    '    ws-opts:',
-    `      path: "${wpath}"`,
-    '      headers:',
-    `        Host: ${PUBLIC_HOST}`,
-    '  - name: "' + XHTTP_NODE + '"',
-    '    type: vless',
-    `    server: ${PUBLIC_HOST}`,
-    '    port: 443',
-    `    uuid: ${v.uuid}`,
-    '    tls: true',
-    `    servername: ${PUBLIC_HOST}`,
-    '    network: xhttp',
-    '    udp: true',
-    // Clash Meta / Mihomo 严格要求 xhttp-opts.path 与 headers.* 为字符串标量，
-    // 写成 YAML 数组会报 "expected type 'string', got unconvertible type '[]interface {}'" 导致导入失败。
-    '    xhttp-opts:',
-    '      method: GET',
-    `      path: "${xpath}"`,
-    '      headers:',
-    `        Host: ${PUBLIC_HOST}`,
-    '',
-    'proxy-groups:',
-    // GLOBAL 组：客户端切到 Global 模式时，全部流量走该组所选节点
-    '  - name: "GLOBAL"',
-    '    type: select',
-    '    proxies:',
-    '      - "' + WS_NODE + '"',
-    '      - "' + XHTTP_NODE + '"',
-    '      - DIRECT',
-    // PROXY 组：Rule 模式下未命中规则的流量走该组（首项为默认节点）
-    '  - name: "PROXY"',
-    '    type: select',
-    '    proxies:',
-    '      - "' + WS_NODE + '"',
-    '      - "' + XHTTP_NODE + '"',
-    '      - DIRECT',
-    '',
-    '# 智能分流规则：切到 Global 模式时全部忽略规则走 GLOBAL 节点',
-    'rules:',
-    '  # 局域网与本地直连',
-    '  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
-    '  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
-    '  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
-    '  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
-    '  - DOMAIN-SUFFIX,localhost,DIRECT',
-    '  # 国内常见域名直连',
-    '  - DOMAIN-SUFFIX,baidu.com,DIRECT',
-    '  - DOMAIN-SUFFIX,qq.com,DIRECT',
-    '  - DOMAIN-SUFFIX,taobao.com,DIRECT',
-    '  - DOMAIN-SUFFIX,tmall.com,DIRECT',
-    '  - DOMAIN-SUFFIX,jd.com,DIRECT',
-    '  - DOMAIN-SUFFIX,alipay.com,DIRECT',
-    '  - DOMAIN-SUFFIX,163.com,DIRECT',
-    '  - DOMAIN-SUFFIX,mi.com,DIRECT',
-    '  - DOMAIN-SUFFIX,zhihu.com,DIRECT',
-    '  - DOMAIN-SUFFIX,bilibili.com,DIRECT',
-    '  - DOMAIN-SUFFIX,ctrip.com,DIRECT',
-    '  - DOMAIN-SUFFIX,amap.com,DIRECT',
-    '  - DOMAIN-SUFFIX,127.0.0.1.nip.io,DIRECT',
-    // P2-4：扩充常见国内直连域名（不改变节点/端口/策略组与连接参数）
-    '  - DOMAIN-SUFFIX,baidu.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,sogou.com,DIRECT',
-    '  - DOMAIN-SUFFIX,so.com,DIRECT',
-    '  - DOMAIN-SUFFIX,sina.com.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,weibo.com,DIRECT',
-    '  - DOMAIN-SUFFIX,news.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,people.com.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,xinhuanet.com,DIRECT',
-    '  - DOMAIN-SUFFIX,weixin.qq.com,DIRECT',
-    '  - DOMAIN-SUFFIX,tencent.com,DIRECT',
-    '  - DOMAIN-SUFFIX,bytedance.com,DIRECT',
-    '  - DOMAIN-SUFFIX,douyin.com,DIRECT',
-    '  - DOMAIN-SUFFIX,toutiao.com,DIRECT',
-    '  - DOMAIN-SUFFIX,meituan.com,DIRECT',
-    '  - DOMAIN-SUFFIX,dianping.com,DIRECT',
-    '  - DOMAIN-SUFFIX,pinduoduo.com,DIRECT',
-    '  - DOMAIN-SUFFIX,1688.com,DIRECT',
-    '  - DOMAIN-SUFFIX,alipay.com,DIRECT',
-    '  - DOMAIN-SUFFIX,antgroup.com,DIRECT',
-    '  - DOMAIN-SUFFIX,126.com,DIRECT',
-    '  - DOMAIN-SUFFIX,139.com,DIRECT',
-    '  - DOMAIN-SUFFIX,outlook.com.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,huawei.com,DIRECT',
-    '  - DOMAIN-SUFFIX,honor.com,DIRECT',
-    '  - DOMAIN-SUFFIX,oppo.com,DIRECT',
-    '  - DOMAIN-SUFFIX,vivo.com,DIRECT',
-    '  - DOMAIN-SUFFIX,lenovo.com,DIRECT',
-    '  - DOMAIN-SUFFIX,12306.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,gov.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,edu.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,net.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,org.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,com.cn,DIRECT',
-    '  - DOMAIN-SUFFIX,cn,DIRECT',
-    '  # 广告拦截（P2-4：扩充常见广告/追踪域名）',
-    '  - DOMAIN-KEYWORD,adservice,REJECT',
-    '  - DOMAIN-KEYWORD,adsby,REJECT',
-    '  - DOMAIN-KEYWORD,advertising,REJECT',
-    '  - DOMAIN-SUFFIX,doubleclick.net,REJECT',
-    '  - DOMAIN-SUFFIX,googleadservices.com,REJECT',
-    '  - DOMAIN-SUFFIX,googlesyndication.com,REJECT',
-    '  - DOMAIN-SUFFIX,google-analytics.com,REJECT',
-    '  - DOMAIN-SUFFIX,googletagmanager.com,REJECT',
-    '  - DOMAIN-SUFFIX,facebook.net,REJECT',
-    '  - DOMAIN-SUFFIX,connect.facebook.net,REJECT',
-    '  - DOMAIN-SUFFIX,scorecardresearch.com,REJECT',
-    '  - DOMAIN-SUFFIX,quantserve.com,REJECT',
-    '  - DOMAIN-SUFFIX,amazon-adsystem.com,REJECT',
-    '  - DOMAIN-SUFFIX,adnxs.com,REJECT',
-    '  - DOMAIN-SUFFIX,criteo.com,REJECT',
-    '  - DOMAIN-SUFFIX,taboola.com,REJECT',
-    '  - DOMAIN-SUFFIX,outbrain.com,REJECT',
-    '  # 其余走代理',
-    '  - GEOIP,CN,DIRECT,no-resolve',
-    '  - MATCH,PROXY',
-    '',
-  ].join('\n');
+  // W4：委托公共模块（默认 host=PUBLIC_HOST port=443 tls=true，输出逐字节一致）
+  return buildClash({ host: PUBLIC_HOST, port: 443, tls: true, uuid: v.uuid, wsPath: wpath, xhttpPath: xpath, sharecode: CREDS.sharecode });
 }
 async function singboxJson() {
   const v = await vpnStatus();
   const wpath = wsPath();
-  return JSON.stringify({
-    log: { level: 'info' },
-    inbounds: [{ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: 7890 }],
-    outbounds: [
-      {
-        type: 'vless', tag: 'proxy', server: PUBLIC_HOST, server_port: 443, uuid: v.uuid,
-        tls: { enabled: true, server_name: PUBLIC_HOST },
-        transport: { type: 'ws', path: wpath, headers: { Host: PUBLIC_HOST } },
-      },
-      { type: 'direct', tag: 'direct' },
-      { type: 'block', tag: 'block' },
-    ],
-    route: {
-      rules: [
-        // P2-4：顺序与 Clash 对齐 —— 私网 → 国内域名直连 → 广告拦截 → GEOIP:CN → default(proxy)。
-        { ip_cidr: ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], outbound: 'direct' },
-        { domain_suffix: [
-          'baidu.com', 'qq.com', 'taobao.com', 'tmall.com', 'jd.com', 'alipay.com', '163.com',
-          'mi.com', 'zhihu.com', 'bilibili.com', 'ctrip.com', 'amap.com', 'sogou.com', 'so.com',
-          'sina.com.cn', 'weibo.com', 'news.cn', 'people.com.cn', 'xinhuanet.com', 'tencent.com',
-          'bytedance.com', 'douyin.com', 'toutiao.com', 'meituan.com', 'pinduoduo.com', '1688.com',
-          '126.com', '139.com', 'huawei.com', 'honor.com', 'oppo.com', 'vivo.com', 'lenovo.com',
-          '12306.cn', 'gov.cn', 'edu.cn', 'com.cn', 'cn',
-        ], outbound: 'direct' },
-        { domain_keyword: ['adservice', 'adsby', 'advertising'], outbound: 'block' },
-        { domain_suffix: [
-          'doubleclick.net', 'googleadservices.com', 'googlesyndication.com', 'google-analytics.com',
-          'googletagmanager.com', 'facebook.net', 'scorecardresearch.com', 'quantserve.com',
-          'amazon-adsystem.com', 'adnxs.com', 'criteo.com', 'taboola.com', 'outbrain.com',
-        ], outbound: 'block' },
-        { geoip: ['cn'], outbound: 'direct' },
-      ],
-      default_outbound: 'proxy',
-    },
-  }, null, 2) + '\n';
+  // W4：委托公共模块（默认 host=PUBLIC_HOST port=443 tls=true，输出逐字节一致）
+  return buildSingbox({ host: PUBLIC_HOST, port: 443, tls: true, uuid: v.uuid, wsPath: wpath, sharecode: CREDS.sharecode });
 }
 
 // ---------------------------------------------------------------------------
@@ -706,7 +590,17 @@ async function handleRequest(req, res) {
     return;
   }
   // ---- 健康检查（免守卫，供探活）----
-  if (pathname === '/healthz') { sendJson(res, 200, { ok: true, ts: new Date().toISOString() }); return; }
+  if (pathname === '/healthz') {
+    // W5-4：Tailscale 状态读 ts-hosts.cache（100.x 行=已连接）；不新增页面，读不到返回 null
+    let tsInfo = null;
+    try {
+      const cached = fs.readFileSync('/var/lib/devbox/ts-hosts.cache', 'utf8');
+      const ip = (cached.split(/\s+/).find(h => /^100\.\d+\.\d+\.\d+$/.test(h)) || null);
+      tsInfo = { connected: !!ip, ip };
+    } catch (_) { tsInfo = null; }
+    sendJson(res, 200, { ok: true, ts: new Date().toISOString(), tailscale: tsInfo });
+    return;
+  }
 
   // ---- 静态资源（免守卫，登录页/VPN页依赖）----
   if (pathname.startsWith('/assets/')) {
@@ -768,8 +662,8 @@ async function handleRequest(req, res) {
 
   // ---- 容器监控页 + API ----
   if (pathname === '/monitor' || pathname === '/monitor/' || pathname === '/monitor/index.html') {
-    let html = fs.readFileSync(MONITOR_FILE, 'utf8');
-    html = html.replace(/__PUBLIC_ORIGIN__/g, escapeHtml(PUBLIC_ORIGIN));
+    // C7：模板无 __PUBLIC_ORIGIN__ 占位，删除该空转替换（原文照读返回）
+    const html = fs.readFileSync(MONITOR_FILE, 'utf8');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html); return;
   }
@@ -796,6 +690,8 @@ server.on('upgrade', (req, socket, head) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}, auth=on`);
+  // F2：PUBLIC_HOST 未配置时告警（公网订阅/分享链接需显式注入 PUBLIC_HOST）
+  if (!PUBLIC_HOST) console.warn(`[wb-portal] 警告：PUBLIC_HOST 未配置，对外链接按 http://127.0.0.1:${PORT} 组装；公网部署请设置 PUBLIC_HOST。`);
 });
 
 // W4/R3：优雅退出——收到 SIGTERM/SIGINT 停止接收新连接、排空在途连接后退出。

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
+# 代码目录：solutions/devbox/
+# 分支：deploy/workbuddy
 # =============================================================================
 # build.sh —— devbox 分层构建脚本
 # 文档编号：SC-001 · 版本：v1.0 · 2026-11-27 · 维护人：zeek.zhao
 # 用法: TARGET=final TAG=devbox:latest ./scripts/build.sh [--no-cache ...]
 #   TARGET=final   —— 从源码全量构建（含 VPN，CI 用这个，耗时长）
-#   TARGET=deploy  —— 基于已发布基座 ${DEVBOX_BASE} 只叠 VPN，秒级（本地迭代用）
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TARGET="${TARGET:-final}"          # 可选: base / toolchain-build / config / services / final / deploy
+TARGET="${TARGET:-final}"          # F1 可选: base / toolchain-build / config / services / final
 TAG="${TAG:-devbox:latest}"
 
 # ---- 企业网私有 CA 注入（Dockerfile base 阶段 1.5 步）-------------------------

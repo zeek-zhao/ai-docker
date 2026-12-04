@@ -13,7 +13,7 @@ setup() {
   # 从服务汇总解析真实凭证（密码/key 由 entrypoint 动态生成）
   DEV_PW=$(sed -n 's|^.*dev / \([^ （（]*\).*$|\1|p' "$SUMMARY" | head -1)
   MAG_KEY=$(sed -n 's|.*magpie/?k=\([^) ]*\).*|\1|p' "$SUMMARY" | head -1)
-  [ -z "$MAG_KEY" ] && MAG_KEY="workbuddy-workbuddy"
+  [ -z "$MAG_KEY" ] && [ -s /var/lib/devbox/magpie-web-key ] && MAG_KEY="$(cat /var/lib/devbox/magpie-web-key)"
   JAR=$(mktemp)
 }
 teardown() { rm -f "$JAR"; }

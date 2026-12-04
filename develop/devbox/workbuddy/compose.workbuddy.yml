@@ -1,0 +1,29 @@
+# =============================================================================
+# compose.workbuddy.yml —— WorkBuddy 部署专用叠加文件（W1 挂载收敛）
+# 分支：deploy/workbuddy
+#
+# 用法（叠加在通用模板之上）：
+#   docker compose -f compose.yaml -f compose.workbuddy.yml up -d
+#
+# 设计约束（W1）：
+#   · 宿主根挂载已从通用 solutions/devbox/docker-compose.yml 移除，绝不在此恢复。
+#   · 浏览目录默认 $HOME（一个具体目录），**禁止用 /**；源由 WB_HOST_BROWSE_DIR 显式指定。
+#   · /workspace 挂载可选：WB_WORKSPACE_DIR 非空才挂（空值时该卷被 compose 忽略，不暴露宿主）。
+#   · 仅含 workbuddy 需要的叠加项；通用安装（不带本文件）Mounts 不含宿主根。
+# =============================================================================
+name: devbox
+
+services:
+  devbox:
+    # W1：workbuddy 侧叠加环境变量（通模板已有键在此显式化，便于 profile 覆盖）
+    environment:
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"   # W3-4：留空则容器随机持久化
+      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
+      ENABLE_VPN: "${ENABLE_VPN:-1}"
+      VLESS_PORT: "${VLESS_PORT:-10000}"
+      VLESS_UUID: "${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}"
+    volumes:
+      # 宿主浏览目录：默认 $HOME（具体目录）；严禁设为 / ——由 install.sh 防御校验保证
+      - ${WB_HOST_BROWSE_DIR:-$HOME}:/home/dev/workbuddy:ro
+      # 工作区（可选）：非空才挂；空值时 compose 忽略该卷，不暴露宿主 /workspace
+      - ${WB_WORKSPACE_DIR:-}:/workspace:rw

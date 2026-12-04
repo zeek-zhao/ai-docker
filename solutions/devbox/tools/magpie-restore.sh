@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 代码目录：solutions/devbox/tools/
+# 分支：deploy/workbuddy
 # magpie-restore —— 从 backup 仓还原 Magpie 配置（TD-012/T17.5）
 # 前提：备份由 magpie auto-backups 自动生成并加密上传至 backup 仓 magpie/ 目录（本工程只管还原）。
 # 用法：tools/magpie-restore.sh [--repo OWNER/REPO] [--path magpie] [--file <密文名>] [--no-restart]
@@ -57,9 +59,11 @@ if [ "$RESTART" = 1 ]; then
   chown -R dev:dev "$CFG" 2>/dev/null || true
   # 以 dev 身份重启（与 entrypoint 启动形态一致，日志/进程归属 dev）
   runuser -u dev -- bash -c '
-    MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}" \
+    _mweb="${MAGPIE_WEB_KEY:-}"; [ -z "$_mweb" ] && [ -s /var/lib/devbox/magpie-web-key ] && _mweb="$(cat /var/lib/devbox/magpie-web-key)"
+    _mgw="${MAGPIE_GATEWAY_KEY:-}"; [ -z "$_mgw" ] && [ -s /var/lib/devbox/magpie-gateway-key ] && _mgw="$(cat /var/lib/devbox/magpie-gateway-key)"
+    MAGPIE_WEB_KEY="$_mweb" \
     MAGPIE_TRUST_PROXY=1 MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" \
-    MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-workbuddy-workbuddy}" \
+    MAGPIE_GATEWAY_KEY="$_mgw" \
     NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-/etc/ssl/certs/ca-certificates.crt}" \
     nohup magpie web --addr 127.0.0.1:3430 --no-open >> /tmp/magpie-web.log 2>&1 &'
   echo "[magpie-restore] magpie 已重启（dev 身份，日志 /tmp/magpie-web.log）"

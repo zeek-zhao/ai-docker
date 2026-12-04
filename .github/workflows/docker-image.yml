@@ -271,9 +271,9 @@ jobs:
           export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
           [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
           export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
-          # 面板 key 默认 workbuddy-workbuddy（含 workbuddy，≥16字符）；仍从 SERVICES.md 解析以尊重 env 覆盖
+          # 面板 key 从 SERVICES.md 解析（W3-4：配置优先/空则随机持久化）；缺失读持久化文件
           export MAGPIE_KEY="$(grep -oE 'magpie/\?k=[^ |）)]+' /run/devbox/SERVICES.md | head -1 | sed 's|^magpie/?k=||')"
-          [ -n "$MAGPIE_KEY" ] || export MAGPIE_KEY="workbuddy-workbuddy"
+          [ -n "$MAGPIE_KEY" ] || export MAGPIE_KEY="$(cat /var/lib/devbox/magpie-web-key 2>/dev/null || true)"
           echo "KEYLEN=${#MAGPIE_KEY}"
           node e2e.mjs
           EOS

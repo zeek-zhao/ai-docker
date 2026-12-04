@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 代码目录：solutions/devbox/tools/
+# 分支：deploy/workbuddy
 # =============================================================================
 # gen-services-md.sh —— 生成/刷新 /run/devbox/SERVICES.md（TD-022/T1，M35）
 # 文档编号：RT-008 · 版本：v1.0 · 2026-12-02 · 维护人：zeek.zhao
@@ -32,7 +34,10 @@ TS_BASE=""
 
 DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
 DSH_SUFFIX=""; [ -n "$DSH_TOKEN_URL" ] && DSH_SUFFIX="$(url_suffix "$DSH_TOKEN_URL")"
-MAGPIE_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}"
+# W3-4：配置优先；空则读容器持久化 key；再空则随机（≥16 字符满足 Magpie 约束）
+MAGPIE_KEY="${MAGPIE_WEB_KEY:-}"
+[ -z "$MAGPIE_KEY" ] && [ -s /var/lib/devbox/magpie-web-key ] && MAGPIE_KEY="$(cat /var/lib/devbox/magpie-web-key)"
+[ -z "$MAGPIE_KEY" ] && MAGPIE_KEY="$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
 
 # O5：配置渲染状态（age 体系已废弃，改为 values.yaml + render-config）
 KEY_WARN=""
@@ -50,6 +55,7 @@ _link() { # base suffix 未就绪标记
 {
 echo "# DevBox 服务一览（启动时自动生成 · gen-services-md.sh 可随时重跑刷新）"
 echo
+echo "> ⚠ 安全提示（W3-2）：容器内 dev 用户可免密 sudo（NOPASSWD:ALL），等同容器 root；勿在不可信环境运行。"
 [ -n "$KEY_WARN" ] && printf '%s\n' "$KEY_WARN"
 echo "## 登录凭证"
 echo "- 网页/网关登录：dev / ${DEV_PASSWORD:-（未注入，见启动日志）}$([ "${DEV_PW_GENERATED:-0}" = "1" ] && echo '（本次随机生成，请立即保存；可用 -e DEV_PASSWORD 固定）')"

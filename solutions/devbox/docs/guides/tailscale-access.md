@@ -10,17 +10,24 @@
 
 ## 2. 服务访问入口（`<TS_IP>` 为容器设备的 100.x.x.x 地址）
 
-| 服务 | Tailscale 入口 | 与宿主端口入口的差别 |
-|------|----------------|----------------------|
-| 首页 | `http://<TS_IP>/` | 同一 Caddy 入口，全部路由一致 |
-| Web 终端 | `http://<TS_IP>/term/` | 不经宿主端口映射，出网即可用 |
-| 文件共享 | `http://<TS_IP>/file-share/` | 同上 |
-| DSH | `http://<TS_IP>/dsh/` | token 链接以首次登录输出为准；`DSH_PUBLIC_URL` 需设置为 `http://<TS_IP>/dsh/` 才能免 401 |
-| Magpie | `http://<TS_IP>/magpie/?k=<key>` | `MAGPIE_WEB_URL` 同理设 `http://<TS_IP>/magpie/` |
+| 服务 | Tailscale 入口（Caddy 监听 :8080） | 与宿主端口入口的差别 |
+|------|----------------------|
+| 首页 | `http://<TS_IP>:8080/` | 同一 Caddy 入口，全部路由一致 |
+| Web 终端 | `http://<TS_IP>:8080/term/` | 不经宿主端口映射，出网即可用 |
+| 文件共享 | `http://<TS_IP>:8080/file-share/` | 同上 |
+| DSH | `http://<TS_IP>:8080/dsh/` | token 链接以首次登录输出为准；`DSH_PUBLIC_URL` 需设置为 `http://<TS_IP>:8080/dsh/` 才能免 401 |
+| Magpie | `http://<TS_IP>:8080/magpie/?k=<key>` | `MAGPIE_WEB_URL` 同理设 `http://<TS_IP>:8080/magpie/` |
 | SSH | `ssh -p 2222 dev@<TS_IP>` | 走容器 22 端口（tailnet 内无需宿主映射） |
-| exit-node | 设备侧开启 exit-node 并选本容器 | 容器侧 `ENABLE_TS_EXIT_NODE=1`（TD-021 默认关）广播，需管理台 approve |
 
-> TD-022/T2 勘误：下表入口实为 `${SCHEME}://<TS_IP|MagicDNS名>:${WEB_PORT}/…`（Caddy 监听容器 :8080；<TS_IP>/ 无端口写法仅宿主网络模式成立）。完整即用链接由 gen-services-md.sh 写入 SERVICES.md。
+> W5-2：Tailscale 入口统一带 `:8080`（Caddy 监听容器 :8080；`<TS_IP>/` 无端口写法仅宿主网络模式成立）。完整即用链接由 gen-services-md.sh 写入 SERVICES.md。
+
+### 能力边界（W5-2）
+
+> userspace-networking 模式下 **不支持** exit node **服务端**与**子网路由**（已移除 `ENABLE_TS_EXIT_NODE` 开关及 `--advertise-exit-node` 参数）。本容器仅支持：
+> - tailnet 内访问本机服务（上表 `:8080` 入口）；
+> - 作为**客户端**使用他人提供的 exit node。
+>
+> 如需把本容器作为 exit node 服务端，须改用 kernel networking（本镜像不含该能力，属预期边界）。
 
 > TD-021：MagicDNS 信任探测结果持久化于 `/var/lib/devbox/ts-hosts.cache`，重启首启窗口直接复用；探测/信任收集均有 ≤30s 上限，Tailscale 不可用时不阻塞核心服务。
 

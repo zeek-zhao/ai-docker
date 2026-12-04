@@ -62,6 +62,14 @@ t('safeNext 站内路径原样', () => assert.strictEqual(C.safeNext('/magpie/')
 t('safeNext 协议相对 //evil → /', () => assert.strictEqual(C.safeNext('//evil.com'), '/'));
 t('safeNext 绝对 URL → /', () => assert.strictEqual(C.safeNext('https://evil.com'), '/'));
 t('safeNext 非字符串 → /', () => assert.strictEqual(C.safeNext(undefined), '/'));
+// W3-3：归一化后拒绝反斜杠/控制字符/编码穿越（BAT-08）
+t('safeNext 反斜杠 /\\evil.com → /', () => assert.strictEqual(C.safeNext('/\\evil.com'), '/'));
+t('safeNext 双反斜杠 /\\/\\evil → /', () => assert.strictEqual(C.safeNext('/\\/\\evil'), '/'));
+t('safeNext 编码NUL /%00//x → /', () => assert.strictEqual(C.safeNext('/%00//x'), '/'));
+t('safeNext 编码制表 /%09//evil → /', () => assert.strictEqual(C.safeNext('/%09//evil'), '/'));
+t('safeNext 协议相对 //evil → /', () => assert.strictEqual(C.safeNext('//evil'), '/'));
+t('safeNext 绝对 URL http://evil → /', () => assert.strictEqual(C.safeNext('http://evil'), '/'));
+t('safeNext 合法 /ok → 放行', () => assert.strictEqual(C.safeNext('/ok'), '/ok'));
 
 // ---- upstreamPath 路径映射 ----
 t('upstreamPath /devbox-home → 根路径', () => assert.strictEqual(C.upstreamPath('/devbox-home', '?k=1'), '/?k=1'));

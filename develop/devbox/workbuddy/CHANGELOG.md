@@ -6,6 +6,23 @@
 
 ---
 
+## 2026-12-04（五）· v3 定稿整改（W1~W8）
+
+**依据**：《ai-docker 整改执行提示词 v3 定稿 2026-12-04》，基线 `a8c9440`，执行顺序 W1→W2→W3→W5→W6→W4→W7→W8。本轮覆盖上一轮 W6 的两项决定：挂载收敛（撤销宿主根挂载）、Magpie key 恢复配置优先/空则随机持久化（不再固定 workbuddy-workbuddy）。
+
+| 工作项 | 关键改动 |
+|---|---|
+| W1 挂载收敛 | 通用 `docker-compose.yml` 删除宿主根与 `/workspace` 挂载；新建 `compose.workbuddy.yml` 叠加（浏览目录默认 `$HOME`、禁止 `/`，`/workspace` 可选）；`install.sh` 导出模板后防御性校验禁止 `- /:`；`start-devbox.sh` 不加宿主根 |
+| W2 本地可用性 | LAN_IP 改 `ip route get` 探测；并入信任宿主；`--profile local\|workbuddy` + compose `env_file`；VPN 默认关（local/workbuddy profile 显式开）；配置目录 `--config-dir` 参数化；README 两形态对照表 |
+| W3 安全收口 | server.js 删 5 处公开默认值，改 env→credentials.json→交互询问/随机持久化（`/var/lib/devbox/` 600，`STRICT_SECRETS=1` 报错）；sudo 风险三处标注；safeNext 归一化加固 + 7 单测；Magpie web/gateway key 拆分+随机持久化（修复 `set -u` 下 `_2` 未绑定导致 entrypoint 启动失败）；Chrome deb 去 `\|\| true` |
+| W5 Tailscale T1 | 删 `ENABLE_TS_EXIT_NODE` 及分支；tailscale-access.md 端口改 8080 + 能力边界节；install.sh TS_HOSTNAME 重名告警；`/healthz` 增 `tailscale:{connected,ip}` |
+| W6 功能修复 | F1 build.sh 删 deploy；F2 PUBLIC_HOST 默认空+告警回退；F4 decodeURIComponent try/catch；F5 UID/GID 用 id -u/g；F6 配置解析剥行内 #；F7 compose 前逐个 unset；F8 44 项；F10 正则 [A-Z0-9_]；A10 删死变量；C7 删空转替换 |
+| W4 订阅模块 | 新建 `portal/lib/subscription.js`（buildVless/buildClash/buildSingbox，逐字节一致验证通过）；server.js 改调用模块；新建 `tools/vpn-sub.sh`（本地 tls=0/port=WEB_PORT 三格式+ SERVICES.md 段）；entrypoint-vpn.sh Xray 成功后调用；修复 gen-services-md.sh 重写 SERVICES.md 覆盖 VPN 段的时序（entrypoint.sh 生成后再追加） |
+| W7 清理 | 删 package-lock.json / ARG DEVBOX_BASE / check-docs-trace.sh 及矩阵引用；两文档归档 docs/archive/；Clash alipay.com 去重 + singbox 补 7 条差集；短 key 全掩码；非交互 DEV_PW_SRC；testing.md 路径；install.bats 用例名；脚本头两行统一 |
+| W8 体积优化 | W8-3 缓存清理（node-gyp/npm/pip）已加；W8-1/2/5 因风险/收益不确定按"拿不准就跳过"原则跳过，见回报 |
+
+---
+
 ## 2026-12-04（五）· Magpie 默认 key + WorkBuddy 挂载 + 全服务 E2E（W6）
 
 **背景**：用户要求 ① Magpie 访问默认带 key `workbuddy`；② 增加两条挂载（宿主 `/` → 容器 `~/workbuddy` 只读、宿主 `/workspace` → `/workspace` 读写）；③ 增加每个服务的 e2e 网页测试，保证服务不但起来还能正常访问使用；④ 推送代码。

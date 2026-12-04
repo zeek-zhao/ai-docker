@@ -9,8 +9,6 @@
 
 # 可按需换基础镜像源，如 docker.m.daocloud.io/library/ubuntu:24.04
 ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b # 固定 digest（TD-012/T17.2）：基础镜像内容不可变，构建可复现；升级需显式更新此哈希
-# 已发布的 devbox 基座（用于 deploy 阶段做「不改基座、只叠 VPN」的快速构建）
-ARG DEVBOX_BASE=ghcr.io/zeek-zhao/devbox:latest
 ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
 # M33：DSH/Node 全局 ARG（FROM node:${DSH_NODE_VERSION} 必须用全局声明，故置于首个 FROM 之前）
 ARG DSH_VERSION=latest
@@ -559,7 +557,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
 RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
  && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
  && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
- && apt-get install -y /tmp/chrome.deb >/dev/null 2>&1 || true \
+ && apt-get install -y /tmp/chrome.deb \
  && rm -f /tmp/chrome.deb \
  && npm cache clean --force >/dev/null 2>&1 || true \
  && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
@@ -604,8 +602,12 @@ RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/e
  && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
  && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
  && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
+# W8-3/W8-4：构建末尾缓存清理（不影响运行；pip 安装已 --no-cache-dir，收益有限但无害）
+RUN rm -rf /root/.cache/node-gyp /home/dev/.cache/node-gyp 2>/dev/null || true \
+ && npm cache clean --force >/dev/null 2>&1 || true \
+ && pip3 cache purge >/dev/null 2>&1 || true
 
-ENV ENABLE_VPN=1 \
+ENV ENABLE_VPN=0 \
     VLESS_PORT=10000 \
     VLESS_WS_PORT=10001 \
     DEVBOX_CONFIG_DIR=/opt/devbox/config \

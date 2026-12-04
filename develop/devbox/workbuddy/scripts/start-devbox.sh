@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
+# 代码目录：develop/devbox/workbuddy/scripts/
+# 分支：deploy/workbuddy
 # =============================================================================
 # start-devbox.sh —— DevBox 沙箱托管启动脚本
-# 分支：deploy/workbuddy · 合规目录声明：develop/devbox/workbuddy/scripts/（本部署分支正式脚本区）
+# 合规目录声明：develop/devbox/workbuddy/scripts/（本部署分支正式脚本区）
 # 由 supervisor 以 [program:workbuddy-devbox] 拉起，前台常驻（exec docker run --rm）。
 # 职责：等 dockerd 就绪 → 确保镜像存在 → 清理残留容器 → 前台运行 devbox 容器。
 # 凭据与口令均通过本文件内默认值或环境变量注入，不写入仓库其他位置。
@@ -99,8 +101,8 @@ exec docker run --rm --name "$NAME" \
   --hostname devbox \
   -p "${WEB_PORT}:8080" \
   -p "${SSH_PORT}:22" \
-  -e HOST_UID=1000 \
-  -e HOST_GID=1000 \
+  -e HOST_UID="${HOST_UID:-$(id -u)}" \
+  -e HOST_GID="${HOST_GID:-$(id -g)}" \
   -e DEV_USER=dev \
   -e DEV_PASSWORD="$DEV_PASSWORD" \
   -e ROOT_PASSWORD="$ROOT_PASSWORD" \
@@ -116,10 +118,8 @@ exec docker run --rm --name "$NAME" \
   -e ENABLE_VPN="${ENABLE_VPN:-1}" \
   -e WB_CONFIG_DIR=/run/wb-config \
   -e VLESS_PORT="${VLESS_PORT:-10000}" \
-  -e VLESS_PATH="${VLESS_PATH:-/vless}" \
   -e VLESS_UUID="${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}" \
   -e DEVBOX_EXTRA_TRUSTED_HOSTS="$TRUSTED_HOSTS" \
-  -e SKIP_KEY_CONFIRM=1 \
   -e TZ=Asia/Shanghai \
   -v "$DATA_DIR:/home/dev/data" \
   -v "$CONFIG_DIR:/run/wb-config:ro" \

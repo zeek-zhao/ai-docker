@@ -56,6 +56,7 @@ DevBox 配置：
 - `DEVBOX_EXTRA_TRUSTED_HOSTS` 同时信任公网域名与沙箱预览域名（否则 DSH/Magpie fence 返回 401）
 - 默认账号：`dev` / `Devbox@20260726`，`root` / `Root@20260726`
   （可用环境变量 `DEV_PASSWORD` / `ROOT_PASSWORD` 覆盖）
+- **⚠ 安全提示（W3-2）**：容器内 `dev` 用户可免密 sudo（`NOPASSWD:ALL`），等同容器 root；勿在不可信环境运行。
 
 发布命令：
 ```bash
@@ -78,4 +79,4 @@ docker logs -f workbuddy-devbox
 - 凭证唯一事实源是 `solutions/devbox/config/values.yaml`（0600，`.gitignore` 排除）；门户 `portal/credentials.json` 由渲染器生成，同样不入库。
 - 异地副本走私有备份仓（`scripts/backup-values.sh`）；该仓一旦转 public 即等于全部凭证泄漏，属硬红线。
 - 镜像内置的 `values.default.yaml` 不含任何凭证，可公开分发。
-- 早期 age 加密体系（`secrets/key.txt`、`*.age`）已废弃，本文档与 `docs/` 下残留描述仅作历史记录，现行链路见 `docs/重构方案-归位与去加密.md`。
+- 早期 age 加密体系（`secrets/key.txt`、`*.age`）已废弃，本文档与 `docs/` 下残留描述仅作历史记录，现行链路见 `docs/archive/重构方案-归位与去加密.md`。

@@ -15,6 +15,7 @@
 - [`AGENTS.md`](AGENTS.md)：Agent 全局工作规范，对本仓库所有 AI 会话生效（脚本边界、临时脚本治理、策略唯一来源、诚实性约束等）。
 - [`.gitignore`](.gitignore)：版本控制边界（任意深度 `out/`、`local/`、`tmp/`、密钥永不入库）。
 - **目录约定**：`solutions/<方案ID>/` 为产品/方案目录；`develop/<方案ID>/<子域>/` 为与之**一一对应**的部署配套目录（现例 `develop/devbox/workbuddy/`，即 devbox 方案的 WorkBuddy 托管外壳）。旧 `deploy/` 目录已废弃不再使用。根 `tests/install.bats` 是「测试随方案目录」的唯一例外（对应根级 `install.sh` 安装器）。
+- **⚠ 安全提示**：devbox 容器内 `dev` 用户可免密 sudo（`NOPASSWD:ALL`），等同容器 root；勿在不可信环境运行。
 
 ## 2. 方案索引
 
@@ -23,6 +24,20 @@
 | `repo-mirror-sync` | `solutions/repo-mirror-sync/` | repo 多仓分层镜像同步 | M0~M10 已交付（85/85 绿：基础库/扫描/构建产物静态结构/求解/融合守卫/告警/漂移检测/非特权融合校验/CI 触发与还原验证/告警投递与缓存治理/合并裁决）；toolchain 基座 ubuntu:24.04（ADR-011，实际构建 V10~V14）；CI 三流水线已实测（V16~V18，ADR-012）+ 制品还原 T1~T7；告警 github-issue 真发验收（Issue #8）+1h 节流抑制、缓存 LRU 治理（FR-A2）、GH_TOKENS 轮转（FR-A3）；合并裁决已交付（`tools/merge_arbitration.py`，FR-D2/Issue #3 收口）；待执行：feishu webhook、dispatch/schedule 收口（合 main 后，PR #10） | [solutions/repo-mirror-sync/AGENT.md](solutions/repo-mirror-sync/AGENT.md) |
 | `devbox` | `solutions/devbox/` | 全栈随身开发容器镜像（产品目录） | 已发布（RD-001 v1.5）：Dockerfile 多阶段构建，预装 Node/Go/Python/DSH/Magpie/Tailscale/Xray/Caddy 等；`config/values.yaml` 为凭证唯一事实源；冒烟测试 `tests/smoke.bats` + 浏览器 E2E | [solutions/devbox/README.md](solutions/devbox/README.md) |
 | `workbuddy` | `develop/devbox/workbuddy/` | DevBox 沙箱托管部署外壳（Node 门户 + 启动/supervisor 脚本） | 部署分支 `deploy/workbuddy`（代码归位于 `develop/devbox/workbuddy/`）：门户统一鉴权 + 导航页 + 反代 DevBox + 监控 + VPN 订阅；脚本按 `config/profiles/*.env` 加载开关默认值 | [develop/devbox/workbuddy/README.md](develop/devbox/workbuddy/README.md) |
+
+### DevBox 两种部署形态对照（W2-7）
+
+devbox 镜像支持两种形态，由 `install.sh --profile <name>` 选择（默认 `local`）：
+
+| 维度 | `local`（本地直连） | `workbuddy`（沙箱托管） |
+|---|---|---|
+| 入口 | Caddy `:8080` 直连，`http://<LAN IP>:8080/` | 反向代理 + Node 门户（portal） |
+| 鉴权 | auth-gate 登录（容器内 Go authgate，仅 `/login` `/verify`） | portal L2 登录 + sharecode L1 网关双层 |
+| portal | 无 | 有（导航页 + 监控 + VPN 订阅） |
+| sharecode | 无 | 有（公网分享码） |
+| VPN | 开（`ENABLE_VPN=1`，本地保留 Xray 代理） | 开（`ENABLE_VPN=1`） |
+| profile 文件 | `config/profiles/local.env` | `config/profiles/workbuddy.env` |
+| 宿主挂载 | 仅 data/config/tailscale，无宿主根 | 可选 `compose.workbuddy.yml` 叠加浏览目录（禁止 `/`） |
 
 每个方案目录内的固定结构（详细规则见该方案 `docs/04`）：
 

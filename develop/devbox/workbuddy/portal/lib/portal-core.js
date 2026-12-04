@@ -42,9 +42,14 @@ function createPortalCore({ secret, portalUser, maxAgeSec, subToken }) {
     const got = url.searchParams.get('sub') || '';
     return safeEqualStr(got, subToken);
   }
-  // 仅允许站内相对路径，避免开放重定向
+  // W3-3：仅允许站内相对路径，避免开放重定向（/\evil.com、//evil、/%00//x、http://evil 全回落 /）
+  // 先归一化用于判定：反斜杠→/、百分号解码、去控制字符（含 \t\r\n）；判定通过后返回原值不破坏正常路径。
   function safeNext(next) {
-    if (typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')) return next;
+    if (typeof next !== 'string') return '/';
+    let probe = next.replace(/\\/g, '/');
+    try { probe = decodeURIComponent(probe); } catch (_) { /* F4：非法编码保留原样，仍按后续规则判定 */ }
+    probe = probe.replace(/[\x00-\x1F\x7F]/g, '');
+    if (probe.startsWith('/') && !probe.startsWith('//') && !probe.includes(':')) return next;
     return '/';
   }
   // 反代路径映射
@@ -56,7 +61,10 @@ function createPortalCore({ secret, portalUser, maxAgeSec, subToken }) {
     const out = {};
     (header || '').split(';').forEach((seg) => {
       const i = seg.indexOf('=');
-      if (i > 0) out[seg.slice(0, i).trim()] = decodeURIComponent(seg.slice(i + 1).trim());
+      if (i > 0) {
+        const raw = seg.slice(i + 1).trim();
+        try { out[seg.slice(0, i).trim()] = decodeURIComponent(raw); } catch (_) { out[seg.slice(0, i).trim()] = ''; } // F4：非法编码返回空值
+      }
     });
     return out;
   }

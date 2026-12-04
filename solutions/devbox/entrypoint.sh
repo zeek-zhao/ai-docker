@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 代码目录：solutions/devbox/
+# 分支：deploy/workbuddy
 
 # TLS 模式（T22.2，需求方拍板默认 1）：https 自签 → secure context → tmux 拖选 OSC52 直进浏览器剪贴板
 SCHEME=$([ "${ENABLE_TLS:-1}" = "1" ] && echo https || echo http)
@@ -159,9 +161,8 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
   tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale --socket="$TS_SOCK" &
   sleep 2
   TS_UP_ARGS="--hostname=${TS_HOSTNAME:-devbox}"
-  # TD-021 T5：出口节点广播改为开关（默认关闭，避免多实例弹多个待 approve 节点）；
-  # 开启须在 Tailscale 管理台 approve 该设备后生效
-  [ "${ENABLE_TS_EXIT_NODE:-0}" = "1" ] && TS_UP_ARGS="$TS_UP_ARGS --advertise-exit-node"
+  # W5-1：移除 ENABLE_TS_EXIT_NODE 出口节点广播——userspace 模式不支持 exit node 服务端，
+  # 保留 --advertise-exit-node 只会产生无意义且需管理台 approve 的节点。
   # R21：up 统一后台化+限时探测——authkey 型节点重启后 state 可能失效（Logged out），
   # 前台 up 会无限阻塞拖死整个启动序列；失败只警告，绝不阻塞核心服务
   # TD-021 T3：authkey 解密链提炼成函数（首启与 state 失效回退复用）
@@ -333,7 +334,7 @@ start_dsh() {
       (
         runuser -u "$DEV_USER" -- env \
           HOME="/home/$DEV_USER" PATH="${NODE_BIN_DIR}:/usr/local/bin:/usr/bin:/bin" DSH_PUBLIC_URL="$DSH_PUBLIC_URL" DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:-}" PUBLIC_URL="${PUBLIC_URL:-}" \
-          MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-workbuddy-workbuddy}" \
+          MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-}" \
           sh -c 'cd "$HOME" && exec "$@" >>/tmp/dsh-web.log 2>&1' sh "$@"
       ) &
       # M10/D26 排障：22 插件档案使 dsh web 初始化 >3s，token URL 迟出；
@@ -363,6 +364,24 @@ start_dsh() {
   fi
 }
 
+# W3-4：Magpie key 配置优先，空则随机生成并持久化（重启不变）；web/gateway 拆分，绝不共用字面量。
+# Magpie 硬约束：key ≥16 字符且仅 [A-Za-z0-9._~-]，随机串取 24 位十六进制满足之。
+_ensure_magpie_key() {
+  _name="$1"          # magpie-web-key / magpie-gateway-key
+  _varname="$2"       # 环境变量名（MAGPIE_WEB_KEY / MAGPIE_GATEWAY_KEY）
+  _persist="/var/lib/devbox/$_name"
+  eval "_val=\"\${${_varname}:-}\""   # 取环境变量值（set -u 安全）
+  if [ -z "$_val" ] && [ -s "$_persist" ]; then
+    _val="$(cat "$_persist")"
+  fi
+  if [ -z "$_val" ]; then
+    _val="$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
+    mkdir -p /var/lib/devbox && printf '%s' "$_val" > "$_persist" && chmod 600 "$_persist"
+    log "已随机生成并持久化 $_name（/var/lib/devbox/，重启不变）"
+  fi
+  eval "${_varname}=\"$_val\""
+}
+
 start_magpie() {
   if [ "$ENABLE_MAGPIE" = "1" ]; then
     if command -v magpie >/dev/null 2>&1; then
@@ -379,13 +398,11 @@ start_magpie() {
           [ -n "$_CIP" ] && MAGPIE_WEB_URL="${SCHEME}://${_CIP}:8080/magpie/" || MAGPIE_WEB_URL="${SCHEME}://127.0.0.1:8080/magpie/"
         fi
       fi
-      # 面板 key 默认 workbuddy-workbuddy（含 workbuddy，满足 Magpie ≥16 字符硬约束；
-      # 即用链接 /magpie/?k=workbuddy-workbuddy）。显式传 env 时尊重用户值；已取消随机生成。
-      MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}"
+      # W3-4：面板 key 由 _ensure_magpie_key 保证（配置优先/空则随机持久化），链接见 SERVICES.md
       # M15：去掉 --gateway——gateway 模式会禁用面板的 Agents/Sessions/Library（用户「找不到 agent」根因）；
       # 实测无 --gateway 时网关 3425 照常监听，DSH 供给链路（M11）不受影响
       runuser -u "$DEV_USER" -- env \
-        HOME="/home/$DEV_USER" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}" MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
+        HOME="/home/$DEV_USER" MAGPIE_WEB_KEY="$MAGPIE_WEB_KEY" MAGPIE_GATEWAY_KEY="$MAGPIE_GATEWAY_KEY" MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
         MAGPIE_TRUST_PROXY=1 \
         sh -c 'cd "$HOME" && exec magpie web --addr 127.0.0.1:3430 --no-open >/tmp/magpie-web.log 2>&1' &
       touch "$RUN_DIR/magpie/enabled"
@@ -433,6 +450,9 @@ while [ "$_wait_i" -lt 30 ]; do
   _wait_i=$((_wait_i + 1))
 done
 log "Caddy 就绪（等待 ${_wait_i}s），启动 DSH/Magpie"
+# W3-4：key 保障需在两个服务启动前完成（DSH 插件也要用 gateway key）
+_ensure_magpie_key magpie-web-key MAGPIE_WEB_KEY
+_ensure_magpie_key magpie-gateway-key MAGPIE_GATEWAY_KEY
 start_dsh
 start_magpie
 
@@ -440,6 +460,11 @@ start_magpie
 SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}" \
   /usr/local/share/devbox/tools/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
+# W4：gen-services-md.sh 会重写整个 SERVICES.md，故 VPN（本地）段须在其后再追加（幂等）
+if [ "${ENABLE_VPN:-0}" = "1" ]; then
+  WEB_PORT="${WEB_PORT:-8080}" bash /usr/local/share/devbox/tools/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
+    || log "警告：VPN 本地订阅段追加失败，不影响启动"
+fi
 log "服务汇总已生成: docker exec $(hostname) cat /run/devbox/SERVICES.md"
 # TD-022/T1：启动即打印唯一凭据视图（替代散落的完成提示）
 echo "===== DevBox 服务一览（凭据与即用链接） ====="

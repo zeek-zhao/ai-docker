@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 代码目录：solutions/devbox/
+# 分支：deploy/workbuddy
 # =============================================================================
 # entrypoint-vpn.sh —— DevBox 镜像入口（含 VPN）
 # 所属：solutions/devbox
@@ -25,7 +27,7 @@ IMG_CFG="${DEVBOX_CONFIG_DIR:-/opt/devbox/config}"
 STRICT="${WB_STRICT_RENDER:-0}"
 mkdir -p "$RUN_DIR/xray"
 
-ENABLE_VPN="${ENABLE_VPN:-1}"
+ENABLE_VPN="${ENABLE_VPN:-0}"   # W2-5：默认关；local/workbuddy profile 显式置 1（本地保留 VPN）
 VLESS_UUID="${VLESS_UUID:-}"
 VLESS_PORT="${VLESS_PORT:-10000}"
 VLESS_WS_PORT="${VLESS_WS_PORT:-10001}"
@@ -91,6 +93,9 @@ if [ "$ENABLE_VPN" = "1" ] && [ -x /usr/local/bin/xray ]; then
 {"enabled":true,"running":true,"port":${VLESS_PORT},"wsPort":${VLESS_WS_PORT},"path":"/vless","uuid":"${UUID_NOW}","protocol":"VLESS-WS / VLESS-XHTTP"}
 EOF
       log "Xray 已启动（VLESS-WS :${VLESS_WS_PORT} 主 / VLESS-XHTTP :${VLESS_PORT} 回退）"
+      # W4-4：生成本地订阅三格式（tls=0、port=$WEB_PORT），失败只 warn 不影响启动
+      WEB_PORT="${WEB_PORT:-8080}" bash /usr/local/share/devbox/tools/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
+        || log "警告：本地 VPN 订阅生成失败（vpn-sub.sh），不影响 Xray 运行"
     else
       log "错误：Xray 配置校验失败，VPN 不可用"
       echo '{"enabled":true,"running":false,"error":"config invalid"}' > "$RUN_DIR/xray/status.json"

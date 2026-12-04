@@ -27,7 +27,7 @@
 
 - **Caddy 只做入口反代，不配置任何出口代理**。
 - 容器出站 = docker 桥接网络经宿主 NAT 直连外网：DSH 模型调用、Magpie 上游、npm/GitHub 拉取、CI 拉镜像均此路径。
-- Tailscale 为 userspace-networking：仅接管 tailnet（100.x / MagicDNS）流量，不影响默认出站；`ENABLE_TS_EXIT_NODE=1` 广播出口节点（默认关，需管理台 approve）后该容器可作 tailnet 出口。
+- Tailscale 为 userspace-networking：仅接管 tailnet（100.x / MagicDNS）流量，不影响默认出站；不支持 exit node 服务端与子网路由（W5 能力边界）。
 
 ## 4. 推荐访问方式
 

@@ -2,7 +2,7 @@
 // （容器监控/VPN 说明页属 workbuddy 门户独立部署，由 browser-e2e.py 覆盖，不在本脚本范围）
 // 运行环境：devbox 容器内（系统依赖已随镜像预装，M28）
 // 前置 env：BASE_URL（https://127.0.0.1:8080）、DEV_PASSWORD、DSH_TOKEN、MAGPIE_KEY、E2E_SHOTS（截图目录）
-//   MAGPIE_KEY 缺省回落 workbuddy-workbuddy（含 workbuddy，满足 Magpie ≥16 字符，开箱即用）
+//   MAGPIE_KEY 缺省读容器 /var/lib/devbox/magpie-web-key（W3-4：配置优先/空则随机持久化）
 // 用法（CI/本地同款）：
 //   cd /tmp/e2e && npm i playwright@1.49.1 --no-fund --no-audit
 //   （浏览器走系统 Google Chrome/Chromium，无需 playwright install）
@@ -10,11 +10,15 @@
 // 每个服务断言「页面真实渲染/关键内容」而非仅 HTTP 200，保证服务不但起来还能用。
 // 每个服务用独立 page（共享已登录 ctx），单个失败不级联影响其他服务。
 import { chromium } from 'playwright';
+import fs from 'node:fs';
 
 const BASE = (process.env.BASE_URL || 'https://127.0.0.1:8080').replace(/\/$/, '');
 const PW = process.env.DEV_PASSWORD;
 const TOK = process.env.DSH_TOKEN || '';
-const MK = process.env.MAGPIE_KEY || 'workbuddy-workbuddy'; // 默认 key（Magpie 要求 ≥16 字符，含 workbuddy），面板即用
+// W3-4：env 优先（CI 从 SERVICES.md 解析传入）；否则读容器持久化 key
+let _mk = process.env.MAGPIE_KEY || '';
+if (!_mk) { try { _mk = fs.readFileSync('/var/lib/devbox/magpie-web-key', 'utf8').trim(); } catch (_) {} }
+const MK = _mk;
 const SHOTS = process.env.E2E_SHOTS || '/tmp/e2e-shots';
 const results = [];
 const ok = (name, detail) => { results.push({ name, pass: true }); console.log(`PASS ${name}${detail ? ' — ' + detail : ''}`); };
