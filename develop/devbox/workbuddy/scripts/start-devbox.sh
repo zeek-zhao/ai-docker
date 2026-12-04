@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # start-devbox.sh —— DevBox 沙箱托管启动脚本
-# 分支：deploy/workbuddy · 合规目录声明：deploy/workbuddy/scripts/（本部署分支正式脚本区）
+# 分支：deploy/workbuddy · 合规目录声明：develop/devbox/workbuddy/scripts/（本部署分支正式脚本区）
 # 由 supervisor 以 [program:workbuddy-devbox] 拉起，前台常驻（exec docker run --rm）。
 # 职责：等 dockerd 就绪 → 确保镜像存在 → 清理残留容器 → 前台运行 devbox 容器。
 # 凭据与口令均通过本文件内默认值或环境变量注入，不写入仓库其他位置。
@@ -15,7 +15,7 @@ set -euo pipefail
 #   用 WB_PROFILE_FILE 指向其它 profile（如 local.env）；WB_PROFILE=0 禁用加载。
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEVBOX_ROOT="$(cd "$SCRIPT_DIR/../../../solutions/devbox" && pwd)"
+DEVBOX_ROOT="$(cd "$SCRIPT_DIR/../../../../solutions/devbox" && pwd)"
 load_profile() {
   local f="$1" line key val
   [ -f "$f" ] || return 0
@@ -35,8 +35,8 @@ if [ "${WB_PROFILE:-1}" != "0" ]; then
   load_profile "$PROFILE_FILE"
 fi
 
-# 默认使用 workbuddy 增量镜像（devbox + Xray VPN）；如需回退原镜像，设置 DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox:latest
-IMAGE="${DEVBOX_IMAGE:-workbuddy:latest}"
+# W2：默认对齐 GHCR 正式镜像；本地 workbuddy:latest 仅为本地调试产物，可用 DEVBOX_IMAGE 覆盖。
+IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
 NAME="${DEVBOX_NAME:-workbuddy-devbox}"
 WEB_PORT="${WEB_PORT:-8080}"
 SSH_PORT="${SSH_PORT:-2222}"
@@ -77,7 +77,11 @@ done
 # 2) 确保镜像存在
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   log "镜像不存在，拉取 $IMAGE"
-  docker pull "$IMAGE"
+  if ! docker pull "$IMAGE"; then
+    log "错误：拉取 $IMAGE 失败。请先本地构建正式镜像（develop/devbox/workbuddy/scripts/build-workbuddy.sh，--target final），"
+    log "      或用 DEVBOX_IMAGE=<本地镜像名> 显式指定已有镜像后重试。"
+    exit 1
+  fi
 else
   log "镜像已存在：$IMAGE"
 fi

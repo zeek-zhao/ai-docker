@@ -31,7 +31,7 @@ solutions/devbox/config/        # 配置源（只读挂载到 /run/wb-config）
 ├── manifest.yaml               # 声明 xray config / Caddyfile 的落位与权限
 ├── vpn/{xray-config.json.tpl,Caddyfile}   # 配置模板（启动时渲染，不再构建期写入镜像）
 └── devbox/{gitconfig,tokens.env}.tpl
-deploy/workbuddy/scripts/
+develop/devbox/workbuddy/scripts/
 ├── build-workbuddy.sh          # 构建 + 时间戳 tag 轮转
 └── start-devbox.sh             # supervisor 拉起，默认 workbuddy:latest + 配置只读挂载
 ```
@@ -50,7 +50,7 @@ deploy/workbuddy/scripts/
 ## 4. 构建与 tag 策略
 
 ```bash
-cd /workspace/ai-docker/deploy/workbuddy
+cd /workspace/ai-docker/develop/devbox/workbuddy
 ./scripts/build-workbuddy.sh
 ```
 

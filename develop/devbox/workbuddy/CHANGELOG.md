@@ -6,6 +6,22 @@
 
 ---
 
+## 2026-12-04（五）· Magpie 默认 key + WorkBuddy 挂载 + 全服务 E2E（W6）
+
+**背景**：用户要求 ① Magpie 访问默认带 key `workbuddy`；② 增加两条挂载（宿主 `/` → 容器 `~/workbuddy` 只读、宿主 `/workspace` → `/workspace` 读写）；③ 增加每个服务的 e2e 网页测试，保证服务不但起来还能正常访问使用；④ 推送代码。
+
+| # | 文件 | 变动 |
+|---|---|---|
+| 1 | `install.sh`、`solutions/devbox/docker-compose.yml`、`entrypoint.sh`、`tools/{gen-services-md,magpie-restore,upgrade}.sh`、`tests/smoke.bats`、`install.example.env`、`.github/workflows/docker-image.yml` | Magpie 面板 key 默认值由 `devbox-magpie-key`/随机生成改为 **`workbuddy-workbuddy`**（含 workbuddy 语义；Magpie 硬性要求 ≥16 字符，`workbuddy` 仅 9 字符会被拒启动）；即用链接 `/magpie/?k=workbuddy-workbuddy`，env 可覆盖；保留从 SERVICES.md 动态读取（门户首页卡片自动跟随） |
+| 2 | `solutions/devbox/docker-compose.yml` | devbox volumes 新增 `- /:/home/dev/workbuddy:ro`（宿主根只读映射，供容器内浏览宿主文件）与 `- /workspace:/workspace:rw`（工作区读写） |
+| 3 | `solutions/devbox/entrypoint.sh` | 修复新挂载与 UID 映射 `chown -R /home/$DEV_USER` 的冲突：排除 `workbuddy` 挂载点后逐顶层项 chown，避免递归进整个宿主文件系统（`/proc`/`/sys`/docker overlay）产生海量 EPERM 卡死启动 |
+| 4 | `develop/devbox/workbuddy/tests/e2e.mjs` | 扩展为 devbox 全服务 E2E（E1 认证门/E2 首页/E3 终端/E4 文件共享/E5 DSH/E6 Magpie/E7 MCP 网关），逐服务断言真实渲染或 API 应答、独立 page 防级联、截图留证；默认 key=workbuddy-workbuddy。（容器监控/VPN 说明页属门户独立部署，由 `browser-e2e.py` 覆盖） |
+| 5 | `.github/workflows/docker-image.yml` | e2e-browser job 启动时带两条挂载并新增宿主侧挂载断言（只读挂载可读+不可写、`/workspace` 可写）；E2E 步骤注释同步 |
+
+**验证**：镜像 `workbuddy:verify4` 重建成功；全服务 E2E 7/7 PASS；smoke 42 ok（B6.3 需在线 GH_TOKEN、B6.6 在 http 环境重测通过，均与改动无关）；门户单测 29/29 + 11/11 PASS；挂载只读/读写属性实测符合预期。
+
+---
+
 ## 2026-12-03（四）· DSH 安装重构 + ISO 文档归档 + Dockerfile 优化（M33）
 
 **背景**：用户要求审查 DSH 安装（基于 node 基础镜像做再 COPY）、DSH↔Node 版本绑定、插件动态生成升级到兼容最新版、镜像打 DSH 版本 tag（每版本留 3 个）、历史文件按 ISO 清理、docs 归类、Dockerfile 优化。保持功能不变。

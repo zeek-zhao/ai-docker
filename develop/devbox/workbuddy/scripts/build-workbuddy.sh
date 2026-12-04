@@ -4,9 +4,9 @@
 # 分支：deploy/workbuddy
 #
 # 说明：镜像定义已合并到 solutions/devbox/Dockerfile（唯一 Dockerfile）。
-#       本脚本用 --target deploy 基于已发布基座叠加 VPN，秒级出镜像。
+#       本脚本 --target final（默认）从源码全量构建唯一正式镜像；deploy overlay 已退役。
 #       若要连基座一起从源码构建（含 DSH/工具链），用：
-#         (cd ../../solutions/devbox && TARGET=final TAG=workbuddy:latest ./scripts/build.sh)
+#         (cd ../../../solutions/devbox && TARGET=final TAG=workbuddy:latest ./scripts/build.sh)
 #
 # M33 tag 规则（DSH 版本可追溯）：
 #   1) 构建期解析 DSH latest → 具体版本 V（如 0.2.2-rc.5），作为 --build-arg DSH_VERSION=V
@@ -20,14 +20,14 @@
 # WP-004（Magpie 版本可追溯）：
 #   · Magpie 二进制来自 Dockerfile 的 magpie-src 阶段（FROM ghcr.io/yetone/magpie:<版本>）。
 #   · 用 MAGPIE_VERSION 环境变量指定版本（默认跟随 Dockerfile ARG 0.1.5473），写入 LABEL + 清单。
-#   · --target deploy（默认）基于已发布基座只叠 VPN，Magpie 版本随基座；
-#     升级 Magpie 必须 WB_TARGET=final 全量重建（会重新 COPY magpie-src 二进制）。
+#   · --target final（默认）全量构建，Magpie 二进制从 magpie-src 重新 COPY，版本可钉。
+#     deploy overlay 口径已退役：如需基于基座快速叠加，请直接用 docker build 自定义。
 # 用法：./scripts/build-workbuddy.sh [--no-cache ...]  （额外参数透传 docker build）
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
 WORKBUDDY_DIR="$(pwd)"
-DEVBOX_DIR="$WORKBUDDY_DIR/../../solutions/devbox"
+DEVBOX_DIR="$WORKBUDDY_DIR/../../../solutions/devbox"
 
 IMAGE="${WB_IMAGE:-workbuddy}"
 KEEP="${WB_KEEP:-3}"
@@ -35,7 +35,7 @@ STAMP="$(date +%Y%m%d-%H%M)"
 LATEST_TAG="${IMAGE}:latest"
 DOCKERFILE="$DEVBOX_DIR/Dockerfile"
 CONTEXT="$DEVBOX_DIR"
-TARGET="${WB_TARGET:-deploy}"
+TARGET="${WB_TARGET:-final}"
 LOG_FILE="${WB_BUILD_LOG:-/run/devbox/workbuddy-builds.log}"
 NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
 
@@ -63,7 +63,7 @@ if [ ! -x "$DEVBOX_DIR/scripts/render-config/bin/render-config" ] || [ "${WB_REB
 fi
 
 # 1b) 构建上下文 CA 目录（Dockerfile base 阶段 COPY .buildctx/ca/ 必需）。
-#     --target deploy 基于基座不经 base 阶段，历史未暴露；--target final 全量构建必须准备。
+#     --target final 全量构建必经 base 阶段，必须准备。
 #     与 build.sh 同款：宿主私有 CA 存在则注入，否则放 .gitkeep 占位。
 mkdir -p "$DEVBOX_DIR/.buildctx/ca"
 if ls /usr/local/share/ca-certificates/*.crt >/dev/null 2>&1; then

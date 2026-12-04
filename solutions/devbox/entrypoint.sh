@@ -73,8 +73,11 @@ log "配置由 render-config 渲染落位（见 entrypoint-vpn 日志）"
 # ---------- 4) 准备目录（PLAN §7.2.4） ----------
 mkdir -p "/home/$DEV_USER/data" "/home/$DEV_USER/.config" "/home/$DEV_USER/go" \
          /var/lib/devbox /var/lib/tailscale /var/run/sshd
-chown -R "$DEV_USER:$DEV_USER" "/home/$DEV_USER"
-log "目录就绪: /home/$DEV_USER/{data,.config,go}"
+# WorkBuddy 宿主根只读挂载在 /home/$DEV_USER/workbuddy，必须排除：否则 chown 递归进整个宿主
+# 文件系统（/proc/sys/docker overlay 等）产生海量 EPERM 并卡死启动；逐顶层项 chown 跳过该挂载点。
+find "/home/$DEV_USER" -mindepth 1 -maxdepth 1 ! -name workbuddy -exec chown -R "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
+chown "$DEV_USER:$DEV_USER" "/home/$DEV_USER" 2>/dev/null || true
+log "目录就绪: /home/$DEV_USER/{data,.config,go}（workbuddy 挂载点已排除 chown）"
 
 # ---------- 5) 拉起服务（PLAN §7.2.5） ----------
 
@@ -330,7 +333,7 @@ start_dsh() {
       (
         runuser -u "$DEV_USER" -- env \
           HOME="/home/$DEV_USER" PATH="${NODE_BIN_DIR}:/usr/local/bin:/usr/bin:/bin" DSH_PUBLIC_URL="$DSH_PUBLIC_URL" DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:-}" PUBLIC_URL="${PUBLIC_URL:-}" \
-          MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-devbox-magpie-key}" \
+          MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-workbuddy-workbuddy}" \
           sh -c 'cd "$HOME" && exec "$@" >>/tmp/dsh-web.log 2>&1' sh "$@"
       ) &
       # M10/D26 排障：22 插件档案使 dsh web 初始化 >3s，token URL 迟出；
@@ -376,20 +379,13 @@ start_magpie() {
           [ -n "$_CIP" ] && MAGPIE_WEB_URL="${SCHEME}://${_CIP}:8080/magpie/" || MAGPIE_WEB_URL="${SCHEME}://127.0.0.1:8080/magpie/"
         fi
       fi
-      # TD-022/O2：面板 key 默认随机并持久化（/var/lib/devbox/magpie-web-key），显式传 env 时尊重用户值
-      if [ -z "${MAGPIE_WEB_KEY:-}" ]; then
-        if [ -s /var/lib/devbox/magpie-web-key ]; then
-          MAGPIE_WEB_KEY="$(cat /var/lib/devbox/magpie-web-key)"
-        else
-          # SIGPIPE 防护：tr 在 head 退出后收 SIGPIPE(141)，pipefail+set -e 下会杀掉整个启动脚本（M35 CI 实证）
-          MAGPIE_WEB_KEY="$( { tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null || true; } | head -c 16 )"
-          mkdir -p /var/lib/devbox && printf '%s' "$MAGPIE_WEB_KEY" > /var/lib/devbox/magpie-web-key && chmod 600 /var/lib/devbox/magpie-web-key
-        fi
-      fi
+      # 面板 key 默认 workbuddy-workbuddy（含 workbuddy，满足 Magpie ≥16 字符硬约束；
+      # 即用链接 /magpie/?k=workbuddy-workbuddy）。显式传 env 时尊重用户值；已取消随机生成。
+      MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}"
       # M15：去掉 --gateway——gateway 模式会禁用面板的 Agents/Sessions/Library（用户「找不到 agent」根因）；
       # 实测无 --gateway 时网关 3425 照常监听，DSH 供给链路（M11）不受影响
       runuser -u "$DEV_USER" -- env \
-        HOME="/home/$DEV_USER" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}" MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
+        HOME="/home/$DEV_USER" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}" MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
         MAGPIE_TRUST_PROXY=1 \
         sh -c 'cd "$HOME" && exec magpie web --addr 127.0.0.1:3430 --no-open >/tmp/magpie-web.log 2>&1' &
       touch "$RUN_DIR/magpie/enabled"

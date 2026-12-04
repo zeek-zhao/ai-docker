@@ -1,7 +1,7 @@
 # =============================================================================
 # Caddyfile（workbuddy 增量覆盖版）—— devbox 单端口统一反代 + VPN
 # 基于 solutions/devbox/config/caddy/Caddyfile v1.0，新增 /vless/* 路由。
-# 文档编号：NT-001-wb · 分支：deploy/workbuddy · 维护人：zeek.zhao
+# 文档编号：NT-001-wb · 代码归位：develop/devbox/workbuddy（分支 deploy/workbuddy） · 维护人：zeek.zhao
 # 路由：/_auth 登录 → forward_auth 统一会话 → / /term / /file-share / /dsh / /magpie
 #       /vless/*（免 web 会话鉴权，交 Xray UUID 校验）→ 127.0.0.1:10000
 # =============================================================================

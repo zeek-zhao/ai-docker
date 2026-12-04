@@ -57,9 +57,9 @@ if [ "$RESTART" = 1 ]; then
   chown -R dev:dev "$CFG" 2>/dev/null || true
   # 以 dev 身份重启（与 entrypoint 启动形态一致，日志/进程归属 dev）
   runuser -u dev -- bash -c '
-    MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}" \
+    MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}" \
     MAGPIE_TRUST_PROXY=1 MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" \
-    MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-devbox-magpie-key}" \
+    MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-workbuddy-workbuddy}" \
     NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-/etc/ssl/certs/ca-certificates.crt}" \
     nohup magpie web --addr 127.0.0.1:3430 --no-open >> /tmp/magpie-web.log 2>&1 &'
   echo "[magpie-restore] magpie 已重启（dev 身份，日志 /tmp/magpie-web.log）"

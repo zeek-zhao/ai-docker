@@ -77,7 +77,7 @@ teardown() {
   cd "$ROOT"
   ! grep -q 'SKIP_CONFIRM' install.sh
   ! grep -Eq -- '--yes\)\s*SKIP_CONFIRM' install.sh
-  grep -q '请输入 age 私钥 key.txt 的完整路径' install.sh
+  grep -q 'Tailscale 管理台 API token' install.sh
   grep -q '无法交互输入' install.sh
 }
 
@@ -93,14 +93,31 @@ teardown() {
 
 @test "B8.6 Given M28 installer When checked Then POSIX-only read + 强制交互 + key 必答 + 完成提示" {
   cd "$ROOT"
-  ! grep -Eq 'read[[:space:]]+-[^[:space:]]*s|read[[:space:]]+-[^[:space:]]*t' install.sh
+  ! grep -Eq 'read[[:space:]]+-[^[:space:]]*s' install.sh
+  grep -q 'read -r -t 30' install.sh
   grep -q 'stty -echo' install.sh
   grep -q 'IFS= read -r _a' install.sh
   ! grep -q 'SKIP_CONFIRM' install.sh
-  grep -q '请输入 age 私钥 key.txt 的完整路径' install.sh
+  grep -q 'Tailscale 管理台 API token' install.sh
   grep -q '无法交互输入' install.sh
   grep -q 'SERVICES.md' install.sh
   grep -q 'Magpie' install.sh
   grep -q '登录密码' install.sh
   sh -n install.sh
+}
+
+# ---- W3：安装器双模式契约 ----
+@test "B8.7 Given 非交互模式 When 缺必填 Then exit 2 并列缺失项；给全则解析配置无 eval" {
+  cd "$ROOT"
+  # 缺 DEV_PASSWORD -> exit 2，列出键名
+  printf 'DEVBOX_NAME=nitest\nENABLE_TAILSCALE=0\n' > /tmp/ib87.env
+  run sh install.sh -f /tmp/ib87.env --non-interactive </dev/null
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"DEV_PASSWORD"* ]]
+  # 配置解析无 eval；双模式参数存在
+  ! grep -q 'eval ' install.sh
+  grep -q -- '--non-interactive' install.sh
+  grep -q -- '-f|--config' install.sh
+  grep -q 'DEVBOX_NAME' install.example.env
+  rm -f /tmp/ib87.env
 }

@@ -1,4 +1,4 @@
-# deploy/workbuddy —— DevBox 沙箱托管部署
+# develop/devbox/workbuddy —— DevBox 沙箱托管部署（分支 deploy/workbuddy）
 
 > 分支：`deploy/workbuddy`（基于 `ai-devbox` 切出）
 > 用途：把 ai-devbox 的 Docker 镜像拉取并封装进 WorkBuddy 沙箱，
@@ -36,7 +36,7 @@ files = ... /usr/local/share/supervisor/*.conf
 因此把配置软链/拷贝到该目录即可随容器自启：
 ```bash
 mkdir -p /usr/local/share/supervisor
-cp deploy/workbuddy/supervisor/devbox.conf /usr/local/share/supervisor/devbox.conf
+cp develop/devbox/workbuddy/supervisor/devbox.conf /usr/local/share/supervisor/devbox.conf
 supervisord ctl -c /.PlnPyKFp4CRfFtgC1/supervisord-conf/supervisord.conf reload
 ```
 
@@ -59,7 +59,7 @@ DevBox 配置：
 
 发布命令：
 ```bash
-node <skill>/scripts/publish.js --dir /workspace/ai-docker/deploy/workbuddy/portal --language node
+node <skill>/scripts/publish.js --dir /workspace/ai-docker/develop/devbox/workbuddy/portal --language node
 ```
 
 ## 4. 运维

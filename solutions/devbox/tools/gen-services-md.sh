@@ -32,7 +32,7 @@ TS_BASE=""
 
 DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
 DSH_SUFFIX=""; [ -n "$DSH_TOKEN_URL" ] && DSH_SUFFIX="$(url_suffix "$DSH_TOKEN_URL")"
-MAGPIE_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
+MAGPIE_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}"
 
 # O5：配置渲染状态（age 体系已废弃，改为 values.yaml + render-config）
 KEY_WARN=""

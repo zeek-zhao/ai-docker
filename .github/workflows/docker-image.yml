@@ -30,23 +30,39 @@ jobs:
   portal-unit-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
       - name: Run portal unit tests (no container)
         run: |
-          for f in tests/portal-*.test.js; do
+          for f in develop/devbox/workbuddy/tests/portal-*.test.js; do
             echo "=== $f ==="
             node "$f" || exit 1
           done
+
+  # W5/R6：shellcheck 静态检查——新增代码不得引入告警；既有告警先登记豁免。
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run shellcheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck >/dev/null
+          TARGETS="install.sh"
+          for f in develop/devbox/workbuddy/scripts/*.sh solutions/devbox/tools/*.sh; do
+            [ -f "$f" ] && TARGETS="$TARGETS $f"
+          done
+          echo "shellcheck targets: $TARGETS"
+          # S1(引用未加引号) 等历史告警先登记；此处仅阻断 error 级（SC2xxx），warning 仅报告。
+          shellcheck -S error $TARGETS
 
   build-and-push:
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Update mode summary
         run: echo "依赖更新模式（TD-022/T3）：AUTO_UPDATE_DEPS=${AUTO_UPDATE_DEPS}（1=取最新 / 0=固定当前镜像版本）" >> "$GITHUB_STEP_SUMMARY"
@@ -60,9 +76,9 @@ jobs:
         id: ts
         run: echo "tag=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -98,7 +114,7 @@ jobs:
 
       - name: Build and push
         id: push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: solutions/devbox
           file: solutions/devbox/Dockerfile
@@ -114,19 +130,19 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # M19/T19.9：镜像漏洞扫描（CRITICAL/HIGH 报告到构建摘要，不阻塞发布）
+  # M19/T19.9 + W5/R5：镜像漏洞扫描——CRITICAL/HIGH 阻断发布（--ignore-unfixed 豁免已确认不可修复项），结果仍出表格。
   scan:
     runs-on: ubuntu-latest
     needs: build-and-push
     steps:
-      - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@master
+      - name: Trivy vulnerability scan (CRITICAL/HIGH gate)
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master(2026-12 pinned)
         with:
           image-ref: ghcr.io/zeek-zhao/devbox:latest
           format: table
-          exit-code: "0"
+          exit-code: "1"          # W5/R5：CRITICAL/HIGH 命中即非零退出，阻断发布（原 0=仅报告）
           severity: CRITICAL,HIGH
-          ignore-unfixed: "true"
+          ignore-unfixed: "true"  # 豁免已确认不可修复项
 
   # M19/T19.5：GHCR tag 保留策略——只留最近 10 个日期版本+latest（防版本膨胀）
   cleanup-ghcr:
@@ -155,7 +171,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-and-push
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Pull built image (by digest)
         run: |
           for i in $(seq 1 10); do
@@ -202,7 +218,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-and-push, smoke-test]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Pull built image (by digest)
         run: |
           for i in $(seq 1 10); do
@@ -210,11 +226,20 @@ jobs:
             echo "digest 未同步，等待重试 $i/10"; sleep 20
           done
           echo "digest 拉取失败"; exit 1
-      - name: Start container
+      - name: Start container (含 WorkBuddy 挂载)
         run: |
+          sudo mkdir -p /workspace
           docker run -d --name devbox-e2e \
             -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
+            -v /:/home/dev/workbuddy:ro \
+            -v /workspace:/workspace:rw \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+      - name: Verify WorkBuddy mounts (宿主根只读 / workspace 读写)
+        run: |
+          docker exec devbox-e2e sh -c '
+            test -r /home/dev/workbuddy/etc/passwd || { echo "宿主根只读挂载缺失"; exit 1; }
+            touch /workspace/.wb-mount-probe && rm -f /workspace/.wb-mount-probe || { echo "/workspace 不可写"; exit 1; }
+            echo "WorkBuddy mounts OK"'
       - name: Wait for web ready
         run: |
           for i in $(seq 1 40); do
@@ -225,7 +250,10 @@ jobs:
       - name: Copy e2e script
         run: |
           docker exec devbox-e2e mkdir -p /tests
-          docker cp tests/e2e.mjs devbox-e2e:/tests/e2e.mjs
+          docker cp develop/devbox/workbuddy/tests/e2e.mjs devbox-e2e:/tests/e2e.mjs
+      # devbox 全服务网页 E2E（E1~E7）：认证门/首页/终端/文件共享/DSH/Magpie/MCP 网关，
+      # 逐服务断言真实渲染或 API 应答，保证服务不但起来还能正常访问使用；截图留证于 /tmp/e2e-shots。
+      # （容器监控/VPN 说明页属 workbuddy 门户独立部署，由 browser-e2e.py 覆盖）
       - name: Run Playwright E2E in container
         run: |
           cat > /tmp/e2e-run.sh <<'EOS'
@@ -243,9 +271,9 @@ jobs:
           export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
           [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
           export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"
-          # 真实 key：M35/O2 起面板 key 默认随机并持久化，从 SERVICES.md 的 ?k= 解析（D38），缺失回落默认
+          # 面板 key 默认 workbuddy-workbuddy（含 workbuddy，≥16字符）；仍从 SERVICES.md 解析以尊重 env 覆盖
           export MAGPIE_KEY="$(grep -oE 'magpie/\?k=[^ |）)]+' /run/devbox/SERVICES.md | head -1 | sed 's|^magpie/?k=||')"
-          [ -n "$MAGPIE_KEY" ] || export MAGPIE_KEY="devbox-magpie-key"
+          [ -n "$MAGPIE_KEY" ] || export MAGPIE_KEY="workbuddy-workbuddy"
           echo "KEYLEN=${#MAGPIE_KEY}"
           node e2e.mjs
           EOS
@@ -271,7 +299,7 @@ jobs:
       issues: write
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {ref: ai-devbox}
       - name: Install docker manifest support & deps
         env:

@@ -65,7 +65,7 @@ solutions/devbox/config/
 # 例：轮换 Tailscale API Key
 vi solutions/devbox/config/values.yaml          # 改 devbox.tailscale.apiKey
 docker rm -f devbox                             # supervisor/compose 重启 → 启动时自动渲染
-cd deploy/workbuddy && ./scripts/backup-values.sh   # 推回备份仓
+cd develop/devbox/workbuddy && ./scripts/backup-values.sh   # 推回备份仓
 ```
 
 无需重加密、无需重建镜像。SSH 密钥成对替换 `private`/`public` 后重启即可。
@@ -77,7 +77,7 @@ cd deploy/workbuddy && ./scripts/backup-values.sh   # 推回备份仓
 
 ### 4.4 手动备份 / 定时备份
 
-- values.yaml：`cd deploy/workbuddy && ./scripts/backup-values.sh`（内容未变自动跳过）
+- values.yaml：`cd develop/devbox/workbuddy && ./scripts/backup-values.sh`（内容未变自动跳过）
 - Magpie：`docker exec -e GH_TOKEN=... devbox magpie-backup.sh`；定时用 `.env` 的 `ENABLE_MAGPIE_BACKUP=1`
 
 ## 5. 修订历史

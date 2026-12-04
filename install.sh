@@ -1,49 +1,97 @@
 #!/bin/sh
 # devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
-# 用法：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
-#   或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall]
+# 用法（双模式）：
+#   交互模式：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
+#             或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--purge]
+#   非交互模式：./install.sh -f install.env --non-interactive      （CI/自动化，无 TTY）
+#   自动判定：有 TTY 走交互向导；无 TTY 且给了 -f 走非交互；无 TTY 且无 -f 报错退出。
 # 全部参数可用环境变量覆盖（无变量则自动推断）：
 #   HOST_UID/HOST_GID（默认 id -u/-g）、WEB_PORT（默认 8080，占用自动 +1）、SSH_PORT（默认 2222，同上）
 #   ENABLE_TLS（默认 1，自签 https；tmux 拖选即复制需 secure context）、ENABLE_DSH/MAGPIE/TAILSCALE（默认 1）
 #   TS_HOSTNAME（默认本机 hostname 短名）、DEV_PASSWORD/ROOT_PASSWORD（默认留空=容器自动生成 24 位随机）
-#   密钥：安装过程交互询问 key 文件完整路径（必答；输入 skip 可跳过加密功能）
-#   注意：本脚本要求可交互终端；所有配置必须人工确认，无 TTY 将报错退出
+#   Tailscale 凭证：交互问答或配置文件 TAILSCALE_API_KEY；未启用 Tailscale 时非必填。
+# 配置文件（-f/--config）：KEY=VALUE 逐行（同 .env 口径），见 install.example.env。
+#   非交互最小必填：DEVBOX_NAME、DEV_PASSWORD；启用 Tailscale 时另需 TAILSCALE_API_KEY。
+#   非交互确认：需 --non-interactive 显式声明（等价于确认），或配置内 CONFIRM=yes。
 set -eu
 IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
 NAME="${DEVBOX_NAME:-devbox}"
 DIR="${DEVBOX_DIR:-}"  # 默认 $REAL_HOME/.devbox（见下方 sudo 防护段）
 WAIT="${DEVBOX_WAIT_SEC:-120}"
 
-usage() { grep '^#' "$0" | head -20; exit 0; }
+usage() { grep '^#' "$0" | head -24; exit 0; }
 ACT=up
+NON_INTERACTIVE=0
+CONFIG_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) WEB_PORT="$2"; shift 2;;
     --ssh-port) SSH_PORT="$2"; shift 2;;
+    -f|--config) CONFIG_FILE="$2"; shift 2;;
+    --non-interactive) NON_INTERACTIVE=1; shift;;
     --env-key)  # M26：跳问覆盖（KEY=VAL），问答默认值即该值
       case "$2" in *[!A-Za-z0-9_=./:@-]*|"") echo "[!] --env-key 仅支持 KEY=VAL 形式"; exit 1;; esac
       _ek="${2%%=*}"; _ev="${2#*=}"
       case "$_ek" in *[!A-Z_]*|"") echo "[!] --env-key 变量名仅允许大写字母/下划线"; exit 1;; esac
-      eval "export $_ek=\$_ev"; shift 2;;
+      export "$_ek=$_ev"; shift 2;;  # W3/I2：禁用动态表达式求值，改为安全赋值
     --no-tls) ENABLE_TLS=0; shift;;
     --no-dsh) ENABLE_DSH=0; shift;;
     --no-magpie) ENABLE_MAGPIE=0; shift;;
     --no-tailscale) ENABLE_TAILSCALE=0; shift;;
     --uninstall) ACT=uninstall; shift;;
+    --purge) PURGE=1; shift;;
     -h|--help) usage;;
-    --yes|-y) echo "[!] --yes/-y 已移除：M28 起所有选项必须交互确认，无 TTY 将报错退出。"; exit 1;;
+    --yes|-y) echo "[!] --yes/-y 已移除：交互模式请逐项确认；非交互请用 -f <env-file> --non-interactive。"; exit 1;;
     *) echo "未知参数: $1（--help 查看用法）"; exit 1;;
   esac
 done
 
-command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
+# W3：安全加载配置文件（KEY=VALUE，跳过空行/注释；键名限 [A-Z0-9_]；禁用动态求值）
+load_config_file() {
+  _f="$1"
+  [ -f "$_f" ] || { echo "[!] 配置文件不存在: $_f"; exit 2; }
+  _ln=0
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    _ln=$((_ln+1))
+    case "$_line" in ''|\#*) continue;; esac
+    # 去行尾 CR（Windows 换行）与首尾空白
+    _line="$(printf '%s' "$_line" | tr -d '\r' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    case "$_line" in ''|\#*) continue;; esac
+    case "$_line" in *=*) ;; *) echo "[!] 配置第 ${_ln} 行非法（缺 =）: $_line"; exit 2;; esac
+    _k="${_line%%=*}"; _v="${_line#*=}"
+    case "$_k" in *[!A-Z0-9_]*|"") echo "[!] 配置第 ${_ln} 行键名非法（仅 A-Z0-9_）: $_k"; exit 2;; esac
+    # 去包裹引号
+    case "$_v" in \"*\") _v="${_v#\"}"; _v="${_v%\"}";; \'*\') _v="${_v#\'}"; _v="${_v%\'}";; esac
+    export "$_k=$_v"  # 禁用动态求值：安全赋值（配置文件值为最终值）
+  done < "$_f"
+}
+if [ -n "$CONFIG_FILE" ]; then
+  load_config_file "$CONFIG_FILE"
+  NON_INTERACTIVE=1  # 给 -f 即视为非交互意图；仍可用 --non-interactive 显式声明
+fi
 
-# M28：强制交互——无可用终端直接报错退出，绝不静默采用默认值
-has_tty() { { true </dev/tty; } 2>/dev/null && { true >/dev/tty; } 2>/dev/null; }
-if [ "$ACT" = "up" ] && ! has_tty; then
-  echo "[!] 当前环境无法交互输入（如 curl|sh 管道/CI）。本安装器要求逐项人工确认，已退出。"
-  echo "    请下载后执行：curl -fsSL <url> -o install.sh && sh install.sh"
+command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
+# W3/I3：探测 compose（plugin v2 优先，回退 v1 独立命令），缺失即明确报错
+if docker compose version >/dev/null 2>&1; then
+  COMPOSE_CMD="docker compose"
+elif command -v docker-compose >/dev/null 2>&1; then
+  COMPOSE_CMD="docker-compose"
+else
+  echo "[!] 未检测到 docker compose（plugin v2 或 docker-compose v1 均不可用）；请先安装 compose 插件。"
   exit 1
+fi
+
+# W3：双模式 TTY 判定——有 TTY 走交互向导；非交互模式（显式 --non-interactive / -f）跳过 TTY 检查。
+#     无 TTY 且未声明非交互 → 明确报错退出（保留 M28 契约，绝不静默采用默认值）。
+has_tty() { { true </dev/tty; } 2>/dev/null && { true >/dev/tty; } 2>/dev/null; }
+if [ "$ACT" = "up" ] && [ "$NON_INTERACTIVE" != "1" ] && ! has_tty; then
+  echo "[!] 当前环境无法交互输入（如 curl|sh 管道/CI）。请下载后执行下载版，或改用非交互模式："
+  echo "    sh install.sh -f install.env --non-interactive"
+  exit 1
+fi
+# 非交互模式必须由 --non-interactive 显式确认，或配置内 CONFIRM=yes（防止无意识静默安装）
+if [ "$ACT" = "up" ] && [ "$NON_INTERACTIVE" = "1" ] && [ "${CONFIRM:-}" != "yes" ] && [ "$CONFIG_FILE" = "" ]; then
+  echo "[!] --non-interactive 需配合 -f <配置文件>（或配置内 CONFIRM=yes）以确认安装意图。"; exit 2
 fi
 
 # sudo/root 运行防护（M23-1）：文件属主/目录/UID 推断一律归属真实用户
@@ -56,6 +104,20 @@ if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && [ -n "${SUDO_USER:-}" ] && [ "$
 fi
 [ -n "$DIR" ] || DIR="$REAL_HOME/.devbox"
 
+# W3/I5：非交互模式必填预检——缺项列出清单并 exit 2，绝不静默采用默认值
+if [ "$ACT" = "up" ] && [ "$NON_INTERACTIVE" = "1" ]; then
+  _missing=""
+  [ -n "${DEVBOX_NAME:-}" ] || _missing="$_missing DEVBOX_NAME"
+  [ -n "${DEV_PASSWORD:-}" ] || _missing="$_missing DEV_PASSWORD"
+  # Tailscale 开启（默认 1）时 TAILSCALE_API_KEY 必填
+  case "${ENABLE_TAILSCALE:-1}" in 0|no|false) ;; *) [ -n "${TAILSCALE_API_KEY:-}" ] || _missing="$_missing TAILSCALE_API_KEY";; esac
+  if [ -n "$_missing" ]; then
+    echo "[!] 非交互模式缺少必填项：$_missing" >&2
+    echo "    请在配置文件（install.env）中提供，或关闭对应功能（如 ENABLE_TAILSCALE=0）。" >&2
+    exit 2
+  fi
+fi
+
 if [ "$ACT" = "uninstall" ]; then
   # 仅卸载本脚本安装的实例（安装目录内必有 compose.yaml）；防误伤手工部署（M22 实测教训）
   if [ ! -f "$DIR/compose.yaml" ]; then
@@ -63,9 +125,16 @@ if [ "$ACT" = "uninstall" ]; then
     echo "    手工部署请在原目录执行 docker compose down；如确需按项目名清理：docker compose -p $NAME down"
     exit 1
   fi
-  echo ">> 停止并移除容器/网络（数据卷 devbox-tailscale 保留，加 -v 可删）"
-  docker compose -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" down 2>/dev/null || true
-  echo ">> 完全清理：docker compose -p $NAME --project-directory $DIR down -v && rm -rf $DIR"
+  if [ "${PURGE:-0}" = "1" ]; then
+    echo ">> --purge：停止并移除容器/网络 + 删除数据卷 + 删除安装目录"
+    $COMPOSE_CMD -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" down -v 2>/dev/null || true
+    rm -rf "$DIR"
+    echo ">> 已清除 $DIR（含数据卷）"
+  else
+    echo ">> 停止并移除容器/网络（数据卷 devbox-tailscale 保留，加 --purge 可删）"
+    $COMPOSE_CMD -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" down 2>/dev/null || true
+    echo ">> 数据保留于 $DIR；完全清理请加 --purge"
+  fi
   exit 0
 fi
 
@@ -91,8 +160,9 @@ tty_read() { # R34：set -e/-u 安全封装——read 失败（/dev/tty 被拒/�
     fi
   fi
 } # M26：-t 30 防管道喂尽后 read 永久阻塞（超时视为未输入回落默认）
-ask_port() { # M28：交互必答（回车=确认默认值）；输入通道不可用即报错退出
+ask_port() { # M28：交互必答（回车=确认默认值）；非交互模式直接回落默认值
   _name="$1"; _def="$2"
+  [ "$NON_INTERACTIVE" = "1" ] && { echo "$_def"; return; }  # W3：非交互从配置/环境取值
   _try=0
   while true; do
     printf "%s 端口 [回车/yes=%s，或输入自定义]: " "$_name" "$_def" >&2  # 提示走 stderr，stdout 只留返回值
@@ -114,8 +184,9 @@ WEB_PORT=$(ask_port "WEB" "$WEB_PORT"); WEB_PORT=$(free_port "$WEB_PORT")
 SSH_PORT=$(ask_port "SSH" "$SSH_PORT"); SSH_PORT=$(free_port "$SSH_PORT")
 
 # ---- M26/M28：.env 变量交互式配置（回车=确认默认值；全部人工确认，无 TTY 报错退出） ----
-ask_var() { # M28：交互必答；输入通道不可用即报错退出（不留默认）
+ask_var() { # M28：交互必答；非交互模式直接回落默认值（必填项由 preflight 校验）
   _n="$1"; _d="$2"; _q="$3"; _m="${4:-general}"
+  [ "$NON_INTERACTIVE" = "1" ] && { echo "${_d:-}"; return; }  # W3：非交互从配置/环境取值
   _try=0
   while :; do
     case "$_m" in
@@ -133,7 +204,6 @@ ask_var() { # M28：交互必答；输入通道不可用即报错退出（不留
             else
               echo "[!] 终端不支持回显控制，退出。"; exit 1
             fi
-            echo "${_a:-}"; return;
             echo "${_a:-}"; return;;
       yn)   printf "%s [回车=%s] %s(y/n): " "$_n" "$_d" "$_q" >&2
             tty_read
@@ -165,9 +235,9 @@ ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "${ENABLE_MAGPIE:-1}" "启用 Magpie（/
 ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "${ENABLE_TAILSCALE:-1}" "启用 Tailscale（密钥/密文链路）" yn)
 TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
 DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
-MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-$(head -c12 /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '+/=' | cut -c1-16)}"; MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}"
+MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}"   # 默认 key（含 workbuddy；Magpie 要求≥16字符）；面板即用 /magpie/?k=workbuddy-workbuddy；env 可覆盖
 MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key")
-TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "留空=内置密文" "Tailscale 管理台 API token（同名设备清理）" general)
+TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "" "Tailscale 管理台 API token（同名设备清理；非交互模式为必填项）" general)
 case "$TAILSCALE_API_KEY" in 留空*|"") TAILSCALE_API_KEY="";; esac
 TZ=$(ask_var "TZ" "${TZ:-Asia/Shanghai}" "容器时区")
 ENABLE_TLS=$(ask_var "ENABLE_TLS" "${ENABLE_TLS:-1}" "启用自签 HTTPS（tmux 拖选复制需 secure context）" yn)
@@ -205,9 +275,13 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
 fi
 
 # M26/M28：完整配置摘要 + 确认（回车=开始 / e=逐项重改 / q=退出）
+# W3：非交互模式跳过确认环（必填已由 preflight 校验，--non-interactive/-f 即视为确认）
 _pwdisp() { [ -n "$1" ] && echo "已自定义" || echo "随机生成"; }
 _mkkdisp() { [ ${#MAGPIE_WEB_KEY} -ge 16 ] && echo "${MAGPIE_WEB_KEY%????????????}********" || echo "$MAGPIE_WEB_KEY"; }
 _round=0
+if [ "$NON_INTERACTIVE" = "1" ]; then
+  echo ">> 非交互模式：跳过配置确认（$([ -n "$CONFIG_FILE" ] && echo "配置 $CONFIG_FILE" || echo "环境变量")）。"
+else
 while [ "$_round" -lt 3 ]; do
   cat >&2 <<SUMMARY
 ------------------ 配置摘要 ------------------
@@ -242,6 +316,7 @@ DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信�
   esac
 done
 [ "$_round" -ge 3 ] && { echo ">> 重改已达 3 轮上限，取消安装（请用 --env-key 传参后重试）。"; exit 0; }
+fi  # W3：非交互跳过确认环
 
 echo ">> 拉取镜像（首次约数分钟）..."
 docker pull "$IMAGE" >/dev/null
@@ -284,7 +359,7 @@ chmod 600 "$DIR/.env"
 echo ">> 启动容器..."
 # 隔离调用方 shell 环境对 compose interpolation 的覆盖（模板变量唯一来源=.env；同名问名切换后 shell 值≠.env 值）
 unset DEVBOX_NAME DEVBOX_DIR 2>/dev/null || true
-docker compose -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" up -d
+$COMPOSE_CMD -p "$NAME" --project-directory "$DIR" --env-file "$DIR/.env" up -d
 echo ">> 等待就绪（最长 ${WAIT}s）..."
 _i=0
 while [ "$_i" -lt "$WAIT" ]; do

@@ -69,7 +69,7 @@ fi
 if [ -n "$new_magpie" ] && [ "$new_magpie" != "$cur_magpie" ]; then
   log "Magpie 有新版本 ${new_magpie}（当前 ${cur_magpie}）"
   warn "Magpie 二进制来自 ghcr.io/yetone/magpie:<版本>（构建期固定），运行期不直接替换。"
-  warn "升级请重建镜像：cd solutions/devbox && MAGPIE_VERSION=${new_magpie#v} WB_TARGET=final ../../deploy/workbuddy/scripts/build-workbuddy.sh"
+  warn "升级请重建镜像：cd solutions/devbox && MAGPIE_VERSION=${new_magpie#v} WB_TARGET=final ../../develop/devbox/workbuddy/scripts/build-workbuddy.sh"
   MAGPIE_UPGRADED=0
 else
   log "Magpie 已是最新（或探测失败）——当前 ${cur_magpie}"
@@ -124,7 +124,7 @@ fi
 if [ "${MAGPIE_UPGRADED:-0}" = "1" ]; then
   PID="$(pgrep -f 'magpie web' | head -1)"; [ -n "$PID" ] && kill "$PID" 2>/dev/null && RESTART_NOTE="${RESTART_NOTE} magpie"
   rm -f /tmp/magpie-web.log  # M31 D1：同上
-  (cd "$PROFILES_HOME" && MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-devbox-magpie-key}" MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" MAGPIE_TRUST_PROXY=1 \
+  (cd "$PROFILES_HOME" && MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-workbuddy-workbuddy}" MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" MAGPIE_TRUST_PROXY=1 \
     sh -c 'exec magpie web --addr 127.0.0.1:3430 --no-open --gateway >>/tmp/magpie-web.log 2>&1' &) || warn "magpie 重启失败（查看 /tmp/magpie-web.log）"
 fi
 [ -n "$RESTART_NOTE" ] && log "已重启服务:${RESTART_NOTE}（token 链接如有变化见 /run/devbox/dsh/url.txt）"

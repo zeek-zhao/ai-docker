@@ -28,6 +28,9 @@
 | `.gitignore` | 入库 | 版本控制边界（任意深度 out/ local/ tmp/ 密钥等） |
 | `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束，ADR-012）：文件名按 `repo-mirror-sync-<阶段>.yml` 方案前缀命名 |
 | `solutions/<方案ID>/` | 入库 | 方案隔离目录（结构见 §2.2） |
+| `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（devbox 方案的 WorkBuddy 沙箱托管外壳） |
+| `deploy/` | 不使用 | 旧部署目录已废弃；workbuddy 代码归位至 `develop/devbox/workbuddy/`，不得再新建 `deploy/` 内容 |
+| `tests/install.bats` | 入库 | 根级安装器契约测试（`install.sh` 为仓库根全局工具），是「测试随方案目录」规则的**唯一例外**；其余部署测试随 `develop/<方案ID>/<子域>/tests/` |
 
 ### 2.2 方案目录内（以 `solutions/repo-mirror-sync/` 为例）
 

@@ -114,7 +114,7 @@ ln -s /host-mnt/project "$AGG/项目代码"
 
 操作步骤（未来需要时）：
 
-1. 编辑 `/workspace/ai-docker/deploy/workbuddy/scripts/start-devbox.sh`，在 `docker run` 增加 `-v <宿主>:<容器>:ro`。
+1. 编辑 `/workspace/ai-docker/develop/devbox/workbuddy/scripts/start-devbox.sh`，在 `docker run` 增加 `-v <宿主>:<容器>:ro`。
 2. `bash -n` 语法检查。
 3. 重启服务：`supervisorctl restart workbuddy-devbox`（会重建容器，注意先备份数据目录）。
 4. 验证：`docker exec workbuddy-devbox ls <容器路径>` + 浏览器打开 `/file-share/` 确认可见。

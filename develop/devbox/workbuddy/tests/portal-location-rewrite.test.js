@@ -3,7 +3,7 @@
 // 直接 require 生产模块 lib/location-rewrite.js，测的是真实代码而非副本。
 // 运行：node tests/portal-location-rewrite.test.js
 const assert = require('assert');
-const { rewriteLocation } = require('../deploy/workbuddy/portal/lib/location-rewrite');
+const { rewriteLocation } = require('../portal/lib/location-rewrite');
 
 const cases = [
   // [说明, reqPathname, statusCode, location, 期望]

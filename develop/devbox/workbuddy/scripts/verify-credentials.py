@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # verify-credentials.py —— 校验 credentials.json 的 DevBox 凭证与容器实际状态一致
-# 用法：python3 deploy/workbuddy/scripts/verify-credentials.py
+# 用法：python3 develop/devbox/workbuddy/scripts/verify-credentials.py
 # 依赖：docker CLI、ssh-keygen。全通过返回 0，否则返回 1。
 import json, subprocess, sys, tempfile, os, base64
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CRED = os.path.normpath(os.path.join(HERE, '..', 'portal', 'credentials.json'))
-REPO_ROOT = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
+REPO_ROOT = os.path.normpath(os.path.join(HERE, '..', '..', '..', '..'))
 CONTAINER = os.environ.get('DEVBOX_CONTAINER', 'workbuddy-devbox')
 
 c = json.load(open(CRED))

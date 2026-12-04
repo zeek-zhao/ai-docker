@@ -14,7 +14,7 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REPO_ROOT="$(cd ../.. && pwd)"
+REPO_ROOT="$(cd ../../.. && pwd)"
 VALUES="${WB_VALUES:-$REPO_ROOT/solutions/devbox/config/values.yaml}"
 BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"
 BACKUP_DIR_NAME="devbox-workbuddy"

@@ -49,7 +49,7 @@
 solutions/devbox/tools/upgrade.sh --check
 
 # 2) 指定新版本全量重建（会重新从官方镜像 COPY magpie 二进制）
-cd deploy/workbuddy
+cd develop/devbox/workbuddy
 MAGPIE_VERSION=<新版本> WB_TARGET=final ./scripts/build-workbuddy.sh
 
 # 3) 验证版本落位

@@ -32,11 +32,11 @@
 | TS-001 | guides/testing.md | 测试指南（Bats+E2E） | v1.0 | 已发布 |
 | RD-001 | ../README.md | 工程总说明书 | v1.4 | 已发布 |
 | 归档 | issues/、plans/ | 缺陷记录与历史任务书 | — | 归档 |
-| WP-001 | ../deploy/workbuddy/docs/部署问题与解法.md | 部署实踩问题与解法 | v1.0 | 已发布 |
-| WP-002 | ../deploy/workbuddy/docs/从零部署指南.md | 从零部署 SOP | v1.0 | 已发布 |
-| WP-003 | ../deploy/workbuddy/docs/历史文件清理清单.md | 历史文件清理清单 | v1.0 | 已发布 |
+| WP-001 | ../../develop/devbox/workbuddy/docs/部署问题与解法.md | 部署实踩问题与解法 | v1.0 | 已发布 |
+| WP-002 | ../../develop/devbox/workbuddy/docs/从零部署指南.md | 从零部署 SOP | v1.0 | 已发布 |
+| WP-003 | ../../develop/devbox/workbuddy/docs/历史文件清理清单.md | 历史文件清理清单 | v1.0 | 已发布 |
 
-> **交叉索引（M33）**：`deploy/workbuddy/docs/` 下 VPN-Xray、文件浏览器、认证凭证、配置渲染等文档为「部署/门户侧」视角；本目录 `guides/` 为「产品/运维侧」视角。两类文档主题相近但角度不同，暂不物理合并（避免引用断裂）；主题对应关系见 WP-003 §6。
+> **交叉索引（M33）**：`develop/devbox/workbuddy/docs/` 下 VPN-Xray、文件浏览器、认证凭证、配置渲染等文档为「部署/门户侧」视角；本目录 `guides/` 为「产品/运维侧」视角。两类文档主题相近但角度不同，暂不物理合并（避免引用断裂）；主题对应关系见 WP-003 §6。
 
 ## 三条阅读路径
 - **新用户上手**：工程 README §0 最小使用路径 → usage.md → 需要时 troubleshooting.md

@@ -26,7 +26,7 @@ const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const { rewriteLocation } = require('./lib/location-rewrite');
 // P1-7：核心纯逻辑抽到 lib/portal-core.js，server 与单测共用同一份实现。
-const { createPortalCore } = require('./lib/portal-core');
+const { createPortalCore, createLoginLimiter } = require('./lib/portal-core');
 
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = { host: '127.0.0.1', port: 8080 };
@@ -79,6 +79,7 @@ const core = createPortalCore({
 const {
   signSession, verifySession, parseCookies, safeEqualStr,
   validSubToken, safeNext, upstreamPath, csrfToken, csrfValid,
+  escapeHtml, escapeJsStr,
 } = core;
 function isAuthed(req) {
   return !!verifySession(parseCookies(req.headers.cookie)[COOKIE_NAME]);
@@ -111,37 +112,15 @@ function cookieAttrs(maxAge) {
 // P1-1/P1-2/P1-3：登录限流 + 常量时间凭证比较 + CSRF（均为进程内、零外部依赖）
 //   safeEqualStr/csrfToken/csrfValid 由 lib/portal-core.js 提供（见顶部解构）。
 // ---------------------------------------------------------------------------
-// P1-1：按 IP + 用户名维度的进程内失败计数与临时锁定。单进程部署，与门户同生命周期。
+// P1-1 + W5：按 IP + 用户名维度的进程内失败计数与临时锁定（纯逻辑抽到 portal-core.js 便于单测）。
 const LOGIN_MAX_FAILS = 5;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
-const loginFails = new Map(); // key -> { fails, firstAt, lockedUntil }
-function loginKey(ip, user) { return ip + '\u0000' + user; }
-function loginIsLocked(ip, user) {
-  const key = loginKey(ip, user);
-  const rec = loginFails.get(key);
-  if (!rec) return false;
-  const now = Date.now();
-  if (rec.lockedUntil && now < rec.lockedUntil) return true;
-  if (now - rec.firstAt >= LOGIN_WINDOW_MS) { loginFails.delete(key); return false; }
-  return false;
-}
-function loginNoteFail(ip, user) {
-  const key = loginKey(ip, user);
-  const now = Date.now();
-  let rec = loginFails.get(key);
-  if (!rec || now - rec.firstAt >= LOGIN_WINDOW_MS) rec = { fails: 0, firstAt: now, lockedUntil: 0 };
-  rec.fails += 1;
-  if (rec.fails >= LOGIN_MAX_FAILS) rec.lockedUntil = now + LOGIN_WINDOW_MS;
-  loginFails.set(key, rec);
-}
-function loginClear(ip, user) { loginFails.delete(loginKey(ip, user)); }
+const limiter = createLoginLimiter({ maxFails: LOGIN_MAX_FAILS, windowMs: LOGIN_WINDOW_MS });
+const loginIsLocked = limiter.isLocked;
+const loginNoteFail = limiter.noteFail;
+const loginClear = limiter.clear;
 // 过期记录定期清理，避免 Map 无限增长
-const loginSweeper = setInterval(() => {
-  const now = Date.now();
-  for (const [k, rec] of loginFails) {
-    if (now - rec.firstAt >= LOGIN_WINDOW_MS && (!rec.lockedUntil || now >= rec.lockedUntil)) loginFails.delete(k);
-  }
-}, 60 * 1000);
+const loginSweeper = setInterval(() => limiter.sweep(), 60 * 1000);
 if (loginSweeper.unref) loginSweeper.unref();
 
 // P1-3：CSRF token —— cookie 存随机 nonce（HttpOnly），表单存 HMAC(secret, nonce)。
@@ -205,7 +184,8 @@ async function devboxTokens() {
 async function renderIndex() {
   let html = fs.readFileSync(INDEX_FILE, 'utf8');
   const t = await devboxTokens();
-  html = html.replace(/__DSH_TOKEN__/g, t.token).replace(/__MG_KEY__/g, t.key);
+  // W4/R2：token/key 进入 JS 单引号字符串（index.html 的 path:'/dsh/?token=__DSH_TOKEN__'），按 JS 上下文转义。
+  html = html.replace(/__DSH_TOKEN__/g, escapeJsStr(t.token)).replace(/__MG_KEY__/g, escapeJsStr(t.key));
   return html;
 }
 
@@ -237,18 +217,23 @@ async function renderVpn() {
   let html = fs.readFileSync(VPN_FILE, 'utf8');
   const v = await vpnStatus();
   const running = v.enabled !== false && v.running !== false;
+  // W4/R2：按占位上下文分别转义——HTML 文本用 escapeHtml，JS 单引号字符串用 escapeJsStr。
   html = html
-    .replace(/__PUBLIC_HOST__/g, PUBLIC_HOST)
-    .replace(/__PUBLIC_ORIGIN__/g, PUBLIC_ORIGIN)
-    .replace(/__PROTOCOL__/g, v.protocol || 'VLESS-XHTTP')
-    .replace(/__UUID__/g, v.uuid || '')
-    .replace(/__VPATH__/g, v.path || '/vless')
-    .replace(/__SHARECODE__/g, CREDS.sharecode)
-    .replace(/__SUB_TOKEN__/g, SUB_TOKEN)
-    // 直接注入 vless:// 真实内容，页面无需再 fetch 订阅端点（后者已改为 token 鉴权）
-    .replace(/__VLESS_URI__/g, await vlessUri())
-    .replace(/__DOT_CLASS__/g, running ? '' : 'off')
-    .replace(/__STATE_TEXT__/g, running ? '服务运行中' : '服务未运行');
+    // HTML 文本上下文
+    .replace(/__PUBLIC_HOST__/g, escapeHtml(PUBLIC_HOST))
+    .replace(/__PROTOCOL__/g, escapeHtml(v.protocol || 'VLESS-XHTTP'))
+    .replace(/__UUID__/g, escapeHtml(v.uuid || ''))
+    .replace(/__VPATH__/g, escapeHtml(v.path || '/vless'))
+    .replace(/__SHARECODE__/g, escapeHtml(CREDS.sharecode))
+    .replace(/__SUB_TOKEN__/g, escapeHtml(SUB_TOKEN))
+    .replace(/__STATE_TEXT__/g, escapeHtml(running ? '服务运行中' : '服务未运行'))
+    // JS 单引号字符串上下文（vpn.html 用独立占位符，避免与 HTML 文本位混淆）
+    .replace(/__PUBLIC_ORIGIN__/g, escapeJsStr(PUBLIC_ORIGIN))
+    .replace(/__SHARECODE_JS__/g, escapeJsStr(CREDS.sharecode))
+    .replace(/__SUB_TOKEN_JS__/g, escapeJsStr(SUB_TOKEN))
+    // 直接注入 vless:// 真实内容（含 UUID/path/分享码，JS 字符串上下文必须转义）
+    .replace(/__VLESS_URI__/g, escapeJsStr(await vlessUri()))
+    .replace(/__DOT_CLASS__/g, running ? '' : 'off');
   return html;
 }
 
@@ -520,9 +505,16 @@ async function containerStats() {
     c.image = m.image || '';
   });
   let disk = null;
+  // W4/R8：df 探测路径可配置（MONITOR_DISK_PATHS，逗号分隔；默认 /workspace,/var/lib/docker），
+  //   不存在的路径跳过，全部不存在则不调用 df（沙箱路径差异不报错）。
   try {
-    const r = await execFileAsync('df', ['-h', '/workspace', '/var/lib/docker'], { encoding: 'utf8', timeout: 5000 });
-    disk = r.stdout;
+    const diskPaths = String(process.env.MONITOR_DISK_PATHS || '/workspace,/var/lib/docker')
+      .split(',').map((p) => p.trim()).filter(Boolean)
+      .filter((p) => { try { fs.accessSync(p); return true; } catch (_) { return false; } });
+    if (diskPaths.length) {
+      const r = await execFileAsync('df', ['-h', ...diskPaths], { encoding: 'utf8', timeout: 5000 });
+      disk = r.stdout;
+    }
   } catch (_) {}
   // P1-4：裁剪 monitor.html 未使用的明细字段（ts / uptime / ports）。
   //   id/image/blockIn/blockOut/netIn/netOut 等面板实际展示项全部保留，字段名不变。
@@ -638,7 +630,21 @@ async function proxyUpgrade(req, socket, head) {
 // ---------------------------------------------------------------------------
 // 主路由
 // ---------------------------------------------------------------------------
-const server = http.createServer(async (req, res) => {
+// W4/R1：async 主路由统一兜底——异常返回 500，不击穿进程。
+//   外层非 async 回调捕获 handleRequest 的 rejected promise（Node 不处理 async 回调返回值）。
+const server = http.createServer((req, res) => {
+  Promise.resolve(handleRequest(req, res)).catch((err) => {
+    console.error('[wb-portal] request error:', err && err.stack ? err.stack : err);
+    try {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('服务器内部错误');
+      } else { res.end(); }
+    } catch (_) {}
+  });
+});
+
+async function handleRequest(req, res) {
   let url;
   try { url = new URL(req.url, 'http://' + PUBLIC_HOST); }
   catch (_) { url = new URL('/', 'http://' + PUBLIC_HOST); }
@@ -652,8 +658,8 @@ const server = http.createServer(async (req, res) => {
       // P1-3：下发会话绑定 CSRF token（表单隐藏字段 + HttpOnly cookie）
       const csrf = newCsrf();
       html = html
-        .replace(/__NEXT__/g, next.replace(/&/g, '&amp;').replace(/"/g, '&quot;'))
-        .replace(/__CSRF__/g, csrf.token);
+        .replace(/__NEXT__/g, escapeHtml(next))
+        .replace(/__CSRF__/g, escapeHtml(csrf.token));
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
         'Set-Cookie': `${CSRF_COOKIE}=${csrf.nonce}; ${cookieAttrs(LOGIN_WINDOW_MS / 1000)}`,
@@ -763,7 +769,7 @@ const server = http.createServer(async (req, res) => {
   // ---- 容器监控页 + API ----
   if (pathname === '/monitor' || pathname === '/monitor/' || pathname === '/monitor/index.html') {
     let html = fs.readFileSync(MONITOR_FILE, 'utf8');
-    html = html.replace(/__PUBLIC_ORIGIN__/g, PUBLIC_ORIGIN);
+    html = html.replace(/__PUBLIC_ORIGIN__/g, escapeHtml(PUBLIC_ORIGIN));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html); return;
   }
@@ -779,7 +785,7 @@ const server = http.createServer(async (req, res) => {
 
   // ---- 其余：透传到 DevBox 网关 ----
   proxyRequest(req, res, pathname);
-});
+}
 
 // P1-6：proxyUpgrade 已 async；捕获异常避免 unhandled rejection 击穿进程
 server.on('upgrade', (req, socket, head) => {
@@ -791,3 +797,24 @@ server.on('upgrade', (req, socket, head) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}, auth=on`);
 });
+
+// W4/R3：优雅退出——收到 SIGTERM/SIGINT 停止接收新连接、排空在途连接后退出。
+let shuttingDown = false;
+function gracefulShutdown(sig) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[wb-portal] ${sig} received, shutting down gracefully...`);
+  try { clearInterval(loginSweeper); } catch (_) {}
+  server.close(() => {
+    console.log('[wb-portal] all connections drained, exit 0');
+    process.exit(0);
+  });
+  // 主动断开空闲 keep-alive 连接；Node 18.2+ 支持。
+  if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+  if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+  // 兜底：若 10s 内未排空（如长连接 WS），强制退出，避免挂死。
+  const force = setTimeout(() => { console.log('[wb-portal] drain timeout, force exit'); process.exit(0); }, 10000);
+  force.unref();
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

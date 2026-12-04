@@ -32,7 +32,7 @@
 1. Tailscale 管理台 revoke 旧 auth key（并按需移除旧设备）；
 2. 生成新 key → 改 `config/values.yaml` 的 `devbox.tailscale.authKey`；
 3. 重启容器（启动时自动渲染）；`docker volume rm devbox-tailscale` 可强制走首启链路（同时获得新机器身份）；
-4. `deploy/workbuddy/scripts/backup-values.sh` 推回备份仓。
+4. `develop/devbox/workbuddy/scripts/backup-values.sh` 推回备份仓。
 
 ## 3 日常维护
 

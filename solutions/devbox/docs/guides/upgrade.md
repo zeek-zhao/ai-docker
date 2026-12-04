@@ -32,7 +32,7 @@
 
 ```bash
 # DSH 默认跟 latest：直接重新构建即可自动解析最新 DSH + 生成兼容的最新插件清单
-cd deploy/workbuddy && ./scripts/build-workbuddy.sh --no-cache
+cd develop/devbox/workbuddy && ./scripts/build-workbuddy.sh --no-cache
 # 若需锁定某版本：DSH_VERSION=0.2.2-rc.5 ./scripts/build-workbuddy.sh --no-cache
 # 产物 tag：workbuddy:dsh-<版本>-<时间戳> / workbuddy:dsh-<版本> / workbuddy:latest
 # 每个 dsh 版本仅保留最近 3 个时间戳 tag（WB_KEEP 可覆盖）

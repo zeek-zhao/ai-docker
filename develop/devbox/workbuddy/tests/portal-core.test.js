@@ -6,7 +6,7 @@
 // 运行：node tests/portal-core.test.js
 const assert = require('assert');
 const crypto = require('crypto');
-const { createPortalCore } = require('../deploy/workbuddy/portal/lib/portal-core');
+const { createPortalCore, createLoginLimiter } = require('../portal/lib/portal-core');
 
 const C = createPortalCore({
   secret: 'test-secret-for-unit',
@@ -91,8 +91,62 @@ t('csrfValid 缺表单 token → false', () => {
   assert.strictEqual(C.csrfValid('wb_csrf=x', ''), false);
 });
 
+// ---- W5/R5：登录限流（锁定/解锁/过期/清零，假时钟）----
+t('限流：连续失败达阈值后锁定', () => {
+  let now = 100000;
+  const L = createLoginLimiter({ maxFails: 3, windowMs: 1000, nowFn: () => now });
+  assert.strictEqual(L.isLocked('1.2.3.4', 'u'), false);
+  L.noteFail('1.2.3.4', 'u'); L.noteFail('1.2.3.4', 'u');
+  assert.strictEqual(L.isLocked('1.2.3.4', 'u'), false);
+  L.noteFail('1.2.3.4', 'u');  // 第 3 次 → 锁定
+  assert.strictEqual(L.isLocked('1.2.3.4', 'u'), true);
+});
+t('限流：窗口过期后自动解锁', () => {
+  let now = 100000;
+  const L = createLoginLimiter({ maxFails: 2, windowMs: 1000, nowFn: () => now });
+  L.noteFail('ip', 'u'); L.noteFail('ip', 'u');
+  assert.strictEqual(L.isLocked('ip', 'u'), true);
+  now += 1001;
+  assert.strictEqual(L.isLocked('ip', 'u'), false);
+});
+t('限流：成功登录后清零', () => {
+  const L = createLoginLimiter({ maxFails: 2, windowMs: 100000, nowFn: () => 1 });
+  L.noteFail('ip', 'u');
+  L.clear('ip', 'u');
+  L.noteFail('ip', 'u');
+  assert.strictEqual(L.isLocked('ip', 'u'), false);  // 清零后重新计数，未达阈值
+  assert.strictEqual(L._size(), 1);
+});
+t('限流：按 ip+user 维度隔离', () => {
+  const L = createLoginLimiter({ maxFails: 1, windowMs: 100000, nowFn: () => 1 });
+  L.noteFail('ip1', 'u');
+  assert.strictEqual(L.isLocked('ip1', 'u'), true);
+  assert.strictEqual(L.isLocked('ip2', 'u'), false);
+  assert.strictEqual(L.isLocked('ip1', 'u2'), false);
+});
+
+// ---- W4/R2：注入转义（HTML 文本 / JS 字符串上下文）----
+t('escapeHtml 转义 & < > " \'', () => {
+  assert.strictEqual(C.escapeHtml(`<a href="x">&'</a>`), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
+});
+t('escapeHtml 正常值不变', () => {
+  assert.strictEqual(C.escapeHtml('abc123_-.'), 'abc123_-.');
+  assert.strictEqual(C.escapeHtml(null), '');
+});
+t('escapeJsStr 转义引号/反斜杠/换行', () => {
+  assert.strictEqual(C.escapeJsStr("a'b\\c\nd"), "a\\'b\\\\c\\nd");
+});
+t('escapeJsStr 拆开 </script 闭合', () => {
+  const r = C.escapeJsStr('</script><img>');
+  assert.ok(!r.includes('</'), '不得含原生 </');
+  assert.ok(r.includes('<\\/script>'));
+});
+t('escapeJsStr 正常值不变', () => {
+  assert.strictEqual(C.escapeJsStr('vless://abc?x=1#n'), 'vless://abc?x=1#n');
+});
+
 // ---- rewriteLocation（既有，回归保留）----
-const { rewriteLocation } = require('../deploy/workbuddy/portal/lib/location-rewrite');
+const { rewriteLocation } = require('../portal/lib/location-rewrite');
 t('rewriteLocation settings/about 补前缀', () => {
   assert.strictEqual(rewriteLocation('/magpie/', 303, '/?tab=about&view=settings'), '/magpie/?tab=about&view=settings');
 });

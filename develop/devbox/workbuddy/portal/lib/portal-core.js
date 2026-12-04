@@ -69,10 +69,57 @@ function createPortalCore({ secret, portalUser, maxAgeSec, subToken }) {
     if (!nonce || !tokenFromForm) return false;
     return safeEqualStr(tokenFromForm, csrfToken(nonce));
   }
+  // W4/R2：HTML 文本上下文转义——防配置值（UUID/分享码/token 等）注入 HTML。
+  function escapeHtml(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  // W4/R2：JS 单引号字符串上下文转义——防注入 <script> var X='__V__' 场景。
+  //   转义反斜杠/单引号/换行/回车/行分隔符/段落分隔符，并把 </ 拆开避免提前闭合 script。
+  function escapeJsStr(v) {
+    return String(v == null ? '' : v)
+      .replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+      .replace(/\n/g, '\\n').replace(/\r/g, '\\r')
+      .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+      .replace(/<\//g, '<\\/');
+  }
   return {
     signSession, verifySession, safeEqualStr, validSubToken,
     safeNext, upstreamPath, parseCookies, csrfToken, csrfValid,
+    escapeHtml, escapeJsStr,
   };
 }
 
-module.exports = { createPortalCore };
+// W5/R5：登录失败限流器（纯逻辑，注入时钟便于单测；零外部依赖）。
+//   nowFn() 返回毫秒时间戳，生产传 Date.now，测试传可控假时钟。
+function createLoginLimiter({ maxFails = 5, windowMs = 5 * 60 * 1000, nowFn = Date.now } = {}) {
+  const fails = new Map();
+  const key = (ip, user) => String(ip) + '\u0000' + String(user);
+  function isLocked(ip, user) {
+    const k = key(ip, user), rec = fails.get(k);
+    if (!rec) return false;
+    const now = nowFn();
+    if (rec.lockedUntil && now < rec.lockedUntil) return true;
+    if (now - rec.firstAt >= windowMs) { fails.delete(k); return false; }
+    return false;
+  }
+  function noteFail(ip, user) {
+    const k = key(ip, user), now = nowFn();
+    let rec = fails.get(k);
+    if (!rec || now - rec.firstAt >= windowMs) rec = { fails: 0, firstAt: now, lockedUntil: 0 };
+    rec.fails += 1;
+    if (rec.fails >= maxFails) rec.lockedUntil = now + windowMs;
+    fails.set(k, rec);
+  }
+  function clear(ip, user) { fails.delete(key(ip, user)); }
+  function sweep() {
+    const now = nowFn();
+    for (const [k, rec] of fails) {
+      if (now - rec.firstAt >= windowMs && (!rec.lockedUntil || now >= rec.lockedUntil)) fails.delete(k);
+    }
+  }
+  return { isLocked, noteFail, clear, sweep, _size: () => fails.size };
+}
+
+module.exports = { createPortalCore, createLoginLimiter };

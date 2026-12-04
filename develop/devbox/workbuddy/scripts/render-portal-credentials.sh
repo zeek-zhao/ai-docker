@@ -3,7 +3,7 @@
 # render-portal-credentials.sh —— 在宿主侧把 values.yaml 渲染成 portal/credentials.json
 # 分支：deploy/workbuddy
 #
-# 背景：门户（portal/server.js）运行在宿主，读取 deploy/workbuddy/portal/credentials.json。
+# 背景：门户（portal/server.js）运行在宿主，读取 develop/devbox/workbuddy/portal/credentials.json。
 #       容器内只渲染 DevBox 系统配置（solutions/devbox/config/manifest.yaml），
 #       门户凭证由本脚本在宿主用 workbuddy 侧清单渲染。
 #
@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ROOT="$(pwd)"
-REPO="$(cd "$ROOT/../.." && pwd)"
+REPO="$(cd "$ROOT/../../.." && pwd)"
 BIN="$REPO/solutions/devbox/scripts/render-config/bin/render-config"
 MANIFEST="$ROOT/config/manifest.yaml"
 TEMPLATES_ROOT="$ROOT/config"

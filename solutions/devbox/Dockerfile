@@ -578,9 +578,8 @@ COPY tests/ /usr/local/share/devbox/tests/
 # ENTRYPOINT 由下方「VPN 叠加」段统一设置（entrypoint-vpn.sh → 再 exec entrypoint.sh）
 
 # -----------------------------------------------------------------------------
-# Stage 5: VPN 叠加（final 与 deploy 共用同一组步骤，改动须同步两处 = Stage 6 deploy 段）
-#   A4：本段 G1/G2/ENV/EXPOSE/ENTRYPOINT 与 Stage 6 deploy 段必须完全一致；改一处须同步另一处。
-#   G3 维护脚本/测试：final 由 F4/M24 提供（此处不重复），deploy 需自带刷新层（见 Stage 6）。
+# Stage 5: VPN 叠加（单一正式 target = final；deploy 叠加层已退役）
+#   G3 维护脚本/测试：由 F4（tools）与 M24（tests）整目录提供，此处不重复。
 #   · Xray 静态二进制（多阶段 COPY，零编译依赖）
 #   · render-config：启动时按 config/manifest.yaml 把 values 渲染落位
 #   · 镜像内置 config/{manifest.yaml,values.default.yaml,vpn/,devbox/}：
@@ -600,44 +599,7 @@ COPY config/profiles/ /opt/devbox/config/profiles/
 # ── 类别 G3 · 维护脚本 + 冒烟测试 ──
 # A1：final 段 tools/tests 已在 F4（544/546）与 M24（571）整目录拷贝，此处不再重复。
 #     两次 COPY 之间无层修改 tools/tests，重复只会产生 whiteout 与冗余层。
-#     deploy 段的同名 COPY 必须保留（在已发布基座上刷新，见 Stage 6）。
-RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
- && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
- && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
- && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
-
-ENV ENABLE_VPN=1 \
-    VLESS_PORT=10000 \
-    VLESS_WS_PORT=10001 \
-    DEVBOX_CONFIG_DIR=/opt/devbox/config \
-    WB_CONFIG_DIR=/run/wb-config
-
-EXPOSE 10000 10001
-ENTRYPOINT ["/usr/local/bin/entrypoint-vpn.sh"]
-
-# -----------------------------------------------------------------------------
-# Stage 6: deploy —— 快速部署镜像（默认目标）
-#   基于已发布基座 + 同一组 VPN 叠加步骤，秒级出镜像，用于「只更新 VPN/渲染器」。
-#   A4：本段 G1/G2/ENV/EXPOSE/ENTRYPOINT 与 Stage 5 final 段必须完全一致；改一处须同步另一处。
-#   G3：deploy 基于已发布基座、无法继承 final 构建层，故此处 tools/tests COPY 必须保留
-#       （脚本/用例修复随 VPN 层发布，不重建基座），非冗余。
-# -----------------------------------------------------------------------------
-FROM ${DEVBOX_BASE} AS deploy
-
-# ── 类别 G1 · VPN 核心二进制（Xray / render-config / 入口脚本） ──
-COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
-COPY scripts/render-config/bin/render-config /usr/local/bin/render-config
-COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
-# ── 类别 G2 · 内置配置默认值（manifest / values.default / vpn / devbox 模板） ──
-COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
-COPY config/vpn/ /opt/devbox/config/vpn/
-COPY config/devbox/ /opt/devbox/config/devbox/
-# WP-004 §3：场景 profile（workbuddy/local）随镜像分发，供开关默认值与 B10.3 自检
-COPY config/profiles/ /opt/devbox/config/profiles/
-# ── 类别 G3 · 维护脚本 + 冒烟测试（随层更新，无需重建基座） ──
-COPY tools/ /usr/local/share/devbox/tools/
-COPY tools/*.sh /usr/local/bin/
-COPY tests/ /usr/local/share/devbox/tests/
+#     deploy overlay target 已移除，无第二处拷贝。
 RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
  && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
  && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
