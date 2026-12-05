@@ -12,6 +12,8 @@ mkdir -p "$RUN_DIR/xray"
 ENABLE_VPN="${ENABLE_VPN:-0}"   # W2-5：默认关；local/workbuddy profile 显式置 1（本地保留 VPN）
 # v8 R1：UUID 走凭证库按场景确保（values.yaml/render 优先，缺则持久化复用或按场景生成）。
 # 注意：仅当 VPN 启用且渲染出的 config.json 也缺 id 时才需要兜底生成，避免覆盖渲染值。
+# set -u 下必须先安全初始化（否则下方 [ -n "$VLESS_UUID" ] 会 unbound 退出）
+VLESS_UUID="${VLESS_UUID:-}"
 VLESS_PORT="${VLESS_PORT:-10000}"
 VLESS_WS_PORT="${VLESS_WS_PORT:-10001}"
 XRAY_CFG=/etc/devbox/xray/config.json

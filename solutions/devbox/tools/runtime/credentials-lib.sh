@@ -20,9 +20,11 @@
 # 持久化目录（可用 WB_SECRET_PERSIST_DIR 覆盖，便于宿主侧非 root 调试）
 : "${CRED_PERSIST_DIR:="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}"}"
 
-# 日志：容器内有 log() 则复用，否则打到 stderr
+# 日志：一律走 stderr——凭证值经 stdout 由调用方 $(ensure_credential ...) 捕获，
+# 任何 stdout 日志都会污染凭证值（曾导致 UUID 混入日志文本、sed 表达式崩溃）。
+# 容器内的 log() 默认写 stdout，故此处不复用它，统一用 stderr 前缀输出。
 _cred_log() {
-  if declare -F log >/dev/null 2>&1; then log "$@"; else printf '[cred] %s\n' "$*" >&2; fi
+  printf '[cred] %s\n' "$*" >&2
 }
 
 # 当前场景：仅 DEVBOX_PROFILE=workbuddy 视为 workbuddy，其余一律 local（安全默认）
