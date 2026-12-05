@@ -2,7 +2,7 @@
 # manifest.yaml —— DevBox 系统配置落位声明（可入库，无敏感值）
 #
 # 每条声明：source/value → target(相对路径 + root) → mode/owner → 校验。
-# 由 render-config 在容器启动时消费（entrypoint-vpn.sh）。
+# 由 render-config 在容器启动时消费（entrypoint.d/20-render.sh，经 entrypoint.sh 调度）。
 #
 # target 必须是相对路径；root 决定基准：
 #   image = /            （容器系统配置）

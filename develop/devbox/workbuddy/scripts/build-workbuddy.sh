@@ -103,5 +103,5 @@ echo "[build] 完成。当前 DSH=${DSH_RESOLVED} 的时间戳 tag:"
 docker images "$IMAGE" --format '{{.Tag}}\t{{.ID}}\t{{.CreatedSince}}' \
   | grep -E "^dsh-${DSH_SLUG}-[0-9]{8}-[0-9]{4}|^dsh-${DSH_SLUG}$|^latest" | sort -r || true
 echo "[build] latest -> $(docker image inspect "$LATEST_TAG" --format '{{.Id}}' 2>/dev/null | cut -c1-19)"
-# WP-004：用 --entrypoint 覆盖，避免 entrypoint-vpn.sh 抢先启动服务导致读不到 versions.json
+# WP-004：用 --entrypoint 覆盖，避免镜像入口(entrypoint.sh + entrypoint.d)抢先启动服务导致读不到 versions.json
 echo "[build] 镜像 versions.json -> $(docker run --rm --entrypoint cat "$LATEST_TAG" /opt/devbox/versions.json 2>/dev/null || echo '（读取失败，手动核对）')"

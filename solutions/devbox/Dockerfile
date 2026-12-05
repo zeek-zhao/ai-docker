@@ -547,7 +547,9 @@ COPY tools/ /usr/local/share/devbox/tools/
 # M17：还原/维护工具直接进 PATH（启动即用，无需全路径）
 COPY tools/*.sh /usr/local/bin/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh \
+# 方案 F：模块化入口——entrypoint.sh 顺序 source entrypoint.d/*.sh（只定义函数）
+COPY entrypoint.d/ /usr/local/bin/entrypoint.d/
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/entrypoint.d/*.sh \
       /usr/local/bin/ttyd /usr/local/bin/filebrowser \
       /usr/local/bin/caddy /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/auth-gate \
  && mkdir -p /home/dev/data /run/devbox \
@@ -573,7 +575,7 @@ RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb
 # A1：整目录拷贝，保留 smoke.bats 与宿主侧 run-tests.sh 既有落位（G3 重复 COPY 已删）
 COPY tests/ /usr/local/share/devbox/tests/
 
-# ENTRYPOINT 由下方「VPN 叠加」段统一设置（entrypoint-vpn.sh → 再 exec entrypoint.sh）
+# ENTRYPOINT 由下方「VPN 叠加」段统一设置（方案 F：单一 entrypoint.sh + entrypoint.d/ 模块）
 
 # -----------------------------------------------------------------------------
 # Stage 5: VPN 叠加（单一正式 target = final；deploy 叠加层已退役）
@@ -587,7 +589,7 @@ COPY tests/ /usr/local/share/devbox/tests/
 # ── 类别 G1 · VPN 核心二进制（Xray / render-config / 入口脚本） ──
 COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
 COPY scripts/render-config/bin/render-config /usr/local/bin/render-config
-COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
+# 方案 F：entrypoint-vpn.sh 已合并为 entrypoint.d/05-vpn.sh（见 F4 段 COPY entrypoint.d/），不再单独 COPY
 # ── 类别 G2 · 内置配置默认值（manifest / values.default / vpn / devbox 模板） ──
 COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
@@ -601,8 +603,8 @@ COPY config/profiles/ /opt/devbox/config/profiles/
 # A1：final 段 tools/tests 已在 F4（544/546）与 M24（571）整目录拷贝，此处不再重复。
 #     两次 COPY 之间无层修改 tools/tests，重复只会产生 whiteout 与冗余层。
 #     deploy overlay target 已移除，无第二处拷贝。
-RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config /usr/local/bin/entrypoint-vpn.sh \
- && chmod +x /usr/local/bin/*.sh 2>/dev/null || true \
+RUN chmod 0755 /usr/local/bin/xray /usr/local/bin/render-config \
+ && chmod +x /usr/local/bin/*.sh /usr/local/bin/entrypoint.d/*.sh 2>/dev/null || true \
  && mkdir -p /etc/devbox/xray /etc/devbox/caddy /run/devbox /run/wb-config /home/dev/.config/devbox /home/dev/.ssh \
  && chown -R dev:dev /home/dev/.config/devbox /home/dev/.ssh 2>/dev/null || true
 # W8-3/W8-4：构建末尾缓存清理（不影响运行；pip 安装已 --no-cache-dir，收益有限但无害）
@@ -617,4 +619,5 @@ ENV ENABLE_VPN=0 \
     WB_CONFIG_DIR=/run/wb-config
 
 EXPOSE 10000 10001
-ENTRYPOINT ["/usr/local/bin/entrypoint-vpn.sh"]
+# 方案 F：单一入口；渲染+Xray 逻辑已合并进 entrypoint.d/05-vpn.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

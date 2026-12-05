@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-05（六）· v5 整改（H1/H2 + A~F）
+
+> 基线 `9481476`。按《整改方案与执行提示词 v5》执行；执行前 HEAD 已与 origin/deploy/workbuddy 同步。
+- **H1 高危**：`docs/认证与凭证管理方案.md` 凭据表真实值全部置 `<deploy-time-generated>`，顶部加"不得记录真实凭据"，加 §2.2 轮换提示（明文曾入 Git 历史，视为泄露，待 P0 解挂后轮换；历史重写挂起）。同步脱敏 CHANGELOG/README/server.js 注释中的明文。`grep -rnE 'WnMPrvs|SRLG5VBY' develop/` 无输出。
+- **H2 高危**：`.github/workflows/docker-image.yml` 的 `push.branches` 增加 `deploy/workbuddy`；重环境门禁 job（scan/cleanup-ghcr/smoke-test/e2e-browser）加 `if: github.ref == 'refs/heads/main'`，`build-and-push`/单测/shellcheck 保持必跑。
+- **A 文档精简**：删 `VPN-Xray集成说明.md`/`文件浏览器挂载方案.md`/`WP-005-DSH与Magpie升级方案.md`/`docs/archive/`，docs/ 仅留 4 份；修 README/CHANGELOG/认证方案/配置渲染方案的断链为说明性文字。
+- **B manifest 合并**：workbuddy 的 `portal-credentials` 段下沉到 `solutions/devbox/config/manifest.yaml`（`disabled: true`），删 workbuddy manifest；宿主脚本读统一清单 + `--only`；模板双副本（workbuddy 权威 + devbox 供容器内 check）由 build.sh 一致性校验；渲染产物逐字节一致。
+- **D 配置精简**：Magpie MCP 7→1（仅 magpie-memory，44K→1.4K）；DSH `settings.yaml` 723→79 行、`cordis.patch.yml` 788→119 行（删外观类 patch、保留 magpie 供给链与默认模型）；profiles 加 `DEVBOX_EXTRA_TRUSTED_HOSTS` 并修 compose 空值覆盖，start-devbox.sh 透传。
+- **C 系统只读视图**：新增 `/sys-share`（独立 filebrowser 8082，perm 仅 download）；实时 `mount --bind -o ro`（需 CAP_SYS_ADMIN + seccomp/apparmor unconfined），失败自动回落 `cp -a` 快照；Caddyfile 加反代与 308 补斜杠。安全面变差已在部署指南标注。
+- **E 凭证与备份**：新增 `ensure-generated-values.sh`（配置优先/缺失随机/600，不改生成语义）；`backup-values.sh` 改按 `<SHARECODE>.yaml` 命名 + `index.yaml`，新增 `backup-restore.sh <SHARECODE>`；文件名即凭据风险已在文档标注。
+- **F 入口模块化**：`entrypoint.sh` 521→50 行（只做变量初始化 + 顺序 source + main）；拆出 `entrypoint.d/` 10 模块；`entrypoint-vpn.sh` 合并为 `05-vpn.sh` 并删除；Dockerfile final 段 COPY entrypoint.d/、ENTRYPOINT 改 entrypoint.sh。bash -n 全通过，容器实测服务齐全、日志与原脚本一致。
+
+---
+
 ## 2026-12-05（六）· 部署验收与修复（v4）+ 浏览器实测 + BAT-06/W7 折中
 
 > 按 S3 要求合并同日三段为一段，按主题列点。基线 `5b64b96`。

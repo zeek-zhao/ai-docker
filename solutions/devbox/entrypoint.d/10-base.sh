@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# 10-base.sh —— 用户/目录/权限/SSH/auth-gate/ttyd + Caddy 网关
+# 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
+# shellcheck source=/dev/null
+
+start_base() {
+# ---------- 1) 对齐权限：开发用户 UID/GID 对齐本地（PLAN §7.2.1） ----------
+mkdir -p "$RUN_DIR"
+# D37：ubuntu:24.04 基础镜像自带 ubuntu 用户/组（uid/gid=1000），与 compose 默认
+# HOST_UID/GID=1000 冲突（groupadd/useradd 报 already exists → set -e 退出 → restart 循环）。
+# 建账号前先清理内置 ubuntu 账号，其余 uid/gid 冲突仍按错误处理（真实占用需人工确认）
+userdel -r ubuntu 2>/dev/null || true
+groupdel ubuntu 2>/dev/null || true
+if ! getent group "$DEV_USER" >/dev/null 2>&1; then
+  groupadd -g "$HOST_GID" "$DEV_USER"
+fi
+if id "$DEV_USER" >/dev/null 2>&1; then
+  usermod -o -u "$HOST_UID" -g "$HOST_GID" -d "/home/$DEV_USER" -s /usr/bin/zsh "$DEV_USER"
+else
+  useradd -M -u "$HOST_UID" -g "$HOST_GID" -d "/home/$DEV_USER" -s /usr/bin/zsh "$DEV_USER"
+  cp -a /etc/skel/. "/home/$DEV_USER/"
+fi
+echo "$DEV_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev
+chmod 440 /etc/sudoers.d/dev
+log "dev 用户就绪: uid=${HOST_UID} gid=${HOST_GID} shell=zsh"
+
+# ---------- 2) 设置密码（TD-009/D30：默认随机生成；显式弱密码仅警告——需求方拍板） ----------
+# 未显式提供时生成 24 字符随机密码（openssl rand -base64 18），写入服务汇总文件与启动日志；
+# 弱密码（<6 位/纯数字/常见弱表）打警告继续，公网部署请务必显式传入强密码
+DEV_PW_GENERATED=0
+if [ -z "$DEV_PASSWORD" ]; then
+  DEV_PASSWORD="$(openssl rand -base64 18 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-24)"
+  DEV_PW_GENERATED=1
+fi
+if [ -z "$ROOT_PASSWORD" ]; then
+  ROOT_PASSWORD="$(openssl rand -base64 18 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-24)"
+fi
+case "$DEV_PASSWORD" in
+  [0-9][0-9][0-9][0-9][0-9]*|[0-9][0-9][0-9][0-9]|[0-9][0-9][0-9]|123|123456|password|admin|root|dev|000000|111111)
+    log "警告: DEV_PASSWORD 为弱密码，公网部署请更换（本容器仅为联调便利放行）" ;;
+esac
+if [ ${#DEV_PASSWORD} -lt 6 ] && [ "$DEV_PW_GENERATED" = "0" ]; then
+  log "警告: DEV_PASSWORD 长度不足 6 位，存在被暴力破解风险"
+fi
+echo "$DEV_USER:$DEV_PASSWORD" | chpasswd
+echo "root:$ROOT_PASSWORD" | chpasswd
+log "密码已写入（dev/root${DEV_PW_GENERATED:+，dev 密码为随机生成，见服务汇总文件}）"
+
+# ---------- 2.5/3) 配置落位说明 ----------
+# 配置已由 start_vpn/20-render.sh 用 render-config 按 config/manifest.yaml 渲染落位
+# （values.yaml 挂载优先，镜像内置 values.default.yaml 兜底）。此阶段不再做 age 解密还原。
+log "配置由 render-config 渲染落位（见 start_vpn 渲染日志）"
+
+# ---------- 4) 准备目录（PLAN §7.2.4） ----------
+mkdir -p "/home/$DEV_USER/data" "/home/$DEV_USER/.config" "/home/$DEV_USER/go" \
+         /var/lib/devbox /var/lib/tailscale /var/run/sshd
+# WorkBuddy 宿主根只读挂载在 /home/$DEV_USER/workbuddy，必须排除：否则 chown 递归进整个宿主
+# 文件系统（/proc/sys/docker overlay 等）产生海量 EPERM 并卡死启动；逐顶层项 chown 跳过该挂载点。
+find "/home/$DEV_USER" -mindepth 1 -maxdepth 1 ! -name workbuddy -exec chown -R "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
+chown "$DEV_USER:$DEV_USER" "/home/$DEV_USER" 2>/dev/null || true
+log "目录就绪: /home/$DEV_USER/{data,.config,go}（workbuddy 挂载点已排除 chown）"
+# 5.1 SSH（禁 root 直登）
+cat > /etc/ssh/sshd_config.d/50-devbox.conf <<EOF
+PasswordAuthentication yes
+PermitRootLogin no
+PrintMotd no
+EOF
+ssh-keygen -A >/dev/null
+/usr/sbin/sshd
+log "sshd 已启动（容器内 :22）"
+
+# 5.2 auth-gate 统一会话鉴权（Cookie 签名密钥持久化，重启不失效）
+SECRET_FILE=/var/lib/devbox/cookie-secret
+if [ ! -s "$SECRET_FILE" ]; then
+  openssl rand -hex 32 > "$SECRET_FILE"
+  chmod 600 "$SECRET_FILE"
+fi
+AUTH_USER="$DEV_USER" AUTH_PASSWORD="$DEV_PASSWORD" \
+SESSION_TTL_HOURS="${SESSION_TTL_HOURS:-168}" COOKIE_SECRET="$(cat "$SECRET_FILE")" \
+LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
+log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h)"
+
+# 5.3 ttyd Web 终端（以 dev 身份，禁 root 会话，PLAN §6.1）
+runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
+  /usr/local/bin/ttyd -b /term -p 7681 -W zsh -l &
+log "ttyd 已启动 (127.0.0.1:7681, /term)"
+
+}
+
+start_caddy() {
+# ---------- 6) Caddy 单端口统一反代（PLAN §7.2.5/7.2.6） ----------
+# 顺序（D12 时序实证）：Caddy 先监听 → dsh/magpie 在反代就绪后启动 → wait 前台守护
+CADDY_CONF="/etc/devbox/caddy/Caddyfile"
+if [ "${ENABLE_TLS:-1}" = "1" ]; then
+  mkdir -p /run/devbox /var/lib/devbox/tls
+  # 自签证书对（CN=devbox）：tls internal 按需签发无法处理无域名（IP 访问）站点（握手 550 internal error 实测），
+  # 故预生成固定证书对——文件指令形态对任意 IP 生效；证书落 /var/lib/devbox，容器 restart 间保持，避免浏览器重复信任
+  if [ ! -f /var/lib/devbox/tls/cert.pem ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+      -keyout /var/lib/devbox/tls/key.pem -out /var/lib/devbox/tls/cert.pem \
+      -subj "/CN=devbox" -addext "subjectAltName=DNS:devbox,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+    chmod 600 /var/lib/devbox/tls/key.pem
+  fi
+  sed "s|^:8080 {|&\n\ttls /var/lib/devbox/tls/cert.pem /var/lib/devbox/tls/key.pem|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen
+  if grep -q "tls /var/lib" /run/devbox/Caddyfile.gen; then
+    CADDY_CONF="/run/devbox/Caddyfile.gen"
+    log "Caddy TLS 已启用（自签证书；浏览器访问 https://IP:8080 需手动信任一次；secure context 下 tmux 拖选即复制）"
+  else
+    log "警告：tls 注入失败，回退 http"
+  fi
+else
+  log "TLS 未启用（ENABLE_TLS=0）：tmux 拖选自动复制需 secure context，建议开启"
+fi
+log "Caddy 启动（对外 :8080，${SCHEME}，统一会话鉴权）"
+/usr/local/bin/caddy run --config "$CADDY_CONF" --adapter caddyfile &
+CADDY_PID=$!
+_wait_i=0
+while [ "$_wait_i" -lt 30 ]; do
+  if curl -skf -o /dev/null "${SCHEME}://127.0.0.1:8080/" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+  _wait_i=$((_wait_i + 1))
+done
+log "Caddy 就绪（等待 ${_wait_i}s），启动 DSH/Magpie"
+}

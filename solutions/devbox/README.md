@@ -35,8 +35,10 @@ solutions/devbox/
 ├── Dockerfile                    # 多阶段分层构建（ARG 参数化，升级只改这里）
 ├── docker-compose.yml            # 编排模板（构建期 COPY 进镜像 /opt/devbox/compose.yaml——镜像内置模板的唯一来源）
 ├── .env.example                  # 集中配置模板（cp 为 .env；安装器亦可交互生成）
-├── entrypoint.sh                 # 启动入口：权限对齐/密码/Tailscale/起服务
-├── entrypoint-vpn.sh             # 外层入口：渲染配置 → 起 Xray → exec entrypoint.sh
+├── entrypoint.sh                 # 单一启动入口（≤60 行）：变量初始化 + 顺序 source + main 调度
+├── entrypoint.d/                 # 模块化功能：05-vpn(渲染+Xray)/10-base/20-render/30-filebrowser/
+│                                 #   40-homepage/50-magpie/60-dsh/70-tailscale/80-services/90-smoke
+│                                 #   （方案 F：原 entrypoint-vpn.sh 已合并为 05-vpn.sh）
 ├── config/                       # 产品配置：vpn(xray+Caddyfile)/devbox(gitconfig,tokens 模板)/
 │                                 #   manifest.yaml(落位声明)/values.default.yaml(默认值)/
 │                                 #   caddy(仅 authgate 源码)/dsh/magpie/zsh/tmux/homepage
