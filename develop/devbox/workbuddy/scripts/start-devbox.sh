@@ -98,8 +98,13 @@ mkdir -p "$DATA_DIR"
 log "启动 devbox 容器：$NAME (web=${WEB_PORT}, ssh=${SSH_PORT})"
 
 # 5) 前台运行，supervisor 管理生命周期
+# 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN + 放开 seccomp/apparmor 的 mount 限制；
+# 无此能力时 entrypoint 自动回落 cp -a 快照（物理只读），服务不受影响。安全面变差，见 docs/从零部署指南.md。
 exec docker run --rm --name "$NAME" \
   --hostname devbox \
+  --cap-add SYS_ADMIN \
+  --security-opt seccomp=unconfined \
+  --security-opt apparmor=unconfined \
   -p "${WEB_PORT}:8080" \
   -p "${SSH_PORT}:22" \
   -e HOST_UID="${HOST_UID:-$(id -u)}" \

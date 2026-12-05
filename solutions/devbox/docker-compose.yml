@@ -38,6 +38,13 @@ services:
     container_name: ${DEVBOX_NAME:-devbox}
     hostname: devbox
     restart: unless-stopped
+    # 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN + 放开 seccomp/apparmor 的 mount 限制；
+    # 不可用时 entrypoint 自动回落 cp -a 快照（物理只读）。安全面变差，见 docs/从零部署指南.md。
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
     depends_on:
       - ts-cleanup
     healthcheck: # M19/T19.6：编排健康检查（网关 login 可达即视为就绪）

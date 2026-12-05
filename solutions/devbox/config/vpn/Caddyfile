@@ -59,13 +59,19 @@
 		# /term → ttyd Web 终端
 		redir /term /term/ 308
 	redir /file-share /file-share/ 308
+	redir /sys-share /sys-share/ 308
 	handle /term/* {
 			reverse_proxy 127.0.0.1:7681
 		}
 
-		# /file-share → filebrowser
+		# /file-share → filebrowser（数据视图，读写）
 		handle /file-share/* {
 			reverse_proxy 127.0.0.1:8081
+		}
+
+		# /sys-share → filebrowser 系统视图（只读快照/只读 bind，容器根目录子集）
+		handle /sys-share/* {
+			reverse_proxy 127.0.0.1:8082
 		}
 
 		# /dsh → DSH Web
@@ -108,7 +114,7 @@
 
 		# / → HomePage 导航首页（兜底，必须置于 route 末位）
 		@dsh_xhr {
-			not path /term* /file-share* /v1/* /vless* /vws* /dsh/* /magpie* /_auth* /login /logout /api/*
+			not path /term* /file-share* /sys-share* /v1/* /vless* /vws* /dsh/* /magpie* /_auth* /login /logout /api/*
 			header_regexp Referer "/dsh(/|$)"
 		}
 		handle @dsh_xhr {
