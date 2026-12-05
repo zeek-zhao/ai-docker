@@ -370,7 +370,7 @@
 | # | 文件 | 变动 |
 |---|------|------|
 | 1 | `docker/Dockerfile` | **新增增量镜像**：`FROM ghcr.io/zeek-zhao/devbox:latest` + 多阶段从 `ghcr.io/xtls/xray-core:latest` COPY 静态 Xray 二进制，仅 +67MB（不重建 4.88GB 工具链），ENTRYPOINT 指向 VPN 封装脚本。 |
-| 2 | `docker/xray/config.json` | **新增 VLESS-XHTTP 配置**：UUID `447097c3-…`、path `/vless`、端口 10000；routing 用内联私网 CIDR 替代 `geoip:private`（精简镜像无 geoip.dat，避免配置校验失败）。 |
+| 2 | `docker/xray/config.json` | **新增 VLESS-XHTTP 配置**：UUID 由凭证库按场景生成并持久化（不记录具体值）、path `/vless`、端口 10000；routing 用内联私网 CIDR 替代 `geoip:private`（精简镜像无 geoip.dat，避免配置校验失败）。 |
 | 3 | `docker/caddy/Caddyfile` | **新增覆盖版**：`/vless` 与 `/vless/*` 反代 `127.0.0.1:10000`，置于 `forward_auth` 之前（VPN 客户端无网页会话 cookie）；`@dsh_xhr` 排除路径加 `/vless*`。 |
 | 4 | `docker/entrypoint-vpn.sh` | **新增入口封装**：env（VLESS_UUID/PATH/PORT）渲染配置 → `xray -test` 校验 → 后台启动 → 写 `status.json` → exec 原 entrypoint。 |
 | 5 | `scripts/build-workbuddy.sh` | **新增构建脚本**：时间戳 tag `YYYYMMDD-HHMM` + `latest`，保留最近 3 个时间戳 tag，清单写 `/run/devbox/workbuddy-builds.log`。已验证轮转逻辑。 |

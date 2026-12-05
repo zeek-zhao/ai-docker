@@ -136,5 +136,5 @@ chown -R 1000:1000 /workspace/ai-docker/solutions/devbox/data
 /.PlnPyKFp4CRfFtgC1/bin/supervisord ctl -c /.PlnPyKFp4CRfFtgC1/supervisord-conf/supervisord.conf restart workbuddy-devbox
 
 # 浏览器入口
-https://a6bd1092e395a48f7.apps.workbuddy.host/file-share/
+https://<PUBLIC_HOST>/file-share/
 ```

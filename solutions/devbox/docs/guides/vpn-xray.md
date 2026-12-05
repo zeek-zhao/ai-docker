@@ -81,7 +81,7 @@ cd /workspace/ai-docker/develop/devbox/workbuddy
 ## 7. 客户端接入
 
 见门户 `/vpn` 页（连接参数 + 单一二维码 + 导入步骤）。要点：
-- 地址 `a6bd1092e395a48f7.apps.workbuddy.host`，端口 `443`，TLS 开，UUID 见上。
+- 地址 `https://<PUBLIC_HOST>`（PUBLIC_HOST 由部署环境注入），端口 `443`，TLS 开，UUID 见上。
 - **传输以 WebSocket 为主**（`network: ws`，path `/vws?sharecode=…`，Xray inbound :10001），
   v2rayN / Clash Meta / Clash Verge / NekoRay / Shadowrocket 全版本原生支持。
 - **XHTTP 回退**（`network: xhttp`，path `/vless/?sharecode=…`，:10000）：仅 `auto`/默认模式可用；

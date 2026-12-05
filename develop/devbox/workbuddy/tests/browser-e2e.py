@@ -10,8 +10,8 @@
 # 依赖：websocket-client、requests、系统 Chrome/Chromium（环境已具备）。
 # 用法：
 #   python3 tests/browser-e2e.py \
-#     --base https://a1c46fc1cbc38564b.apps.workbuddy.host \
-#     --sharecode WM6POEHGTL --user admin --password 'xxx' \
+#     --base https://<PUBLIC_HOST> \
+#     --sharecode <SHARECODE> --user <用户> --password '<口令>' \
 #     --magpie-key 'xxx' --shots tests/screenshots
 #   （不带 --password 时跳过登录，仅测可达性）
 # 输出：每个页面 PASS/FAIL + 截图 PNG；全部通过退出 0，否则 1。
@@ -100,7 +100,7 @@ def wait_ready(cdp, timeout=30):
 
 def main():
     ap = argparse.ArgumentParser(description="浏览器 E2E（Chrome headless + CDP）")
-    ap.add_argument("--base", required=True, help="门户根 URL，如 https://xxx.apps.workbuddy.host")
+    ap.add_argument("--base", required=True, help="门户根 URL，如 https://<PUBLIC_HOST>")
     ap.add_argument("--sharecode", default="", help="L1 网关 sharecode（附加到首页 URL）")
     ap.add_argument("--user", default="dev", help="门户账号（默认 dev）")
     ap.add_argument("--password", default="", help="门户密码；留空跳过登录")
