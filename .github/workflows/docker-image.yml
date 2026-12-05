@@ -1,11 +1,11 @@
 # .github/workflows/docker-image.yml —— devbox CI 构建推送（CD-001 配套）
 # 文档编号：WF-001 · 版本：v1.0 · 2026-11-28 · 维护人：zeek.zhao
-# 触发：ai-devbox / deploy/workbuddy / main push 或手动；tag：Asia/Shanghai 时区 YYYYMMDD-HHmm + latest 指向最新
+# 触发：main push 或手动（v8：deploy/workbuddy 已合并 main，旧分支触发移除）；tag：Asia/Shanghai 时区 YYYYMMDD-HHmm + latest 指向最新
 name: docker-image
 
 on:
   push:
-    branches: [ai-devbox, deploy/workbuddy, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       auto_update_deps:
