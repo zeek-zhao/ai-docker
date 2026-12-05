@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-12-05（六）· 浏览器实测修复 DSH token 失效与 Magpie 首次跳转
+
+**背景**：用真实 Chromium（Playwright）逐个访问网关登录/首页/Web终端/文件共享/DSH/Magpie 做全服务验收，发现两处浏览器可感知的缺陷，修复后 6/6 服务全部通过。
+
+| # | 文件 | 变动 |
+|---|---|---|
+| 1 | `solutions/devbox/entrypoint.sh` | **DSH token 不同步**：`/tmp/dsh-web.log` 以 `>>` 跨容器 stop/start 累积，`grep\|tail -1` 会在本次 token 输出前抓到上次遗留的旧 token，导致 `url.txt`/`SERVICES.md` 记失效链接（浏览器实测旧 token 401、新 token 303）。改为记录启动前行数 `DSH_LOG_LINES_BEFORE`，只在本次新增日志区间内抓取 token。 |
+| 2 | `solutions/devbox/config/vpn/Caddyfile` | **Magpie 首次跳转丢前缀**：magpie web 用 `?k=` 换 cookie 后返回 `303 Location: /`，`handle_path` 不回写前缀，浏览器被带回导航首页。加 `header_down Location ^/$ /magpie/`，与 `portal/lib/location-rewrite.js` 行为一致，覆盖 devbox 单容器直连形态。 |
+
+**验证**：`docker commit` 验证镜像 + recreate 容器后，DSH 三处 token（url.txt/日志/SERVICES.md）一致且返回 303；Magpie 303 重定向 `Location: /magpie/` 首次直达面板；浏览器全服务 6/6 PASS（登录/首页/终端/文件共享/DSH/Magpie）。
+
+---
+
 ## 2026-12-05（六）· BAT-06/W7 折中：订阅规则修正改为生成时分模式应用
 
 **背景**：W7 的「Clash alipay.com 去重 + singbox 补 7 差集」与 BAT-06「workbuddy 订阅输出与改动前（a8c9440）diff 为空（三种格式）」字节级冲突。经裁决采用折中——规则修正保留价值，但不污染公网订阅字节。

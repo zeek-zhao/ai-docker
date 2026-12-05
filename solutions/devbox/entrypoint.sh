@@ -331,6 +331,12 @@ start_dsh() {
       if [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ]; then log "提示：检测到代理环境变量，浏览器经代理访问时 Host 为代理后地址，请将其加入 DEVBOX_EXTRA_TRUSTED_HOSTS"; fi
       set -- dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL"
       for _h in $_ths; do set -- "$@" --trusted-host "$_h"; done
+      # FIX(token-sync)：/tmp/dsh-web.log 以 >> 追加，容器 stop/start 后跨次累积。
+      # 若直接对全日志 grep|tail -1，会在本次 token 输出前抓到上次遗留的旧 token，
+      # 导致 url.txt/SERVICES.md 记录失效链接（浏览器实测旧 token 401、新 token 303）。
+      # 记录启动前行数，之后只在新追加的日志区间内抓取本次 token。
+      : >> /tmp/dsh-web.log 2>/dev/null || true
+      DSH_LOG_LINES_BEFORE="$(wc -l < /tmp/dsh-web.log 2>/dev/null || echo 0)"
       (
         runuser -u "$DEV_USER" -- env \
           HOME="/home/$DEV_USER" PATH="${NODE_BIN_DIR}:/usr/local/bin:/usr/bin:/bin" DSH_PUBLIC_URL="$DSH_PUBLIC_URL" DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:-}" PUBLIC_URL="${PUBLIC_URL:-}" \
@@ -343,7 +349,8 @@ start_dsh() {
       DSH_URL=""
       _dsh_i=0
       while [ "$_dsh_i" -lt 30 ]; do
-        DSH_URL="$(grep -oE '(https?)://[^ ]*token=[A-Za-z0-9._-]*' /tmp/dsh-web.log 2>/dev/null | tail -1 || true)"
+        # 只看本次启动新增的日志行（跳过 DSH_LOG_LINES_BEFORE 行之前的历史 token）
+        DSH_URL="$(tail -n "+$((DSH_LOG_LINES_BEFORE + 1))" /tmp/dsh-web.log 2>/dev/null | grep -oE '(https?)://[^ ]*token=[A-Za-z0-9._-]*' | tail -1 || true)"
         [ -n "$DSH_URL" ] && break
         sleep 1
         _dsh_i=$((_dsh_i + 1))

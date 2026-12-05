@@ -86,6 +86,10 @@
 				header_up Host 127.0.0.1:3430
 				header_up Origin http://127.0.0.1:3430
 				header_up Referer http://127.0.0.1:3430/
+				# FIX(magpie-redirect)：magpie web 用 ?k= 换 cookie 后返回 303 Location: /；
+				# handle_path 不回写前缀，浏览器被带回导航首页而非面板。此处把裸 / 重写为 /magpie/。
+				# 与 portal/lib/location-rewrite.js 的 rewriteLocation 行为一致，覆盖 devbox 单容器直连形态。
+				header_down Location ^/$ /magpie/
 			}
 		}
 
