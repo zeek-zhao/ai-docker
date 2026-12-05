@@ -11,9 +11,9 @@ PORT=${WEB_PORT:-8080}
 command -v docker >/dev/null || { echo "需要 docker"; exit 1; }
 docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "容器 $C 未运行"; exit 1; }
 
-# 待执行用例（默认 smoke + vpn）
+# 待执行用例（默认 smoke + vpn + ts-lan）
 CASES=("$@")
-if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats); fi
+if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats); fi
 for f in "${CASES[@]}"; do
   [ -f "$HERE/$f" ] || { echo "用例不存在: $HERE/$f"; exit 1; }
 done
