@@ -59,7 +59,8 @@ MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}/magpie/}
 # P2-1：预览域名环境变量驱动，默认空（不再写死 cloudstudio 沙箱域名）
 PREVIEW_HOST="${PREVIEW_HOST:-}"
 # DSH/Magpie 的 Origin/Host fence 需信任公网域名，否则反代场景 401
-TRUSTED_HOSTS="${PUBLIC_HOST} ${PREVIEW_HOST}"
+# D：额外纳入 profile / 调用者显式设置的本地域名与固定 LAN IP（容器 IP/同网段 IPv4 由 entrypoint hostname -I 自动收集）
+TRUSTED_HOSTS="${PUBLIC_HOST} ${PREVIEW_HOST} ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}"
 
 log() { echo "[start-devbox] $*"; }
 

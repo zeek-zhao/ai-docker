@@ -71,7 +71,9 @@ services:
       ENABLE_DSH: "${ENABLE_DSH:-0}"              # 1=启用 /dsh 反代（dsh web 3081，镜像内置）
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 1=启用 /magpie 反代（面板 3430 + 网关 3425，镜像内置）
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
-      DEVBOX_EXTRA_TRUSTED_HOSTS: "${DEVBOX_EXTRA_TRUSTED_HOSTS:-}"   # M29：额外信任域名/IP（空格分隔，如域名/公网 IP/tailscale FQDN）       # 可选：DSH 对外入口（默认 http://127.0.0.1:8080/dsh/，公网部署换成实际地址）
+      # M29/D: DEVBOX_EXTRA_TRUSTED_HOSTS 由 env_file 的 profile(config/profiles/*.env) 提供，
+      # 不在此处用 ${VAR:-} 覆盖——否则 shell 未设时传空值会冲掉 profile 的本地域名/LAN IP。
+      # 调用者临时覆盖用: docker compose run -e DEVBOX_EXTRA_TRUSTED_HOSTS="..." devbox
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"   # W3-4：配置优先；留空则容器 entrypoint 随机生成并持久化（重启不变），链接见 SERVICES.md
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
       ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
