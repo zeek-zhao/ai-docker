@@ -20,6 +20,8 @@ ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}"
 ENABLE_DSH="${ENABLE_DSH:-0}"
 ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}"
 RUN_DIR=/run/devbox
+# v8 R1/R4：凭证持久化目录统一变量（凭证库与 gen-homepage-yaml.sh 共用）；set -u 下必须先定义
+WB_SECRET_PERSIST_DIR="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}"
 
 log() { echo "[entrypoint] $*"; }
 
