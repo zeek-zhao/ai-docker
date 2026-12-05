@@ -13,9 +13,9 @@
 | 协议 | VLESS over XHTTP |
 | Xray 版本 | 26.11.9（从 `ghcr.io/xtls/xray-core:latest` 提取静态二进制） |
 | 容器内监听 | `0.0.0.0:10000` |
-| 公网入口 | `https://a6bd1092e395a48f7.apps.workbuddy.host/vless/` |
+| 公网入口 | `https://<PUBLIC_HOST>/vless/`（PUBLIC_HOST 由部署环境注入） |
 | 网关路径 | Caddy `/vless/*` → `127.0.0.1:10000`（置于 `forward_auth` 之前，免网页登录鉴权） |
-| UUID | `447097c3-f570-4477-a5d9-04a9e2efc1fe`（可用 `VLESS_UUID` 覆盖） |
+| UUID | 由凭证库按场景生成并持久化（不内置固定值，重启沿用）；可用 `VLESS_UUID` 或 values.yaml 覆盖 |
 | XHTTP path | `/vless`（可用 `VLESS_PATH` 覆盖） |
 | 鉴权 | 仅 UUID；routing 阻断私网段（内联 CIDR，不依赖 geoip.dat） |
 

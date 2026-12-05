@@ -29,7 +29,9 @@ devbox:
     authKey: ""
 
 vpn:
-  uuid: "447097c3-f570-4477-a5d9-04a9e2efc1fe"   # 与 start-devbox.sh 默认 VLESS_UUID 一致
+  # v8 R1/H1：不内置固定 UUID（旧值已进入 Git 历史，视为泄露）。占位值由容器内凭证库
+  # 按场景生成+持久化（workbuddy 自动 / local 询问或随机，重启沿用），见 05-vpn.sh。
+  uuid: "<VLESS_UUID>"
   path: "/vless"
 
 # 公网域名留空：模板会省略 WS 的 Host 头（不强制校验 Host，兼容直连 IP 访问）
