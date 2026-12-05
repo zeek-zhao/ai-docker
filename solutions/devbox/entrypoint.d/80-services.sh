@@ -8,6 +8,18 @@ gen_services() {
 SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}" \
   /usr/local/share/devbox/tools/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
+
+# v8 R4：HomePage 三链接动态生成（此时 DSH token / Magpie key / 凭据均已就绪）。
+HOMEPAGE_GEN=/usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh
+[ -x "$HOMEPAGE_GEN" ] || HOMEPAGE_GEN="$(cd "$(dirname "$0")/.." && pwd)/tools/runtime/gen-homepage-yaml.sh"
+if [ -f "$HOMEPAGE_GEN" ]; then
+  RUN_DIR="$RUN_DIR" WB_SECRET_PERSIST_DIR="$WB_SECRET_PERSIST_DIR" DEV_USER="$DEV_USER" DEV_PASSWORD="$DEV_PASSWORD" \
+  PUBLIC_URL="${PUBLIC_URL:-}" PUBLIC_HOST="${PUBLIC_HOST:-}" SCHEME="$SCHEME" WEB_PORT="${WEB_PORT:-8080}" \
+  ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" \
+    bash "$HOMEPAGE_GEN" || log "警告：HomePage services.yaml 生成失败（gen-homepage-yaml.sh）"
+else
+  log "警告：缺少 gen-homepage-yaml.sh，HomePage 将使用静态骨架"
+fi
 # W4：gen-services-md.sh 会重写整个 SERVICES.md，故 VPN（本地）段须在其后再追加（幂等）
 if [ "${ENABLE_VPN:-0}" = "1" ]; then
   WEB_PORT="${WEB_PORT:-8080}" bash /usr/local/share/devbox/tools/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
