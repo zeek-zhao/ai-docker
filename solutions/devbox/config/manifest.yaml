@@ -7,7 +7,7 @@
 # target 必须是相对路径；root 决定基准：
 #   image = /            （容器系统配置）
 #   home  = /home/dev    （开发用户家目录）
-#   portal = 门户目录    （仅 WorkBuddy 部署使用，本清单不涉及）
+#   portal = 门户目录    （仅 WorkBuddy 部署使用；宿主侧 render-portal-credentials.sh 渲染）
 #
 # skipEmpty: true —— 渲染结果为空则跳过，不写空文件（默认值文件里敏感字段为空）
 # 模式：check（校验）/ dry-run（预演）/ apply（落盘，默认）
@@ -17,6 +17,7 @@ version: 3
 roots:
   image: "/"
   home: "/home/dev"
+  portal: "../portal"          # 宿主侧以 --portal-root 覆盖为准；容器内 disabled，不落位
 
 defaults:
   owner: "dev:dev"
@@ -134,3 +135,17 @@ items:
     root: home
     mode: "0644"
     owner: "dev:dev"
+
+  # ---------- WorkBuddy 门户凭证（仅宿主侧渲染；容器内 disabled 跳过）----------
+  # 原 workbuddy/config/manifest.yaml 的 portal 段下沉至此，统一渲染器。
+  # source 相对 --config-root（宿主脚本传 workbuddy/config）；容器内不带 --only，disabled 自动跳过。
+  - name: portal-credentials
+    type: template
+    source: templates/portal/credentials.json.tpl
+    target: credentials.json
+    root: portal
+    mode: "0600"
+    owner: ""
+    validate: json
+    disabled: true
+    skipEmpty: false

@@ -592,6 +592,9 @@ COPY entrypoint-vpn.sh /usr/local/bin/entrypoint-vpn.sh
 COPY config/manifest.yaml config/values.default.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
+# manifest 合并后含 disabled 的 portal-credentials 项；check 阶段仍校验其模板存在，
+# 故把模板副本一并 COPY（apply 时因 disabled 跳过，不在容器内落 credentials.json）。
+COPY config/templates/ /opt/devbox/config/templates/
 # WP-004 §3：场景 profile（workbuddy/local）随镜像分发，供开关默认值与 B10.3 自检
 COPY config/profiles/ /opt/devbox/config/profiles/
 # ── 类别 G3 · 维护脚本 + 冒烟测试 ──

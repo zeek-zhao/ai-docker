@@ -8,8 +8,8 @@
 
 | 路径 | 作用 |
 |---|---|
-| `config/manifest.yaml` | 门户落位声明（本目录只渲染 `portal/credentials.json`） |
-| `scripts/render-portal-credentials.sh` | 从 `solutions/devbox/config/values.yaml` 渲染门户凭证 |
+| `config/templates/portal/credentials.json.tpl` | 门户凭证模板权威源（清单已统一到 `solutions/devbox/config/manifest.yaml` 的 `portal-credentials` 段） |
+| `scripts/render-portal-credentials.sh` | 从 `solutions/devbox/config/values.yaml` 渲染门户凭证（读统一清单 + `--only portal-credentials`） |
 | `scripts/verify-credentials.py` | 渲染产物逐项比对 values.yaml，缺项/漂移即失败 |
 | `scripts/backup-values.sh` | values.yaml 打包推送私有备份仓（唯一事实源的异地副本） |
 | `scripts/build-workbuddy.sh` | 构建门户运行环境（依赖安装 + 静态检查） |

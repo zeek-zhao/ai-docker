@@ -50,6 +50,23 @@ else
   echo "[build][WARN] 无法校验 subscription.js 两副本（缺文件），跳过 N10" >&2
 fi
 
+# ---- portal 模板两副本一致性校验（manifest 合并后容器内 check 需 devbox 副本）--------
+# 权威源 develop/devbox/workbuddy/config/templates/portal/credentials.json.tpl（宿主渲染用）；
+# 镜像副本 solutions/devbox/config/templates/portal/credentials.json.tpl（仅让容器内 check 通过，
+# disabled 项 apply 不落位）。不同则构建失败，避免长期漂移。
+_AUTH_TPL="$(cd "$(dirname "$0")/../../../" && pwd)/develop/devbox/workbuddy/config/templates/portal/credentials.json.tpl"
+_MIRROR_TPL="config/templates/portal/credentials.json.tpl"
+if [ -f "$_AUTH_TPL" ] && [ -f "$_MIRROR_TPL" ]; then
+  if ! diff -q "$_AUTH_TPL" "$_MIRROR_TPL" >/dev/null 2>&1; then
+    echo "[build][FATAL] credentials.json.tpl 两副本不一致：$_AUTH_TPL 与 $_MIRROR_TPL" >&2
+    diff "$_AUTH_TPL" "$_MIRROR_TPL" >&2 || true
+    exit 1
+  fi
+  echo "[build] credentials.json.tpl 两副本一致（PASS）"
+else
+  echo "[build][WARN] 无法校验 credentials.json.tpl 两副本（缺文件），跳过" >&2
+fi
+
 echo "[build] target=${TARGET} tag=${TAG}"
 # 镜像源类构建参数经 --build-arg 覆盖，示例:
 #   --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn \
