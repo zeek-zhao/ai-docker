@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 代码目录：solutions/devbox/
 # 分支：deploy/workbuddy
+# 用途：devbox 分层镜像构建（含 N10 订阅模块一致性校验）
 # =============================================================================
 # build.sh —— devbox 分层构建脚本
 # 文档编号：SC-001 · 版本：v1.0 · 2026-11-27 · 维护人：zeek.zhao
@@ -31,6 +32,22 @@ trap cleanup EXIT
 if [ ! -x scripts/render-config/bin/render-config ] || [ "${REBUILD_RENDER:-0}" = "1" ]; then
   echo "[build] 编译 render-config"
   ./scripts/build-render.sh
+fi
+
+# ---- N10：订阅模块两副本一致性校验（不同则构建失败，避免长期漂移）-------------------
+# 权威源 develop/devbox/workbuddy/portal/lib/subscription.js，镜像副本 solutions/devbox/tools/subscription.js
+# （Dockerfile `COPY tools/ /usr/local/share/devbox/tools/` 把后者打进镜像供 vpn-sub.sh 使用）。
+_AUTH_SUB="$(cd "$(dirname "$0")/../../../" && pwd)/develop/devbox/workbuddy/portal/lib/subscription.js"
+_MIRROR_SUB="tools/subscription.js"
+if [ -f "$_AUTH_SUB" ] && [ -f "$_MIRROR_SUB" ]; then
+  if ! diff -q "$_AUTH_SUB" "$_MIRROR_SUB" >/dev/null 2>&1; then
+    echo "[build][FATAL] subscription.js 两副本不一致（N10）：$_AUTH_SUB 与 $_MIRROR_SUB" >&2
+    diff "$_AUTH_SUB" "$_MIRROR_SUB" >&2 || true
+    exit 1
+  fi
+  echo "[build] subscription.js 两副本一致（N10 PASS）"
+else
+  echo "[build][WARN] 无法校验 subscription.js 两副本（缺文件），跳过 N10" >&2
 fi
 
 echo "[build] target=${TARGET} tag=${TAG}"

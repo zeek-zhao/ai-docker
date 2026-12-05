@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 代码目录：solutions/devbox/tools/
 # 分支：deploy/workbuddy
+# 用途：本地 VPN 订阅输出（vless/clash/singbox 三格式 + SERVICES.md 段）
 # =============================================================================
 # vpn-sub.sh —— 本地 VPN 订阅输出（W4-3）
 # 读 /run/devbox/xray/status.json 与 /run/wb-config/values.yaml 的 vpn.*，
@@ -51,8 +52,10 @@ PATH="$NODE_BIN:$PATH" node - "$SUBMOD" "$HOST" "$PORT" "$TLS_JS" "$UUID" "$VPAT
 const [mod, host, port, tls, uuid, vpath, share, outDir] = process.argv.slice(2);
 const fs = require('fs');
 const { buildVless, buildClash, buildSingbox } = require(mod);
-const wsPath = '/vws?sharecode=' + share;
-const xhttpPath = vpath + '/?sharecode=' + share;
+// N4：本地无 L1 网关时 SHARE 为空——不拼空 ?sharecode=，避免 ws path 带空 query 导致 Caddy 路由不匹配。
+const sc = share ? '?sharecode=' + share : '';
+const wsPath = '/vws' + sc;
+const xhttpPath = vpath + '/' + sc;
 const base = { host, port: Number(port), tls: tls === 'true', uuid, sharecode: share };
 // 本地订阅启用 W7 规则修正（alipay 去重 + singbox 补 7 差集）；workbuddy 公网订阅不传此参数，保持基线字节（BAT-06）。
 fs.writeFileSync(outDir + '/vless.txt', buildVless({ ...base, path: wsPath, transport: 'ws' }) + '\n', { mode: 0o600 });

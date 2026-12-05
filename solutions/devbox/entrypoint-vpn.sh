@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 代码目录：solutions/devbox/
 # 分支：deploy/workbuddy
+# 用途：devbox 镜像入口（含 VPN），渲染配置后转交 entrypoint.sh 并启动 Xray
 # =============================================================================
 # entrypoint-vpn.sh —— DevBox 镜像入口（含 VPN）
 # 所属：solutions/devbox

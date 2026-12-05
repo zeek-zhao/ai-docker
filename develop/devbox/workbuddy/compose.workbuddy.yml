@@ -1,17 +1,20 @@
 # =============================================================================
-# compose.workbuddy.yml —— WorkBuddy 部署专用叠加文件（W1 挂载收敛）
+# compose.workbuddy.yml —— WorkBuddy 部署专用叠加文件（W1 挂载收敛 / N2 N3 N8）
 # 分支：deploy/workbuddy
 #
 # 用法（叠加在通用模板之上）：
-#   docker compose -f compose.yaml -f compose.workbuddy.yml up -d
+#   docker compose -f solutions/devbox/docker-compose.yml \
+#                  -f develop/devbox/workbuddy/compose.workbuddy.yml up -d
+#   需要额外挂 /workspace 时再叠加 compose.workspace.yml（见该文件说明）。
 #
 # 设计约束（W1）：
 #   · 宿主根挂载已从通用 solutions/devbox/docker-compose.yml 移除，绝不在此恢复。
-#   · 浏览目录默认 $HOME（一个具体目录），**禁止用 /**；源由 WB_HOST_BROWSE_DIR 显式指定。
-#   · /workspace 挂载可选：WB_WORKSPACE_DIR 非空才挂（空值时该卷被 compose 忽略，不暴露宿主）。
+#   · 浏览目录必须由 WB_HOST_BROWSE_DIR 显式指定为具体目录，禁止 /（N3：缺失即报错，不再静默用 $HOME）。
+#   · /workspace 挂载可选且已拆到 compose.workspace.yml：空值绝不生成挂载行（N2：原 ${VAR:-} 展开成
+#     - :/workspace:rw 会触发 invalid volume specification，导致 workbuddy 起不来）。
 #   · 仅含 workbuddy 需要的叠加项；通用安装（不带本文件）Mounts 不含宿主根。
+#   · 不重复声明 name（N8）：项目名由 base compose 的 name: devbox 提供。
 # =============================================================================
-name: devbox
 
 services:
   devbox:
@@ -23,7 +26,7 @@ services:
       VLESS_PORT: "${VLESS_PORT:-10000}"
       VLESS_UUID: "${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}"
     volumes:
-      # 宿主浏览目录：默认 $HOME（具体目录）；严禁设为 / ——由 install.sh 防御校验保证
-      - ${WB_HOST_BROWSE_DIR:-$HOME}:/home/dev/workbuddy:ro
-      # 工作区（可选）：非空才挂；空值时 compose 忽略该卷，不暴露宿主 /workspace
-      - ${WB_WORKSPACE_DIR:-}:/workspace:rw
+      # N3：强制显式指定浏览目录（具体目录，严禁 /）；缺失立即报错并提示，不再静默回落 $HOME
+      #     （systemd/容器内 $HOME 可能为空，旧写法 ${WB_HOST_BROWSE_DIR:-$HOME} 会展开成空值挂载而报错）。
+      - ${WB_HOST_BROWSE_DIR:?必须显式指定 WB_HOST_BROWSE_DIR 为具体浏览目录（禁止 /）}:/home/dev/workbuddy:ro
+      # N2：/workspace 可选挂载已拆出到 compose.workspace.yml；本文件绝不生成空值卷。

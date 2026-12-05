@@ -33,11 +33,13 @@ load_profile "$DEVBOX_ROOT/config/profiles/workbuddy.env"
   && [ "$TS_HOSTNAME" = "devbox" ] && [ "$DEVBOX_PROFILE" = "workbuddy" ] \
   && echo "PASS workbuddy profile 默认值（行尾注释已剥离）" || { echo "FAIL workbuddy profile 默认值"; exit 1; }
 
-# 场景2：local profile（普通机器只开内部代理）
+# 场景2：local profile（普通机器：内部代理 + 本地 Xray VPN，不开公网门户鉴权）
+# W2-5 起 local.env 的 ENABLE_VPN=1（本地也要 Xray 代理），8c86c1f 改了配置却漏改此断言；
+# 本轮同步断言以匹配当前设计口径（ENABLE_VPN=1 / ENABLE_PORTAL_AUTH=0）。
 unset ENABLE_TAILSCALE ENABLE_VPN ENABLE_PORTAL_AUTH DEVBOX_PROFILE
 load_profile "$DEVBOX_ROOT/config/profiles/local.env"
-[ "$ENABLE_VPN" = "0" ] && [ "$ENABLE_PORTAL_AUTH" = "0" ] && [ "$DEVBOX_PROFILE" = "local" ] \
-  && echo "PASS local profile（VPN/门户鉴权=0）" || { echo "FAIL local profile"; exit 1; }
+[ "$ENABLE_VPN" = "1" ] && [ "$ENABLE_PORTAL_AUTH" = "0" ] && [ "$DEVBOX_PROFILE" = "local" ] \
+  && echo "PASS local profile（VPN=1 / 门户鉴权=0）" || { echo "FAIL local profile"; exit 1; }
 
 # 场景3：显式 env 优先于 profile
 unset ENABLE_TAILSCALE; load_profile "$DEVBOX_ROOT/config/profiles/workbuddy.env"

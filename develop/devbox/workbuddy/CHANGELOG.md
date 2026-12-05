@@ -6,30 +6,28 @@
 
 ---
 
-## 2026-12-05（六）· 浏览器实测修复 DSH token 失效与 Magpie 首次跳转
+## 2026-12-05（六）· 部署验收与修复（v4）+ 浏览器实测 + BAT-06/W7 折中
 
-**背景**：用真实 Chromium（Playwright）逐个访问网关登录/首页/Web终端/文件共享/DSH/Magpie 做全服务验收，发现两处浏览器可感知的缺陷，修复后 6/6 服务全部通过。
+> 按 S3 要求合并同日三段为一段，按主题列点。基线 `5b64b96`。
 
-| # | 文件 | 变动 |
-|---|---|---|
-| 1 | `solutions/devbox/entrypoint.sh` | **DSH token 不同步**：`/tmp/dsh-web.log` 以 `>>` 跨容器 stop/start 累积，`grep\|tail -1` 会在本次 token 输出前抓到上次遗留的旧 token，导致 `url.txt`/`SERVICES.md` 记失效链接（浏览器实测旧 token 401、新 token 303）。改为记录启动前行数 `DSH_LOG_LINES_BEFORE`，只在本次新增日志区间内抓取 token。 |
-| 2 | `solutions/devbox/config/vpn/Caddyfile` | **Magpie 首次跳转丢前缀**：magpie web 用 `?k=` 换 cookie 后返回 `303 Location: /`，`handle_path` 不回写前缀，浏览器被带回导航首页。加 `header_down Location ^/$ /magpie/`，与 `portal/lib/location-rewrite.js` 行为一致，覆盖 devbox 单容器直连形态。 |
+**A. BAT-06/W7 折中（订阅规则修正改为生成时分模式应用）**
+- 背景：W7「Clash alipay.com 去重 + singbox 补 7 差集」与 BAT-06「公网订阅与 a8c9440 逐字节一致」冲突。裁决折中——规则修正保留价值但不污染公网字节。
+- `portal/lib/subscription.js` + `solutions/devbox/tools/subscription.js`（两副本逐字节一致）：`buildClash`/`buildSingbox` 增 `cleanRules=false`；默认（公网）保持基线字节，`cleanRules=true`（本地）应用 W7 去重/补齐。
+- `tools/vpn-sub.sh`：本地订阅传 `cleanRules:true`；`tests/subscription.test.js`（新增）5 单测锁定双模式。
+- 验证：subscription 5/5、基线字节 diff 全 PASS、portal-core 36/36、portal-location-rewrite 11/11。
 
-**验证**：`docker commit` 验证镜像 + recreate 容器后，DSH 三处 token（url.txt/日志/SERVICES.md）一致且返回 303；Magpie 303 重定向 `Location: /magpie/` 首次直达面板；浏览器全服务 6/6 PASS（登录/首页/终端/文件共享/DSH/Magpie）。
+**B. 浏览器实测修复 DSH token 失效与 Magpie 首次跳转**（真实 Chromium/Playwright 6/6 PASS）
+- `solutions/devbox/entrypoint.sh`：DSH token 从跨次累积的 `/tmp/dsh-web.log` 抓到上次旧 token（旧 token 401、新 token 303）→ 记录启动前行数 `DSH_LOG_LINES_BEFORE`，只在本次新增日志区间抓取。
+- `solutions/devbox/config/vpn/Caddyfile`：magpie `?k=` 换 cookie 后 `303 Location: /` 被 `handle_path` 丢前缀 → 加 `header_down Location ^/$ /magpie/`。
 
----
-
-## 2026-12-05（六）· BAT-06/W7 折中：订阅规则修正改为生成时分模式应用
-
-**背景**：W7 的「Clash alipay.com 去重 + singbox 补 7 差集」与 BAT-06「workbuddy 订阅输出与改动前（a8c9440）diff 为空（三种格式）」字节级冲突。经裁决采用折中——规则修正保留价值，但不污染公网订阅字节。
-
-| # | 文件 | 变动 |
-|---|---|---|
-| 1 | `portal/lib/subscription.js`、`solutions/devbox/tools/subscription.js`（两副本逐字节一致） | `buildClash`/`buildSingbox` 增 `cleanRules=false` 参数：默认（公网）保持基线字节——Clash 保留重复 alipay.com、singbox 不补差集；`cleanRules=true`（本地）应用 W7 去重/补齐 |
-| 2 | `tools/vpn-sub.sh` | 本地订阅生成时传入 `cleanRules:true`，使 W7 修正仅作用于本地订阅 |
-| 3 | `tests/subscription.test.js`（新增） | 5 单测锁定双模式：公网 4 格式与基线逐字节一致（BAT-06）、本地 cleanRules 应用 W7 修正、singbox 双模式均为合法 JSON |
-
-**验证**：`node tests/subscription.test.js` 5/5 PASS；基线/当前字节 diff 脚本全 PASS；portal-core 36/36、portal-location-rewrite 11/11 回归通过。
+**C. v4 部署验收与修复（本轮）**
+- N1/N7 `server.js`：Magpie key 改读 `/var/lib/devbox/magpie-web-key` 文件（唯一事实源），正则兜底放宽 `[A-Za-z0-9._~-]+` 且 `tail -1`（旧正则遇 `- _ . ~` 截断导致手输 K）；token/key 分开缓存；卡片注入 `encodeURIComponent`；`/magpie`、`/dsh` 无参时路由级 302 补 key/token。
+- N6/对外入口：`proxyHeaders` 的 `x-forwarded-proto` 改读请求头；`REQUIRE_PUBLIC_HOST=1` 缺 `PUBLIC_HOST` 则 exit 1；`/healthz` 增 `publicHost` 与 `upstream.reachable`。
+- N2/N3/N8 `compose.workbuddy.yml`：/workspace 可选挂载拆到新 `compose.workspace.yml`（空值不再展开成裸卷）；浏览目录改 `${WB_HOST_BROWSE_DIR:?...}` 强制显式；删重复 `name: devbox`。
+- N4 `vpn-sub.sh`：sharecode 为空不拼 `?sharecode=`；N5 `portal-core.js`：`safeNext` 返回归一化串 `probe`。
+- N10 `build.sh`：构建前校验两 subscription.js 一致，不一致 exit 1；S3 本段合并同日三段。
+- 测试债：`tests/profile-load.test.sh` 的 local 断言同步为 `ENABLE_VPN=1`（W2-5 改配置漏改断言）。
+- 验收中发现并修复（路由兜底重定向循环）：N1 路由兜底补 k/token 时，Magpie 换票后设置 `magpie_web_*` cookie 并 303→`/magpie/`（无 k）、DSH 换票后设置 `dsh-auth-*` cookie 并 303→`./`，若兜底不识别这些 cookie 会无限补参形成循环。修复：兜底前先检查 `magpie_web_\d+`/`dsh-auth-` cookie，已换票则放行。浏览器 E4/E5/E6 验收通过。
 
 ---
 

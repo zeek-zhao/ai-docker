@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 代码目录：solutions/devbox/
 # 分支：deploy/workbuddy
-
+# 用途：devbox 通用镜像入口，渲染配置并启动全部内置服务（SSH/Caddy/终端/DSH/Magpie）
+#
 # TLS 模式（T22.2，需求方拍板默认 1）：https 自签 → secure context → tmux 拖选 OSC52 直进浏览器剪贴板
 SCHEME=$([ "${ENABLE_TLS:-1}" = "1" ] && echo https || echo http)
 # =============================================================================

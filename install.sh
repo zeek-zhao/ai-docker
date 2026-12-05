@@ -1,6 +1,7 @@
 #!/bin/sh
 # 代码目录：.
 # 分支：deploy/workbuddy
+# 用途：devbox 单脚本安装器——免克隆仓库、拉 GHCR 镜像即用（交互/参数双模式）
 # devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
 # 用法（双模式）：
 #   交互模式：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 代码目录：solutions/devbox/tools/
 # 分支：deploy/workbuddy
+# 用途：生成/刷新 /run/devbox/SERVICES.md 服务入口清单（含 token/key 链接）
 # =============================================================================
 # gen-services-md.sh —— 生成/刷新 /run/devbox/SERVICES.md（TD-022/T1，M35）
 # 文档编号：RT-008 · 版本：v1.0 · 2026-12-02 · 维护人：zeek.zhao

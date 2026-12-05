@@ -17,6 +17,7 @@
 // =============================================================================
 
 const http = require('http');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -96,9 +97,13 @@ function resolveSecret(name, envVal, credVal, kind, promptField) {
   _randomizedSecrets.push(`${name} → ${promptField}`);
   return val;
 }
+// S2：把「读文件」与「校验/询问」拆开——本函数只负责读 credentials.json，缺文件/坏 JSON 返回空对象。
+function readCredFile() {
+  try { return JSON.parse(fs.readFileSync(CRED_FILE, 'utf8')) || {}; }
+  catch (_) { return {}; }
+}
 function loadCreds() {
-  let c = {};
-  try { c = JSON.parse(fs.readFileSync(CRED_FILE, 'utf8')); } catch (_) {}
+  const c = readCredFile();
   return {
     portalUser: process.env.PORTAL_USER || (c.portal && c.portal.user) || 'admin',
     portalPass: resolveSecret('portal-password', process.env.PORTAL_PASSWORD, c.portal && c.portal.password, 'secret', 'credentials.json → portal.password / PORTAL_PASSWORD'),
@@ -193,7 +198,9 @@ function newCsrf() {
 // ---------------------------------------------------------------------------
 // DevBox 的 DSH token / Magpie key 每次容器重启都会变化，按当前实际值注入导航页。
 // ---------------------------------------------------------------------------
-let tokenCache = { token: '', key: '', at: 0 };
+// N7：token 与 key 分开缓存——任一项为空不应导致每次请求都起 docker exec。
+let dshTokenCache = { value: '', at: 0 };
+let magpieKeyCache = { value: '', at: 0 };
 // P1-6：异步子进程执行器 —— promisify(execFile)，返回 Promise<{stdout,stderr}>。
 // 失败/超时由调用方 catch 后按既有降级口径处理（返回空值）。
 function execFileP(args, timeout) {
@@ -221,29 +228,53 @@ async function wsUpstream() {
   if (ip) wsIpCache = { ip, at: now };
   return { host: ip || '127.0.0.1', port: WS_UPSTREAM_PORT };
 }
-async function devboxTokens() {
+// N7：token/key 各自独立缓存（TTL 15s）——任一项为空不应拖累另一项反复起 docker exec。
+async function dshToken() {
   const now = Date.now();
-  if (now - tokenCache.at < 15000 && tokenCache.token && tokenCache.key) return tokenCache;
-  let token = '', key = '';
+  if (dshTokenCache.value && now - dshTokenCache.at < 15000) return dshTokenCache.value;
+  let token = '';
   try {
     const url = await dockerExec('cat /run/devbox/dsh/url.txt 2>/dev/null');
     const m = url.match(/token=([A-Za-z0-9._-]+)/);
     if (m) token = m[1];
   } catch (_) {}
+  if (token) dshTokenCache = { value: token, at: now };
+  return token;
+}
+// N1：Magpie key 以 /var/lib/devbox/magpie-web-key 文件为唯一事实源（权限 600，root 可读）。
+// 正则仅为兜底：放宽到 key 的合法字符集 [A-Za-z0-9._~-]+，且 tail -1（SERVICES.md 末尾为最新值）。
+// 旧正则 [A-Za-z0-9]+ 遇 - _ . ~ 会截断（如 workbuddy-workbuddy→workbuddy），直接导致面板要求手输 K。
+async function magpieKey() {
+  const now = Date.now();
+  if (magpieKeyCache.value && now - magpieKeyCache.at < 15000) return magpieKeyCache.value;
+  let key = '';
   try {
-    const svc = await dockerExec('grep -oE "magpie/\\?k=[A-Za-z0-9]+" /run/devbox/SERVICES.md 2>/dev/null | head -1');
-    const m = svc.match(/k=([A-Za-z0-9]+)/);
-    if (m) key = m[1];
+    const raw = await dockerExec('cat /var/lib/devbox/magpie-web-key 2>/dev/null');
+    key = String(raw || '').trim();
   } catch (_) {}
-  if (token && key) tokenCache = { token, key, at: now };
-  return tokenCache;
+  if (!key) {
+    try {
+      const svc = await dockerExec('grep -oE "magpie/\\?k=[A-Za-z0-9._~-]+" /run/devbox/SERVICES.md 2>/dev/null | tail -1');
+      const m = svc.match(/k=([A-Za-z0-9._~-]+)/);
+      if (m) key = m[1];
+    } catch (_) {}
+  }
+  if (key) magpieKeyCache = { value: key, at: now };
+  return key;
+}
+async function devboxTokens() {
+  const [token, key] = await Promise.all([dshToken(), magpieKey()]);
+  return { token, key };
 }
 
 async function renderIndex() {
   let html = fs.readFileSync(INDEX_FILE, 'utf8');
   const t = await devboxTokens();
-  // W4/R2：token/key 进入 JS 单引号字符串（index.html 的 path:'/dsh/?token=__DSH_TOKEN__'），按 JS 上下文转义。
-  html = html.replace(/__DSH_TOKEN__/g, escapeJsStr(t.token)).replace(/__MG_KEY__/g, escapeJsStr(t.key));
+  // W4/R2：token/key 进入 JS 单引号字符串且作为 URL 查询参数——先 encodeURIComponent（escapeJsStr 不处理 URL 编码），
+  // 再按 JS 上下文转义。N1：key 含 - _ . ~ 时也必须原样进 k=，不能截断。
+  html = html
+    .replace(/__DSH_TOKEN__/g, escapeJsStr(encodeURIComponent(t.token)))
+    .replace(/__MG_KEY__/g, escapeJsStr(encodeURIComponent(t.key)));
   return html;
 }
 
@@ -442,10 +473,31 @@ function readBody(req, limit) {
 // ---------------------------------------------------------------------------
 // rewriteLocation 已抽到 lib/location-rewrite.js（纯函数，便于单测），见 WP-004 F1
 function proxyHeaders(req) {
+  // N6：对外形态由平台注入 https；本地/其他网关下尊重实际 x-forwarded-proto，缺省才回落 https。
+  const fwdProto = Array.isArray(req.headers['x-forwarded-proto'])
+    ? req.headers['x-forwarded-proto'][0]
+    : req.headers['x-forwarded-proto'];
   return Object.assign({}, req.headers, {
     host: PUBLIC_HOST,
     'x-forwarded-host': PUBLIC_HOST,
-    'x-forwarded-proto': 'https',
+    'x-forwarded-proto': fwdProto || 'https',
+  });
+}
+// 2.2-3：上游可达性探测（TCP 连接 DevBox 网关），供 /healthz 断言；缓存 5s 避免频繁建连。
+let upstreamProbe = { reachable: false, at: 0 };
+function probeUpstream() {
+  return new Promise((resolve) => {
+    const now = Date.now();
+    if (now - upstreamProbe.at < 5000) { resolve(upstreamProbe.reachable); return; }
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; upstreamProbe = { reachable: v, at: now }; resolve(v); };
+    try {
+      const sock = net.connect({ host: UPSTREAM.host, port: UPSTREAM.port });
+      sock.setTimeout(2000);
+      sock.once('connect', () => { sock.destroy(); finish(true); });
+      sock.once('error', () => finish(false));
+      sock.once('timeout', () => { sock.destroy(); finish(false); });
+    } catch (_) { finish(false); }
   });
 }
 function proxyRequest(req, res, pathname) {
@@ -598,7 +650,15 @@ async function handleRequest(req, res) {
       const ip = (cached.split(/\s+/).find(h => /^100\.\d+\.\d+\.\d+$/.test(h)) || null);
       tsInfo = { connected: !!ip, ip };
     } catch (_) { tsInfo = null; }
-    sendJson(res, 200, { ok: true, ts: new Date().toISOString(), tailscale: tsInfo });
+    // 2.2-3：暴露对外域名与上游可达性，便于验收脚本断言（上游探测失败不影响 healthz 200）。
+    const upstreamReachable = await probeUpstream();
+    sendJson(res, 200, {
+      ok: true,
+      ts: new Date().toISOString(),
+      publicHost: PUBLIC_HOST,
+      upstream: { host: UPSTREAM.host, port: UPSTREAM.port, reachable: upstreamReachable },
+      tailscale: tsInfo,
+    });
     return;
   }
 
@@ -654,6 +714,23 @@ async function handleRequest(req, res) {
     return;
   }
 
+  // ---- N1 路由级兜底：任何入口（卡片/书签/旧链接/地址栏）进 /magpie 或 /dsh 且缺鉴权参数时，
+  //      先取当前 key/token 再 302 到带参地址，保证"直接点击就能进"、绝不弹输入框。
+  // 注意：必须先确认没有 magpie 换票 cookie（magpie_web_<port>），否则 ?k= 换票 303→/magpie/（无 k）会
+  // 被本兜底再次补 k，形成无限重定向循环。有 cookie 说明已完成换票，直接放行由 Caddy/Magpie 处理。
+  const magpieCookies = Object.keys(parseCookies(req.headers.cookie)).filter((n) => /^magpie_web_\d+$/.test(n));
+  if ((pathname === '/magpie' || pathname === '/magpie/') && !url.searchParams.get('k') && !magpieCookies.length) {
+    const k = await magpieKey();
+    if (k) { redirect(res, '/magpie/?k=' + encodeURIComponent(k)); return; }
+  }
+  // 同理：DSH 用 ?token= 换票后设置 dsh-auth-* cookie 并 303 Location:./（即 /dsh/ 无 token），
+  // 若此处再补 token 会无限循环；已有 dsh-auth-* cookie 则放行。
+  const dshAuthed = Object.keys(parseCookies(req.headers.cookie)).some((n) => n.startsWith('dsh-auth-'));
+  if ((pathname === '/dsh' || pathname === '/dsh/') && !url.searchParams.get('token') && !dshAuthed) {
+    const t = await dshToken();
+    if (t) { redirect(res, '/dsh/?token=' + encodeURIComponent(t)); return; }
+  }
+
   // ---- 导航页 ----
   if (pathname === '/' || pathname === '/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
@@ -688,6 +765,11 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
+// 2.2-2：REQUIRE_PUBLIC_HOST=1 时 PUBLIC_HOST 缺失直接拒绝启动（exit 1），不再静默回落 localhost。
+if (process.env.REQUIRE_PUBLIC_HOST === '1' && !PUBLIC_HOST) {
+  console.error('[wb-portal] REQUIRE_PUBLIC_HOST=1 但 PUBLIC_HOST 为空，拒绝启动。请设置对外域名。');
+  process.exit(1);
+}
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}, auth=on`);
   // F2：PUBLIC_HOST 未配置时告警（公网订阅/分享链接需显式注入 PUBLIC_HOST）
