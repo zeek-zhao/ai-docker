@@ -3,34 +3,66 @@
 # 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
 # shellcheck source=/dev/null
 
-# 5.4b 系统只读视图（方案 C）：容器根目录下的系统配置子集，经独立 filebrowser 只读暴露。
+# 5.4b 系统只读视图（方案 C / v8 R2）：容器根目录下的系统配置子集，经独立 filebrowser 只读暴露。
 # 实时优先：mount --bind + remount ro（需 CAP_SYS_ADMIN + seccomp/apparmor unconfined）；
 # 无权限时自动回落 cp -a 启动快照 + chmod a-w（物理只读）。二者都不允许逃逸到容器真正的 /。
+# v8 R2：全程诊断落 /run/devbox/sys-view.log（含能力位、errno、源目录 ls），不再吞掉 mount 错误。
 init_sys_view() {
   SYS_VIEW=/export/system
+  SYS_LOG="$RUN_DIR/sys-view.log"
+  mkdir -p "$RUN_DIR"
+  : > "$SYS_LOG"
+  _svlog() { printf '[sys-view] %s\n' "$*" >> "$SYS_LOG"; log "$*"; }
+
+  # R2 诊断 1：能力位与 seccomp 状态（确认 CAP_SYS_ADMIN 是否置位）
+  _svlog "能力诊断开始 $(date '+%FT%T%:z')"
+  if [ -r /proc/self/status ]; then
+    grep -E '^(CapEff|CapBnd|Seccomp):' /proc/self/status >> "$SYS_LOG" 2>&1 || true
+  fi
+  if command -v capsh >/dev/null 2>&1; then
+    capsh --print 2>/dev/null | grep -E 'Current:|Bounding set' >> "$SYS_LOG" || true
+  fi
+  case "$(awk '/^Seccomp:/{print $2}' /proc/self/status 2>/dev/null)" in
+    0) _svlog "Seccomp=0（unconfined 生效）" ;;
+    2) _svlog "Seccomp=2（filter 模式，mount 可能被拦）" ;;
+    *) _svlog "Seccomp 状态未知" ;;
+  esac
+
   # DB 必须落在 dev 可写目录（/var/lib/devbox 属 root，dev 无法初始化；数据视图 DB 也在 ~/.filebrowser）
   SYS_DB="/home/$DEV_USER/.filebrowser/fb-sys.db"
   mkdir -p "$SYS_VIEW" "/home/$DEV_USER/.filebrowser"
   chown "$DEV_USER:$DEV_USER" "/home/$DEV_USER/.filebrowser" 2>/dev/null || true
-  local _mode="bind"
-  # 逐个挂载系统目录子集；bind 失败即回落快照（保持目录树结构一致）
-  for p in etc opt usr/local/etc var/log var/lib/devbox root; do
-    [ -e "/$p" ] || continue
+  local _mode="bind" _srcs="etc opt usr/local/etc var/log var/lib/devbox root"
+  # R2 诊断 2：逐个挂载系统目录子集；bind 前断言源存在且非空；失败记录 errno + ls，回落快照。
+  for p in $_srcs; do
+    if [ ! -e "/$p" ]; then _svlog "源 /$p 不存在，跳过"; continue; fi
+    if [ -z "$(ls -A "/$p" 2>/dev/null)" ]; then _svlog "源 /$p 为空目录，跳过（bind 无意义）"; continue; fi
     mkdir -p "$SYS_VIEW/$(dirname "$p")"
-    if ! mount --bind "/$p" "$SYS_VIEW/$p" 2>/dev/null; then
+    local _err
+    if _err="$(mount --bind "/$p" "$SYS_VIEW/$p" 2>&1)"; then
+      # bind 成功；再以只读重挂（第二道保险，即使 filebrowser 权限漏配也写不进去）
+      local _rerr
+      if _rerr="$(mount -o remount,ro,bind "$SYS_VIEW/$p" 2>&1)"; then
+        _svlog "实时 bind+ro 成功: /$p → $SYS_VIEW/$p"
+      else
+        _mode="degraded"
+        _svlog "警告：bind 成功但 remount,ro 失败: /$p → $SYS_VIEW/$p（errno: $_rerr）；以 filebrowser perm 只读兜底"
+      fi
+    else
       _mode="snapshot"
+      _svlog "bind 失败: /$p → $SYS_VIEW/$p（errno: $_err）；源: $(ls -ld "/$p" 2>&1)"
       mkdir -p "$SYS_VIEW/$p"
       cp -a "/$p/." "$SYS_VIEW/$p/" 2>/dev/null || true
-    else
-      # bind 成功；再以只读重挂（第二道保险，即使 filebrowser 权限漏配也写不进去）
-      mount -o remount,ro,bind "$SYS_VIEW/$p" 2>/dev/null || true
     fi
   done
   if [ "$_mode" = "snapshot" ]; then
     chmod -R a-w "$SYS_VIEW" 2>/dev/null || true
-    log "系统视图采用启动快照模式（无 CAP_SYS_ADMIN/bind 失败，物理只读）"
+    _svlog "系统视图最终模式：启动快照（cp -a + chmod a-w，物理只读、非实时）"
+  elif [ "$_mode" = "degraded" ]; then
+    chmod -R a-w "$SYS_VIEW" 2>/dev/null || true
+    _svlog "系统视图最终模式：bind 部分成功但只读重挂不完整（degraded，物理只读兜底）"
   else
-    log "系统视图采用实时只读 bind 模式（CAP_SYS_ADMIN；内容为容器实时配置）"
+    _svlog "系统视图最终模式：实时只读 bind 模式（mountpoint 应为真，内容为容器实时配置）"
   fi
   # 第二个 filebrowser 实例：独立 DB，用户仅 download 权限（不给 create/modify/delete/rename/admin）
   SYS_HASH="$(filebrowser hash "$DEV_PASSWORD" 2>/dev/null | tail -1)"
