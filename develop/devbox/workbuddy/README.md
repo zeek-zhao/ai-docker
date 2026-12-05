@@ -54,8 +54,8 @@ DevBox 配置：
 - Web 入口（Caddy 网关 /login）：宿主机 `8080`；SSH：宿主机 `2222`
 - `PUBLIC_URL` / `DSH_PUBLIC_URL` / `MAGPIE_WEB_URL` 均指向公网发布域名
 - `DEVBOX_EXTRA_TRUSTED_HOSTS` 同时信任公网域名与沙箱预览域名（否则 DSH/Magpie fence 返回 401）
-- 默认账号：`dev` / `Devbox@20260726`，`root` / `Root@20260726`
-  （可用环境变量 `DEV_PASSWORD` / `ROOT_PASSWORD` 覆盖）
+- 默认账号：`dev` / `root`（联调默认口令见 `start-devbox.sh`，与分享码一样视为已泄露、待 P0 解挂后统一轮换；
+  生产必须用环境变量 `DEV_PASSWORD` / `ROOT_PASSWORD` 注入强口令）
 - **⚠ 安全提示（W3-2）**：容器内 `dev` 用户可免密 sudo（`NOPASSWD:ALL`），等同容器 root；勿在不可信环境运行。
 
 发布命令：

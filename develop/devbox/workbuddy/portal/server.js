@@ -45,8 +45,8 @@ const DEVBOX_CONTAINER = process.env.DEVBOX_CONTAINER || 'workbuddy-devbox';
 
 // ---------------------------------------------------------------------------
 // 凭证集中读取（W3-1：env → credentials.json → 交互询问/随机持久化）
-//   · 删除 5 处公开默认值（WnMPrvsGNkvLHz/Devbox@20260726/devbox-portal-default-secret-change-me/
-//     447097c3-f570-4477-a5d9-04a9e2efc1fe/SRLG5VBYGQ），不再有"人人皆知"的兜底口令。
+//   · 删除 5 处公开默认值（门户密码/Devbox密码/默认会话密钥/UUID/分享码），不再有"人人皆知"的兜底口令。
+//     旧值曾进入 Git 历史，视为泄露，详见 docs/认证与凭证管理方案.md §2.2 轮换提示。
 //   · 持久化目录 /var/lib/devbox/（权限 600），重启不变；无 TTY 默认随机并汇总列出。
 //   · STRICT_SECRETS=1 时缺项直接报错退出（生产强约束）。
 // ---------------------------------------------------------------------------

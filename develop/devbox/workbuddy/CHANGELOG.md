@@ -342,8 +342,8 @@
 ### 验证
 - 未登录访问 `/`、`/term/` → 302 `/login?next=`；`/assets`、`/healthz` 免守卫正常。
 - 正确密码登录 → 下发 `wb_auth` + `devbox_auth` 双 cookie；带会话访问导航页/各服务/监控/VPN 均 200。
-- 订阅生成：`clash-global.yaml` mode=global、`clash-rule.yaml` mode=rule 且含分流规则；vless 链接 path 正确解码为 `/vless/?sharecode=SRLG5VBYGQ`（无双重编码）。
-- 登录凭证：**`admin` / `WnMPrvsGNkvLHz`**（请上线后更改并登记）。
+- 订阅生成：`clash-global.yaml` mode=global、`clash-rule.yaml` mode=rule 且含分流规则；vless 链接 path 正确解码为 `/vless/?sharecode=<sharecode>`（无双重编码）。
+- 登录凭证：**`admin` / `<deploy-time-generated>`**（原始明文已于 2026-12-05 脱敏，曾进入 Git 历史视为泄露，详见认证方案 §2.2）。
 
 ---
 
@@ -405,7 +405,7 @@
 - 导航页 3 张快捷卡片 `path` 均为真实地址。
 
 ### 登录提示
-DevBox 服务首次登录：`dev` / `Devbox@20260726`（root：`Root@20260726`）。分享链接 sharecode 必须保留。
+DevBox 服务首次登录：`dev` / `<deploy-time-generated>`（root：`<deploy-time-generated>`，原始明文已脱敏）。分享链接 sharecode 必须保留。
 
 ---
 
@@ -436,4 +436,4 @@ DevBox 服务首次登录：`dev` / `Devbox@20260726`（root：`Root@20260726`�
 ## 凭据与敏感信息处理约定
 
 - GitHub TOKEN、分享码 sharecode 等仅用于本地操作，**不写入仓库任何文件**。
-- 脚本中默认口令（`Devbox@20260726` / `Root@20260726`）仅供联调，长期/公网使用须以环境变量 `DEV_PASSWORD` / `ROOT_PASSWORD` 注入强口令后更新线上。
+- 脚本中默认口令（原明文已脱敏，见 `start-devbox.sh`）仅供联调，长期/公网使用须以环境变量 `DEV_PASSWORD` / `ROOT_PASSWORD` 注入强口令后更新线上。
