@@ -37,7 +37,9 @@ init_sys_view() {
   for p in $_srcs; do
     if [ ! -e "/$p" ]; then _svlog "源 /$p 不存在，跳过"; continue; fi
     if [ -z "$(ls -A "/$p" 2>/dev/null)" ]; then _svlog "源 /$p 为空目录，跳过（bind 无意义）"; continue; fi
-    mkdir -p "$SYS_VIEW/$(dirname "$p")"
+    # v8 R2 关键修复：mount --bind 的目标挂载点必须已存在，否则报 "mount point does not exist"
+    # 并回落快照（这正是正式镜像一直走快照的根因）。先建父目录与挂载点本身，再 bind。
+    mkdir -p "$SYS_VIEW/$(dirname "$p")" "$SYS_VIEW/$p"
     local _err
     if _err="$(mount --bind "/$p" "$SYS_VIEW/$p" 2>&1)"; then
       # bind 成功；再以只读重挂（第二道保险，即使 filebrowser 权限漏配也写不进去）
