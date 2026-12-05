@@ -79,4 +79,4 @@ docker logs -f workbuddy-devbox
 - 凭证唯一事实源是 `solutions/devbox/config/values.yaml`（0600，`.gitignore` 排除）；门户 `portal/credentials.json` 由渲染器生成，同样不入库。
 - 异地副本走私有备份仓（`scripts/backup-values.sh`）；该仓一旦转 public 即等于全部凭证泄漏，属硬红线。
 - 镜像内置的 `values.default.yaml` 不含任何凭证，可公开分发。
-- 早期 age 加密体系（`secrets/key.txt`、`*.age`）已废弃，本文档与 `docs/` 下残留描述仅作历史记录，现行链路见 `docs/archive/重构方案-归位与去加密.md`。
+- 早期 age 加密体系（`secrets/key.txt`、`*.age`）已废弃，历史设计见 Git 提交 `8c86c1f` 之前的 `docs/archive/`（已从工作树移除，Git 历史可追溯）；现行链路见 `docs/配置渲染与镜像整合方案.md`。

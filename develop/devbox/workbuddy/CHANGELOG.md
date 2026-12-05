@@ -2,7 +2,7 @@
 
 > 分支：`deploy/workbuddy`（基于 `ai-devbox`）
 > 规则：**每次变动都先写进本文件，再提交**。条目按时间倒序，最新在最上。
-> 关联设计/方案见同目录 `README.md`、`docs/文件浏览器挂载方案.md`、`docs/VPN-Xray集成说明.md`、`docs/认证与凭证管理方案.md`。
+> 关联方案见 `README.md` 与 `docs/` 下 4 份现行文档；文中出现的旧 `docs/xxx` 路径为历史记录，文件已移除（历史设计见 Git 提交 `8c86c1f` 之前的 `docs/archive/`）。
 
 ---
 
