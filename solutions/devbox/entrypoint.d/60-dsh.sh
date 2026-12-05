@@ -45,15 +45,41 @@ start_dsh() {
       fi
       DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${SCHEME}://127.0.0.1:8080/dsh/}"
       # D12 实证：dsh fence 在代理场景校验 X-Forwarded-Host 必须 ∈ trusted-host（Caddy 无法删/改 XFH 自动头）
-      # M29：多来源信任收集——逐个列举（禁通配符/0.0.0.0）：
-      #   ① DSH_PUBLIC_URL host ② PUBLIC_URL host ③ 容器全部 IPv4（hostname -I）
-      #   ④ tailscale0 网卡 100.x（容器内可见时）⑤ DEVBOX_EXTRA_TRUSTED_HOSTS（用户额外域名/公网 IP，空格分隔）
-      #   ⑥ 代理环境（HTTP(S)_PROXY）仅记录提示，不做信任来源（代理地址非浏览器 Host）
-      _ths=""; _th_add() { [ -n "$1" ] || return 0; case " $_ths " in *" $1 "*) ;; *) _ths="$_ths $1";; esac; }
+      # v8 R5：五类默认信任来源——逐个列举（禁通配符/0.0.0.0/0）：
+      #   ① 分享域名（PUBLIC_HOST / PUBLIC_URL / DSH_PUBLIC_URL）
+      #   ② Tailscale IPv4（ts-hosts 内 100.x，与容器 IP 分开统计）
+      #   ③ 容器全部网卡 IPv4（hostname -I）④ 本机 LAN IPv4（与 R4 C 类同源，hostname -I 首个）
+      #   ⑤ DEVBOX_EXTRA_TRUSTED_HOSTS（额外域名/公网 IP）
+      #   代理环境（HTTP(S)_PROXY）仅记录提示，不做信任来源（代理地址非浏览器 Host）。
+      _ths=""
+      _th_n_share=0; _th_n_ts=0; _th_n_lan=0; _th_n_extra=0
+      _th_add() { # $1=host $2=类别(share/ts/lan/extra)
+        local h="$1" cat2="${2:-extra}"
+        [ -n "$h" ] || return 0
+        # 边界：拒绝通配符与 0.0.0.0(/0)、以及 URL 残留 scheme/path/query
+        case "$h" in
+          \*|'*.*'|'0.0.0.0'|'0.0.0.0/0'|*/*|*\?*|*:*) return 0 ;;
+        esac
+        case " $_ths " in *" $h "*) return 0 ;; esac   # 去重
+        _ths="$_ths $h"
+        case "$cat2" in
+          share) _th_n_share=$((_th_n_share+1)) ;;
+          ts)    _th_n_ts=$((_th_n_ts+1)) ;;
+          lan)   _th_n_lan=$((_th_n_lan+1)) ;;
+          *)     _th_n_extra=$((_th_n_extra+1)) ;;
+        esac
+      }
       _th_host() { printf '%s' "$1" | sed -E 's|^https?://([^/:]+).*|\1|'; }
-      _th_add "$(_th_host "$DSH_PUBLIC_URL")"
-      _th_add "$(_th_host "${PUBLIC_URL:-}")"
-      for _ip in $(hostname -I 2>/dev/null); do _th_add "$_ip"; done
+      # ① 分享域名：DSH_PUBLIC_URL / PUBLIC_URL / PUBLIC_HOST 三个都纳入（空值自然跳过）
+      _th_add "$(_th_host "$DSH_PUBLIC_URL")" share
+      _th_add "$(_th_host "${PUBLIC_URL:-}")" share
+      _th_add "${PUBLIC_HOST:-}" share
+      # ③④ 容器全部网卡 IPv4（hostname -I 已含容器 IP 与可见 LAN IP）；首个按 R4 C 类记 lan
+      _first_lan=1
+      for _ip in $(hostname -I 2>/dev/null); do
+        _th_add "$_ip" "$([ "$_first_lan" = "1" ] && echo lan || echo extra)"
+        _first_lan=0
+      done
       # M33 T2 / TD-021 T1：等待探测落盘（非空或 .done 标记，上限 30s，超时不阻塞核心服务）
       if [ "$ENABLE_TAILSCALE" = "1" ]; then
         _tsw=0
@@ -64,19 +90,28 @@ start_dsh() {
         done
       fi
       # TD-021 T2：探测文件为空时回落持久化缓存，再回落 100.x 网卡探测（userspace 模式通常无此网卡）
+      # ② Tailscale：100.x 归 ts 类（与容器 IP 分开统计）；MagicDNS 域名归 extra 类（仍信任，但非 100.x）
+      _th_from_ts_file() {
+        local fp="$1" th
+        for th in $(cat "$fp" 2>/dev/null); do
+          case "$th" in 100.*) _th_add "$th" ts ;; *) _th_add "$th" extra ;; esac
+        done
+      }
       if [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
-        for _th in $(cat "$RUN_DIR/dsh/ts-hosts" 2>/dev/null); do _th_add "$_th"; done
+        _th_from_ts_file "$RUN_DIR/dsh/ts-hosts"
       elif [ -s /var/lib/devbox/ts-hosts.cache ]; then
         log "ts-hosts 为空，使用持久化缓存"
-        for _th in $(cat /var/lib/devbox/ts-hosts.cache 2>/dev/null); do _th_add "$_th"; done
+        _th_from_ts_file /var/lib/devbox/ts-hosts.cache
       else
-        _tsip=""; _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""; _th_add "$_tsip"
+        _tsip="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)" || _tsip=""
+        _th_add "$_tsip" ts
       fi
-      for _x in ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}; do _th_add "$_x"; done
+      # ⑤ 额外来源（DNS 名/固定公网 IP）
+      for _x in ${DEVBOX_EXTRA_TRUSTED_HOSTS:-}; do _th_add "$_x" extra; done
       _ths="$(printf '%s\n' $_ths | tr ' ' '\n' | sed '/^$/d')"
       printf '%s\n' $_ths > "$RUN_DIR/dsh/trusted-hosts.txt" 2>/dev/null || true
       _th_n="$(printf '%s\n' $_ths | grep -c . || true)"
-      log "DSH 信任来源 ${_th_n} 个：$(echo $_ths | tr '\n' ' ')"
+      log "DSH 信任来源 ${_th_n} 个（分享 ${_th_n_share} / TS100.x ${_th_n_ts} / LAN ${_th_n_lan} / 额外 ${_th_n_extra}）：$(echo $_ths | tr '\n' ' ')"
       if [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ]; then log "提示：检测到代理环境变量，浏览器经代理访问时 Host 为代理后地址，请将其加入 DEVBOX_EXTRA_TRUSTED_HOSTS"; fi
       set -- dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL"
       for _h in $_ths; do set -- "$@" --trusted-host "$_h"; done
