@@ -54,9 +54,10 @@ const { buildVless, buildClash, buildSingbox } = require(mod);
 const wsPath = '/vws?sharecode=' + share;
 const xhttpPath = vpath + '/?sharecode=' + share;
 const base = { host, port: Number(port), tls: tls === 'true', uuid, sharecode: share };
+// 本地订阅启用 W7 规则修正（alipay 去重 + singbox 补 7 差集）；workbuddy 公网订阅不传此参数，保持基线字节（BAT-06）。
 fs.writeFileSync(outDir + '/vless.txt', buildVless({ ...base, path: wsPath, transport: 'ws' }) + '\n', { mode: 0o600 });
-fs.writeFileSync(outDir + '/clash.yaml', buildClash({ ...base, wsPath, xhttpPath }), { mode: 0o600 });
-fs.writeFileSync(outDir + '/singbox.json', buildSingbox({ ...base, wsPath }), { mode: 0o600 });
+fs.writeFileSync(outDir + '/clash.yaml', buildClash({ ...base, wsPath, xhttpPath, cleanRules: true }), { mode: 0o600 });
+fs.writeFileSync(outDir + '/singbox.json', buildSingbox({ ...base, wsPath, cleanRules: true }), { mode: 0o600 });
 console.log('[vpn-sub] 已生成 vless.txt/clash.yaml/singbox.json');
 NODE
 chmod 600 "$SUB_DIR"/* 2>/dev/null || true

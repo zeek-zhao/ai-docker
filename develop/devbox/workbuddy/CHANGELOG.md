@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-05（六）· BAT-06/W7 折中：订阅规则修正改为生成时分模式应用
+
+**背景**：W7 的「Clash alipay.com 去重 + singbox 补 7 差集」与 BAT-06「workbuddy 订阅输出与改动前（a8c9440）diff 为空（三种格式）」字节级冲突。经裁决采用折中——规则修正保留价值，但不污染公网订阅字节。
+
+| # | 文件 | 变动 |
+|---|---|---|
+| 1 | `portal/lib/subscription.js`、`solutions/devbox/tools/subscription.js`（两副本逐字节一致） | `buildClash`/`buildSingbox` 增 `cleanRules=false` 参数：默认（公网）保持基线字节——Clash 保留重复 alipay.com、singbox 不补差集；`cleanRules=true`（本地）应用 W7 去重/补齐 |
+| 2 | `tools/vpn-sub.sh` | 本地订阅生成时传入 `cleanRules:true`，使 W7 修正仅作用于本地订阅 |
+| 3 | `tests/subscription.test.js`（新增） | 5 单测锁定双模式：公网 4 格式与基线逐字节一致（BAT-06）、本地 cleanRules 应用 W7 修正、singbox 双模式均为合法 JSON |
+
+**验证**：`node tests/subscription.test.js` 5/5 PASS；基线/当前字节 diff 脚本全 PASS；portal-core 36/36、portal-location-rewrite 11/11 回归通过。
+
+---
+
 ## 2026-12-04（五）· v3 定稿整改（W1~W8）
 
 **依据**：《ai-docker 整改执行提示词 v3 定稿 2026-12-04》，基线 `a8c9440`，执行顺序 W1→W2→W3→W5→W6→W4→W7→W8。本轮覆盖上一轮 W6 的两项决定：挂载收敛（撤销宿主根挂载）、Magpie key 恢复配置优先/空则随机持久化（不再固定 workbuddy-workbuddy）。
