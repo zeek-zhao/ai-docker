@@ -24,7 +24,10 @@ services:
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
       ENABLE_VPN: "${ENABLE_VPN:-1}"
       VLESS_PORT: "${VLESS_PORT:-10000}"
-      VLESS_UUID: "${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}"
+      # v8 R1/H1：不再内联固定 UUID（旧值进入 Git 历史视为泄露）。留空由 values.yaml 渲染值
+      # 或容器内凭证库按场景生成+持久化（重启沿用）。需要固定时显式传 VLESS_UUID 或填 values.yaml。
+      VLESS_UUID: "${VLESS_UUID:-}"
+      DEVBOX_PROFILE: "${DEVBOX_PROFILE:-workbuddy}"
     volumes:
       # N3：强制显式指定浏览目录（具体目录，严禁 /）；缺失立即报错并提示，不再静默回落 $HOME
       #     （systemd/容器内 $HOME 可能为空，旧写法 ${WB_HOST_BROWSE_DIR:-$HOME} 会展开成空值挂载而报错）。

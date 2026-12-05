@@ -35,10 +35,13 @@ TS_BASE=""
 
 DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
 DSH_SUFFIX=""; [ -n "$DSH_TOKEN_URL" ] && DSH_SUFFIX="$(url_suffix "$DSH_TOKEN_URL")"
-# W3-4：配置优先；空则读容器持久化 key；再空则随机（≥16 字符满足 Magpie 约束）
+# v8 R1：配置优先 → 持久化 key；不再自行随机生成（凭证由 entrypoint 的凭证库落位）。
+# 若确实缺失，留空由下游 Magpie key 保障逻辑处理，本脚本不伪造一个重启即变的值。
 MAGPIE_KEY="${MAGPIE_WEB_KEY:-}"
 [ -z "$MAGPIE_KEY" ] && [ -s /var/lib/devbox/magpie-web-key ] && MAGPIE_KEY="$(cat /var/lib/devbox/magpie-web-key)"
-[ -z "$MAGPIE_KEY" ] && MAGPIE_KEY="$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
+if [ -z "$MAGPIE_KEY" ]; then
+  echo "[services-md] 警告：未找到 magpie web key（/var/lib/devbox/magpie-web-key 缺失），Magpie 链接段将留空" >&2
+fi
 
 # O5：配置渲染状态（age 体系已废弃，改为 values.yaml + render-config）
 KEY_WARN=""

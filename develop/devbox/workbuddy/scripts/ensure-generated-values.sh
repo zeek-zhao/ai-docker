@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # =============================================================================
 # ensure-generated-values.sh —— 汇总运行时凭证到 values.generated.yaml（600，不入库）
-# 分支：deploy/workbuddy · 方案 E
+# 分支：deploy/workbuddy · 方案 E / v8 R1（凭证分场景）
 #
-# 背景：portal/server.js 与 entrypoint 已实现"配置优先→缺失随机→持久化(/var/lib/devbox)→
-#       交互询问→STRICT_SECRETS 拒绝"的生成语义；本脚本【不改变该语义】，只把分散在各处的
-#       最终生效值汇总成一份 values.generated.yaml，供备份与审计读取（单一汇总视图）。
+# 口径（v8 §1 覆盖 v7）：按 DEVBOX_PROFILE 分场景，缺配置时——
+#   · workbuddy：自动生成 6 项凭证 → 持久化(/var/lib/devbox, 600) → 汇总到本文件 →
+#                触发 backup-values.sh 推 <sharecode>.yaml；已存在则复用，重启不变。
+#   · local：交互询问[1/2] / 非交互默认随机；STRICT_SECRETS=1 直接报错退出。
+# 值来源优先级：values.yaml 显式值 > 持久化文件 > 环境变量 > 按场景生成。
+# 自签 TLS 证书运行时生成，不纳入本凭证管理。
 #
-# 值来源（优先级由高到低）：
-#   1) values.yaml 已有值（用户显式配置，直接复用）
-#   2) portal 持久化文件 /var/lib/devbox/<name>（重启不变）
-#   3) 环境变量（PORTAL_PASSWORD/SHARECODE/VLESS_UUID/SESSION_SECRET/MAGPIE_GATEWAY_KEY）
-#   4) 以上都没有 → openssl 随机生成并写入 /var/lib/devbox/<name> 持久化
+# 生成/判断逻辑下沉到共享库 solutions/devbox/tools/runtime/credentials-lib.sh，
+# 与容器内 entrypoint.d/10-base.sh、50-magpie.sh 共用同一套口径，避免两处漂移。
 #
 # 用法：./scripts/ensure-generated-values.sh [--check]
 # 产物：solutions/devbox/config/values.generated.yaml (0600, dev:dev 若可)
@@ -22,69 +22,76 @@ REPO_ROOT="$(cd ../../.. && pwd)"
 CFG_DIR="$REPO_ROOT/solutions/devbox/config"
 VALUES="${WB_VALUES:-$CFG_DIR/values.yaml}"
 GEN="$CFG_DIR/values.generated.yaml"
-PERSIST_DIR="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}"
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 
-mkdir -p "$PERSIST_DIR"
-chmod 700 "$PERSIST_DIR" 2>/dev/null || true
+# shellcheck source=/dev/null
+. "$REPO_ROOT/solutions/devbox/tools/runtime/credentials-lib.sh"
 
-# 读取辅助：values.yaml 字段（不打印）
+# 读取辅助：values.yaml 字段（不打印；取不到输出空）
 get_from_values() {
   python3 - "$VALUES" "$1" <<'PY'
-import sys,yaml
+import sys
 try:
-    d=yaml.safe_load(open(sys.argv[1])) or {}
-    key=sys.argv[2].split('.')
+    import yaml
+    d = yaml.safe_load(open(sys.argv[1])) or {}
+    key = sys.argv[2].split('.')
     for k in key:
-        d=(d or {}).get(k,{}) if isinstance(d,dict) else {}
-    print(d if isinstance(d,str) else '')
+        d = (d or {}).get(k, {}) if isinstance(d, dict) else {}
+    print(d if isinstance(d, str) else '')
 except Exception:
     print('')
 PY
 }
-# 取一个凭证：values 已有 → 持久化 → 环境变量 → 随机并持久化
-resolve() {
-  local key_path="$1" persist_name="$2" env_name="$3" gen_kind="$4" val=""
+
+# 取一项：values.yaml 显式值优先；否则交给共享库按场景 resolve（含持久化/生成/询问）
+# 参数：key_path persist_name kind env_name display
+resolve_one() {
+  local key_path="$1" persist_name="$2" kind="$3" env_name="$4" display="$5" val=""
   val="$(get_from_values "$key_path")"
-  [ -n "$val" ] && { printf '%s' "$val"; return; }
-  [ -s "$PERSIST_DIR/$persist_name" ] && { val="$(cat "$PERSIST_DIR/$persist_name")"; }
-  [ -z "$val" ] && val="${!env_name:-}"
-  if [ -z "$val" ]; then
-    case "$gen_kind" in
-      password) val="$(openssl rand -base64 18 2>/dev/null | tr -d '/+=')" ;;
-      sharecode) val="$(openssl rand -hex 5 2>/dev/null | tr 'a-f' 'A-F')" ;;   # 10 位大写 hex
-      gatewaykey) val="$(openssl rand -hex 8 2>/dev/null)" ;;
-      uuid) val="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null)" ;;
-      sessionsecret) val="$(openssl rand -hex 32 2>/dev/null)" ;;
-      *) val="$(openssl rand -hex 16 2>/dev/null)" ;;
-    esac
-    printf '%s' "$val" > "$PERSIST_DIR/$persist_name"
-    chmod 600 "$PERSIST_DIR/$persist_name" 2>/dev/null || true
-    echo "[gen] 已随机生成并持久化 $persist_name" >&2
+  if [ -n "$val" ]; then
+    printf '%s' "$val"
+    return 0
   fi
-  printf '%s' "$val"
+  # 环境变量值透传给共享库（作为最高优先的显式配置）
+  local env_val="${!env_name:-}"
+  ensure_credential "$persist_name" "$kind" "$env_val" "$display"
 }
 
-PORTAL_PASSWORD="$(resolve 'portal.password' 'portal-password' 'PORTAL_PASSWORD' 'password')"
-SHARECODE="$(resolve 'gateway.sharecode' 'sharecode' 'SHARECODE' 'sharecode')"
-MAGPIE_GATEWAY_KEY="$(resolve 'magpie.gatewayKey' 'magpie-gateway-key' 'MAGPIE_GATEWAY_KEY' 'gatewaykey')"
-VLESS_UUID="$(resolve 'vpn.uuid' 'vless-uuid' 'VLESS_UUID' 'uuid')"
-PORTAL_SESSION_SECRET="$(resolve 'session.secret' 'secret' 'SESSION_SECRET' 'sessionsecret')"
-# Magpie web key 由 entrypoint 的 _ensure_magpie_key 管理，读其持久化文件（无则留空）
-MAGPIE_WEB_KEY=""
-[ -s "$PERSIST_DIR/magpie-web-key" ] && MAGPIE_WEB_KEY="$(cat "$PERSIST_DIR/magpie-web-key")"
+# ---------- 场景口径函数 ----------
+# 两函数共用 resolve_one（凭证库内部按 DEVBOX_PROFILE 决定"自动生成 or 询问/STRICT"），
+# 差异仅在：workbuddy 生成汇总后触发异地备份；local 只落盘不备份。
+gen_for_workbuddy() {
+  DEVBOX_PROFILE="workbuddy"
+  _collect_values
+  if [ "$CHECK_ONLY" = "0" ]; then
+    _maybe_backup
+  fi
+}
 
-if [ "$CHECK_ONLY" = "1" ]; then
-  echo "[gen] --check：将生成 $GEN（当前不落盘）"
-  echo "[gen] 字段：portal.password / gateway.sharecode / magpie.gatewayKey / vpn.uuid / session.secret / magpie.webKey"
-  exit 0
-fi
+gen_for_local() {
+  DEVBOX_PROFILE="${DEVBOX_PROFILE:-local}"
+  _collect_values
+}
 
-umask 077
-cat > "$GEN" <<EOF
+_collect_values() {
+  PORTAL_PASSWORD="$(resolve_one 'portal.password'   'portal-password'     password      PORTAL_PASSWORD  'portal.password（门户登录密码）')"
+  SHARECODE="$(resolve_one         'gateway.sharecode' 'sharecode'          sharecode     SHARECODE        'gateway.sharecode（分享码）')"
+  MAGPIE_GATEWAY_KEY="$(resolve_one 'magpie.gatewayKey' 'magpie-gateway-key' gatewaykey    MAGPIE_GATEWAY_KEY 'magpie.gatewayKey')"
+  MAGPIE_WEB_KEY="$(resolve_one    'magpie.webKey'     'magpie-web-key'     webkey        MAGPIE_WEB_KEY   'magpie.webKey')"
+  VLESS_UUID="$(resolve_one        'vpn.uuid'          'vless-uuid'         uuid          VLESS_UUID       'vpn.uuid')"
+  PORTAL_SESSION_SECRET="$(resolve_one 'session.secret' 'secret'            sessionsecret SESSION_SECRET   'session.secret')"
+
+  if [ "$CHECK_ONLY" = "1" ]; then
+    echo "[gen] --check：将生成 $GEN（当前不落盘）；场景=$(cred_profile)"
+    echo "[gen] 字段：portal.password / gateway.sharecode / magpie.gatewayKey / magpie.webKey / vpn.uuid / session.secret"
+    return 0
+  fi
+
+  umask 077
+  cat > "$GEN" <<EOF
 # 运行时生成凭证汇总（0600，不入库）。单一事实源仍是 values.yaml；本文件仅为备份/审计视图。
-# 生成规则：配置优先，缺失才随机（见 ensure-generated-values.sh）。真实值不得写进任何文档/提交。
+# 生成规则：配置优先，缺失才按场景生成（见 credentials-lib.sh / ensure-generated-values.sh）。
 portal:
   password: "$PORTAL_PASSWORD"
 gateway:
@@ -97,7 +104,34 @@ vpn:
 session:
   secret: "$PORTAL_SESSION_SECRET"
 EOF
-chmod 600 "$GEN"
-# 属主尽量交 dev（与 values.yaml 一致）
-if id dev >/dev/null 2>&1; then chown dev:dev "$GEN" 2>/dev/null || true; fi
-echo "[gen] 已生成 $GEN (0600)：portal.password / sharecode / magpie.gatewayKey / webKey / vpn.uuid / session.secret"
+  chmod 600 "$GEN"
+  if id dev >/dev/null 2>&1; then chown dev:dev "$GEN" 2>/dev/null || true; fi
+  echo "[gen] 已生成 $GEN (0600)：场景=$(cred_profile)：portal.password / sharecode / magpie.gatewayKey / webKey / vpn.uuid / session.secret"
+}
+
+# workbuddy 生成后触发备份（推 <sharecode>.yaml 到私有 backup 仓）。
+# 备份失败不阻断主流程（异地备份属尽力而为），但明确告警；--check/无 token 环境跳过。
+_maybe_backup() {
+  if [ "${WB_SKIP_BACKUP:-0}" = "1" ]; then
+    echo "[gen] WB_SKIP_BACKUP=1，跳过自动备份"
+    return 0
+  fi
+  if [ ! -x ./scripts/backup-values.sh ]; then
+    echo "[gen] 警告：缺少 backup-values.sh，跳过自动备份" >&2
+    return 0
+  fi
+  if SHARECODE="$SHARECODE" ./scripts/backup-values.sh >/dev/null 2>&1; then
+    echo "[gen] 已触发备份：<sharecode>.yaml → backup 仓"
+  else
+    echo "[gen] 警告：自动备份失败（无 token/网络不通？），请稍后手工执行 backup-values.sh" >&2
+  fi
+}
+
+# ---------- 入口：按 DEVBOX_PROFILE 分派 ----------
+# 注意：容器内的凭证由 entrypoint.d/* 自行按场景处理；本脚本是宿主侧汇总视图，
+# 显式以 WORKBUDDY_MODE 或 profile 决定口径（默认跟随 DEVBOX_PROFILE=workbuddy）。
+case "${DEVBOX_PROFILE:-workbuddy}" in
+  workbuddy) gen_for_workbuddy ;;
+  local)     gen_for_local ;;
+  *)         gen_for_local ;;
+esac

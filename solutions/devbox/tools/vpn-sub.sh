@@ -35,11 +35,16 @@ case "$TLS" in 1|true) TLS_JS=true;; *) TLS_JS=false;; esac
 
 UUID="$(grep -oE '"uuid"[[:space:]]*:[[:space:]]*"[^"]+"' "$STATUS" 2>/dev/null | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
 VPATH="$(grep -oE '"path"[[:space:]]*:[[:space:]]*"[^"]+"' "$STATUS" 2>/dev/null | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
-# values.yaml 兜底（status.json 未就绪时）
+# 凭证兜底链（v8 R1）：status.json > /var/lib/devbox 持久化 > values.yaml。
+# 不再硬编码 UUID、不再自行 openssl 生成——缺失即报错，凭证必须由配置或凭证库落位。
+[ -n "$UUID" ] || UUID="$(cat /var/lib/devbox/vless-uuid 2>/dev/null || true)"
 [ -n "$UUID" ] || UUID="$(sed -nE 's/^[[:space:]]*uuid:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
 [ -n "$VPATH" ] || VPATH="$(sed -nE 's/^[[:space:]]*path:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
-UUID="${UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}"
 VPATH="${VPATH:-/vless}"
+if [ -z "$UUID" ]; then
+  echo "[vpn-sub] 错误：未找到 vpn.uuid（status.json / /var/lib/devbox/vless-uuid / values.yaml 均无），拒绝生成含占位 UUID 的订阅" >&2
+  exit 1
+fi
 SHARE="$(sed -nE 's/^[[:space:]]*sharecode:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
 [ -n "$SHARE" ] || SHARE="$(grep -oE 'sharecode=[A-Za-z0-9]+' "$RUN_DIR/dsh/url.txt" 2>/dev/null | head -1 | cut -d= -f2)"
 

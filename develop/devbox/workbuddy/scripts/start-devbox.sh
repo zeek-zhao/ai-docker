@@ -48,11 +48,32 @@ DATA_DIR="${DEVBOX_DATA_DIR:-$DEVBOX_ROOT/data}"
 # 配置目录（外挂只读）：values.yaml + manifest.yaml + templates/，由容器内 render-config 渲染落位
 # 归属 solutions/devbox（产品自带配置）；本部署的实际值 values.yaml 也放这里（不入库）
 CONFIG_DIR="${WB_CONFIG_SRC:-$DEVBOX_ROOT/config}"
-DEV_PASSWORD="${DEV_PASSWORD:-Devbox@20260726}"
-ROOT_PASSWORD="${ROOT_PASSWORD:-Root@20260726}"
+# v8 R1/H1：移除硬编码明文口令（旧值已进入 Git 历史，视为泄露）。
+# 优先级：显式环境变量 > portal/credentials.json（values.yaml 渲染值）> 持久化凭证文件。
+# 若全部缺失则留空，由容器内 entrypoint 的凭证库按场景生成并持久化（workbuddy 自动 / local 询问）。
+_read_cred() { # $1=json路径 $2=持久化文件名
+  local v=""
+  if [ -f "$ROOT/portal/credentials.json" ]; then
+    v="$(python3 - "$ROOT/portal/credentials.json" "$1" <<'PY'
+import sys, json
+try:
+    d = json.load(open(sys.argv[1])); k = sys.argv[2].split('.')
+    for x in k: d = (d or {}).get(x, {}) if isinstance(d, dict) else None
+    print(d if isinstance(d, str) else '')
+except Exception: print('')
+PY
+)"
+  fi
+  [ -n "$v" ] || v="$(cat "/var/lib/devbox/$2" 2>/dev/null || true)"
+  printf '%s' "$v"
+}
+if [ -z "${DEV_PASSWORD:-}" ]; then DEV_PASSWORD="$(_read_cred 'devbox.password' dev-password)"; fi
+if [ -z "${ROOT_PASSWORD:-}" ]; then ROOT_PASSWORD="$(_read_cred 'devbox.rootPassword' root-password)"; fi
 # P2-1：公网入口改为环境变量驱动，默认值不再内联沙箱专用域名。
 #       生产须显式提供 PUBLIC_HOST（或 PUBLIC_URL）；未配置时回落到 localhost 仅用于本地联调。
 PUBLIC_HOST="${PUBLIC_HOST:-}"
+# v8 R1：容器需知道当前场景以选择凭证口径（workbuddy 自动 / local 询问）
+DEVBOX_PROFILE="${DEVBOX_PROFILE:-workbuddy}"
 PUBLIC_URL="${PUBLIC_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}}}"
 DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}/dsh/}}"
 MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-${PUBLIC_HOST:+https://${PUBLIC_HOST}/magpie/}}"
@@ -124,7 +145,8 @@ exec docker run --rm --name "$NAME" \
   -e ENABLE_VPN="${ENABLE_VPN:-1}" \
   -e WB_CONFIG_DIR=/run/wb-config \
   -e VLESS_PORT="${VLESS_PORT:-10000}" \
-  -e VLESS_UUID="${VLESS_UUID:-447097c3-f570-4477-a5d9-04a9e2efc1fe}" \
+  -e VLESS_UUID="${VLESS_UUID:-}" \
+  -e DEVBOX_PROFILE="$DEVBOX_PROFILE" \
   -e DEVBOX_EXTRA_TRUSTED_HOSTS="$TRUSTED_HOSTS" \
   -e TZ=Asia/Shanghai \
   -v "$DATA_DIR:/home/dev/data" \

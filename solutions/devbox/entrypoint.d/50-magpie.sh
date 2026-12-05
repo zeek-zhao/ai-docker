@@ -3,21 +3,14 @@
 # 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
 # shellcheck source=/dev/null
 
-# W3-4：Magpie key 配置优先，空则随机生成并持久化（重启不变）；web/gateway 拆分，绝不共用字面量。
-# Magpie 硬约束：key ≥16 字符且仅 [A-Za-z0-9._~-]，随机串取 24 位十六进制满足之。
+# v8 R1：Magpie key 分场景生成，共用凭证库（web/gateway 拆分，绝不共用字面量）。
+# 配置优先 → 持久化复用 → 按场景生成；workbuddy 生成后落 /var/lib/devbox/*-key（库自动持久化，纳入备份）。
+# Magpie 硬约束：key ≥16 字符且仅 [A-Za-z0-9._~-]，24 位十六进制满足之。
 _ensure_magpie_key() {
   _name="$1"          # magpie-web-key / magpie-gateway-key
   _varname="$2"       # 环境变量名（MAGPIE_WEB_KEY / MAGPIE_GATEWAY_KEY）
-  _persist="/var/lib/devbox/$_name"
   eval "_val=\"\${${_varname}:-}\""   # 取环境变量值（set -u 安全）
-  if [ -z "$_val" ] && [ -s "$_persist" ]; then
-    _val="$(cat "$_persist")"
-  fi
-  if [ -z "$_val" ]; then
-    _val="$(openssl rand -hex 12 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
-    mkdir -p /var/lib/devbox && printf '%s' "$_val" > "$_persist" && chmod 600 "$_persist"
-    log "已随机生成并持久化 $_name（/var/lib/devbox/，重启不变）"
-  fi
+  _val="$(ensure_credential "$_name" gatewaykey "$_val" "$_name（Magpie key）")"
   eval "${_varname}=\"$_val\""
 }
 

@@ -24,16 +24,16 @@ echo "$DEV_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev
 chmod 440 /etc/sudoers.d/dev
 log "dev 用户就绪: uid=${HOST_UID} gid=${HOST_GID} shell=zsh"
 
-# ---------- 2) 设置密码（TD-009/D30：默认随机生成；显式弱密码仅警告——需求方拍板） ----------
-# 未显式提供时生成 24 字符随机密码（openssl rand -base64 18），写入服务汇总文件与启动日志；
-# 弱密码（<6 位/纯数字/常见弱表）打警告继续，公网部署请务必显式传入强密码
+# ---------- 2) 设置密码（v8 R1：分场景生成，共用凭证库，幂等重启不变） ----------
+# workbuddy：缺配置自动生成+持久化；local：询问/随机；STRICT_SECRETS=1 报错。
+# 显式值（values.yaml/-e 注入）永远优先；持久化值重启沿用，绝不重复生成。
 DEV_PW_GENERATED=0
 if [ -z "$DEV_PASSWORD" ]; then
-  DEV_PASSWORD="$(openssl rand -base64 18 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-24)"
+  DEV_PASSWORD="$(ensure_credential 'dev-password' password '' 'DEV_PASSWORD（容器用户密码）')"
   DEV_PW_GENERATED=1
 fi
 if [ -z "$ROOT_PASSWORD" ]; then
-  ROOT_PASSWORD="$(openssl rand -base64 18 2>/dev/null || head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-24)"
+  ROOT_PASSWORD="$(ensure_credential 'root-password' password '' 'ROOT_PASSWORD（容器 root 密码）')"
 fi
 case "$DEV_PASSWORD" in
   [0-9][0-9][0-9][0-9][0-9]*|[0-9][0-9][0-9][0-9]|[0-9][0-9][0-9]|123|123456|password|admin|root|dev|000000|111111)
@@ -69,14 +69,10 @@ ssh-keygen -A >/dev/null
 /usr/sbin/sshd
 log "sshd 已启动（容器内 :22）"
 
-# 5.2 auth-gate 统一会话鉴权（Cookie 签名密钥持久化，重启不失效）
-SECRET_FILE=/var/lib/devbox/cookie-secret
-if [ ! -s "$SECRET_FILE" ]; then
-  openssl rand -hex 32 > "$SECRET_FILE"
-  chmod 600 "$SECRET_FILE"
-fi
+# 5.2 auth-gate 统一会话鉴权（Cookie 签名密钥持久化，重启不失效；v8 R1 共用凭证库分场景）
+COOKIE_SECRET="$(ensure_credential 'cookie-secret' sessionsecret '' 'cookie-secret（会话签名密钥）')"
 AUTH_USER="$DEV_USER" AUTH_PASSWORD="$DEV_PASSWORD" \
-SESSION_TTL_HOURS="${SESSION_TTL_HOURS:-168}" COOKIE_SECRET="$(cat "$SECRET_FILE")" \
+SESSION_TTL_HOURS="${SESSION_TTL_HOURS:-168}" COOKIE_SECRET="$COOKIE_SECRET" \
 LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
 log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h)"
 

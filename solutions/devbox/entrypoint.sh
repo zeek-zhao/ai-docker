@@ -23,6 +23,20 @@ RUN_DIR=/run/devbox
 
 log() { echo "[entrypoint] $*"; }
 
+# v8 R1：凭证分场景口径共享库（workbuddy 自动生成+持久化 / local 询问/随机 / STRICT 报错）。
+# 位于 COPY tools/ 落地的 /usr/local/share/devbox/tools/runtime/；本地调试可用仓库路径兜底。
+CRED_LIB="/usr/local/share/devbox/tools/runtime/credentials-lib.sh"
+if [ ! -f "$CRED_LIB" ]; then
+  CRED_LIB="$(cd "$(dirname "$0")/.." && pwd)/tools/runtime/credentials-lib.sh"
+fi
+if [ -f "$CRED_LIB" ]; then
+  # shellcheck source=/dev/null
+  . "$CRED_LIB"
+else
+  log "错误：找不到凭证库 $CRED_LIB，无法按场景处理凭证"
+  exit 1
+fi
+
 # 顺序 source 所有模块；数值前缀即加载顺序（函数在此定义，main 在全部加载后按序调用）
 MOD_DIR="$(cd "$(dirname "$0")/entrypoint.d" && pwd)"
 for _f in "$MOD_DIR"/*.sh; do
