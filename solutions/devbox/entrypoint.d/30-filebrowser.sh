@@ -67,7 +67,11 @@ init_sys_view() {
     _svlog "系统视图最终模式：实时只读 bind 模式（mountpoint 应为真，内容为容器实时配置）"
   fi
   # 第二个 filebrowser 实例：独立 DB，用户仅 download 权限（不给 create/modify/delete/rename/admin）
-  SYS_HASH="$(filebrowser hash "$DEV_PASSWORD" 2>/dev/null | tail -1)"
+  # I5：系统视图口令独立于数据视图——经凭证库生成+持久化(system-view-password, 600)，重启沿用。
+  # ensure_credential 成功值走 stdout 捕获、提示走 stderr；显式 SYSTEM_VIEW_PASSWORD 优先。
+  SYS_VIEW_PW="$(ensure_credential 'system-view-password' password "${SYSTEM_VIEW_PASSWORD:-}" '系统视图只读口令')" || SYS_VIEW_PW=""
+  [ -z "$SYS_VIEW_PW" ] && SYS_VIEW_PW="$DEV_PASSWORD"   # 极端兜底：凭证库不可用时不阻断启动
+  SYS_HASH="$(filebrowser hash "$SYS_VIEW_PW" 2>/dev/null | tail -1)"
   SYS_USERS_JSON="/tmp/devbox-fb-sys-users.json"
   printf '[{"username":"%s","password":"%s","scope":".","perm":{"download":true}}]\n' \
     "$DEV_USER" "$SYS_HASH" > "$SYS_USERS_JSON"
