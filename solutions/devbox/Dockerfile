@@ -207,8 +207,11 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
 # -----------------------------------------------------------------------------
 # ── 类别 B7 · Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install） ──
 #    产物 /out/skel-magpie/ → final 拷至 /etc/skel/.config/magpie/
-COPY config/magpie/plugins-package.json /out/skel-magpie/plugins/package.json
-COPY config/magpie/plugins.json config/magpie/mcp-hub-servers.json /out/skel-magpie/
+# v10 D7/V2：插件清单改为构建期由 gen-magpie-plugin-list.sh 动态生成（权威源 config/magpie/plugin-sources.yaml），
+#   生成物 plugins-package.json / plugins.json 不再入库；mcp-hub-servers.json 为手工配置，保留。
+COPY config/magpie/mcp-hub-servers.json /out/skel-magpie/
+COPY --from=dsh-build /out/magpie-gen/plugins-package.json /out/skel-magpie/plugins/package.json
+COPY --from=dsh-build /out/magpie-gen/plugins.json /out/skel-magpie/plugins.json
 RUN cd /out/skel-magpie/plugins \
  && bun install 2>&1 | tail -3 \
  && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true
@@ -225,6 +228,8 @@ RUN cd /out/skel-magpie/plugins \
 FROM node:${DSH_NODE_VERSION}-bookworm-slim AS dsh-build
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG DSH_VERSION=latest
+# v10 V2：Magpie 插件清单在本 stage 动态生成（本 stage 具备 node/npm/python3；MAGPIE_VERSION 与顶部一致）
+ARG MAGPIE_VERSION=0.1.5473
 
 # 生成/匹配工具依赖：jq、python3（官方 slim 镜像默认无）
 RUN apt-get update && apt-get install -y --no-install-recommends jq python3 ca-certificates git \
@@ -233,9 +238,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq python3 ca-c
  && npm install -g pnpm
 
 WORKDIR /build
-COPY tools/build/plugin-version-match.sh tools/build/gen-dsh-plugin-list.sh /build/tools/
+COPY tools/build/plugin-version-match.sh tools/build/gen-dsh-plugin-list.sh tools/build/gen-magpie-plugin-list.sh /build/tools/
 COPY config/dsh/plugin-sources.yaml /build/config/dsh/
 COPY config/dsh/cordis.yml config/dsh/cordis.patch.yml /build/config/dsh/
+COPY config/magpie/plugin-sources.yaml /build/config/magpie/
 RUN chmod +x /build/tools/*.sh
 
 # 解析 DSH latest → 具体版本；校验 engines.node；装 DSH CLI 到独立 prefix
@@ -267,6 +273,17 @@ RUN set -eux; \
     tail -3 /tmp/pi.log; \
     [ -d node_modules/@deepseek-ai ] || { echo "插件安装产物缺失 @deepseek-ai"; exit 1; }; \
     rm -rf node_modules/.cache /tmp/pi.log /tmp/gen.log /root/.cache/pnpm /root/.local/share/pnpm/store
+
+# v10 V2/D7：Magpie 插件清单构建期动态生成（→ /out/magpie-gen，final 前由 devtools 段 COPY 进 skel-magpie）
+RUN set -eux; \
+    /build/tools/gen-magpie-plugin-list.sh \
+      --magpie-version "${MAGPIE_VERSION#v}" \
+      --sources /build/config/magpie/plugin-sources.yaml \
+      --out /out/magpie-gen > /tmp/genmag.log 2>&1 \
+      || { cat /tmp/genmag.log; exit 1; }; \
+    tail -3 /tmp/genmag.log; \
+    test -s /out/magpie-gen/plugins-package.json && test -s /out/magpie-gen/plugins.json; \
+    rm -f /tmp/genmag.log
 
 # 整理 DSH CLI 全局包目录（去掉 node 本体，只留 lib/node_modules 与 bin）
 RUN mkdir -p /out/dsh-global/node_modules /out/dsh-global/bin \

@@ -9,12 +9,13 @@
 #      无果回退 npm latest，再无果回退现有清单版本（保证无网络时幂等）
 #   3) 生成 plugins-package.json（dependencies 固定版本，供 bun install）
 #      和 plugins.json（spec 带版本，保留 url 型/off/options 内置项）
+#      两者均为生成物（v10 D7/V3）：不入库，构建期输出到 --out 工作目录
 #
 # 用法：
 #   gen-magpie-plugin-list.sh --magpie-version <版本> [--sources <yaml>] [--out <dir>] [--strict]
 #     --magpie-version  必填，Magpie 版本（如 0.1.5473）
 #     --sources         默认 config/magpie/plugin-sources.yaml
-#     --out             默认 config/magpie（原地生成；构建期可指向 /out/skel-magpie）
+#     --out             默认 config/magpie（原地生成；构建期指向 /out/magpie-gen，生成物不入库）
 #     --strict          任一插件解析失败即中止（默认回退并告警）
 #
 # 内置项保护（DSH M34 教训）：url 型 / off 型 / 带 options 的项原样保留属性，
@@ -23,7 +24,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DEVBOX="$(cd "$HERE/.." && pwd)"
+DEVBOX="$(cd "$HERE/../.." && pwd)"  # v10 归位 tools/build/ 后：solutions/devbox 根
 
 MP_VER=""; SOURCES="$DEVBOX/config/magpie/plugin-sources.yaml"; OUT="$DEVBOX/config/magpie"; STRICT=0
 while [ $# -gt 0 ]; do
@@ -45,7 +46,7 @@ NPM="$(dirname "$NODE_BIN")/npm"
 export PATH="$(dirname "$NODE_BIN"):$PATH"
 
 # 现有清单版本快照（回退用，保证无网络幂等）
-OLD_PKG="$DEVBOX/config/magpie/plugins-package.json"
+OLD_PKG="${MAGPIE_OLD_PKG:-$OUT/plugins-package.json}"  # 回退源：同目录既有生成物（无则跳过，无网络幂等）
 mkdir -p "$OUT"
 
 # ---- 1) 解析 YAML → JSON（python 极简解析，支持 name/url/range/off/options）----
