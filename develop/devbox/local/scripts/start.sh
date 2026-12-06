@@ -40,6 +40,7 @@ docker compose -p devbox \
   -f "${REPO_ROOT}/solutions/devbox/docker-compose.yml" \
   -f "${HERE}/compose.local.yml" \
   --project-directory "${REPO_ROOT}/solutions/devbox" \
+  --env-file "$ENV_FILE" \
   up -d
 
 echo
