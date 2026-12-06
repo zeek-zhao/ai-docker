@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-12-06（六）· v9 迭代：三入口鉴权对齐 + 三类挂载 + 文件共享聚合
+
+> 基线 `6c1158b`（main）。按《ai-docker v9 复核-三入口登录与三类挂载-20261206》执行；口径 Q1~Q6 需求方拍板"按推荐"。
+
+- **M1/O2 双链路挂载收敛**：`start-devbox.sh` 补 `WB_WORKSPACE_DIR→/workspace:rw` 与 `WB_HOST_BROWSE_DIR→/home/dev/workbuddy:ro`（变量显式、空值不生成挂载行、禁止 /），与 compose 叠加文件（`compose.workbuddy.yml`/`compose.workspace.yml`）同源同名，消除"compose 挂了、docker run 没挂"漂移。
+- **M3 挂载点属主**：`10-base.sh` 预建 `/workspace`、`/home/dev/workbuddy` 挂载点；`mountpoint -q` 已挂载则跳过属主调整，仅对挂载点本身非递归 chown，递归 chown 仍排除挂载点。
+- **M2/M4 聚合视图**：`30-filebrowser.sh` 数据视图改单实例聚合根（`FILEBROWSER_ROOT` 可配，默认 `/home/dev/files`）：`data/`(rw)、`workspace/`(rw)、`workbuddy/`(ro) 动态软链；宿主目录 remount ro,bind 第二道保险；HomePage 卡片描述标注权限。
+- **P3 sharecode 换票兜底**：portal 守卫对带合法 sharecode（常量时间比较）的直达请求直接签发 `wb_auth`+`devbox_auth` 会话并剥离 query 中的 sharecode，不再一律 302 /login。
+- **P2 开关生效**：`ENABLE_PORTAL_AUTH=0`（local）时 `start-portal.sh` / `install-portal-service.sh` 跳过门户部署（L2 关闭）；容器内 auth-gate L3 恒开（Q6）。
+- **P4 TLS 口径**：`start-devbox.sh` 的 `ENABLE_TLS` 改为可传入、默认 0（workbuddy 链路 http），compose 默认 1 供独立部署，注释写明两链路口径。
+- **P1 口径文案**：登录页明示"三入口同一套凭证、会话各自独立"（Q1 方案 B）。
+- **P6 测试补全**：`ts-lan.bats` 增 TL6（LAN 对端 ping）/TL7（TS peer ping），`RUN_SKIP_CASES`/环境变量守卫默认 SKIP；新增 `mounts.bats`（挂载点存在/属主、聚合软链、data 可写、workspace 可写、workbuddy 只读探测），`run-tests.sh` 默认纳入。
+- **M5/O1 文档口径**：`docs/guides/file-share.md` 重写为已落地口径（删除未落地的"建议做法"）；本地 VPN 口径统一为 0（`local.env` 与 `compose.local.yml` 一致，不再互相打架）。
+- **勘误**：本表 2026-12-03 前后记录的"`- /:/home/dev/workbuddy:ro` 宿主根挂载"已在 W1 收敛中移除、此后长期未实际生效（v9 复核 M5 证实），现行挂载以上方 M1 条目为准。
+- **验证**：bash -n / node --check / compose config 全过；node 单测 3 文件全过；`/devbox-home` 与聚合视图、sharecode 换票上线实测通过（详见 /workspace 验证报告）；TS peer/LAN 真机用例沙箱 SKIP。
+
+---
+
 ## 2026-12-05（六）· v5 整改（H1/H2 + A~F）
 
 > 基线 `9481476`。按《整改方案与执行提示词 v5》执行；执行前 HEAD 已与 origin/deploy/workbuddy 同步。

@@ -27,3 +27,8 @@ services:
       ENABLE_TLS: "${ENABLE_TLS:-0}"
       SCHEME: "${SCHEME:-http}"
     # 本地外壳不挂宿主根/工作区，避免扩大权限面；仅保留 base 已有的 data/config 挂载。
+    # v9 M6（Q4）：如需在本地文件共享中浏览 workspace / 宿主目录，取消注释并改为实际路径——
+    #   变量名与 start-devbox.sh（docker run 链路）同源（v9 O2 收敛）；空值/注释 = 不挂载：
+    # volumes:
+    #   - ${WB_WORKSPACE_DIR:?显式指定工作目录}:/workspace:rw
+    #   - ${WB_HOST_BROWSE_DIR:?显式指定浏览目录（禁止 /）}:/home/dev/workbuddy:ro
