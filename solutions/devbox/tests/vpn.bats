@@ -94,6 +94,8 @@ PY
 }
 
 @test "VP4 真实出口 IP 与延迟（有环境才测，否则 SKIP）" {
+  # I9：统一真机开关——所有沙箱不可测用例默认 SKIP，真机置 RUN_SKIP_CASES=1 一次性放开。
+  [ "${RUN_SKIP_CASES:-0}" = "1" ] || skip "真机用例默认 SKIP（置 RUN_SKIP_CASES=1 放开）"
   # 前置：Xray 在跑 + 本机有可经代理出网的客户端（curl 经 socks5） + 配置了对端 IP 期望值
   [ -f "$STATUS" ] && grep -q '"running":true' "$STATUS" || skip "Xray 未运行，VP4 SKIP"
   [ -n "${VPN_EXIT_IP:-}" ] || skip "未设置 VPN_EXIT_IP（期望出口 IP=对端 VPS 公网 IP），VP4 SKIP：沙箱/无对端环境不测真实出口"

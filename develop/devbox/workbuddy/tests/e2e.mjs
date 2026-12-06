@@ -9,6 +9,8 @@
 //   BASE_URL=... DEV_PASSWORD=... DSH_TOKEN=... node e2e.mjs
 // 每个服务断言「页面真实渲染/关键内容」而非仅 HTTP 200，保证服务不但起来还能用。
 // 每个服务用独立 page（共享已登录 ctx），单个失败不级联影响其他服务。
+// I9 真机开关：RUN_SKIP_CASES=1 用于一键放开"浏览器 MCP / 公网域名 / 第二台机器 / VPN 真实出口"
+//   这类沙箱不可测用例；本脚本在容器内跑本地 127.0.0.1，属常驻门禁，不因该开关跳过。
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 

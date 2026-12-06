@@ -473,6 +473,13 @@ FROM ghcr.io/gethomepage/homepage:latest AS homepage-src
 # -----------------------------------------------------------------------------
 FROM base AS final
 
+# I8：镜像与 commit 的元数据可追溯——CI 经 build-args 传 IMAGE_REVISION（github.sha），
+# 本地构建留空回退 unknown，不再靠外部 CI head_sha 人工核对。
+ARG IMAGE_REVISION=unknown
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      org.opencontainers.image.title="devbox" \
+      org.opencontainers.image.source="https://github.com/zeek-zhao/ai-docker"
+
 # WP-004：继承顶部全局 ARG，用于 versions.json 写入 magpie_version（与 DSH 一致可追溯）
 ARG MAGPIE_VERSION
 ARG DEFAULT_LANG=zh_CN.UTF-8
