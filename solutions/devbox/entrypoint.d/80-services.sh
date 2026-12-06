@@ -14,9 +14,16 @@ HOMEPAGE_GEN=/usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh
 # 注意：脚本经 bash 调用，无需可执行位（-x）；用 -f 判定存在，否则 644 权限会误判"缺少"
 [ -f "$HOMEPAGE_GEN" ] || HOMEPAGE_GEN="$(cd "$(dirname "$0")/.." && pwd)/tools/runtime/gen-homepage-yaml.sh"
 if [ -f "$HOMEPAGE_GEN" ]; then
+  # I7：sharecode 供 A 类分享链接拼接直达；显式 env 优先，空则落持久化文件（600）供重启沿用
+  SC_VAL="${SHARECODE:-}"
+  if [ -z "$SC_VAL" ]; then SC_VAL="$(cat "${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}/sharecode" 2>/dev/null || true)"; fi
+  if [ -n "$SC_VAL" ] && [ ! -s "${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}/sharecode" ]; then
+    printf '%s' "$SC_VAL" > "${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}/sharecode" 2>/dev/null || true
+    chmod 600 "${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}/sharecode" 2>/dev/null || true
+  fi
   RUN_DIR="$RUN_DIR" WB_SECRET_PERSIST_DIR="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}" DEV_USER="$DEV_USER" DEV_PASSWORD="$DEV_PASSWORD" \
   PUBLIC_URL="${PUBLIC_URL:-}" PUBLIC_HOST="${PUBLIC_HOST:-}" SCHEME="$SCHEME" WEB_PORT="${WEB_PORT:-8080}" \
-  ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" \
+  ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" SHARECODE="${SC_VAL:-}" \
     bash "$HOMEPAGE_GEN" || log "警告：HomePage services.yaml 生成失败（gen-homepage-yaml.sh）"
 else
   log "警告：缺少 gen-homepage-yaml.sh，HomePage 将使用静态骨架"

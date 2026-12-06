@@ -18,6 +18,8 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEVBOX_ROOT="$(cd "$SCRIPT_DIR/../../../../solutions/devbox" && pwd)"
+# 修复（v8 迭代实机验证发现）：_read_cred 引用 workbuddy 目录，原脚本未定义 ROOT 导致 set -u 报错
+WB_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 load_profile() {
   local f="$1" line key val
   [ -f "$f" ] || return 0
@@ -53,8 +55,8 @@ CONFIG_DIR="${WB_CONFIG_SRC:-$DEVBOX_ROOT/config}"
 # 若全部缺失则留空，由容器内 entrypoint 的凭证库按场景生成并持久化（workbuddy 自动 / local 询问）。
 _read_cred() { # $1=json路径 $2=持久化文件名
   local v=""
-  if [ -f "$ROOT/portal/credentials.json" ]; then
-    v="$(python3 - "$ROOT/portal/credentials.json" "$1" <<'PY'
+  if [ -f "$WB_DIR/portal/credentials.json" ]; then
+    v="$(python3 - "$WB_DIR/portal/credentials.json" "$1" <<'PY'
 import sys, json
 try:
     d = json.load(open(sys.argv[1])); k = sys.argv[2].split('.')
@@ -69,6 +71,9 @@ PY
 }
 if [ -z "${DEV_PASSWORD:-}" ]; then DEV_PASSWORD="$(_read_cred 'devbox.password' dev-password)"; fi
 if [ -z "${ROOT_PASSWORD:-}" ]; then ROOT_PASSWORD="$(_read_cred 'devbox.rootPassword' root-password)"; fi
+# I7（v8 迭代实机验证发现）：容器需知道 L1 分享码供 HomePage A 类链接拼接直达；
+# 来源优先级：显式 env > portal/credentials.json（values.yaml 渲染）> 持久化文件。
+if [ -z "${SHARECODE:-}" ]; then SHARECODE="$(_read_cred 'gateway.sharecode' sharecode)"; fi
 # P2-1：公网入口改为环境变量驱动，默认值不再内联沙箱专用域名。
 #       生产须显式提供 PUBLIC_HOST（或 PUBLIC_URL）；未配置时回落到 localhost 仅用于本地联调。
 PUBLIC_HOST="${PUBLIC_HOST:-}"
@@ -146,6 +151,7 @@ exec docker run --rm --name "$NAME" \
   -e WB_CONFIG_DIR=/run/wb-config \
   -e VLESS_PORT="${VLESS_PORT:-10000}" \
   -e VLESS_UUID="${VLESS_UUID:-}" \
+  -e SHARECODE="${SHARECODE:-}" \
   -e DEVBOX_PROFILE="$DEVBOX_PROFILE" \
   -e DEVBOX_EXTRA_TRUSTED_HOSTS="$TRUSTED_HOSTS" \
   -e TZ=Asia/Shanghai \
