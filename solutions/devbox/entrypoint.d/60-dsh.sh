@@ -3,6 +3,56 @@
 # 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
 # shellcheck source=/dev/null
 
+# ---------- v13-1：web 档案播种辅助（抽出便于 bats 注入测试）----------
+# 测试可覆盖 _v13_avail_kb/_v13_dir_kb 伪造磁盘水位与档案体积，验证回落分支。
+_v13_avail_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2{print $4+0}'; }
+_v13_dir_kb()   { du -sk "$1" 2>/dev/null | awk '{print $1+0}'; }
+
+# 从 desktop 播种 web 档案；返回 0 成功 / 1 失败（失败写 seed-failed 标记 + ERROR 日志）
+_seed_web_profile() {
+  # 路径可注入（测试覆盖）：生产默认 /home/<dev>/.dsh/profiles
+  local _base="${V13_PROFILES_BASE:-/home/${DEV_USER:-dev}/.dsh/profiles}"
+  local _src="$_base/desktop" _dst="$_base/web"
+  local _marker="${V13_SEED_MARKER:-${RUN_DIR:-/run/devbox}/dsh/seed-failed}"
+  [ -d "$_src" ] || { log "警告：无 desktop 档案可播种，dsh 将使用默认空档案"; return 1; }
+  # §5.1.4：残留目录（无 package.json）或 web/desktop 嵌套坏档案 → 先清再播
+  if [ -e "$_dst" ] && { [ ! -f "$_dst/package.json" ] || [ -d "$_dst/desktop" ]; }; then
+    log "v13 播种：检测到残留/嵌套坏档案（web/desktop），删除重建"
+    rm -rf "$_dst"
+  fi
+  local _t0 _t1 _elapsed _mode _src_kb _avail_kb _need_kb
+  _t0="$(date +%s)"
+  _src_kb="$(_v13_dir_kb "$_src")"
+  _avail_kb="$(_v13_avail_kb "$_base")"
+  _need_kb=$((_src_kb * 12 / 10))   # 预留 1.2 倍（v13 §5.1.2）
+  # v13 §5.4.2：水位 critical（<512MB）时强制硬链接，跳过任何拷贝
+  [ "${DEVBOX_LOW_DISK:-ok}" = "critical" ] && _avail_kb=0
+  if [ "$_avail_kb" -lt "$_need_kb" ]; then
+    _mode="hardlink"
+    log "v13 播种：可用 ${_avail_kb}KB < 需求 ${_need_kb}KB，回落硬链接（零空间，v13 §5.1.2）"
+    cp -al "$_src" "$_dst" 2>/dev/null || cp -al "$_src" "$_dst"
+  else
+    _mode="cow"
+    # --reflink=auto 在不支持的 fs 上静默退化为全拷贝；空间已预检充足，退化无害
+    cp -a --reflink=auto "$_src" "$_dst" 2>/dev/null || cp -a "$_src" "$_dst" 2>/dev/null
+  fi
+  # §5.1.3/1.4：失败显式化——断言 package.json，缺则 rm -rf 重试一次硬链接兜底
+  if [ ! -f "$_dst/package.json" ]; then
+    log "ERROR v13 播种：$_mode 后 package.json 缺失，rm -rf 重试一次（硬链接兜底）"
+    rm -rf "$_dst"
+    cp -al "$_src" "$_dst" 2>/dev/null || true
+  fi
+  if [ ! -f "$_dst/package.json" ]; then
+    printf 'seed failed at %s\n' "$(date -u +%FT%TZ)" > "$_marker" 2>/dev/null || true
+    log "ERROR v13 播种失败：web/package.json 仍缺失，dsh 使用空档案（标记 $_marker）"
+    return 1
+  fi
+  rm -f "$_marker" 2>/dev/null || true
+  _t1="$(date +%s)"; _elapsed=$((_t1 - _t0))
+  log "v13 播种完成：mode=$_mode 耗时=${_elapsed}s web 档案就绪（v13 §5.1.5）"
+  return 0
+}
+
 # 5.7/5.8 DSH Web + Magpie 的启动封装为函数，延迟到 Caddy 监听之后执行（见文末）。
 # 依据（D12/D13 排障实证）：dsh fence 在 entrypoint 早期（反代未就绪时）启动会出现代理信任链异常
 # （同参数同 env 的实例在 Caddy 就绪后启动则完全正常，复刻实验 3083=200 / entrypoint 3081=401）。
@@ -10,27 +60,23 @@
 # Electron application"），CLI 侧一律使用默认 web profile；desktop 档案保留在镜像内供云端导入参考。
 start_dsh() {
   if [ "$ENABLE_DSH" = "1" ]; then
-    DSH_BIN="$(ls /opt/nvm/versions/node/*/bin/dsh 2>/dev/null | head -1)"
-    NODE_BIN_DIR="$(dirname "${DSH_BIN:-/nonexist}" 2>/dev/null || true)"
+    # v13 §5.3：精确定位——用 nvm which node 推导同版本 bin 目录，避免 ls|head -1 选中无 dsh 的版本
+    NODE_BIN_DIR="$(bash -c '. /opt/nvm/nvm.sh >/dev/null 2>&1; dirname "$(nvm which node 2>/dev/null)"' 2>/dev/null || true)"
+    if [ -z "$NODE_BIN_DIR" ] || [ ! -x "${NODE_BIN_DIR}/dsh" ]; then
+      # 兜底：遍历全部 node 版本找含 dsh 的目录，并把候选列表全部打进日志（不再静默选第一个）
+      _dsh_cands="$(ls -d /opt/nvm/versions/node/*/bin/dsh 2>/dev/null || true)"
+      log "v13 DSH 定位：nvm 路径 ${NODE_BIN_DIR:-<空>} 无 dsh，遍历候选：${_dsh_cands:-<无>}"
+      for _c in $_dsh_cands; do
+        [ -x "$_c" ] && { NODE_BIN_DIR="$(dirname "$_c")"; break; }
+      done
+    fi
     if [ -n "$NODE_BIN_DIR" ] && [ -x "${NODE_BIN_DIR}/dsh" ]; then
       mkdir -p "$RUN_DIR/dsh"
-      # M10/D26：web 档案插件播种——dsh web 运行于 ~/.dsh/profiles/web（desktop 是 Electron 专属），
-      # 首启（web 档案不存在时）用镜像模板 /opt/devbox-skel/web-profile 原位迁移（mv 同文件系统零拷贝），
-      # 插件面板即出现完整插件列表；模板属 root，落家目录后统一交还 dev
+      # M10/D26：web 档案插件播种——dsh web 运行于 ~/.dsh/profiles/web（desktop 是 Electron 专属）。
+      # v13-1：播种策略见 _seed_web_profile（空间预检 + CoW/硬链接回落 + 失败显式化 + 坏档案重建）。
       if [ ! -f "/home/$DEV_USER/.dsh/profiles/web/package.json" ]; then
         mkdir -p "/home/$DEV_USER/.dsh/profiles"
-        if [ -d "/home/$DEV_USER/.dsh/profiles/desktop" ]; then
-          # v12-4（§3.4）：播种弃用 cp -al 硬链接——硬链接共享 inode，原地写 web 档案会连带
-          # 改掉 desktop（追加/原地修改类工具不安全）；改 CoW：--reflink=auto 支持则零成本，
-          # 不支持退化 cp -a 全拷贝，两份档案互不影响由结构保证。
-          # 属主回收不再依赖"硬链接继承 chown"副作用（守卫 chown 只落 web 本身）。
-          cp -a --reflink=auto "/home/$DEV_USER/.dsh/profiles/desktop" "/home/$DEV_USER/.dsh/profiles/web" 2>/dev/null \
-            || cp -a "/home/$DEV_USER/.dsh/profiles/desktop" "/home/$DEV_USER/.dsh/profiles/web" \
-            && echo "[entrypoint] web 档案已从 desktop 播种（CoW/全拷贝，与 desktop 互不影响）" \
-            || echo "[warn] web 档案播种失败，dsh 将使用默认空档案"
-        else
-          echo "[warn] 无 desktop 档案可播种，dsh 将使用默认空档案"
-        fi
+        _seed_web_profile || true   # 失败已写 seed-failed 标记 + ERROR 日志，不静默继续但不阻断启动
       fi
       # v11 B2/B3：启动守卫——① web 档案属主回收（v11 时 cp -al 硬链接播种曾保留 root 属主；
       #   v12-4 播种已改 CoW/全拷贝，root 遗留仅可能来自旧版本升级场景，守卫继续兜底）；
@@ -185,8 +231,19 @@ start_dsh() {
       else
         log "警告：未抓取到 dsh 登录 token 链接（docker exec cat /tmp/dsh-web.log 查看）"
       fi
-      touch "$RUN_DIR/dsh/enabled"
-      log "DSH 已启动（dsh web 默认档案，127.0.0.1:3081；日志 /tmp/dsh-web.log）"
+      # v13 §5.3.3：enabled 标记只在确认 3081 可连后写（重试 3 次），避免标记与真实状态不一致导致 502
+      _dsh_up=0
+      for _try in 1 2 3; do
+        if curl -sf -o /dev/null -m 2 "http://127.0.0.1:3081/" 2>/dev/null; then _dsh_up=1; break; fi
+        sleep 1
+      done
+      if [ "$_dsh_up" = "1" ]; then
+        touch "$RUN_DIR/dsh/enabled"
+        log "DSH 已启动且 3081 可连（enabled 已写；日志 /tmp/dsh-web.log）"
+      else
+        rm -f "$RUN_DIR/dsh/enabled" 2>/dev/null || true
+        log "ERROR DSH 进程已起但 3081 连不通（enabled 未写，/dsh 将返回 503；见日志 /tmp/dsh-web.log）"
+      fi
     else
       log "警告：ENABLE_DSH=1 但镜像内未找到 dsh 可执行，/dsh 将返回 503"
     fi
