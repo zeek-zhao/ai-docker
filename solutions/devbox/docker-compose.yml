@@ -10,19 +10,22 @@
 name: devbox
 
 services:
-  # M17/T17.1：Tailscale 防重名 init——devbox 启动前删除 tailnet 内同名旧设备（TD-012）
+  # M17/T17.1 + v10 C2（S2 时序反转修复）：孤儿清理改为一次性 init 容器——
+  #   完整清理完成后才允许 devbox 启动（depends_on service_completed_successfully），
+  #   消除"devbox 先注册、清理后跑导致撞名拿 devbox-2"的竞态。
+  #   目标名 TS_HOSTNAME 留空（首次安装容器内自动生成）：空目标=仅按孤儿规则清 devbox* 离线设备（connected=true 永不删）。
   ts-cleanup:
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}   # 复用主镜像（内含 jq/curl）
     container_name: ${DEVBOX_NAME:-devbox}-ts-cleanup
-    restart: unless-stopped   # M19/T19.8 常驻周期化
+    restart: "no"   # v10 C2：一次性执行，跑完即退（原 --loop 常驻取消，清理在每次启动前都会执行一遍）
     environment:
       TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空则读渲染产物
-      TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"
+      TS_HOSTNAME: "${TS_HOSTNAME:-}"               # v10 C2：默认空=容器内自动生成；显式传入则同名设备受保护
       # 方式二：明文文件——本容器启动时自行渲染该条目（只渲染 tailscale-api-key，开销极小）
       TS_API_KEY_FILE: /home/dev/.config/devbox/tailscale-api-key
     volumes:
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro   # values.yaml + manifest + templates（只读；W2-6 参数化）
-    # 先渲染 API Key 再进入常驻清理循环；渲染失败不影响清理脚本自身的降级逻辑
+    # 先渲染 API Key 再执行一轮清理；渲染失败不影响清理脚本自身的降级逻辑
     entrypoint:
       - bash
       - -lc
@@ -30,7 +33,7 @@ services:
         render-config --manifest /opt/devbox/config/manifest.yaml
         --values /run/wb-config/values.yaml --config-root /opt/devbox/config
         --only tailscale-api-key --mode apply >/dev/null 2>&1 || true;
-        exec bash /usr/local/bin/ts-cleanup.sh "$${TS_HOSTNAME:-devbox}" --loop
+        exec bash /usr/local/bin/ts-cleanup.sh "$${TS_HOSTNAME:-}"
 
   devbox:
     # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
@@ -46,7 +49,8 @@ services:
       - seccomp=unconfined
       - apparmor=unconfined
     depends_on:
-      - ts-cleanup
+      ts-cleanup:
+        condition: service_completed_successfully   # v10 C2：清理完成后再起 devbox（S2）
     healthcheck: # M19/T19.6：编排健康检查（网关 login 可达即视为就绪）
       test: ["CMD-SHELL", "code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ] || { code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]; }"]
       interval: 30s
@@ -73,7 +77,7 @@ services:
       TZ: "${TZ:-Asia/Shanghai}"
       ENABLE_TLS: "${ENABLE_TLS:-1}"          # 1=自签 https（默认，T22.2）；secure context 下 tmux 拖选即复制
       ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # 1=启用用户态 tailscale（首启读渲染产物 tailscale-authkey）
-      TS_HOSTNAME: "${TS_HOSTNAME:-devbox}"       # Tailscale 固定机器名（与认证绑定，勿随意更改）
+      TS_HOSTNAME: "${TS_HOSTNAME:-}"             # v10 C2：默认空=容器内自动生成 devbox-<宿主>-<6位>（生成后持久化，见 tailscale-access.md）
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"   # 挂载的配置目录（values.yaml 优先）
       ENABLE_DSH: "${ENABLE_DSH:-0}"              # 1=启用 /dsh 反代（dsh web 3081，镜像内置）
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 1=启用 /magpie 反代（面板 3430 + 网关 3425，镜像内置）

@@ -74,6 +74,23 @@ if [ -z "${ROOT_PASSWORD:-}" ]; then ROOT_PASSWORD="$(_read_cred 'devbox.rootPas
 # I7（v8 迭代实机验证发现）：容器需知道 L1 分享码供 HomePage A 类链接拼接直达；
 # 来源优先级：显式 env > portal/credentials.json（values.yaml 渲染）> 持久化文件。
 if [ -z "${SHARECODE:-}" ]; then SHARECODE="$(_read_cred 'gateway.sharecode' sharecode)"; fi
+# v10 C3（§7.3）：Tailscale 机器名来源优先级：
+#   显式 env TS_HOSTNAME > values.yaml devbox.tailscale.hostname（经 credentials.json 渲染）>
+#   持久化文件 /var/lib/devbox/tailscale-hostname > 按 cred 库场景生成（workbuddy=自动生成并持久化）。
+#   仍为空则不传，容器内 70-tailscale.sh 按 ts_resolve_hostname 自行生成（不落字面量 devbox）。
+if [ -z "${TS_HOSTNAME:-}" ]; then
+  TS_HOSTNAME="$(_read_cred 'devbox.tailscale.hostname' tailscale-hostname)"
+fi
+if [ -z "${TS_HOSTNAME:-}" ]; then
+  TS_HOSTNAME="$(CRED_PERSIST_DIR=/var/lib/devbox DEVBOX_PROFILE="${DEVBOX_PROFILE:-workbuddy}" \
+    bash -c ". '$DEVBOX_ROOT/tools/runtime/credentials-lib.sh'; \
+             ensure_credential tailscale-hostname hostname '' 'Tailscale 机器名'" 2>/dev/null || true)"
+  [ -n "$TS_HOSTNAME" ] && log "TS_HOSTNAME 已生成并持久化：$TS_HOSTNAME"
+fi
+TS_HOST_ARGS=()
+if [ -n "${TS_HOSTNAME:-}" ]; then
+  TS_HOST_ARGS+=( -e TS_HOSTNAME="$TS_HOSTNAME" )
+fi
 # P2-1：公网入口改为环境变量驱动，默认值不再内联沙箱专用域名。
 #       生产须显式提供 PUBLIC_HOST（或 PUBLIC_URL）；未配置时回落到 localhost 仅用于本地联调。
 PUBLIC_HOST="${PUBLIC_HOST:-}"
@@ -173,6 +190,7 @@ exec docker run --rm --name "$NAME" \
   -e SHARECODE="${SHARECODE:-}" \
   -e DEVBOX_PROFILE="$DEVBOX_PROFILE" \
   -e DEVBOX_EXTRA_TRUSTED_HOSTS="$TRUSTED_HOSTS" \
+  "${TS_HOST_ARGS[@]}" \
   -e TZ=Asia/Shanghai \
   -v "$DATA_DIR:/home/dev/data" \
   -v "$CONFIG_DIR:/run/wb-config:ro" \

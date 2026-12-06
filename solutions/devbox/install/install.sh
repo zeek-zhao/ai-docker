@@ -293,7 +293,9 @@ LAN_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="sr
 [ -n "$LAN_IP" ] || LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 LAN_IP="${LAN_IP:-127.0.0.1}"
 DEV_USER="${DEV_USER:-dev}"; TZ="${TZ:-Asia/Shanghai}"
-TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || echo devbox)}"
+# v10 C5（§7.2/§9.8）：TS_HOSTNAME 留空 = 容器内按命名规则自动生成（devbox-<宿主≤20>-<6位随机>，生成后持久化）；
+# 不再默认取本机 hostname 短名，更不落字面量 devbox（多机互踢根因）。显式赋值仍支持（最高优先）。
+TS_HOSTNAME="${TS_HOSTNAME:-}"
 DEV_PASSWORD=$(ask_var "DEV_PASSWORD" "" "网页/SSH 登录密码（回车=自动生成 24 位随机并固定）" pass)
 if [ -z "$DEV_PASSWORD" ]; then
   DEV_PASSWORD="$(head -c24 /dev/urandom 2>/dev/null | base64 | tr -d '+/=' | cut -c1-24)"; DEV_PW_SRC=随机生成
@@ -305,7 +307,8 @@ PUBLIC_URL=$(ask_var "PUBLIC_URL" "http://$LAN_IP:$WEB_PORT" "对外地址（DSH
 ENABLE_DSH=$(ask_var "ENABLE_DSH" "${ENABLE_DSH:-1}" "启用 DSH（/dsh/）" yn)
 ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "${ENABLE_MAGPIE:-1}" "启用 Magpie（/magpie/ 面板+网关）" yn)
 ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "${ENABLE_TAILSCALE:-1}" "启用 Tailscale（密钥/密文链路）" yn)
-TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "${TS_HOSTNAME:-留空=自动生成}" "Tailscale 机器名（多实例须唯一；回车=按 devbox-<宿主>-<6位> 自动生成）")
+case "$TS_HOSTNAME" in 留空=自动生成|"") TS_HOSTNAME="";; esac
 # W5-3：preflight——TS_HOSTNAME 与本机其它 devbox 实例重名时告警（ts-cleanup 会互踢设备）
 if command -v docker >/dev/null 2>&1; then
   for _cid in $(docker ps -a --format '{{.ID}}' 2>/dev/null); do
@@ -336,7 +339,7 @@ echo "=============================================="
 echo " 用户映射: UID=$HOST_UID GID=$HOST_GID（自动推断，可用 env 覆盖）"
 echo " 端口: WEB=$WEB_PORT SSH=$SSH_PORT（占用自动避让）"
 echo " TLS: $([ "$ENABLE_TLS" = 1 ] && echo '启用（自签 https，浏览器首次访问需信任证书）' || echo '关闭（http）')"
-echo " DSH/Magpie/Tailscale: $ENABLE_DSH/$ENABLE_MAGPIE/$ENABLE_TAILSCALE  主机名: $TS_HOSTNAME"
+echo " DSH/Magpie/Tailscale: $ENABLE_DSH/$ENABLE_MAGPIE/$ENABLE_TAILSCALE  主机名: ${TS_HOSTNAME:-留空=自动生成}"
 [ -f "$CFG_DIR/values.yaml" ] && echo " 配置: $CFG_DIR/values.yaml（将挂载渲染）" || echo " 配置: 未提供 values.yaml（使用镜像内置默认值，VPN 可用）"
 
 if [ -f "$DIR/.env" ] && grep -q '^DEVBOX_NAME=' "$DIR/.env" && [ "$(grep '^DEVBOX_NAME=' "$DIR/.env" | cut -d= -f2)" != "$NAME" ]; then
@@ -394,7 +397,8 @@ SUMMARY
       ENABLE_DSH=$(ask_var "ENABLE_DSH" "$ENABLE_DSH" "启用 DSH（/dsh/）" yn)
       ENABLE_MAGPIE=$(ask_var "ENABLE_MAGPIE" "$ENABLE_MAGPIE" "启用 Magpie（/magpie/）" yn)
       ENABLE_TAILSCALE=$(ask_var "ENABLE_TAILSCALE" "$ENABLE_TAILSCALE" "启用 Tailscale" yn)
-      TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "$TS_HOSTNAME" "Tailscale 机器名（多实例须唯一）")
+      TS_HOSTNAME=$(ask_var "TS_HOSTNAME" "${TS_HOSTNAME:-留空=自动生成}" "Tailscale 机器名（多实例须唯一；回车=按 devbox-<宿主>-<6位> 自动生成）")
+      case "$TS_HOSTNAME" in 留空=自动生成|"") TS_HOSTNAME="";; esac
 DEVBOX_EXTRA_TRUSTED_HOSTS=$(ask_var "DEVBOX_EXTRA_TRUSTED_HOSTS" "" "额外信任域名/IP（空格分隔；如域名、公网 IP、ts.net FQDN；回车=跳过）")
       MAGPIE_WEB_KEY=$(ask_var "MAGPIE_WEB_KEY" "$MAGPIE_WEB_KEY" "Magpie 面板访问 key（留空=随机持久化）")
       TAILSCALE_API_KEY=$(ask_var "TAILSCALE_API_KEY" "$TAILSCALE_API_KEY" "Tailscale 管理台 API token")

@@ -18,7 +18,35 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
   [ ! -f /var/lib/tailscale/tailscaled.state ] && TS_NEEDS_LOGIN=1
   tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale --socket="$TS_SOCK" &
   sleep 2
-  TS_UP_ARGS="--hostname=${TS_HOSTNAME:-devbox}"
+  # v10 C1（§7.3）：机器名解析顺序 env > 渲染文件 > 持久化 > 按场景生成；不再回落字面量 devbox。
+  # 生成走 credentials-lib hostname 类型（devbox-<宿主≤20>-<6位随机>），生成即持久化 /var/lib/devbox/tailscale-hostname（0600）。
+  ts_resolve_hostname() {
+    TS_HOSTNAME_RESOLVED="${TS_HOSTNAME:-}"
+    if [ -z "$TS_HOSTNAME_RESOLVED" ]; then
+      # 渲染产物（values.yaml → ~/.config/devbox/tailscale-hostname）
+      for f in "/home/$DEV_USER/.config/devbox/tailscale-hostname" /run/devbox/tailscale-hostname; do
+        if [ -s "$f" ]; then
+          _ts_h="$(tr -d '[:space:]' < "$f" 2>/dev/null)"
+          if [ -n "$_ts_h" ]; then TS_HOSTNAME_RESOLVED="$_ts_h" && break; fi
+        fi
+      done
+    fi
+    if [ -z "$TS_HOSTNAME_RESOLVED" ]; then
+      TS_HOSTNAME_RESOLVED="$(cred_persist_read tailscale-hostname 2>/dev/null)"
+    fi
+    if [ -z "$TS_HOSTNAME_RESOLVED" ]; then
+      TS_HOSTNAME_RESOLVED="$(ensure_credential tailscale-hostname hostname '' 'Tailscale 机器名' 2>/dev/null)" || TS_HOSTNAME_RESOLVED=""
+    fi
+    # 极端兜底：生成器整体失败也不落字面量 devbox（§7.1 根因），用清洗后的宿主名
+    if [ -z "$TS_HOSTNAME_RESOLVED" ]; then
+      TS_HOSTNAME_RESOLVED="devbox-$(hostname -s 2>/dev/null | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g' | cut -c1-20)"
+      [ "$TS_HOSTNAME_RESOLVED" = "devbox-" ] && TS_HOSTNAME_RESOLVED="devbox-host"
+      log "警告：机器名生成链失败，临时使用宿主名派生 $TS_HOSTNAME_RESOLVED（重启将重新解析）"
+    fi
+    printf '%s' "$TS_HOSTNAME_RESOLVED"
+  }
+  TS_NAME="$(ts_resolve_hostname)"
+  TS_UP_ARGS="--hostname=$TS_NAME"
   # W5-1：移除 ENABLE_TS_EXIT_NODE 出口节点广播——userspace 模式不支持 exit node 服务端，
   # 保留 --advertise-exit-node 只会产生无意义且需管理台 approve 的节点。
   # R21：up 统一后台化+限时探测——authkey 型节点重启后 state 可能失效（Logged out），
@@ -36,41 +64,59 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
     fi
     printf '%s' "$TS_AUTHKEY_RESOLVED"
   }
-  ts_up_bg() {
-    # $@ = up 参数；返回 0=已连接
-    tailscale --socket="$TS_SOCK" up "$@" &
-    local UP_PID=$! _i=0
-    while [ "$_i" -lt 15 ]; do
-      sleep 1; _i=$((_i + 1))
-      if tailscale --socket="$TS_SOCK" status >/dev/null 2>&1; then
+  # v10 C1（S1）：上线判定改为 BackendState=="Running" 且 Self.TailscaleIPs 非空
+  # ——tailscale status 退出码 0 不能证明已上线（离线也可能返回 0）
+  ts_wait_online() { # $1=等待秒数
+    local _i=0 _st _bs _ip
+    while [ "$_i" -lt "$1" ]; do
+      _st="$(tailscale --socket="$TS_SOCK" status --json 2>/dev/null || true)"
+      _bs="$(printf '%s' "$_st" | jq -r '.BackendState // empty' 2>/dev/null)"
+      _ip="$(printf '%s' "$_st" | jq -r '.Self.TailscaleIPs[0] // empty' 2>/dev/null)"
+      if [ "$_bs" = "Running" ] && [ -n "$_ip" ]; then
         return 0
       fi
+      sleep 1; _i=$((_i + 1))
     done
-    kill "$UP_PID" 2>/dev/null
+    return 1
+  }
+  # v10 C1（S6）：up 失败指数退避重试最多 3 次（5s/10s/20s），超时杀进程；全部失败只告警不阻塞
+  ts_up_retry() { # $@ = up 参数
+    local _attempt=1 _wait=5
+    while [ "$_attempt" -le 3 ]; do
+      tailscale --socket="$TS_SOCK" up "$@" >/dev/null 2>&1 &
+      local UP_PID=$!
+      if ts_wait_online 20; then
+        kill "$UP_PID" 2>/dev/null
+        return 0
+      fi
+      kill "$UP_PID" 2>/dev/null
+      log "Tailscale 上线探测未通过（第 $_attempt/3 次，BackendState 非 Running 或无 100.x），${_wait}s 后重试"
+      sleep "$_wait"; _wait=$((_wait * 2)); _attempt=$((_attempt + 1))
+    done
     return 1
   }
   if [ "$TS_NEEDS_LOGIN" = "1" ]; then
     TS_AUTHKEY_RESOLVED="$(ts_resolve_authkey)"
     if [ -n "$TS_AUTHKEY_RESOLVED" ]; then
-      log "Tailscale 首启：使用解密 auth key 登录（hostname=${TS_HOSTNAME:-devbox}，advertise-exit-node）"
-      if ts_up_bg --authkey="$TS_AUTHKEY_RESOLVED" $TS_UP_ARGS; then
-        log "Tailscale 已连接（首次登录）"
+      log "Tailscale 首启：使用解密 auth key 登录（hostname=$TS_NAME，advertise-exit-node）"
+      if ts_up_retry --authkey="$TS_AUTHKEY_RESOLVED" $TS_UP_ARGS; then
+        log "Tailscale 已连接（首次登录；机器名 $TS_NAME）"
       else
-        log "警告：tailscale 首启登录未在 15s 内完成（authkey 失效/网络受限），后台重试中；核心服务不受影响"
+        log "警告：Tailscale 首启 3 次重试后仍未上线（authkey 失效/网络受限），仅告警不阻塞核心服务"
       fi
     else
       log "提示：state 缺失且未提供 TS_AUTHKEY/tailscale-authkey 文件，tailscaled 已就绪待登录（免重登录需挂载 values.yaml 或命名卷）"
     fi
   else
-    log "Tailscale：检测到持久化 state，尝试免登录保持连接"
-    if ts_up_bg $TS_UP_ARGS; then
+    log "Tailscale：检测到持久化 state，尝试免登录保持连接（hostname=$TS_NAME）"
+    if ts_up_retry $TS_UP_ARGS; then
       log "Tailscale 已连接（免登录）"
     else
       # state 失效（authkey ephemeral/节点过期）：回退解密链重登一次
-      log "state 失效或登录超时，回退 authkey 重登"
+      log "state 失效或上线探测未通过，回退 authkey 重登"
       TS_AUTHKEY_RESOLVED="$(ts_resolve_authkey)"
       if [ -n "$TS_AUTHKEY_RESOLVED" ]; then
-        if ts_up_bg --authkey="$TS_AUTHKEY_RESOLVED" $TS_UP_ARGS; then
+        if ts_up_retry --authkey="$TS_AUTHKEY_RESOLVED" $TS_UP_ARGS; then
           log "Tailscale 已重新连接（authkey 重登）"
         else
           log "警告：Tailscale 重登失败（不阻塞核心服务；检查 authkey 有效期/网络）"
@@ -80,7 +126,7 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
       fi
     fi
   fi
-  unset TS_AUTHKEY TS_AUTHKEY_RESOLVED
+  unset TS_AUTHKEY TS_AUTHKEY_RESOLVED TS_HOSTNAME_RESOLVED
   log "tailscale 已启动（用户态模式；状态卷 /var/lib/tailscale）"
   # M33 T2 / TD-021：探测 Tailscale IP + MagicDNS 写 ts-hosts（上限 30s；结束写 .done 标记）；
   # 结果持久化 ts-hosts.cache；探测为空回落上次缓存（重启首启窗口可用）

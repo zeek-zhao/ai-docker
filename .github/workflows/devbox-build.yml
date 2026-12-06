@@ -30,6 +30,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # v10 B6：TS 机制隔离测试（秒级、无网络副作用；三层中 L3 容器验证本地构建后跑）
+  ts-offline-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run TS offline tests (HN1~HN8 + TC1~TC10)
+        run: bash solutions/devbox/tests/ts/run-ts-tests.sh --offline
+
   # P1-7：门户纯逻辑单元测试（Node 内置 assert，无需起容器/无外部依赖）
   portal-unit-test:
     runs-on: ubuntu-latest

@@ -80,9 +80,20 @@ DIGEST_VAL="${IMAGE_DIGEST:-}"
 [ -n "$DIGEST_VAL" ] || DIGEST_VAL="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' workbuddy-devbox 2>/dev/null || true)"
 PROFILE_VAL="${DEVBOX_PROFILE:-workbuddy}"
 DEPLOYED_AT="$(date '+%Y-%m-%dT%H:%M:%S%:z')"
-python3 - "$IDX_FILE" "$SHARECODE" "$HOST_VAL" "$DEPLOYED_AT" "$DIGEST_VAL" "$PROFILE_VAL" <<'PY'
+# v10 C4（§7.4）：index.yaml 增加 ts_hostname 列（对账「哪台机器对应哪个 tailnet 设备」）
+TS_HOSTNAME_VAL="$(python3 - "$VALUES" <<'PY'
+import sys
+try:
+    import yaml
+    d = yaml.safe_load(open(sys.argv[1])) or {}
+    print((d.get('devbox', {}) or {}).get('tailscale', {}) or {}.get('hostname', '') or '')
+except Exception:
+    print('')
+PY
+)"
+python3 - "$IDX_FILE" "$SHARECODE" "$HOST_VAL" "$DEPLOYED_AT" "$DIGEST_VAL" "$PROFILE_VAL" "$TS_HOSTNAME_VAL" <<'PY'
 import sys, yaml, os
-idx, sc, host, ts, digest, profile = sys.argv[1:7]
+idx, sc, host, ts, digest, profile, ts_hostname = sys.argv[1:8]
 rows = []
 if os.path.exists(idx):
     try:
@@ -91,7 +102,7 @@ if os.path.exists(idx):
         rows = []
 rows = [r for r in rows if isinstance(r, dict) and r.get('sharecode') != sc]
 rows.append({'sharecode': sc, 'host': host, 'deployed_at': ts,
-             'image_digest': digest, 'profile': profile})
+             'image_digest': digest, 'profile': profile, 'ts_hostname': ts_hostname})
 with open(idx, 'w') as f:
     yaml.safe_dump(rows, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
 PY

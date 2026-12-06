@@ -46,8 +46,12 @@ for p in $PORTS; do
     say "宿主端口 $p 空闲"
   fi
 done
-# ④ Tailscale 一致性
+# ④ Tailscale 机器名（v10 C6：不再要求等于 devbox；改为重名/孤儿风险提示）
 TS=$(kv TS_HOSTNAME)
-[ "$TS" = "devbox" ] || warn "TS_HOSTNAME=$TS 与镜像内置 authkey 绑定的默认名 devbox 不同：改名将触发重新认证（需删旧设备或配置 TAILSCALE_API_KEY 自动清理）"
+case "$TS" in
+  "") say "TS_HOSTNAME 留空 = 容器内自动生成 devbox-<宿主短名>-<6位随机>（生成后持久化，推荐）" ;;
+  devbox) warn "TS_HOSTNAME=devbox 为历史默认名：多机同名会互踢设备，建议留空自动生成或指定唯一名称" ;;
+  *) warn "TS_HOSTNAME=$TS 为显式固定名：改名/重装可能产生旧名孤儿设备（ts-cleanup 按 24h 离线阈值清理 devbox* 孤儿）；多机部署请确保唯一" ;;
+esac
 echo "== 结果：失败 $FAIL / 警告 $WARN =="
 exit $([ "$FAIL" -eq 0 ] && echo 0 || echo 1)

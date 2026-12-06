@@ -81,10 +81,12 @@ _collect_values() {
   MAGPIE_WEB_KEY="$(resolve_one    'magpie.webKey'     'magpie-web-key'     webkey        MAGPIE_WEB_KEY   'magpie.webKey')"
   VLESS_UUID="$(resolve_one        'vpn.uuid'          'vless-uuid'         uuid          VLESS_UUID       'vpn.uuid')"
   PORTAL_SESSION_SECRET="$(resolve_one 'session.secret' 'secret'            sessionsecret SESSION_SECRET   'session.secret')"
+  # v10 C4（§7.4）：Tailscale 机器名纳入汇总——写入 values.generated.yaml 随备份走（备份仍 <sharecode>.yaml，不新增文件）
+  TAILSCALE_HOSTNAME="$(resolve_one 'devbox.tailscale.hostname' 'tailscale-hostname' hostname TAILSCALE_HOSTNAME 'devbox.tailscale.hostname（TS 机器名）')"
 
   if [ "$CHECK_ONLY" = "1" ]; then
     echo "[gen] --check：将生成 $GEN（当前不落盘）；场景=$(cred_profile)"
-    echo "[gen] 字段：portal.password / gateway.sharecode / magpie.gatewayKey / magpie.webKey / vpn.uuid / session.secret"
+    echo "[gen] 字段：portal.password / gateway.sharecode / magpie.gatewayKey / magpie.webKey / vpn.uuid / session.secret / devbox.tailscale.hostname"
     return 0
   fi
 
@@ -103,6 +105,9 @@ vpn:
   uuid: "$VLESS_UUID"
 session:
   secret: "$PORTAL_SESSION_SECRET"
+devbox:
+  tailscale:
+    hostname: "$TAILSCALE_HOSTNAME"
 EOF
   chmod 600 "$GEN"
   if id dev >/dev/null 2>&1; then chown dev:dev "$GEN" 2>/dev/null || true; fi

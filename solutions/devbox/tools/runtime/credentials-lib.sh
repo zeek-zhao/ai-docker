@@ -64,8 +64,9 @@ _ts_host_src() {
 
 cred_ts_hostname_clean_host() {
   local h
-  h="$(printf '%s' "$(_ts_host_src)" | tr 'A-Z' 'a-z' \
-    | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g' | cut -c1-20)"
+  h="$(printf '%s' "$(_ts_host_src)" | tr 'A-Z' 'a-z')"
+  h="${h%.local}"   # 剥离 mDNS 后缀（'Mac Mini.local' → 'mac mini'）
+  h="$(printf '%s' "$h" | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g' | cut -c1-20)"
   h="$(printf '%s' "$h" | sed -E 's/^-+//; s/-+$//')"
   [ -n "$h" ] || h="host"
   printf '%s' "$h"
@@ -79,7 +80,8 @@ cred_ts_hostname_gen() {
   printf 'devbox-%s-%s' "$host" "$rand"
 }
 
-# 带锁生成（防并发双进程同时首次生成出不同名字，HN8）：mkdir 原子锁 + 复读持久化值
+# 带锁生成（防并发双进程同时首次生成出不同名字，HN8）：mkdir 原子锁 + 复读持久化值。
+# 注意：本函数只负责落盘，不向 stdout 打印值（调用方 ensure_credential 统一输出）。
 _ts_hostname_with_lock() {
   local name="$1" val="" try=0
   mkdir -p "$CRED_PERSIST_DIR" 2>/dev/null || true
@@ -94,7 +96,7 @@ _ts_hostname_with_lock() {
         fi
       fi
       rmdir "$CRED_PERSIST_DIR/.lock-$name" 2>/dev/null || true
-      [ -n "$val" ] && { printf '%s' "$val"; return 0; }
+      [ -n "$val" ] && return 0
       return 1
     fi
     sleep 0.1 2>/dev/null || sleep 1
@@ -102,7 +104,7 @@ _ts_hostname_with_lock() {
   done
   # 锁竞争超时：以持久化值为准（可能已被并发方写入）
   val="$(cred_persist_read "$name")"
-  [ -n "$val" ] && { printf '%s' "$val"; return 0; }
+  [ -n "$val" ] && return 0
   return 1
 }
 
