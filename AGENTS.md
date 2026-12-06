@@ -30,7 +30,10 @@
 | `solutions/<方案ID>/` | 入库 | 方案隔离目录（结构见 §2.2） |
 | `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（devbox 方案的 WorkBuddy 沙箱托管外壳） |
 | `deploy/` | 不使用 | 旧部署目录已废弃；workbuddy 代码归位至 `develop/devbox/workbuddy/`，不得再新建 `deploy/` 内容 |
-| `tests/install.bats` | 入库 | 根级安装器契约测试（`install.sh` 为仓库根全局工具），是「测试随方案目录」规则的**唯一例外**；其余部署测试随 `develop/<方案ID>/<子域>/tests/` |
+
+> **测试随方案目录（v10 起，无例外）**：任何测试用例随所属方案（`solutions/<ID>/…/tests/`、
+> `solutions/<ID>/<模块>/tests/`）或部署目录（`develop/<ID>/<子域>/tests/`）存放，
+> 仓库根不再有任何测试文件；安装器测试在 `solutions/devbox/install/tests/`。
 
 ### 2.2 方案目录内（以 `solutions/devbox/` 为例）
 

@@ -49,8 +49,8 @@ jobs:
       - name: Run shellcheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck >/dev/null
-          TARGETS="install.sh"
-          for f in develop/devbox/workbuddy/scripts/*.sh solutions/devbox/tools/*.sh; do
+          TARGETS="solutions/devbox/install/install.sh"
+          for f in develop/devbox/workbuddy/scripts/*.sh solutions/devbox/tools/*.sh solutions/devbox/tools/*/*.sh; do
             [ -f "$f" ] && TARGETS="$TARGETS $f"
           done
           echo "shellcheck targets: $TARGETS"
@@ -245,7 +245,7 @@ jobs:
         run: |
           sudo npm install -g bats --registry=https://registry.npmmirror.com >/dev/null 2>&1
           cd "$GITHUB_WORKSPACE"
-          DEVBOX_IMAGE="ghcr.io/zeek-zhao/devbox:latest" bats --tap --filter "B7.4|B7.5|B8.4|B8.6" tests/install.bats 2>&1 | tee /tmp/ibats.log | tail -12
+          DEVBOX_IMAGE="ghcr.io/zeek-zhao/devbox:latest" bats --tap --filter "B7.4|B7.5|B8.4|B8.6" solutions/devbox/install/tests/install.bats 2>&1 | tee /tmp/ibats.log | tail -12
           IFAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/ibats.log)
           echo "INSTALL BATS RESULT: FAIL=$IFAIL"
           [ "$IFAIL" = "0" ] || { echo "install 交互门禁未通过"; exit 1; }

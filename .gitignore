@@ -39,9 +39,10 @@ __pycache__/
 .env.*
 # 集中配置模板入库（M15）；真实 .env 凭证仍严禁入库
 !.env.example
-# W3：安装器非交互配置文件（含口令）不入库；示例 install.example.env 入库
+# W3：安装器非交互配置文件（含口令）不入库；示例模板 install.env.example 入库
+#     （v10 D2：示例随安装器归位 solutions/devbox/install/install.env.example）
 install.env
-!install.example.env
+!install.env.example
 
 # =============================================================
 # develop/devbox/workbuddy · 配置渲染体系（2026-12）

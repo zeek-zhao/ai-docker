@@ -13,7 +13,7 @@
 
 - [`AGENTS.md`](AGENTS.md)：Agent 全局工作规范，对本仓库所有 AI 会话生效（脚本边界、临时脚本治理、策略唯一来源、诚实性约束等）。
 - [`.gitignore`](.gitignore)：版本控制边界（任意深度 `out/`、`local/`、`tmp/`、密钥永不入库）。
-- **目录约定**：`solutions/<方案ID>/` 为产品/方案目录；`develop/<方案ID>/<子域>/` 为与之**一一对应**的部署配套目录（现例 `develop/devbox/workbuddy/`，即 devbox 方案的 WorkBuddy 托管外壳）。旧 `deploy/` 目录已废弃不再使用。根 `tests/install.bats` 是「测试随方案目录」的唯一例外（对应根级 `install.sh` 安装器）。
+- **目录约定**：`solutions/<方案ID>/` 为产品/方案目录；`develop/<方案ID>/<子域>/` 为与之**一一对应**的部署配套目录（现例 `develop/devbox/workbuddy/`，即 devbox 方案的 WorkBuddy 托管外壳）。旧 `deploy/` 目录已废弃不再使用。测试一律随方案/部署目录（v10 起仓库根无测试文件；安装器测试见 `solutions/devbox/install/tests/`）。
 - **⚠ 安全提示**：devbox 容器内 `dev` 用户可免密 sudo（`NOPASSWD:ALL`），等同容器 root；勿在不可信环境运行。
 
 ## 2. 方案索引

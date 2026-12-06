@@ -1,10 +1,9 @@
 #!/bin/sh
-# 代码目录：.
+# 代码目录：solutions/devbox/install/（v10 D1~D3：安装器随 devbox 方案归位）
 # 分支：deploy/workbuddy
 # 用途：devbox 单脚本安装器——免克隆仓库、拉 GHCR 镜像即用（交互/参数双模式）
-# devbox 单脚本安装器（T22.5）——免克隆仓库，拉镜像即用
 # 用法（双模式）：
-#   交互模式：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh | sh
+#   交互模式：curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/solutions/devbox/install/install.sh | sh
 #             或下载后：./install.sh [--port N] [--ssh-port N] [--no-tls] [--no-dsh] [--no-magpie] [--no-tailscale] [--uninstall] [--purge]
 #   非交互模式：./install.sh -f install.env --non-interactive      （CI/自动化，无 TTY）
 #   指定形态：./install.sh --profile local|workbuddy [--config-dir <path>]  （开关默认值取自 config/profiles/<name>.env）
@@ -12,9 +11,9 @@
 # 全部参数可用环境变量覆盖（无变量则自动推断）：
 #   HOST_UID/HOST_GID（默认 id -u/-g）、WEB_PORT（默认 8080，占用自动 +1）、SSH_PORT（默认 2222，同上）
 #   ENABLE_TLS（默认 1，自签 https；tmux 拖选即复制需 secure context）、ENABLE_DSH/MAGPIE/TAILSCALE（默认 1）
-#   TS_HOSTNAME（默认本机 hostname 短名）、DEV_PASSWORD/ROOT_PASSWORD（默认留空=容器自动生成 24 位随机）
+#   TS_HOSTNAME（留空=按命名规则自动生成，见 tailscale-access.md）、DEV_PASSWORD/ROOT_PASSWORD（默认留空=容器自动生成 24 位随机）
 #   Tailscale 凭证：交互问答或配置文件 TAILSCALE_API_KEY；未启用 Tailscale 时非必填。
-# 配置文件（-f/--config）：KEY=VALUE 逐行（同 .env 口径），见 install.example.env。
+# 配置文件（-f/--config）：KEY=VALUE 逐行（同 .env 口径），见 install.env.example。
 #   非交互最小必填：DEVBOX_NAME、DEV_PASSWORD；启用 Tailscale 时另需 TAILSCALE_API_KEY。
 #   非交互确认：需 --non-interactive 显式声明（等价于确认），或配置内 CONFIRM=yes。
 set -eu
@@ -23,7 +22,35 @@ NAME="${DEVBOX_NAME:-devbox}"
 DIR="${DEVBOX_DIR:-}"  # 默认 $REAL_HOME/.devbox（见下方 sudo 防护段）
 WAIT="${DEVBOX_WAIT_SEC:-120}"
 
-usage() { grep '^#' "$0" | head -24; exit 0; }
+usage() {  # X1：显式 heredoc，不再 grep 自身注释（避免头部注释改动导致帮助错位）
+  cat <<'USAGE'
+DevBox 一键安装器（免克隆仓库，拉 GHCR 镜像即用；交互/非交互双模式）
+
+用法：
+  install.sh [选项]                      交互安装（有 TTY 走向导）
+  install.sh -f install.env --non-interactive   非交互安装（CI/自动化）
+  install.sh --uninstall [--purge]       卸载（--purge 连数据卷与目录一并删除）
+  install.sh -h|--help                   本帮助
+
+常用选项：
+  --port N            Web 端口（默认 8080，被占自动 +1）
+  --ssh-port N        SSH 端口（默认 2222，同上）
+  --profile NAME      部署形态 local|workbuddy（默认 local）
+  --config-dir PATH   配置目录（默认 <安装目录>/config）
+  --env-key K=V       跳问覆盖变量（如 TZ=UTC）
+  --no-tls / --no-dsh / --no-magpie / --no-tailscale   关闭对应功能
+  --non-interactive   非交互确认（需配合 -f 配置文件）
+
+环境变量：DEVBOX_NAME / DEVBOX_DIR / DEVBOX_IMAGE / HOST_UID / HOST_GID /
+  WEB_PORT / SSH_PORT / ENABLE_TLS / ENABLE_DSH / ENABLE_MAGPIE / ENABLE_TAILSCALE /
+  TS_HOSTNAME / DEV_PASSWORD / ROOT_PASSWORD / MAGPIE_WEB_KEY / TAILSCALE_API_KEY /
+  PUBLIC_URL / DEVBOX_EXTRA_TRUSTED_HOSTS / TZ
+
+配置文件示例见同目录 install.env.example；详细说明见仓库
+solutions/devbox/docs/guides/。
+USAGE
+  exit 0
+}
 ACT=up
 NON_INTERACTIVE=0
 CONFIG_FILE=""
@@ -105,8 +132,12 @@ if command -v docker >/dev/null 2>&1; then
   fi
   rm -f "$_profile_tmp"
 fi
-# 仓库内直接运行时用本地 profile 兜底（镜像内没有时）
-[ -f "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env" ] && load_profile_defaults "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env"
+# 仓库内直接运行时用本地 profile 兜底（镜像内没有时）：先按脚本自身位置找（v10 归位后脚本在 solutions/devbox/install/），再按仓库根 CWD 找
+if [ -f "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../config/profiles/${DEVBOX_PROFILE}.env" ]; then
+  load_profile_defaults "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../config/profiles/${DEVBOX_PROFILE}.env"
+elif [ -f "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env" ]; then
+  load_profile_defaults "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env"
+fi
 
 command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
 # W3/I3：探测 compose（plugin v2 优先，回退 v1 独立命令），缺失即明确报错
