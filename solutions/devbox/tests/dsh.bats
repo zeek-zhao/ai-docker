@@ -48,8 +48,17 @@ assert miss==0, f"{miss} 个依赖未落盘（安装中断残留？跑 dsh-plugi
 PY
 }
 
-@test "DS4 Given 构建产物 When 扫官方源硬链 Then 档案 npmrc/package.json 无 registry.npmjs.org" {
-  ! grep -rqs "registry.npmjs.org" "$PROFILE/.npmrc" "$PROFILE/package.json" "$HOME_DEV/.npmrc"
+@test "DS4 Given 构建产物 When 扫官方源硬链 Then 档案 package.json 无官方硬链 且 npmrc 与源策略一致" {
+  # 构建产物：档案 package.json 禁止官方源硬链
+  ! grep -qs "registry.npmjs.org" "$PROFILE/package.json"
+  # profile/.npmrc 与 ~/.npmrc 为运行期源策略动态写入（official 模式合法含官方源），
+  # 故断言与 source-policy.env 决策一致
+  local SP_REG; SP_REG=$(sed -n 's/^SOURCE_NPM_REGISTRY="\(.*\)"$/\1/p' /var/lib/devbox/source-policy.env 2>/dev/null | head -1)
+  [ -n "$SP_REG" ] || skip "source-policy.env 缺失（源策略模块未运行）"
+  if [ -f "$PROFILE/.npmrc" ]; then
+    grep -qs "$SP_REG" "$PROFILE/.npmrc" || { echo "profile .npmrc 与源策略决策=$SP_REG 不一致"; return 1; }
+  fi
+  grep -qs "$SP_REG" "$HOME_DEV/.npmrc" 2>/dev/null || { echo "~/.npmrc 与源策略决策=$SP_REG 不一致"; return 1; }
 }
 
 @test "DS5 Given 安装守卫 When 查残留 Then 无超时 .tmp*/.staging 目录（根因③）" {

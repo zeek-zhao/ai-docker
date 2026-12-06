@@ -318,7 +318,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
 COPY config/magpie/mcp-hub-servers.json /out/skel-magpie/
 COPY --from=dsh-build /out/magpie-gen/plugins-package.json /out/skel-magpie/plugins/package.json
 COPY --from=dsh-build /out/magpie-gen/plugins.json /out/skel-magpie/plugins.json
-# v11 A5：显式 registry——避免 bun.lock 生成物记录 registry.npmjs.org 绝对地址（与运行期源策略统一走镜像源）
+# v11 A5：显式 registry——避免 bun.lock 生成物记录官方源绝对地址（与运行期源策略统一走镜像源）
 RUN cd /out/skel-magpie/plugins \
  && bun install --registry "${NPM_REGISTRY}" 2>&1 | tail -3 \
  && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true

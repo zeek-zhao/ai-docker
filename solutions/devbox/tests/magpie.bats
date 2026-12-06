@@ -45,8 +45,15 @@ assert miss==0, f"{miss} 个 npm 型插件未落盘"
 PY
 }
 
-@test "MG3 Given 构建产物 When 扫官方源硬链 Then 清单与 npmrc/bunfig 无 registry.npmjs.org" {
-  ! grep -rqs "registry.npmjs.org" "$PKG" "$PLUG" "$HOME_DEV/.npmrc" "$HOME_DEV/.bunfig.toml"
+@test "MG3 Given 构建产物 When 扫官方源硬链 Then 清单无官方硬链 且 运行期配置与源策略一致" {
+  # 构建产物：清单与插件清单禁止官方源硬链
+  ! grep -qs "registry.npmjs.org" "$PKG" "$PLUG"
+  # ~/.npmrc / .bunfig.toml 为运行期源策略动态写入（CI 海外出网 official 模式合法含官方源），
+  # 故断言与 source-policy.env 决策一致，而非硬编码"非官方"
+  local SP_REG; SP_REG=$(sed -n 's/^SOURCE_NPM_REGISTRY="\(.*\)"$/\1/p' /var/lib/devbox/source-policy.env 2>/dev/null | head -1)
+  [ -n "$SP_REG" ] || skip "source-policy.env 缺失（源策略模块未运行）"
+  [ "$REG" = "$SP_REG" ] || { echo "~/.npmrc registry=$REG 与源策略决策=$SP_REG 不一致"; return 1; }
+  grep -qs "registry = \"$SP_REG\"" "$HOME_DEV/.bunfig.toml" || { echo ".bunfig.toml 与源策略决策=$SP_REG 不一致"; return 1; }
 }
 
 @test "MG4 Given Magpie 网关 When GET /v1/models Then 返回 JSON 含 data（网关未启用则 SKIP）" {
