@@ -52,13 +52,24 @@ log "密码已写入（dev/root${DEV_PW_GENERATED:+，dev 密码为随机生成�
 log "配置由 render-config 渲染落位（见 start_vpn 渲染日志）"
 
 # ---------- 4) 准备目录（PLAN §7.2.4） ----------
+# v9 M3：/workspace 与 /home/dev/workbuddy 为可选挂载点，必须预先建目录（docker 自动建会属主 root）；
+#        属主仅对挂载点本身非递归调整，且仅在未挂载时（挂载进来的宿主目录属主由宿主侧决定，
+#        容器内 dev 与 HOST_UID/GID 对齐后天然匹配，递归 chown 会扫进宿主文件系统）。
 mkdir -p "/home/$DEV_USER/data" "/home/$DEV_USER/.config" "/home/$DEV_USER/go" \
+         "/home/$DEV_USER/workbuddy" /workspace \
          /var/lib/devbox /var/lib/tailscale /var/run/sshd
+for _mp in "/home/$DEV_USER/workbuddy" /workspace; do
+  if mountpoint -q "$_mp" 2>/dev/null; then
+    log "挂载点已挂载，跳过属主调整: $_mp"
+  else
+    chown "$DEV_USER:$DEV_USER" "$_mp" 2>/dev/null || true
+  fi
+done
 # WorkBuddy 宿主根只读挂载在 /home/$DEV_USER/workbuddy，必须排除：否则 chown 递归进整个宿主
 # 文件系统（/proc/sys/docker overlay 等）产生海量 EPERM 并卡死启动；逐顶层项 chown 跳过该挂载点。
 find "/home/$DEV_USER" -mindepth 1 -maxdepth 1 ! -name workbuddy -exec chown -R "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
 chown "$DEV_USER:$DEV_USER" "/home/$DEV_USER" 2>/dev/null || true
-log "目录就绪: /home/$DEV_USER/{data,.config,go}（workbuddy 挂载点已排除 chown）"
+log "目录就绪: /home/$DEV_USER/{data,.config,go} + /workspace（挂载点属主已对齐，递归 chown 排除挂载点）"
 # 5.1 SSH（禁 root 直登）
 cat > /etc/ssh/sshd_config.d/50-devbox.conf <<EOF
 PasswordAuthentication yes
