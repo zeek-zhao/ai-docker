@@ -9,7 +9,10 @@
 
 # 可按需换基础镜像源，如 docker.m.daocloud.io/library/ubuntu:24.04
 ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b # 固定 digest（TD-012/T17.2）：基础镜像内容不可变，构建可复现；升级需显式更新此哈希
-ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
+# v10 IMG3：xray 镜像锁 digest（同 BASE_IMAGE 口径，同 commit 两次构建内容一致）。
+# 升级方式：docker buildx imagetools inspect ghcr.io/xtls/xray-core:latest 取 index digest 更新本行
+# （weekly-maintenance 的 update-base-image.sh 已含自动跟进逻辑）。
+ARG XRAY_IMAGE=ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
 # M33：DSH/Node 全局 ARG（FROM node:${DSH_NODE_VERSION} 必须用全局声明，故置于首个 FROM 之前）
 ARG DSH_VERSION=latest
 ARG DSH_NODE_VERSION=lts

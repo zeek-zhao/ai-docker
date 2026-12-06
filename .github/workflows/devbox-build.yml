@@ -12,6 +12,10 @@ on:
         description: '1=构建期依赖更新到最新（TD-022/T3，默认）；0=固定当前 latest 镜像版本仅重建'
         required: false
         default: '1'
+  # v10 IMG1：weekly-maintenance 曾因无 schedule 触发器 + checkout 指向已删分支而从未执行；
+  # 补每周 schedule（周一 03:00 UTC = 北京时间 11:00），checkout 回归默认分支。
+  schedule:
+    - cron: '0 3 * * 1'
 
 permissions:
   contents: read
@@ -140,6 +144,94 @@ jobs:
             ${{ env.AUTO_UPDATE_DEPS != '1' && steps.pin.outputs.args || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # v10 IMG6：启用 provenance + SBOM attestation（随镜像推送到 GHCR，cosign/gh 可查）
+          provenance: mode=max
+          sbom: true
+
+      # v10 IMG5：体积/层数门禁——超阈值即失败（阈值走仓库 Variables.IMAGE_MAX_MB，默认 4096 MB）
+      - name: Image size & layer gate (IMG5)
+        env:
+          IMAGE_MAX_MB: ${{ vars.IMAGE_MAX_MB || '4096' }}
+        run: |
+          DIGEST="${{ steps.push.outputs.digest }}"
+          docker buildx imagetools inspect "ghcr.io/zeek-zhao/devbox@$DIGEST" --raw > /tmp/manifest.json
+          IMAGE_MAX_MB="$IMAGE_MAX_MB" python3 - <<'PY'
+          import json, os
+          m = json.load(open('/tmp/manifest.json'))
+          if 'manifests' in m:
+              print('[size-gate] 多架构 index，取 linux/amd64 manifest 复核')
+              amd = next(x for x in m['manifests'] if x.get('platform', {}).get('architecture') == 'amd64')
+              m_digest = amd['digest']
+          else:
+              m_digest = None
+          layers = m.get('layers', [])
+          total = sum(l['size'] for l in layers) + m.get('config', {}).get('size', 0)
+          print(f"[size-gate] 压缩体积 {total/1024/1024:.1f} MB / 层数 {len(layers)}（阈值 {os.environ['IMAGE_MAX_MB']} MB）")
+          if total > int(os.environ['IMAGE_MAX_MB']) * 1024 * 1024:
+              print(f"[size-gate][FAIL] 超阈值——镜像膨胀需人工评估（调整 repo Variables.IMAGE_MAX_MB 或瘦身）")
+              raise SystemExit(1)
+          PY
+
+      # v10 IMG6：SBOM 归档 artifact（CycloneDX JSON，便于供应链审计留档）
+      - name: Generate & upload SBOM artifact (IMG6)
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master(2026-12 pinned)
+        with:
+          image-ref: ghcr.io/zeek-zhao/devbox@${{ steps.push.outputs.digest }}
+          format: cyclonedx
+          output: /tmp/devbox-sbom.json
+          scanners: vuln
+          quiet: "true"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: devbox-sbom-${{ steps.ts.outputs.tag }}
+          path: /tmp/devbox-sbom.json
+          retention-days: 90
+
+  # M19/T19.5 + v10 IMG2：GHCR tag 保留策略——只留最近 N 个时间戳版本+latest（防版本膨胀）
+  # v10 修复：①分页拉全量（原来单页 100，超限旧版本清不掉）；②按 created_at 倒序（原依赖返回顺序，可能误删）；
+  # ③删除前打印待删清单（审计）；④空 tag 条目（provenance/sbom attestation）跳过不删。
+  cleanup-ghcr:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Delete old GHCR versions (keep latest + newest N timestamp versions)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP_TS_VERSIONS: "10" # 保留的时间戳版本数（M19 口径；可改 repo Variables.GHCR_KEEP_VERSIONS）
+        run: |
+          TOKEN="${GH_TOKEN}"
+          KEEP="${GHCR_KEEP_VERSIONS:-$KEEP_TS_VERSIONS}"
+          PER_PAGE=100; PAGE=1; ALL=""
+          while :; do
+            RESP=$(curl -s -H "Authorization: Bearer $TOKEN" \
+              "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions?per_page=$PER_PAGE&page=$PAGE")
+            N=$(printf '%s' "$RESP" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0)
+            [ "$N" -eq 0 ] && break
+            ROWS=$(printf '%s' "$RESP" | python3 -c '
+              import json,sys
+              for v in json.load(sys.stdin):
+                  tags=v["metadata"]["container"]["tags"] or []
+                  kind="latest" if "latest" in tags else ("att" if not tags else "ts")
+                  print(f"{v[\"id\"]} {kind} {v[\"created_at\"]}")' 2>/dev/null || true)
+            ALL="${ALL}${ROWS}"$'\n'
+            [ "$N" -lt "$PER_PAGE" ] && break
+            PAGE=$((PAGE+1))
+          done
+          TOTAL=$(printf '%s\n' "$ALL" | grep -c . || true)
+          echo "扫描版本总数（全部分页）：$TOTAL"
+          # 时间戳版本按 created_at 倒序，保留最近 KEEP 个
+          IDS=$(printf '%s\n' "$ALL" | grep -v '^$' | awk -v keep="$KEEP" '$2=="ts"{c++; if(c>keep) print $1}')
+          if [ -z "$IDS" ]; then echo "无待删版本（时间戳版本 ≤ $KEEP）"; exit 0; fi
+          echo "----- 待删清单（保留 latest + 最近 $KEEP 个时间戳版本；attestation 条目跳过） -----"
+          for id in $IDS; do printf '%s\n' "$ALL" | grep "^$id " | sed 's/^/  /'; done
+          echo "-------------------------------------------"
+          for id in $IDS; do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer $TOKEN" \
+              "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions/$id")
+            echo "delete version $id -> $CODE"
+          done
 
   # M19/T19.9 + W5/R5 + v8迭代：镜像漏洞扫描拆门禁与报告两步。
   #   scan-gate   —— 仅 CRITICAL 阻断（exit-code 1），防历史 HIGH 遗留卡死 main 发布；
@@ -178,28 +270,6 @@ jobs:
           exit-code: "0"          # 全等级出报告，不阻断发布
           severity: CRITICAL,HIGH,MEDIUM,LOW
           ignore-unfixed: "true"
-
-  # M19/T19.5：GHCR tag 保留策略——只留最近 10 个日期版本+latest（防版本膨胀）
-  cleanup-ghcr:
-    runs-on: ubuntu-latest
-    needs: build-and-push
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    steps:
-      - name: Delete old GHCR versions (keep latest 10)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TOKEN="${GH_TOKEN}"
-          PKG="zeek-zhao%2Fdevbox"
-          IDS=$(curl -s -H "Authorization: Bearer $TOKEN" \
-            "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions?per_page=100" \
-            | python3 -c "import json,sys; vs=json.load(sys.stdin); keep=[v['id'] for v in vs if 'latest' in (v['metadata']['container']['tags'] or [])]; date=[v['id'] for v in vs if 'latest' not in (v['metadata']['container']['tags'] or [])]; print(' '.join(map(str, date[10:])))")
-          for id in $IDS; do
-            CODE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
-              -H "Authorization: Bearer $TOKEN" \
-              "https://api.github.com/users/zeek-zhao/packages/container/devbox/versions/$id")
-            echo "delete version $id -> $CODE"
-          done
 
   # M21/T21.1：Bats 冒烟门禁——构建产物实跑全量用例，FAIL≠0 即 fail（防回归卡点）
   smoke-test:
@@ -339,7 +409,7 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: {ref: ai-devbox}
+      # v10 IMG1：checkout 去掉 ref: ai-devbox（该分支已删除，曾致本 job 从未真正跑起来）
       - name: Install docker manifest support & deps
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

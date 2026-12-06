@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-# start.sh —— 本地部署外壳：等 dockerd → 拉固定 digest 镜像 → compose up（v8 迭代 I1）
+# start.sh —— 本地部署外壳：等 dockerd → 拉镜像 → compose up（v8 迭代 I1；v10 IMG4 digest 口径）
 #
 # 用法：
 #   ./scripts/start.sh                    # 先 detect-env，再拉镜像并 up
 #   DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox@sha256:... ./scripts/start.sh
 #   SKIP_PULL=1 ./scripts/start.sh        # 跳过拉取（已本地构建/离线）
-# 固定 digest 由 DEVBOX_IMAGE 指定（默认 latest，生产建议锁 digest）。
+# v10 IMG4 镜像取值优先级：DEVBOX_IMAGE（env，生产锁 digest @sha256:...）>
+#   .env 内 DEVBOX_IMAGE > 默认 latest。装完打印实际 digest 便于回滚对账。
 # =============================================================================
 set -euo pipefail
 
@@ -35,6 +36,9 @@ if [ "${SKIP_PULL:-0}" != "1" ]; then
   echo "[local-start] 拉取镜像 $DEVBOX_IMAGE"
   docker pull "$DEVBOX_IMAGE" || echo "[local-start] 拉取失败（离线？），尝试使用本地已有镜像" >&2
 fi
+# v10 IMG4：打印实际使用的 digest 与 tag（回滚对账用）
+_ACTUAL="$(docker image inspect --format '{{index .RepoDigests 0}}' "$DEVBOX_IMAGE" 2>/dev/null || true)"
+echo "[local-start] 实际镜像 digest：${_ACTUAL:-<本地构建镜像，无远端 digest>}（请求：$DEVBOX_IMAGE）"
 
 cd "$BASE_DIR"
 echo "[local-start] docker compose up -d（base + local 叠加）"

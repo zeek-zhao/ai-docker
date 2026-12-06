@@ -407,6 +407,8 @@ fi  # W3：非交互跳过确认环
 
 echo ">> 拉取镜像（首次约数分钟）..."
 docker pull "$IMAGE" >/dev/null
+# v10 IMG4：安装完成打印实际使用的 digest 与 tag（生产锁 digest 回滚对账用；取值优先级见文件头）
+IMG_DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null || true)"
 mkdir -p "$DIR"
 echo ">> 从镜像导出部署模板（脱离仓库）..."
 docker run --rm --entrypoint cat "$IMAGE" /opt/devbox/compose.yaml > "$DIR/compose.yaml"
@@ -498,6 +500,7 @@ BASE="$SCHEME://$PUBLIC_URL_HOST:$WEB_PORT"
 DEV_PW=$(docker exec "$NAME" sh -c "grep -oP 'dev / \\K[^ ]+' /run/devbox/SERVICES.md 2>/dev/null | head -1" 2>/dev/null || echo "见 SERVICES.md")
 echo "=============================================="
 echo " DevBox 已就绪：$BASE/"
+echo " 实际镜像 digest：${IMG_DIGEST:-未获取（本地构建镜像无 RepoDigest）}（请求：$IMAGE；生产建议 DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox@sha256:<digest> 锁定）"
 echo " 登录密码（dev 用户）：$DEV_PW（来源：${DEV_PW_SRC:-自设}；固定不变，见 $DIR/.env）"
 # TD-022/T1：完成提示 = 唯一凭据视图全文（SERVICES.md 内含即用链接，勿再散落打印）
 # M29：绑定信任来源汇总（宿主侧探测：局域网 IP/Tailscale/PUBLIC_URL/用户额外项；容器内探测另见 trusted-hosts.txt）
