@@ -89,6 +89,11 @@ services:
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
       ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
       ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"   # M33 O6：dsh-market gist 定时备份开关
+      # v11 A1：源策略人工覆盖入口（留空=启动期自动探测；GH_PROXY_PREFIX 用于 github: 依赖代理前缀，可关）
+      NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      SOURCE_POLICY: "${SOURCE_POLICY:-}"            # official|mirror 强制指定源，优先于探测
+      GH_PROXY_PREFIX: "${GH_PROXY_PREFIX:-}"        # 如 https://ghproxy.example/（留空=不启用）
+      GH_PROXY: "${GH_PROXY:-}"                      # 可选代理 URL（注入 HTTP(S)_PROXY，留空=不启用）
       MARKET_BACKUP_INTERVAL: "${MARKET_BACKUP_INTERVAL:-86400}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
       LANG: zh_CN.UTF-8
     volumes:

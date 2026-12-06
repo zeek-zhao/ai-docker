@@ -33,9 +33,14 @@ start_magpie() {
       # W3-4：面板 key 由 _ensure_magpie_key 保证（配置优先/空则随机持久化），链接见 SERVICES.md
       # M15：去掉 --gateway——gateway 模式会禁用面板的 Agents/Sessions/Library（用户「找不到 agent」根因）；
       # 实测无 --gateway 时网关 3425 照常监听，DSH 供给链路（M11）不受影响
+      # v11 A3：源策略注入（registry/代理/NO_PROXY）——Magpie 面板内安装插件走同一策略
       runuser -u "$DEV_USER" -- env \
         HOME="/home/$DEV_USER" MAGPIE_WEB_KEY="$MAGPIE_WEB_KEY" MAGPIE_GATEWAY_KEY="$MAGPIE_GATEWAY_KEY" MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
         MAGPIE_TRUST_PROXY=1 \
+        ${SOURCE_NPM_REGISTRY:+NPM_REGISTRY="$SOURCE_NPM_REGISTRY"} \
+        ${SOURCE_HTTP_PROXY:+HTTP_PROXY="$SOURCE_HTTP_PROXY" http_proxy="$SOURCE_HTTP_PROXY"} \
+        ${SOURCE_HTTPS_PROXY:+HTTPS_PROXY="$SOURCE_HTTPS_PROXY" https_proxy="$SOURCE_HTTPS_PROXY"} \
+        NO_PROXY="${SOURCE_NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}" no_proxy="${SOURCE_NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}" \
         sh -c 'cd "$HOME" && exec magpie web --addr 127.0.0.1:3430 --no-open >/tmp/magpie-web.log 2>&1' &
       touch "$RUN_DIR/magpie/enabled"
       log "Magpie 已启动（面板 127.0.0.1:3430 + 网关 3425；入口 /magpie/?k=，key 见 SERVICES.md；对外 URL $MAGPIE_WEB_URL）"

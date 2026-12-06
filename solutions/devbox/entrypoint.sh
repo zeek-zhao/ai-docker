@@ -52,6 +52,7 @@ done
 main() {
   start_vpn           # 05-vpn：render_config + Xray（原 entrypoint-vpn.sh）
   start_base          # 10-base：用户/目录/权限 + SSH/auth-gate/ttyd
+  start_source_policy # 08-source-policy：v11 A1~A4 动态源探测（dev 用户就绪后、DSH/Magpie 之前）
   start_filebrowser   # 30-filebrowser：数据视图 + init_sys_view
   start_homepage      # 40-homepage
   start_tailscale     # 70-tailscale

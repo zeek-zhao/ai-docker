@@ -9,6 +9,17 @@ SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}" \
   /usr/local/share/devbox/tools/runtime/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
 
+# v11 A4：SERVICES.md 输出当前生效源 + 各端点连通性（与启动日志同口径，便于事后定位）
+if [ -s /var/lib/devbox/source-policy.env ]; then
+  # shellcheck disable=SC1091
+  . /var/lib/devbox/source-policy.env
+  printf '\n## 依赖源策略（v11 动态探测）\n\n- 生效 registry：`%s`（模式 %s）\n- GitHub 直连：%s；代理前缀：`%s`\n- 探测连通性：github=%s / npmjs=%s / npmmirror=%s（探测时间 %s）\n' \
+    "${SOURCE_NPM_REGISTRY:-}" "${SOURCE_POLICY_MODE:-}" \
+    "$([ "${SOURCE_GH_DIRECT:-0}" = 1 ] && echo 通 || echo 不通)" "${SOURCE_GH_PROXY_PREFIX:-<无>}" \
+    "${SOURCE_PROBE_GITHUB:-?}" "${SOURCE_PROBE_NPMJS:-?}" "${SOURCE_PROBE_MIRROR:-?}" "${SOURCE_PROBED_AT:-?}" \
+    >> "$SUMMARY" || log "警告：SERVICES.md 源策略段追加失败（不影响启动）"
+fi
+
 # v8 R4：HomePage 三链接动态生成（此时 DSH token / Magpie key / 凭据均已就绪）。
 HOMEPAGE_GEN=/usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh
 # 注意：脚本经 bash 调用，无需可执行位（-x）；用 -f 判定存在，否则 644 权限会误判"缺少"

@@ -198,9 +198,10 @@ RUN set -eux; \
       || { cat /tmp/gen.log; exit 1; }; \
     tail -5 /tmp/gen.log; \
     cp /build/config/dsh/cordis.yml /build/config/dsh/cordis.patch.yml /out/skel-dsh/; \
-    printf 'store-dir=/home/dev/.pnpm-store\n' > /out/skel-dsh/.npmrc; \
+    printf 'registry=%s\nstore-dir=/home/dev/.pnpm-store\n' "${NPM_REGISTRY}" > /out/skel-dsh/.npmrc; \
     cd /out/skel-dsh; \
-    pnpm install --frozen-lockfile=false --prefer-offline \
+    # v11 A5：显式 registry（skel-dsh 的 .npmrc 随镜像分发到运行期，运行期被 08-source-policy 生成的 ~/.npmrc 覆盖）
+    pnpm install --frozen-lockfile=false --prefer-offline --registry "${NPM_REGISTRY}" \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 \
       || { tail -30 /tmp/pi.log; exit 1; }; \
     tail -3 /tmp/pi.log; \
@@ -316,8 +317,9 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
 COPY config/magpie/mcp-hub-servers.json /out/skel-magpie/
 COPY --from=dsh-build /out/magpie-gen/plugins-package.json /out/skel-magpie/plugins/package.json
 COPY --from=dsh-build /out/magpie-gen/plugins.json /out/skel-magpie/plugins.json
+# v11 A5：显式 registry——避免 bun.lock 生成物记录 registry.npmjs.org 绝对地址（与运行期源策略统一走镜像源）
 RUN cd /out/skel-magpie/plugins \
- && bun install 2>&1 | tail -3 \
+ && bun install --registry "${NPM_REGISTRY}" 2>&1 | tail -3 \
  && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true
 
 

@@ -127,9 +127,14 @@ start_dsh() {
       chown "$DEV_USER:$DEV_USER" /tmp/dsh-web.log 2>/dev/null || true
       DSH_LOG_LINES_BEFORE="$(wc -l < /tmp/dsh-web.log 2>/dev/null || echo 0)"
       (
+        # v11 A3/B3：源策略注入（registry/代理/NO_PROXY）——DSH 面板安装插件继承同一策略
         runuser -u "$DEV_USER" -- env \
           HOME="/home/$DEV_USER" PATH="${NODE_BIN_DIR}:/usr/local/bin:/usr/bin:/bin" DSH_PUBLIC_URL="$DSH_PUBLIC_URL" DEVBOX_EXTRA_TRUSTED_HOSTS="${DEVBOX_EXTRA_TRUSTED_HOSTS:-}" PUBLIC_URL="${PUBLIC_URL:-}" \
           MAGPIE_GATEWAY_KEY="${MAGPIE_GATEWAY_KEY:-}" \
+          ${SOURCE_NPM_REGISTRY:+NPM_REGISTRY="$SOURCE_NPM_REGISTRY"} \
+          ${SOURCE_HTTP_PROXY:+HTTP_PROXY="$SOURCE_HTTP_PROXY" http_proxy="$SOURCE_HTTP_PROXY"} \
+          ${SOURCE_HTTPS_PROXY:+HTTPS_PROXY="$SOURCE_HTTPS_PROXY" https_proxy="$SOURCE_HTTPS_PROXY"} \
+          NO_PROXY="${SOURCE_NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}" no_proxy="${SOURCE_NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}" \
           sh -c 'cd "$HOME" && exec "$@" >>/tmp/dsh-web.log 2>&1' sh "$@"
       ) &
       # M10/D26 排障：22 插件档案使 dsh web 初始化 >3s，token URL 迟出；
