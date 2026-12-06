@@ -62,7 +62,10 @@ SYS_PW="$(cat "$PERSIST/system-view-password" 2>/dev/null || true)"
 DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
 DSH_TOKEN="$(printf '%s' "$DSH_TOKEN_URL" | grep -oE 'token=[A-Za-z0-9._~-]+' | head -1 | cut -d= -f2 || true)"
 MAGPIE_KEY="$(cat "$PERSIST/magpie-web-key" 2>/dev/null || true)"; [ -z "$MAGPIE_KEY" ] && MAGPIE_KEY="${MAGPIE_WEB_KEY:-}"
-SHARECODE="$(cat "$PERSIST/sharecode" 2>/dev/null || true)"; [ -z "$SHARECODE" ] && SHARECODE="${SHARECODE:-}"
+# 兜底顺序：持久化文件优先，其次启动注入的 env——先存 SC_ENV，避免 cat 覆盖后兜底失效
+SC_ENV="${SHARECODE:-}"
+SHARECODE="$(cat "$PERSIST/sharecode" 2>/dev/null || true)"
+[ -z "$SHARECODE" ] && SHARECODE="$SC_ENV"
 
 # yaml 双引号转义（凭据只含 [A-Za-z0-9._~=-]，仍统一转义 \ 与 "）
 _esc() { printf '%s' "$1" | sed -E 's/\\/\\\\/g; s/"/\\"/g'; }
