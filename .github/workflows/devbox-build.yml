@@ -1,7 +1,7 @@
-# .github/workflows/docker-image.yml —— devbox CI 构建推送（CD-001 配套）
+# .github/workflows/devbox-build.yml —— devbox CI 构建推送（CD-001 配套；v10 D4：按 <方案ID>-<阶段>.yml 规范改名）
 # 文档编号：WF-001 · 版本：v1.0 · 2026-11-28 · 维护人：zeek.zhao
 # 触发：main push 或手动（v8：deploy/workbuddy 已合并 main，旧分支触发移除）；tag：Asia/Shanghai 时区 YYYYMMDD-HHmm + latest 指向最新
-name: docker-image
+name: devbox-build
 
 on:
   push:
@@ -22,7 +22,7 @@ env:
   AUTO_UPDATE_DEPS: ${{ inputs.auto_update_deps != '' && inputs.auto_update_deps || vars.AUTO_UPDATE_DEPS || '1' }}
 
 concurrency:
-  group: docker-image-${{ github.ref }}
+  group: devbox-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

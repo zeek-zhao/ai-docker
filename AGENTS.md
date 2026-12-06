@@ -26,7 +26,7 @@
 | `AGENTS.md` | 入库 | 本文件，全局生效 |
 | `README.md` | 入库 | 仓库入口与方案索引 |
 | `.gitignore` | 入库 | 版本控制边界（任意深度 out/ local/ tmp/ 密钥等） |
-| `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束）：文件名按 `<方案ID>-<阶段>.yml` 方案前缀命名；当前为 `docker-image.yml`（devbox 镜像构建） |
+| `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束）：文件名按 `<方案ID>-<阶段>.yml` 方案前缀命名；当前为 `devbox-build.yml`（devbox 镜像构建） |
 | `solutions/<方案ID>/` | 入库 | 方案隔离目录（结构见 §2.2） |
 | `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（devbox 方案的 WorkBuddy 沙箱托管外壳） |
 | `deploy/` | 不使用 | 旧部署目录已废弃；workbuddy 代码归位至 `develop/devbox/workbuddy/`，不得再新建 `deploy/` 内容 |

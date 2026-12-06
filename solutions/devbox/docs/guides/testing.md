@@ -24,7 +24,7 @@ bats tests/smoke.bats                                     # 需先起冒烟容�
 冒烟用例清单（33 项）与断言详见 `tests/smoke.bats` 的 @test 标题（B1.x 工具链 / B2.x 路由 / B3.x 凭证 / B4.x 服务编排 / B5.x tmuxs / B6.x 运维）。
 
 ## 3. CI 门禁
-`.github/workflows/docker-image.yml`：push `ai-devbox`/`main` 触发 → build-and-push → scan → smoke-test（**前置校验镜像 digest，防旧 latest**，M31 教训）→ cleanup-ghcr；weekly-maintenance 周触发。失败先看 `Wait for web ready` 步骤（容器 Exited 多为 set -e 陷阱，见 DV-001 §4）。
+`.github/workflows/devbox-build.yml`：push `ai-devbox`/`main` 触发 → build-and-push → scan → smoke-test（**前置校验镜像 digest，防旧 latest**，M31 教训）→ cleanup-ghcr；weekly-maintenance 周触发。失败先看 `Wait for web ready` 步骤（容器 Exited 多为 set -e 陷阱，见 DV-001 §4）。
 
 ## 4. E2E 浏览器套件（E1~E8，M31 固化）
 前置：远端终端 `nvm use v22.23.5` + agent-browser 0.45.0（`npm i -g agent-browser`）；冒烟实例 `devbox-e2e`（CI 同款 docker run 命令，端口 18080/12222）。
