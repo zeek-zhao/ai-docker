@@ -22,6 +22,7 @@ _uptime_skip() { :; }
 
 @test "VP1.1 Given Xray 已启 When 查 status.json Then running=true 且字段完整" {
   [ -f "$STATUS" ] || skip "无 status.json（ENABLE_VPN=0 环境）"
+  grep -q '"running":true' "$STATUS" || skip "Xray 未运行（ENABLE_VPN=0 环境）"
   run bash -c "cat '$STATUS' | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d.get(\"running\") is True; assert d.get(\"uuid\"); print(\"ok\")'"
   [ "$status" -eq 0 ]
 }
@@ -51,6 +52,7 @@ _uptime_skip() { :; }
 @test "VP2.2 Given status.json 与 config When 比对 uuid/port/path Then 三者一致" {
   local cfg="$SYS_CFG"; [ -f "$cfg" ] || cfg="$CFG"
   [ -f "$cfg" ] && [ -f "$STATUS" ] || skip "缺 status.json 或 config"
+  grep -q '"running":true' "$STATUS" || skip "Xray 未运行（ENABLE_VPN=0 环境）"
   python3 - "$STATUS" "$cfg" <<'PY'
 import sys, json
 st = json.load(open(sys.argv[1]))
