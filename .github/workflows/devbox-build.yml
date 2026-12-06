@@ -366,7 +366,7 @@ jobs:
           docker exec devbox-smoke sh -c '
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
             export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8080
-            cd /tests && timeout 900 bats --tap smoke.bats magpie.bats dsh.bats policy.bats v13.bats' 2>&1 | tee /tmp/bats.log | tail -60 || true
+            cd /tests && timeout 900 bats --tap smoke.bats magpie.bats dsh.bats policy.bats v13.bats' 2>&1 | tee /tmp/bats.log | tail -400 || true
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
           echo "BATS RESULT: PASS=$PASS FAIL=$FAIL"
