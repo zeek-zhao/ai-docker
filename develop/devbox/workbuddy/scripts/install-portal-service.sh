@@ -11,6 +11,12 @@
 # =============================================================================
 set -euo pipefail
 
+# v9 P2（Q6 拍板）：ENABLE_PORTAL_AUTH=0（local 场景）不安装 portal L2 systemd 单元
+if [ "${ENABLE_PORTAL_AUTH:-1}" = "0" ]; then
+  echo "[install-portal] ENABLE_PORTAL_AUTH=0：按场景口径不安装门户服务单元（local 不部署 portal）" >&2
+  exit 0
+fi
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WB_DIR="$(cd "$HERE/.." && pwd)"           # workbuddy 目录，即原硬编码路径所指
 SRC="$HERE/../portal.service"

@@ -13,6 +13,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PORTAL_DIR="$(cd "$HERE/../portal" && pwd)"
 
+# v9 P2（Q6 拍板）：ENABLE_PORTAL_AUTH 真正生效——0 表示该场景不部署 portal L2 层
+# （local 场景口径：不起门户，容器内 auth-gate L3 统一登录仍保留）。1/未设则正常启动。
+if [ "${ENABLE_PORTAL_AUTH:-1}" = "0" ]; then
+  echo "[start-portal] ENABLE_PORTAL_AUTH=0：按场景口径不启动门户层（local 不部署 portal，L2 关闭）" >&2
+  exit 0
+fi
+
 # 可选：加载 portal/.env（若存在），不覆盖显式环境变量
 if [ -f "$PORTAL_DIR/.env" ]; then
   while IFS= read -r line || [ -n "$line" ]; do

@@ -729,6 +729,21 @@ async function handleRequest(req, res) {
 
   // ---- 统一登录守卫：其余所有路径需会话 ----
   if (!isAuthed(req)) {
+    // P3（v9）：sharecode 换票兜底——带合法 sharecode 的直达请求直接签发会话，
+    // 不再一律 302 /login（HomePage A 类链接已拼 ?sharecode=，外层 L1 网关未带
+    // cookie 时由本层兜底，直达体验不因 cookie 缺失被打断）。
+    // 安全面与现状一致：sharecode 本身即是 L1 凭证，能过网关的人本来就等价于已授权；
+    // 校验走常量时间比较，换票后剥离 query 中的 sharecode（避免凭证滞留地址栏/历史/日志）。
+    const sc = url.searchParams.get('sharecode') || '';
+    if (sc && safeEqualStr(sc, CREDS.sharecode)) {
+      const token = signSession(CREDS.portalUser);
+      const dbCookie = await silentDevboxLogin();
+      const cookies = [`${COOKIE_NAME}=${token}; ${cookieAttrs(SESSION_MAX_AGE)}`];
+      if (dbCookie) cookies.push(`${dbCookie}; ${cookieAttrs(SESSION_MAX_AGE)}`);
+      url.searchParams.delete('sharecode');
+      redirect(res, url.pathname + (url.search || ''), { 'Set-Cookie': cookies });
+      return;
+    }
     const full = pathname + (url.search || '');
     redirect(res, '/login?next=' + encodeURIComponent(full));
     return;
