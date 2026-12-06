@@ -141,6 +141,8 @@ fi
 [ ${#VOL_ARGS[@]} -eq 0 ] && log "提示：未设置 WB_WORKSPACE_DIR / WB_HOST_BROWSE_DIR，仅挂载 data（v9 Q4 口径，可按需显式传入）"
 
 # 5) 前台运行，supervisor 管理生命周期
+# v9 P4：TLS 口径与 compose 同源（compose 默认 1=自签 https 供独立部署）；
+#        workbuddy 链路 portal↔Caddy 为 http，默认 0；需要 https 入口时显式传 ENABLE_TLS=1。
 # 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN + 放开 seccomp/apparmor 的 mount 限制；
 # 无此能力时 entrypoint 自动回落 cp -a 快照（物理只读），服务不受影响。安全面变差，见 docs/从零部署指南.md。
 exec docker run --rm --name "$NAME" \
@@ -160,8 +162,6 @@ exec docker run --rm --name "$NAME" \
   -e MAGPIE_WEB_URL="$MAGPIE_WEB_URL" \
   -e WEB_PORT="$WEB_PORT" \
   -e SSH_PORT="$SSH_PORT" \
-  # v9 P4：TLS 口径与 compose 同源（compose 默认 1=自签 https 供独立部署）；
-  #        workbuddy 链路 portal↔Caddy 为 http，默认 0；需要 https 入口时显式传 ENABLE_TLS=1。
   -e ENABLE_TLS="${ENABLE_TLS:-0}" \
   -e ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-1}" \
   -e ENABLE_DSH=1 \
