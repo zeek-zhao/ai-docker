@@ -180,6 +180,7 @@ const LOGIN_MAX_FAILS = 5;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const limiter = createLoginLimiter({ maxFails: LOGIN_MAX_FAILS, windowMs: LOGIN_WINDOW_MS });
 const loginIsLocked = limiter.isLocked;
+const loginLockedFor = limiter.lockedFor;
 const loginNoteFail = limiter.noteFail;
 const loginClear = limiter.clear;
 // 过期记录定期清理，避免 Map 无限增长
@@ -592,7 +593,10 @@ async function handleRequest(req, res) {
       let html = fs.readFileSync(LOGIN_FILE, 'utf8');
       const next = safeNext(url.searchParams.get('next'));
       // P1-3：下发会话绑定 CSRF token（表单隐藏字段 + HttpOnly cookie）
-      const csrf = newCsrf();
+      // 复用已有 wb_csrf nonce（仍重设 cookie 保活 TTL）：任何并发请求（新标签页/预取）
+      // 重签 cookie 都不会使当前表单的 token 失效，彻底杜绝"token 与 cookie 配对错乱"。
+      const existingNonce = parseCookies(req.headers.cookie)['wb_csrf'];
+      const csrf = existingNonce ? { nonce: existingNonce, token: csrfToken(existingNonce) } : newCsrf();
       html = html
         .replace(/__NEXT__/g, escapeHtml(next))
         .replace(/__CSRF__/g, escapeHtml(csrf.token));
@@ -609,8 +613,12 @@ async function handleRequest(req, res) {
       const clientIp = req.socket.remoteAddress || 'unknown';
       const username = String(fields.username || '');
       const failRedirect = () => redirect(res, '/login?err=1&next=' + encodeURIComponent(safeNext(fields.next)));
-      // P1-1：超阈值临时锁定。锁定与凭证错误走同一提示，不泄露"账号存在/不存在"或剩余次数。
-      if (loginIsLocked(clientIp, username)) { failRedirect(); return; }
+      // P1-1：超阈值临时锁定。锁定与凭证错误区分展示（err=lock&wait=秒），用户可明确等待。
+      if (loginIsLocked(clientIp, username)) {
+        const waitSec = Math.max(1, Math.ceil(loginLockedFor(clientIp, username) / 1000));
+        redirect(res, '/login?err=lock&wait=' + waitSec + '&next=' + encodeURIComponent(safeNext(fields.next)));
+        return;
+      }
       // P1-3：CSRF 校验失败按现有登录失败路径处理
       if (!csrfValid(req.headers.cookie, String(fields.csrf || ''))) { failRedirect(); return; }
       // P1-2：用户名与口令常量时间比较（不再用裸 ===）
@@ -705,6 +713,18 @@ async function handleRequest(req, res) {
       sendText(res, 200, await singboxJson(), 'application/json'); return;
     }
     res.writeHead(404); res.end('not found'); return;
+  }
+
+  // ---- favicon 免守卫（浏览器自动请求，是 CSRF 配对被冲掉的根因，必须放行）----
+  // 修复前：/favicon.ico 落入统一守卫 → 302 到 /login → 每次都重签 wb_csrf cookie，
+  //   把与已渲染表单 token 配对的 nonce 覆盖掉 → 浏览器提交时 HMAC 校验必然失败
+  //   （凭证正确也报"账号或密码错误"；curl 等不请求图标故从未暴露）。
+  // 改为：直接返回内嵌图标，不重定向、不 Set-Cookie，保持 CSRF cookie 与表单配对稳定。
+  if (pathname === '/favicon.ico' || pathname === '/favicon.png' || pathname === '/apple-touch-icon.png') {
+    const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" fill="none" stroke="#5b8cff" stroke-width="1.8"/><path d="M7 11V7a5 5 0 0 1 10 0v4" fill="none" stroke="#5b8cff" stroke-width="1.8"/><circle cx="12" cy="16.5" r="1.3" fill="#5b8cff"/></svg>';
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+    res.end(FAVICON_SVG);
+    return;
   }
 
   // ---- 统一登录守卫：其余所有路径需会话 ----

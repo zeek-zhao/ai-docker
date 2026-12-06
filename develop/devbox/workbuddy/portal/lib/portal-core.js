@@ -122,13 +122,20 @@ function createLoginLimiter({ maxFails = 5, windowMs = 5 * 60 * 1000, nowFn = Da
     fails.set(k, rec);
   }
   function clear(ip, user) { fails.delete(key(ip, user)); }
+  // 锁定剩余毫秒（未锁定返回 0）：供登录页展示"请 X 分钟后再试"，与凭证错误提示区分
+  function lockedFor(ip, user) {
+    const rec = fails.get(key(ip, user));
+    if (!rec || !rec.lockedUntil) return 0;
+    const now = nowFn();
+    return now < rec.lockedUntil ? rec.lockedUntil - now : 0;
+  }
   function sweep() {
     const now = nowFn();
     for (const [k, rec] of fails) {
       if (now - rec.firstAt >= windowMs && (!rec.lockedUntil || now >= rec.lockedUntil)) fails.delete(k);
     }
   }
-  return { isLocked, noteFail, clear, sweep, _size: () => fails.size };
+  return { isLocked, noteFail, clear, lockedFor, sweep, _size: () => fails.size };
 }
 
 module.exports = { createPortalCore, createLoginLimiter };
