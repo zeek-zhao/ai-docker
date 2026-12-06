@@ -343,7 +343,7 @@ teardown() { rm -f "$JAR"; }
 @test "B9.4 Given gen-services-md.sh 重跑 Then 退出 0 且文件刷新（mtime 更新，600 权限保持）" {
   local m1; m1=$(stat -c %Y "$SUMMARY")
   sleep 1
-  ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}" /usr/local/share/devbox/tools/gen-services-md.sh
+  ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}" /usr/local/share/devbox/tools/runtime/gen-services-md.sh
   [ "$(stat -c %Y "$SUMMARY")" -ge "$m1" ]
   [ "$(stat -c %A "$SUMMARY")" = "-rw-------" ]
 }

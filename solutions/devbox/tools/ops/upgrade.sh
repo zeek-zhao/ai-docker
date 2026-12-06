@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 代码目录：solutions/devbox/tools/
+# 代码目录：solutions/devbox/tools/ops/upgrade.sh
 # 分支：deploy/workbuddy
 # =============================================================================
 # upgrade.sh —— DevBox 运行期一键升级（TD-009/T13.7/D34）
@@ -18,7 +18,7 @@ MAGPIE_REPO='yetone/magpie'
 NODE_BIN_DIR="$(ls -d /opt/nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
 PROFILES_HOME="${HOME:-/home/dev}"
 WEB_PROFILE="${PROFILES_HOME}/.dsh/profiles/web"
-MATCH_TOOL="/usr/local/share/devbox/tools/plugin-version-match.sh"
+MATCH_TOOL="/usr/local/share/devbox/tools/build/plugin-version-match.sh"
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 
@@ -132,7 +132,7 @@ if [ "${MAGPIE_UPGRADED:-0}" = "1" ]; then
 fi
 [ -n "$RESTART_NOTE" ] && log "已重启服务:${RESTART_NOTE}（token 链接如有变化见 /run/devbox/dsh/url.txt）"
 # TD-022/T1：升级/重启后刷新 SERVICES.md（DSH token/对外链接可能变化）
-if [ -x /usr/local/share/devbox/tools/gen-services-md.sh ]; then
-  /usr/local/share/devbox/tools/gen-services-md.sh && log "SERVICES.md 已刷新"
+if [ -x /usr/local/share/devbox/tools/runtime/gen-services-md.sh ]; then
+  /usr/local/share/devbox/tools/runtime/gen-services-md.sh && log "SERVICES.md 已刷新"
 fi
 log "升级流程结束"

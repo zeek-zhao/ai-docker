@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 代码目录：solutions/devbox/tools/
+# 代码目录：solutions/devbox/tools/runtime/vpn-sub.sh
 # 分支：deploy/workbuddy
 # 用途：本地 VPN 订阅输出（vless/clash/singbox 三格式 + SERVICES.md 段）
 # =============================================================================
@@ -16,7 +16,7 @@ SUB_DIR="$RUN_DIR/vpn-sub"
 SUMMARY="$RUN_DIR/SERVICES.md"
 STATUS="$RUN_DIR/xray/status.json"
 VALUES="/run/wb-config/values.yaml"
-SUBMOD="/usr/local/share/devbox/tools/subscription.js"   # 与 develop/devbox/workbuddy/portal/lib/subscription.js 同源同步
+SUBMOD="/usr/local/share/devbox/tools/runtime/subscription.js"   # 与 develop/devbox/workbuddy/portal/lib/subscription.js 同源同步（v10 D9 归位 runtime/）
 NODE_BIN="$(ls -d /opt/nvm/versions/node/*/bin 2>/dev/null | head -1)"
 
 HOST="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"

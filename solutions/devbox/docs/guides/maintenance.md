@@ -41,7 +41,7 @@
 | 服务健康 | `docker logs devbox`（entrypoint 六步日志）＋六端口 LISTEN（22/3000/3081/3430/8080/9090） |
 | 鉴权网关 | auth-gate cookie secret 持久于 `/var/lib/devbox/cookie-secret`（重建后登录态保留需挂载或接受重新登录） |
 | DSH 登录链接 | `docker exec devbox cat /run/devbox/dsh/url.txt` |
-| 插件版本匹配 | `/usr/local/share/devbox/tools/plugin-version-match.sh` |
+| 插件版本匹配 | `/usr/local/share/devbox/tools/build/plugin-version-match.sh` |
 | 备份 | `data/`（bind）+ `docker volume`（tailscale state）＋ `config/values.yaml`（私有 backup 仓 `devbox-workbuddy/`） |
 
 ## 4 故障排查入口

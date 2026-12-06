@@ -345,8 +345,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printenv GITHUB_TOKEN | docker login ghcr.io -u ${{ github.actor }} --password-stdin
       - name: BASE_IMAGE digest follow-up
-        run: bash solutions/devbox/tools/update-base-image.sh
+        run: bash solutions/devbox/tools/ops/update-base-image.sh
       - name: Deps drift audit (major drift -> issue)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash solutions/devbox/tools/deps-drift.sh --issue
+        run: bash solutions/devbox/tools/ops/deps-drift.sh --issue

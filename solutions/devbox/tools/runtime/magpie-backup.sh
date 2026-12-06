@@ -41,7 +41,7 @@ HTTP=$(curl -s -o /tmp/mb-resp.json -w "%{http_code}" -X PUT \
   --data-binary @"$PAYLOAD")
 rm -f "$TMP" "$TMP.enc" "$PAYLOAD" /tmp/mb-resp.json
 if [ "$HTTP" = "201" ]; then
-  echo "[magpie-backup] 完成 → $REPO/$DIRPATH/$NAME（口令见 .env MAGPIE_BACKUP_PASSPHRASE；还原用 tools/magpie-restore.sh）"
+  echo "[magpie-backup] 完成 → $REPO/$DIRPATH/$NAME（口令见 .env MAGPIE_BACKUP_PASSPHRASE；还原用 tools/runtime/magpie-restore.sh）"
 else
   echo "[magpie-backup] 上传失败 HTTP $HTTP"; exit 1
 fi

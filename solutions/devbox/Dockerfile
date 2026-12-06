@@ -233,7 +233,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq python3 ca-c
  && npm install -g pnpm
 
 WORKDIR /build
-COPY tools/plugin-version-match.sh tools/gen-dsh-plugin-list.sh /build/tools/
+COPY tools/build/plugin-version-match.sh tools/build/gen-dsh-plugin-list.sh /build/tools/
 COPY config/dsh/plugin-sources.yaml /build/config/dsh/
 COPY config/dsh/cordis.yml config/dsh/cordis.patch.yml /build/config/dsh/
 RUN chmod +x /build/tools/*.sh
@@ -552,7 +552,7 @@ COPY config/homepage/ /opt/homepage/config/
 # M11/D28：版本匹配工具入镜像（dev 用户可直接使用）
 COPY tools/ /usr/local/share/devbox/tools/
 # M17：还原/维护工具直接进 PATH（启动即用，无需全路径）
-COPY tools/*.sh /usr/local/bin/
+COPY tools/runtime/*.sh tools/build/*.sh tools/ops/*.sh /usr/local/bin/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 # 方案 F：模块化入口——entrypoint.sh 顺序 source entrypoint.d/*.sh（只定义函数）
 COPY entrypoint.d/ /usr/local/bin/entrypoint.d/

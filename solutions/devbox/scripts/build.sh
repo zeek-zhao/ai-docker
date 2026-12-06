@@ -35,13 +35,13 @@ if [ ! -x scripts/render-config/bin/render-config ] || [ "${REBUILD_RENDER:-0}" 
 fi
 
 # ---- N10：订阅模块两副本一致性校验（不同则构建失败，避免长期漂移）-------------------
-# 权威源 develop/devbox/workbuddy/portal/lib/subscription.js，镜像副本 solutions/devbox/tools/subscription.js
+# 权威源 develop/devbox/workbuddy/portal/lib/subscription.js，镜像副本 solutions/devbox/tools/runtime/subscription.js
 # （Dockerfile `COPY tools/ /usr/local/share/devbox/tools/` 把后者打进镜像供 vpn-sub.sh 使用）。
 # I10（v8 迭代）：本轮不删除镜像侧副本（不动 portal 部署流程，控制变更面），以本校验作为唯一收敛点。
 # 漂移风险：若将来删除镜像副本，需同步改 vpn-sub.sh 的 SUBMOD 指向与 Dockerfile COPY；在此之前，
 # 任何一副本变更都会触发本校验失败，不允许带漂移发布。
 _AUTH_SUB="$(cd "$(dirname "$0")/../../../" && pwd)/develop/devbox/workbuddy/portal/lib/subscription.js"
-_MIRROR_SUB="tools/subscription.js"
+_MIRROR_SUB="tools/runtime/subscription.js"
 if [ -f "$_AUTH_SUB" ] && [ -f "$_MIRROR_SUB" ]; then
   if ! diff -q "$_AUTH_SUB" "$_MIRROR_SUB" >/dev/null 2>&1; then
     echo "[build][FATAL] subscription.js 两副本不一致（N10）：$_AUTH_SUB 与 $_MIRROR_SUB" >&2

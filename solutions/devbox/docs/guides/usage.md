@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/ai-docker/main/install.sh
 - 自动推断：UID/GID、WEB/SSH 端口（占用自动 +1）、TS 主机名；密码留空=容器自动生成 24 位随机
 - 可用环境变量覆盖：`HOST_UID/HOST_GID/WEB_PORT/SSH_PORT/ENABLE_TLS(默认 1)/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/TS_HOSTNAME/DEVBOX_NAME`
 - 凭证走 `config/values.yaml`（不入库，异地备份在 backup 仓 `devbox-workbuddy/`）；未提供时用镜像内置 `values.default.yaml`，VPN 开箱可用、家目录凭证跳过
-- 装完凭证唯一视图：安装完成提示与容器启动日志均打印 `/run/devbox/SERVICES.md` 全文（TD-022/T1）；内含 Magpie `?k=`、DSH token 即用链接与 MagicDNS 完整链接；重跑 `docker exec devbox /usr/local/share/devbox/tools/gen-services-md.sh` 可刷新。代理/出口说明：docs/guides/caddy-proxy.md。
+- 装完凭证唯一视图：安装完成提示与容器启动日志均打印 `/run/devbox/SERVICES.md` 全文（TD-022/T1）；内含 Magpie `?k=`、DSH token 即用链接与 MagicDNS 完整链接；重跑 `docker exec devbox /usr/local/share/devbox/tools/runtime/gen-services-md.sh` 可刷新。代理/出口说明：docs/guides/caddy-proxy.md。
 - 卸载：`./install.sh --uninstall`（仅卸载本脚本安装的实例，防误伤手工部署）
 
 ## 4 快速开始（.env 集中配置，M15+）
@@ -123,15 +123,15 @@ devbox:
 Magpie 的插件/配置备份由其 auto-backups 自动完成并加密上传至备份仓；本工程提供**还原**：
 
 ```bash
-docker exec devbox tools/magpie-restore.sh          # 从 MAGPIE_BACKUP_REPO（.env，默认 zeek-zhao/backup）取最新密文
+docker exec devbox magpie-restore.sh          # 从 MAGPIE_BACKUP_REPO（.env，默认 zeek-zhao/backup）取最新密文
                                                     # 以 MAGPIE_BACKUP_PASSPHRASE（.env）解密 → 还原 ~/.config/magpie → 自动重启 magpie
-docker exec devbox tools/magpie-restore.sh --repo 您/备份仓 --no-restart
+docker exec devbox magpie-restore.sh --repo 您/备份仓 --no-restart
 ```
 
 ### 6.3 dsh-market 数据还原（M17/T17.6）
 
 ```bash
-docker exec devbox tools/dshmarket-restore.sh       # 从 DSH_MARKET_GIST（.env，默认 gist d827b23db…）拉 tar.gz
+docker exec devbox dshmarket-restore.sh       # 从 DSH_MARKET_GIST（.env，默认 gist d827b23db…）拉 tar.gz
                                                     # → 还原 ~/.dsh/profiles/web/.dsh-market/ → 重登 DSH Web 生效
 ```
 

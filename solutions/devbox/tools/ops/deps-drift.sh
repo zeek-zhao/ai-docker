@@ -37,7 +37,7 @@ if [ -n "$DRIFTED" ]; then
       --label "ai-devbox" \
       --body "镜像 ghcr.io/zeek-zhao/devbox:latest 存在 major 版本漂移：$DRIFTED
 
-建议：重跑 CI 构建（workflow_dispatch）使 auto 探测拿到上游最新；若上游为破坏性变更请先评估 plugin 兼容性（tools/plugin-version-match.sh）。
+建议：重跑 CI 构建（workflow_dispatch）使 auto 探测拿到上游最新；若上游为破坏性变更请先评估 plugin 兼容性（tools/build/plugin-version-match.sh）。
 
 _本 issue 由 weekly deps-drift 巡检自动创建（M21/T21.2）。_" || echo "[deps-drift] Issue 提交失败（跳过）"
   fi

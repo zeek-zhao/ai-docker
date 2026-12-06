@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 代码目录：solutions/devbox/tools/
+# 代码目录：solutions/devbox/tools/runtime/gen-services-md.sh
 # 分支：deploy/workbuddy
 # 用途：生成/刷新 /run/devbox/SERVICES.md 服务入口清单（含 token/key 链接）
 # =============================================================================
@@ -111,7 +111,7 @@ echo "| DSH 会话 token 链接 | ${RUN_DIR}/dsh/url.txt（已并入上表） |"
 echo "| 本汇总文件 | ${SUMMARY}（docker exec \$(hostname) cat ${SUMMARY}） |"
 echo
 echo "## 升级与维护"
-echo "- 容器内一键升级（Tailscale/DSH/Magpie+插件自动匹配，完成后自动刷新本文件）：bash /usr/local/share/devbox/tools/upgrade.sh"
+echo "- 容器内一键升级（Tailscale/DSH/Magpie+插件自动匹配，完成后自动刷新本文件）：bash /usr/local/share/devbox/tools/ops/upgrade.sh"
 echo "- 镜像级升级：拉取 ghcr.io/zeek-zhao/devbox:latest（docs/guides/upgrade.md）"
 echo "- 故障排查：docs/guides/troubleshooting.md"
 } > "$SUMMARY"

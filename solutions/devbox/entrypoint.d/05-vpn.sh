@@ -52,7 +52,7 @@ if [ "$ENABLE_VPN" = "1" ] && [ -x /usr/local/bin/xray ]; then
 EOF
       log "Xray 已启动（VLESS-WS :${VLESS_WS_PORT} 主 / VLESS-XHTTP :${VLESS_PORT} 回退）"
       # W4-4：生成本地订阅三格式（tls=0、port=$WEB_PORT），失败只 warn 不影响启动
-      WEB_PORT="${WEB_PORT:-8080}" bash /usr/local/share/devbox/tools/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
+      WEB_PORT="${WEB_PORT:-8080}" bash /usr/local/share/devbox/tools/runtime/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
         || log "警告：本地 VPN 订阅生成失败（vpn-sub.sh），不影响 Xray 运行"
     else
       log "错误：Xray 配置校验失败，VPN 不可用"
