@@ -27,6 +27,10 @@ devbox:
   tailscale:
     apiKey: ""
     authKey: ""
+    # v10 A3：Tailscale 机器名。留空 = 按 devbox-<宿主短名≤20>-<6位随机> 自动生成
+    #（生成后持久化 /var/lib/devbox/tailscale-hostname 并随备份走，一旦生成不再变）。
+    # 手工指定时请用小写字母/数字/连字符，总长 ≤63。
+    hostname: ""
 
 vpn:
   # v8 R1/H1：不内置固定 UUID（旧值已进入 Git 历史，视为泄露）。占位值由容器内凭证库

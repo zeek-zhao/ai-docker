@@ -78,6 +78,16 @@ items:
     mode: "0600"
     owner: "dev:dev"
 
+  # v10 A2：Tailscale 机器名渲染产物（0600）。values.yaml 缺省为空 → 容器内按优先级
+  # 生成/持久化（见 70-tailscale.sh ts_resolve_hostname 与 credentials-lib hostname 类型）
+  - name: tailscale-hostname
+    type: value
+    value: "{{ .devbox.tailscale.hostname }}"
+    target: .config/devbox/tailscale-hostname
+    root: home
+    mode: "0600"
+    owner: "dev:dev"
+
   # ---------- SSH 密钥（值来自 values.yaml；为空则跳过）----------
   - name: ssh-rsa
     type: value

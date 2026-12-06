@@ -45,8 +45,65 @@ cred_gen() {
     webkey)        openssl rand -hex 12 2>/dev/null ;;
     uuid)          cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null ;;
     sessionsecret) openssl rand -hex 24 2>/dev/null ;;
+    hostname)      cred_ts_hostname_gen ;;
     *)             openssl rand -hex 16 2>/dev/null ;;
   esac
+}
+
+# =============================================================================
+# v10 A1：Tailscale 机器名生成（§7.2 命名规则）
+#   devbox-<宿主短名清洗≤20>-<6位随机>；随机段字符集剔除易混 0/o/1/l（32 字符）；
+#   总长≤63，超长截断宿主段、随机段永远完整保留；一旦生成不再变（§7.3）。
+# 宿主名来源：TS_HOSTNAME_HOST_SRC 环境变量可覆盖（测试用），默认 hostname -s。
+# =============================================================================
+_ts_host_src() {
+  if [ -n "${TS_HOSTNAME_HOST_SRC:-}" ]; then printf '%s' "$TS_HOSTNAME_HOST_SRC"
+  else hostname -s 2>/dev/null || printf 'host'
+  fi
+}
+
+cred_ts_hostname_clean_host() {
+  local h
+  h="$(printf '%s' "$(_ts_host_src)" | tr 'A-Z' 'a-z' \
+    | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g' | cut -c1-20)"
+  h="$(printf '%s' "$h" | sed -E 's/^-+//; s/-+$//')"
+  [ -n "$h" ] || h="host"
+  printf '%s' "$h"
+}
+
+cred_ts_hostname_gen() {
+  local host rand
+  host="$(cred_ts_hostname_clean_host)"
+  rand="$(tr -dc '23456789abcdefghjkmnpqrstuvwxyz' </dev/urandom 2>/dev/null | head -c 6)"
+  [ "${#rand}" = "6" ] || rand="$(od -An -N6 -tu1 </dev/urandom 2>/dev/null | tr -dc '0-9' | head -c 6)"
+  printf 'devbox-%s-%s' "$host" "$rand"
+}
+
+# 带锁生成（防并发双进程同时首次生成出不同名字，HN8）：mkdir 原子锁 + 复读持久化值
+_ts_hostname_with_lock() {
+  local name="$1" val="" try=0
+  mkdir -p "$CRED_PERSIST_DIR" 2>/dev/null || true
+  chmod 700 "$CRED_PERSIST_DIR" 2>/dev/null || true
+  while [ "$try" -lt 20 ]; do
+    if mkdir "$CRED_PERSIST_DIR/.lock-$name" 2>/dev/null; then
+      val="$(cred_persist_read "$name")"
+      if [ -z "$val" ]; then
+        val="$(cred_gen hostname)"
+        if [ -n "$val" ]; then
+          cred_persist_write "$name" "$val" || val=""
+        fi
+      fi
+      rmdir "$CRED_PERSIST_DIR/.lock-$name" 2>/dev/null || true
+      [ -n "$val" ] && { printf '%s' "$val"; return 0; }
+      return 1
+    fi
+    sleep 0.1 2>/dev/null || sleep 1
+    try=$((try + 1))
+  done
+  # 锁竞争超时：以持久化值为准（可能已被并发方写入）
+  val="$(cred_persist_read "$name")"
+  [ -n "$val" ] && { printf '%s' "$val"; return 0; }
+  return 1
 }
 
 # 读持久化值（存在且非空输出，否则空）
@@ -78,13 +135,28 @@ ensure_credential() {
   # 1) 显式配置优先
   if [ -n "$envval" ]; then printf '%s' "$envval"; return 0; fi
 
-  # 2) 持久化值复用（幂等，重启不变）
-  val="$(cred_persist_read "$name")"
-  if [ -n "$val" ]; then printf '%s' "$val"; return 0; fi
+  # 2) 持久化值复用（幂等，重启不变）；hostname 类走带锁读取（防并发双写）
+  if [ "$kind" = "hostname" ]; then
+    val="$(cred_persist_read "$name")"
+    if [ -n "$val" ]; then printf '%s' "$val"; return 0; fi
+  else
+    val="$(cred_persist_read "$name")"
+    if [ -n "$val" ]; then printf '%s' "$val"; return 0; fi
+  fi
 
   # 3) 缺失：分场景
   case "$(cred_profile)" in
     workbuddy)
+      if [ "$kind" = "hostname" ]; then
+        # v10 A1：hostname 类带锁生成（防并发双进程各生成各的，HN8）
+        if _ts_hostname_with_lock "$name"; then
+          _cred_log "workbuddy 已自动生成并持久化 $display（重启沿用）"
+          cred_persist_read "$name"
+          return 0
+        fi
+        printf '[cred] workbuddy 生成 %s 失败\n' "$display" >&2
+        return 1
+      fi
       val="$(cred_gen "$kind")"
       [ -n "$val" ] || { printf '[cred] workbuddy 生成 %s 失败\n' "$display" >&2; return 1; }
       cred_persist_write "$name" "$val" || return 1
@@ -108,6 +180,15 @@ ensure_credential() {
           2|2\ *) printf '[cred] 用户选择退出，请手工填写 %s（%s）后重启。\n' "$display" "$name" >&2; return 3 ;;
           *) ;;  # 空/1/其它 → 随机
         esac
+      fi
+      if [ "$kind" = "hostname" ]; then
+        if _ts_hostname_with_lock "$name"; then
+          _cred_log "local 已随机生成并持久化 $display（重启沿用；如需固定请填 values.yaml）"
+          cred_persist_read "$name"
+          return 0
+        fi
+        printf '[cred] local 生成 %s 失败\n' "$display" >&2
+        return 1
       fi
       val="$(cred_gen "$kind")"
       [ -n "$val" ] || { printf '[cred] local 生成 %s 失败\n' "$display" >&2; return 1; }
