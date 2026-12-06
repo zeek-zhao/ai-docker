@@ -9,6 +9,11 @@ SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}" \
   /usr/local/share/devbox/tools/runtime/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
 
+# v13 §5.4.2：磁盘水位写入 SERVICES.md（便于事后定位"磁盘打满致服务不可用"）
+if [ -n "${DISK_AVAIL_MB:-}" ]; then
+  printf '\n## 磁盘水位（v13）\n\n- /home 可用：%sMB（状态 %s）\n' \
+    "${DISK_AVAIL_MB}" "${DEVBOX_LOW_DISK:-ok}" >> "$SUMMARY" 2>/dev/null || true
+fi
 # v11 A4 / v12：SERVICES.md 输出当前生效源 + 各端点连通性（与启动日志同口径，便于事后定位）；
 # v12-2：github: 源插件（清单 spec 为 codeload tarball，构建期固化）在 GH 直连不可用且
 #   无前缀时如实标注「需重建镜像更新」，不输出"已配置代理前缀可用"类误导信息。

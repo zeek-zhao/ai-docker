@@ -79,7 +79,8 @@
 			@dsh_disabled not file /run/devbox/dsh/enabled
 			respond @dsh_disabled "DSH 未启用（compose: ENABLE_DSH=1）" 503
 			reverse_proxy 127.0.0.1:3081 {
-				header_up Host 127.0.0.1:3081
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）				header_up Host 127.0.0.1:3081
 				header_up Origin http://127.0.0.1:3081
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 			}
@@ -90,7 +91,8 @@
 			@magpie_disabled not file /run/devbox/magpie/enabled
 			respond @magpie_disabled "Magpie 未启用（compose: ENABLE_MAGPIE=1）" 503
 			reverse_proxy 127.0.0.1:3430 {
-				header_up Host 127.0.0.1:3430
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）				header_up Host 127.0.0.1:3430
 				header_up Origin http://127.0.0.1:3430
 				header_up Referer http://127.0.0.1:3430/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
@@ -108,7 +110,8 @@
 		}
 		handle @magpie_api {
 			reverse_proxy 127.0.0.1:3430 {
-				header_up Host 127.0.0.1:3430
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）				header_up Host 127.0.0.1:3430
 				header_up Origin http://127.0.0.1:3430
 				header_up Referer http://127.0.0.1:3430/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
@@ -122,7 +125,8 @@
 		}
 		handle @dsh_xhr {
 			reverse_proxy 127.0.0.1:3081 {
-				header_up Host 127.0.0.1:3081
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）				header_up Host 127.0.0.1:3081
 				header_up Origin http://127.0.0.1:3081
 				header_up Referer http://127.0.0.1:3081/dsh/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
@@ -130,7 +134,8 @@
 		}
 		handle {
 			reverse_proxy 127.0.0.1:3000 {
-				header_up Host 127.0.0.1:3000
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）				header_up Host 127.0.0.1:3000
 			}
 		}
 

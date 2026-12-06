@@ -99,6 +99,20 @@ runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
   /usr/local/bin/ttyd -b /term -p 7681 -W zsh -l &
 log "ttyd 已启动 (127.0.0.1:7681, /term)"
 
+# v13 §5.4.2：磁盘水位检查——<2GB 告警、<512MB 时跳过档案播种等重操作并记录
+DISK_AVAIL_KB="$(df -Pk /home 2>/dev/null | awk 'NR==2{print $4+0}')"
+DISK_AVAIL_MB=$((DISK_AVAIL_KB / 1024))
+if [ "$DISK_AVAIL_MB" -lt 512 ]; then
+  DEVBOX_LOW_DISK=critical
+  log "ERROR v13 磁盘水位告急：/home 可用 ${DISK_AVAIL_MB}MB（<512MB），跳过 DSH 档案播种等非必要拷贝（见 SERVICES.md）"
+elif [ "$DISK_AVAIL_MB" -lt 2048 ]; then
+  DEVBOX_LOW_DISK=warn
+  log "警告 v13 磁盘水位偏低：/home 可用 ${DISK_AVAIL_MB}MB（<2GB），DSH 播种将自动回落硬链接"
+else
+  DEVBOX_LOW_DISK=ok
+fi
+export DEVBOX_LOW_DISK DISK_AVAIL_MB   # 供 60-dsh 播种与 80-services 写汇总读取
+
 }
 
 start_caddy() {
