@@ -279,6 +279,27 @@ jobs:
           severity: CRITICAL,HIGH,MEDIUM,LOW
           ignore-unfixed: "true"
 
+  # v10 T3/T4：门户侧验收（browser-e2e.py：导航/监控/VPN 订阅/反代重写）——
+  # 需要真实门户部署（portal 域名 + sharecode + 门户账号），CI 沙箱无该环境：
+  # 仅 workflow_dispatch 手动触发 + 调用方注入 env；env 缺失时显式 SKIP（不静默声称通过）。
+  portal-acceptance:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    env:
+      WB_PORTAL_URL: ${{ vars.WB_PORTAL_URL }}
+      WB_SHARECODE: ${{ vars.WB_SHARECODE }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run portal browser E2E（browser-e2e.py）
+        run: |
+          if [ -z "$WB_PORTAL_URL" ] || [ -z "$WB_SHARECODE" ]; then
+            echo "SKIP：缺 WB_PORTAL_URL / WB_SHARECODE（repo Variables），门户侧 E2E 无法在 CI 沙箱执行；"
+            echo "      请真机按 tests/REAL-HOST.md §3 R9 执行并归档证据。"
+            exit 0
+          fi
+          pip3 install requests -q
+          python3 develop/devbox/workbuddy/tests/browser-e2e.py
+
   # M21/T21.1：Bats 冒烟门禁——构建产物实跑全量用例，FAIL≠0 即 fail（防回归卡点）
   smoke-test:
     runs-on: ubuntu-latest
@@ -299,11 +320,23 @@ jobs:
           docker run -d --name devbox-smoke \
             -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
-      - name: Wait for web ready
+      # v10 T7：启动耗时基线——记录容器启动到 /login 可用 + SERVICES.md 生成耗时，
+      # 超阈值失败（阈值走 repo Variables.STARTUP_MAX_SEC，默认 180s，不硬编码）
+      - name: Wait for web ready (启动耗时基线 T7)
+        env:
+          STARTUP_MAX_SEC: ${{ vars.STARTUP_MAX_SEC || '180' }}
         run: |
-          for i in $(seq 1 40); do
+          T0=$(date +%s)
+          for i in $(seq 1 120); do
             sleep 3
-            if docker exec devbox-smoke curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then echo "ready（web+SERVICES.md）"; exit 0; fi
+            if docker exec devbox-smoke curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then
+              T1=$(date +%s); ELAPSED=$((T1-T0))
+              echo "启动耗时（就绪轮询窗口内）：${ELAPSED}s（阈值 ${STARTUP_MAX_SEC}s）" >> "$GITHUB_STEP_SUMMARY"
+              if [ "$ELAPSED" -gt "$STARTUP_MAX_SEC" ]; then
+                echo "启动耗时 ${ELAPSED}s 超阈值 ${STARTUP_MAX_SEC}s（T7 基线失败）"; exit 1
+              fi
+              echo "ready（web+SERVICES.md，${ELAPSED}s）"; exit 0
+            fi
           done
           echo "web 未就绪"; exit 1
       - name: Run Bats suite (FAIL!=0 blocks)
@@ -343,18 +376,21 @@ jobs:
             echo "digest 未同步，等待重试 $i/10"; sleep 20
           done
           echo "digest 拉取失败"; exit 1
-      - name: Start container (含 WorkBuddy 挂载)
+      # v10 T1：挂载改为具体目录（$GITHUB_WORKSPACE → /home/dev/workbuddy:ro），不再挂宿主根 /
+      # ——与 compose.workbuddy.yml 的 ${WB_HOST_BROWSE_DIR:?} 禁止 / 口径统一。
+      # （如需覆盖"宿主根可见"场景，另设独立用例并写明理由，见 tests/MATRIX.md）
+      - name: Start container (含 WorkBuddy 目录挂载)
         run: |
           sudo mkdir -p /workspace
           docker run -d --name devbox-e2e \
             -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
-            -v /:/home/dev/workbuddy:ro \
+            -v "$GITHUB_WORKSPACE":/home/dev/workbuddy:ro \
             -v /workspace:/workspace:rw \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
-      - name: Verify WorkBuddy mounts (宿主根只读 / workspace 读写)
+      - name: Verify WorkBuddy mounts (仓库目录只读 / workspace 读写)
         run: |
           docker exec devbox-e2e sh -c '
-            test -r /home/dev/workbuddy/etc/passwd || { echo "宿主根只读挂载缺失"; exit 1; }
+            test -r /home/dev/workbuddy/README.md || { echo "仓库目录只读挂载缺失"; exit 1; }
             touch /workspace/.wb-mount-probe && rm -f /workspace/.wb-mount-probe || { echo "/workspace 不可写"; exit 1; }
             echo "WorkBuddy mounts OK"'
       - name: Wait for web ready

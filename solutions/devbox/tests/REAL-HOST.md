@@ -1,0 +1,55 @@
+# REAL-HOST.md —— 真机验收执行清单（T6）
+
+> v10 交付物。CI/容器内无法覆盖的 SKIP 用例，在真机逐条勾选执行。
+> 每条列出：所需 env、执行命令、预期结果。**全部勾完才允许声称真机验收通过。**
+> TS 真机验收前置：`bash solutions/devbox/tests/ts/run-ts-tests.sh --offline` 全绿（§9.10）。
+
+## 0. 环境准备
+
+| env | 说明 | 获取方式 |
+|---|---|---|
+| `WB_LAN_IP` | 宿主局域网 IP（如 192.168.1.10） | `ip route get 1.1.1.1` 的 src |
+| `WB_TS_IP` | 本机 tailnet 100.x 地址 | `tailscale ip -4` |
+| `WB_SHARECODE` | workbuddy 分享码 | portal credentials.json / values.yaml `gateway.sharecode` |
+| `TAILSCALE_API_KEY` | 管理台 API token（孤儿清理验收用） | Tailscale 管理台 → Settings → Keys |
+| `RUN_SKIP_CASES=1` | ts-lan.bats TL6/TL7 真机开关 | export |
+
+## 1. TS 机器名真机验收（§11 交付物 3：改名前后 tailnet 设备对比）
+
+| # | 步骤 | 命令 | 预期 |
+|---|---|---|---|
+| R1 | 记录改名前设备列表 | `curl -s -H "Authorization: Bearer $TAILSCALE_API_KEY" https://api.tailscale.com/api/v2/tailnet/-/devices \| jq -r '.devices[]\|[.name,.id,.connected,.lastSeen]\|@tsv' > /tmp/ts-before.txt` | 留档 |
+| R2 | 重启 devbox 容器 | `docker restart <实例>` | 日志出现 `机器名 devbox-<宿主>-<6位>` |
+| R3 | 新名字唯一 | 对比 `ts-before.txt` 与 R2 后列表 | tailnet 上只有一个目标名设备；旧 `devbox`/`devbox-2` 已按四条规则清理（离线>24h） |
+| R4 | 清理日志留痕 | `docker logs <实例>-ts-cleanup 2>&1 \| grep 删除孤儿设备` | 每条删除含设备名/id/lastSeen/规则 |
+| R5 | 名字持久化 | `docker exec <实例> cat /var/lib/devbox/tailscale-hostname` | 与 R2 名字一致；再次 restart 不变 |
+| R6 | 备份携带 | 执行 backup-values.sh 后看备份 `<sharecode>.yaml` 的 `devbox.tailscale.hostname` | 与 R5 一致；index.yaml 含 ts_hostname 列 |
+
+## 2. LAN / TS 入口矩阵（M2/M3 列）
+
+| # | 命令 | 预期 |
+|---|---|---|
+| R7 | `WB_LAN_IP=<IP> bats solutions/devbox/tests/entry-matrix.bats --filter M2`（容器内挂载执行或本地 bats 指向 BASE） | M2-auth/home/term/dsh/magpie 全绿 |
+| R8 | `WB_TS_IP=<100.x> bats ... --filter M3` | M3-auth/home/term/dsh/magpie 全绿 |
+
+## 3. 门户侧（M4 分享码 / 监控 / VPN 订阅）
+
+| # | 命令 | 预期 |
+|---|---|---|
+| R9 | `python3 develop/devbox/workbuddy/tests/browser-e2e.py`（需门户域名+sharecode env，见脚本头部） | 8 页面 + 专项全绿 |
+| R10 | `RUN_SKIP_CASES=1 bats solutions/devbox/tests/ts-lan.bats` | TL1~TL7 全绿（TL6/TL7 真机连通） |
+
+## 4. 启动耗时基线（T7）
+
+| # | 命令 | 预期 |
+|---|---|---|
+| R11 | 重建容器并计时到 `/login` 可用 + SERVICES.md 生成 | ≤ CI 阈值（IMAGE_MAX_MB 同级 repo Variables：`STARTUP_MAX_SEC`，默认 180s；CI smoke job 自动记录） |
+
+## 5. 验收结论模板
+
+```
+- run-ts-tests.sh --offline：全绿（粘贴输出）
+- R1~R11：逐条 [x]/[ ]
+- 改名前后 tailnet 设备对比：/tmp/ts-before.txt vs 事后列表
+- 未执行项与原因：
+```

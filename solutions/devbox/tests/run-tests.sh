@@ -13,7 +13,7 @@ docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "容器 $C 未运行";
 
 # 待执行用例（默认 smoke + vpn + ts-lan）
 CASES=("$@")
-if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats mounts.bats); fi
+if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats mounts.bats entry-matrix.bats); fi
 for f in "${CASES[@]}"; do
   [ -f "$HERE/$f" ] || { echo "用例不存在: $HERE/$f"; exit 1; }
 done
@@ -34,4 +34,6 @@ docker exec \
   -e LAN_PING_HOST="${LAN_PING_HOST:-}" \
   -e TS_PEER_100X="${TS_PEER_100X:-}" \
   -e TS_PEER_BURL="${TS_PEER_BURL:-}" \
+  -e WB_LAN_IP="${WB_LAN_IP:-}" \
+  -e WB_TS_IP="${WB_TS_IP:-}" \
   "$C" sh -c 'export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH; export SMOKE_HOST="${SMOKE_HOST:-127.0.0.1}" SMOKE_WEB_PORT='"$PORT"'; bats --tap '"$(printf '%s ' "${CASES[@]/#//tests/}")"
