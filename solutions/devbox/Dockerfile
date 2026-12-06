@@ -160,6 +160,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
         echo "[magpie] latest -> ${MP_RESOLVED}"; \
       fi; \
     fi; \
+    mkdir -p /out; \
     printf 'MAGPIE_RESOLVED="%s"\n' "${MP_RESOLVED}" > /out/magpie-version.env; \
     cat /out/magpie-version.env
 
