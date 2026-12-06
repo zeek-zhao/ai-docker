@@ -18,7 +18,7 @@
 | R17 | 快照脱敏字面破坏 patch 枚举 | maxTokensField 修正（TD-007） |
 | R19 | Tailscale 首启跳过解密登录（tailscaled 启动即写空 state，state 存在性判断时序错误） | 判断提前至 daemon 启动前（0ffd9e8）；实机首启+免登录重启双验通过 |
 | R18 | Tailscale 凭证固化与密钥分离 | age 密文入库/镜像+私钥本地（D29，GD-003 §2） |
-| R35 | 三入口访问故障（2026-12-06）：Tailscale 未启用 / 域名裸链 403 / 子路径 400（根因=portal http 明文反代到 TLS 的 Caddy:8080，已修复） | `20261206-访问入口故障-Tailscale未启用与网关回源错配.md`（含 authkey up 成功+ping 真机通、协议感知反代修复）；根因/修复口径见 workbuddy/docs/网关回源400-平台支持说明.md |
+| R35 | 三入口访问故障（2026-12-06）：Tailscale 未启用 / 域名裸链 403 / 子路径 400（根因=portal http 明文反代到 TLS 的 Caddy:8080，已修复并发布实测） | `20261206-访问入口故障-Tailscale未启用与网关回源错配.md`（§4 根因验证、§5 发布实测与次生密码漂移排查全过程、§6 落地清单）；根因/平台答复口径见 `develop/devbox/workbuddy/docs/网关回源400-平台支持说明.md` |
 
 ## 新增问题记录规范
 
