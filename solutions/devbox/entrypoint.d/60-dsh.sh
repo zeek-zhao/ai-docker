@@ -41,6 +41,20 @@ start_dsh() {
         fi
         find "$_wp/node_modules" -maxdepth 2 \( -name '.tmp*' -o -name '*.staging' \) -mmin +60 -exec rm -rf {} + 2>/dev/null || true
       fi
+      # v11-CI：源策略统一——DSH 档案 npmrc registry 同步为运行期源策略决策。
+      # desktop/.npmrc 为构建期镜像源写死，web 由 cp -al 硬链接播种且 dsh 不消费注入的
+      # NPM_REGISTRY → official/manual-env 模式下面板装插件会偏离策略源，此处统一改写
+      if [ -n "${SOURCE_NPM_REGISTRY:-}" ] && [ -d "$_wp" ]; then
+        _npm_changed=0
+        for _nf in "$_wp/.npmrc" "/home/$DEV_USER/.dsh/profiles/desktop/.npmrc"; do
+          if [ -f "$_nf" ] && ! grep -qs "^registry=${SOURCE_NPM_REGISTRY}\$" "$_nf"; then
+            sed -i "s|^registry=.*|registry=${SOURCE_NPM_REGISTRY}|" "$_nf"
+            _npm_changed=1
+          fi
+        done
+        find "/home/$DEV_USER/.dsh/profiles" -name .npmrc -exec chown "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
+        [ "$_npm_changed" = "1" ] && log "v11 启动守卫：DSH 档案 npmrc registry 已同步为源策略 ${SOURCE_NPM_REGISTRY}"
+      fi
       # M15：对外地址解析链（用户报告 url.txt 落 127.0.0.1）——
       # DSH_PUBLIC_URL 显式 > PUBLIC_URL（.env 集中配置，含宿主地址）> 容器 IP 探测 > 127.0.0.1 兜底；
       # 容器无法感知宿主端口映射，精确对外地址请用 PUBLIC_URL 配置
