@@ -4,7 +4,7 @@
 TNAME="devbox-int"
 TDIR="$(mktemp -d /tmp/devbox-int.XXXXXX)"
 IMG="${INSTALL_IMG:-ghcr.io/zeek-zhao/devbox:latest}"
-ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../../../.." && pwd)"
 INSTALLER="$ROOT/solutions/devbox/install/install.sh"
 ENVEX="$ROOT/solutions/devbox/install/install.env.example"
 teardown() {

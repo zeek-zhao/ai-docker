@@ -62,7 +62,9 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck >/dev/null
           TARGETS="solutions/devbox/install/install.sh"
-          for f in develop/devbox/workbuddy/scripts/*.sh solutions/devbox/tools/*.sh solutions/devbox/tools/*/*.sh; do
+          # v10 D9：tools 已分层 runtime/build/ops，根级无 .sh；新增脚本按层归位后自动纳入
+          shopt -s nullglob
+          for f in develop/devbox/workbuddy/scripts/*.sh solutions/devbox/tools/*/*.sh; do
             [ -f "$f" ] && TARGETS="$TARGETS $f"
           done
           echo "shellcheck targets: $TARGETS"
