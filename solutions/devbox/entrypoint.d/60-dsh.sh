@@ -28,6 +28,19 @@ start_dsh() {
           echo "[warn] 无 desktop 档案可播种，dsh 将使用默认空档案"
         fi
       fi
+      # v11 B2/B3：启动守卫——① web 档案属主回收（cp -al 硬链接播种保留 root 属主，
+      #   且发生在 start_base 的 chown 之后，首启后整个 profile 是 root 所有，
+      #   面板安装插件写 profile 必 EACCES——v11 复核根因③/①的疑似主链路，待真机 doctor 复核）；
+      #   ② 安装中断残留清理（仅 .tmp*/.staging 且超 1h，防误删活跃安装；锁文件只诊断不删）
+      _wp="/home/$DEV_USER/.dsh/profiles/web"
+      if [ -d "$_wp" ]; then
+        _bad="$(find "$_wp" ! -user "$DEV_USER" 2>/dev/null | wc -l || echo 0)"
+        if [ "${_bad:-0}" -gt 0 ]; then
+          chown -R "$DEV_USER:$DEV_USER" "$_wp" 2>/dev/null || true
+          log "v11 启动守卫：web 档案属主回收（${_bad} 条非 dev 条目，含硬链接播种的 root 遗留）"
+        fi
+        find "$_wp/node_modules" -maxdepth 2 \( -name '.tmp*' -o -name '*.staging' \) -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+      fi
       # M15：对外地址解析链（用户报告 url.txt 落 127.0.0.1）——
       # DSH_PUBLIC_URL 显式 > PUBLIC_URL（.env 集中配置，含宿主地址）> 容器 IP 探测 > 127.0.0.1 兜底；
       # 容器无法感知宿主端口映射，精确对外地址请用 PUBLIC_URL 配置
