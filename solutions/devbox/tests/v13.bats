@@ -76,7 +76,9 @@ mk_desktop() {
 @test "V13-5 Given 3081 未监听 When 写 enabled Then 不应写（静态守卫断言）" {
   run grep -n "touch \"\$RUN_DIR/dsh/enabled\"" "$SP"
   [ "$status" -eq 0 ]
-  run grep -n 'curl -sf -o /dev/null -m 2 "http://127.0.0.1:3081/"' "$SP"
+  run grep -n "http://127.0.0.1:3081/" "$SP"
+  [ "$status" -eq 0 ]
+  run grep -n '_dsh_code' "$SP"
   [ "$status" -eq 0 ]
 }
 

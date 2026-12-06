@@ -231,10 +231,13 @@ start_dsh() {
       else
         log "警告：未抓取到 dsh 登录 token 链接（docker exec cat /tmp/dsh-web.log 查看）"
       fi
-      # v13 §5.3.3：enabled 标记只在确认 3081 可连后写（重试 3 次），避免标记与真实状态不一致导致 502
+      # v13 §5.3.3：enabled 标记只在确认 3081 可连后写（重试 3 次），避免标记与真实状态不一致导致 502。
+      # 注意：dsh web 未带 token 时返回 401（证明在监听且正常），curl -f 会把 401 误判为失败——
+      # 故用 HTTP 响应码非 000 判定"端口可连"，而非要求 2xx。
       _dsh_up=0
       for _try in 1 2 3; do
-        if curl -sf -o /dev/null -m 2 "http://127.0.0.1:3081/" 2>/dev/null; then _dsh_up=1; break; fi
+        _dsh_code="$(curl -s -o /dev/null -w '%{http_code}' -m 2 "http://127.0.0.1:3081/" 2>/dev/null || true)"
+        if [ -n "$_dsh_code" ] && [ "$_dsh_code" != "000" ]; then _dsh_up=1; break; fi
         sleep 1
       done
       if [ "$_dsh_up" = "1" ]; then
