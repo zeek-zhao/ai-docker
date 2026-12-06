@@ -44,12 +44,15 @@
 | # | 命令 | 预期 |
 |---|---|---|
 | R11 | 重建容器并计时到 `/login` 可用 + SERVICES.md 生成 | ≤ CI 阈值（IMAGE_MAX_MB 同级 repo Variables：`STARTUP_MAX_SEC`，默认 180s；CI smoke job 自动记录） |
+| R12 | Magpie 面板升级插件 E2E（v11 U3）：面板点更新 → `magpie.bats` MG2/MG3/MG4 复查（落盘/无硬链/网关 /v1/models） | 更新成功、版本=清单、重载可加载；失败按 troubleshooting.md 四步归因并附 dsh-plugin-doctor.sh 输出 |
+| R13 | DSH 面板安装插件 E2E（v11 U3/§4）：面板装插件 → `dsh.bats` DS2/DS3/DS5 复查 + `dsh-plugin-doctor.sh` 全量输出归档 | 安装成功、权限类错误消除（EACCES 归零）、失败分层归因（网络/包不存在/兼容/权限/锁） |
+| R14 | 源策略探测（v11）：重启容器 → SERVICES.md「依赖源策略」段与启动日志核对生效源/三端点连通性；显式 `NPM_REGISTRY` 覆盖一次验证 | 策略符合 §3.2 决策矩阵；覆盖生效（mode=manual-*） |
 
 ## 5. 验收结论模板
 
 ```
 - run-ts-tests.sh --offline：全绿（粘贴输出）
-- R1~R11：逐条 [x]/[ ]
+- R1~R14：逐条 [x]/[ ]
 - 改名前后 tailnet 设备对比：/tmp/ts-before.txt vs 事后列表
 - 未执行项与原因：
 ```
