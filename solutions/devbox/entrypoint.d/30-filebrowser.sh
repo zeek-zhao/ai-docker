@@ -130,7 +130,7 @@ _fb_bind() { # $1=聚合名 $2=容器内源 $3=ro(可选)
   [ -d "$2" ] || return 0
   mkdir -p "$FB_ROOT/$1"
   if mount --bind "$2" "$FB_ROOT/$1" 2>/dev/null; then
-    if [ "$3" = "ro" ] && ! mount -o remount,ro,bind "$FB_ROOT/$1" 2>/dev/null; then
+    if [ "${3:-}" = "ro" ] && ! mount -o remount,ro,bind "$FB_ROOT/$1" 2>/dev/null; then
       log "警告：$1 bind 成功但 remount,ro 失败（由挂载层 :ro 兜底）"
     fi
     FB_AGG="$FB_AGG $1(bind)"
