@@ -13,7 +13,7 @@ docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "容器 $C 未运行";
 
 # 待执行用例（默认 smoke + vpn + ts-lan）
 CASES=("$@")
-if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats mounts.bats entry-matrix.bats magpie.bats dsh.bats policy.bats); fi
+if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats mounts.bats entry-matrix.bats magpie.bats dsh.bats policy.bats v13.bats); fi
 for f in "${CASES[@]}"; do
   [ -f "$HERE/$f" ] || { echo "用例不存在: $HERE/$f"; exit 1; }
 done
