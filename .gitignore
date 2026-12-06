@@ -13,6 +13,9 @@
 # 有效期默认 7 天，到期必须删除（见 AGENTS.md §3.2）
 **/local/**
 !**/local/.gitkeep
+# develop/devbox/local 是正式交付的"本地部署外壳"（非临时脚本区），需入库
+!develop/devbox/local/
+!develop/devbox/local/**
 
 # 根级临时区
 /tmp/

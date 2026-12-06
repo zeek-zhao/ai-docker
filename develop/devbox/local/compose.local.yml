@@ -1,0 +1,29 @@
+# =============================================================================
+# compose.local.yml —— 本地/通用机器部署外壳叠加（v8 迭代 I1）
+#
+# 用法（在仓库 solutions/devbox 目录下执行，与 base compose 同工作目录）：
+#   cd solutions/devbox
+#   docker compose -f docker-compose.yml \
+#     -f ../../develop/devbox/local/compose.local.yml up -d
+#   或用封装脚本：develop/devbox/local/scripts/start.sh（自动 cd + 探测 .env）
+#
+# 设计约束：
+#   · 复用 base compose（solutions/devbox/docker-compose.yml），不引入第二套架构；
+#   · 仅覆盖本地场景与 workbuddy 的 4 项差异：不起 portal、直连 8080、可关登录、无 VPN 对外；
+#   · 特权口径显式继承 base（base 已声明 cap_add SYS_ADMIN + seccomp/apparmor unconfined，
+#     供 /sys-share 实时只读 bind；本文件不重复声明，也不削弱）；
+#   · 不含任何明文凭证——口令由 base compose 的 env 机制在启动时生成/读取。
+# =============================================================================
+
+services:
+  devbox:
+    environment:
+      DEVBOX_PROFILE: "local"
+      # Q3（需求方确认）：本地纯内网访问，VPN 对外分发关闭
+      ENABLE_VPN: "${ENABLE_VPN:-0}"
+      # 本地直连容器 Caddy：不开 workbuddy 门户层鉴权（portal + sharecode L1）
+      ENABLE_PORTAL_AUTH: "${ENABLE_PORTAL_AUTH:-0}"
+      # 局域网 IP 直连：自签 https 下浏览器告警，本地外壳默认走 http（与 gen-homepage I6 一致）
+      ENABLE_TLS: "${ENABLE_TLS:-0}"
+      SCHEME: "${SCHEME:-http}"
+    # 本地外壳不挂宿主根/工作区，避免扩大权限面；仅保留 base 已有的 data/config 挂载。
