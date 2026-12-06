@@ -4,7 +4,8 @@
 #
 # 三类 host（每服务三张子卡片：分享 / TS(100.x) / 局域网 IP）：
 #   A · 分享链接：PUBLIC_URL / PUBLIC_HOST（workbuddy 对外域名）——走 https，附 sharecode 直达
-#   B · TS 局域网：ts-hosts 内 Tailscale IPv4（100.x），不用 MagicDNS 域名；缺则标"未接入 TS"
+#   B · TS IPv4：100.x + 容器内 Caddy 端口（8080，netstack 同端口转发，免 DNS）
+#   B2 · TS 域名：MagicDNS FQDN:9999（tailscale serve --http=9999 → 127.0.0.1:8080；裸 IP 走 serve 会 404）
 #   C · 本机局域网：hostname -I 探测到的首个 IPv4；探测不到标"未探测"
 #
 # 入口形态与 scheme（v8 迭代 I6）：
@@ -48,8 +49,19 @@ for f in "$RUN_DIR/dsh/ts-hosts" "$PERSIST/ts-hosts.cache"; do
   [ -n "$B_HOST" ] && break
 done
 [ -z "$B_HOST" ] && B_HOST="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-# I6：IP 直连固定 http，不沿用全局 SCHEME（自签证书下 IP 直连 https 握手失败）
-B_BASE=""; [ -n "$B_HOST" ] && B_BASE="http://${B_HOST}:${WEB_PORT}"
+# DL-007：MagicDNS 域名（ts-hosts 非 100.x 行）；tailscale serve 只按域名 Host 路由，
+# 域名:TS_SERVE_PORT（serve --http 映射到容器内 8080）；裸 IP:WEB_PORT 不通。
+TS_SERVE_PORT="${TS_SERVE_PORT:-9999}"
+B_DNS=""
+for f in "$RUN_DIR/dsh/ts-hosts" "$PERSIST/ts-hosts.cache"; do
+  [ -s "$f" ] || continue
+  B_DNS="$(grep -vE '^100\.' "$f" 2>/dev/null | head -n1)"
+  [ -n "$B_DNS" ] && break
+done
+# I6：IP 直连固定 http。IPv4 走容器内 Caddy 端口（userspace-networking 同端口转发），不经 serve
+CADDY_PORT="${CADDY_PORT:-8080}"
+B_BASE=""; [ -n "$B_HOST" ] && B_BASE="http://${B_HOST}:${CADDY_PORT}"
+D_BASE=""; [ -n "$B_DNS" ] && D_BASE="http://${B_DNS}:${TS_SERVE_PORT}"
 # C 本机 LAN IPv4（首个非 127 的 IPv4）
 C_HOST="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|$)' | head -1)"
 C_BASE=""; [ -n "$C_HOST" ] && C_BASE="http://${C_HOST}:${WEB_PORT}"
@@ -90,11 +102,17 @@ _emit_triplet() { # $1 服务名 $2 path+query $3 凭据描述(已转义)
   local name="$1" suffix="$2" cred="$3" a b
   a="$(_a_url "$suffix")"
   printf '    - %s（分享）:\n        icon: mdi-launch\n        href: "%s"\n        description: "%s · 分享链接"\n' "$name" "$a" "$cred"
+  if [ -n "$D_BASE" ]; then
+    d="$(_url "$D_BASE" "$suffix")"
+    printf '    - %s（TS 域名）:\n        icon: mdi-lan-connect\n        href: "%s"\n        description: "%s · Tailscale 域名（serve 代理）"\n' "$name" "$d" "$cred"
+  else
+    printf '    - %s（TS 域名）:\n        icon: mdi-lan-connect\n        href: "#"\n        description: "%s · —（未接入 TS）"\n' "$name" "$cred"
+  fi
   if [ -n "$B_BASE" ]; then
     b="$(_url "$B_BASE" "$suffix")"
-    printf '    - %s（TS 100.x）:\n        icon: mdi-lan-connect\n        href: "%s"\n        description: "%s · Tailscale 内网"\n' "$name" "$b" "$cred"
+    printf '    - %s（TS IPv4）:\n        icon: mdi-ip-network\n        href: "%s"\n        description: "%s · Tailscale 直连 IP:%s（免 DNS）"\n' "$name" "$b" "$cred" "$CADDY_PORT"
   else
-    printf '    - %s（TS 100.x）:\n        icon: mdi-lan-connect\n        href: "#"\n        description: "%s · —（未接入 TS）"\n' "$name" "$cred"
+    printf '    - %s（TS IPv4）:\n        icon: mdi-ip-network\n        href: "#"\n        description: "%s · —（未接入 TS）"\n' "$name" "$cred"
   fi
   if [ -n "$C_BASE" ]; then
     printf '    - %s（局域网）:\n        icon: mdi-ip-network\n        href: "%s"\n        description: "%s · 本机 LAN IP"\n' "$name" "$(_url "$C_BASE" "$suffix")" "$cred"
