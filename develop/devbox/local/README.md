@@ -1,48 +1,57 @@
-# develop/devbox/local —— 本地/通用机器部署外壳（v8 迭代 I1）
+# develop/devbox/local —— DevBox 本地部署外壳（9999 端口）
 
-> 用途：在普通机器（非 WorkBuddy 公网沙箱）上，用最小外壳把 devbox 镜像跑起来，供本机/局域网访问。
-> 复用 `solutions/devbox/docker-compose.yml` 的 base 编排，不引入第二套架构。
+> 文档编号：DL-000 · 版本：v1.0 · 2026-12-07 · 维护人：zeek.zhao
+> 所属分支：`local`（长期保留；未收到合并指令前一切改动只在本分支）
+> 方案正文：`solutions/devbox/`；本目录是该方案的**本地部署配套外壳**
+> （定位见根 `AGENTS.md` §2.1 develop 目录说明）。
 
-## 1. 组成
+## 1. 范围
 
-| 路径 | 作用 |
-|---|---|
-| `compose.local.yml` | base compose 叠加：本地场景覆盖（不起 portal、直连 8080、可关登录、无 VPN 对外） |
-| `scripts/detect-env.sh` | 探测 LAN IPv4 + hostname，生成 `.env`（600，不入库） |
-| `scripts/start.sh` | 等 dockerd → 拉固定 digest 镜像 → `compose up -d` |
-| `scripts/stop.sh` | `compose down`（默认保留数据卷） |
+本地（宿主机）部署 DevBox：宿主 **9999** → 容器 8080；workspace 与宿主浏览目录
+挂载默认开启；镜像默认拉 `ghcr.io/zeek-zhao/devbox:latest`，不本地自建。
+容器内 Caddy `:8080` 监听**不改**（内部自检与 forward_auth 依赖它）。
 
 ## 2. 快速开始
 
 ```bash
+# 在仓库根目录
 cd develop/devbox/local
-./scripts/start.sh
+LOCAL_WEB_PORT=9999 ./scripts/detect-env.sh   # 生成/维护 .env（WEB_PORT 继承已有值，不再强制覆盖）
+./scripts/start.sh                            # 拉 GHCR 镜像并 compose up -d（base + 本叠加层）
 ```
 
-脚本会自动探测环境生成 `.env`，拉取镜像并以 `base + local` 叠加起容器。停止：`./scripts/stop.sh`。
-
-如需固定镜像版本（生产建议锁 digest）：
+自检：
 
 ```bash
-DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox@sha256:<digest> ./scripts/start.sh
+docker port devbox                       # 期望 8080/tcp -> 0.0.0.0:9999
+curl -sI http://127.0.0.1:9999/ | head -1
+docker exec devbox env | grep WEB_PORT   # 期望 9999
 ```
 
-## 3. 与 workbuddy 部署的 4 项差异
+## 3. 关键配置（.env）
 
-| 项 | workbuddy（`develop/devbox/workbuddy/`） | local（本目录） |
+| 键 | 说明 |
+|---|---|
+| `WEB_PORT` | 宿主网页端口，9999；`LOCAL_WEB_PORT` 显式传入时覆盖，否则继承已有值 |
+| `SSH_PORT` | 默认 `127.0.0.1:2222`，仅回环不对外（宿主只开放 9999） |
+| `PUBLIC_URL` | `http://<LAN_IP>:9999`，detect-env.sh 自动计算 |
+| `WB_WORKSPACE_DIR` | 挂到容器 `/workspace`（读写），必须显式指定 |
+| `WB_HOST_BROWSE_DIR` | 挂到容器 `/home/dev/workbuddy`（只读），禁止 `/` |
+
+模板见 `.env.example`；严禁在 `.env` 写真实口令并提交。
+
+## 4. 文件清单
+
+| 文件 | 说明 |
+|---|---|
+| `scripts/detect-env.sh` | 环境探测与 .env 生成（WEB_PORT 继承语义，修 K3） |
+| `scripts/start.sh` | 启动：source .env → GHCR 拉镜像 → compose 叠加 up → PUBLIC_URL 提示 |
+| `compose.local.yml` | 叠加层：9999 端口映射 + workspace/浏览目录挂载（`${VAR:?}` 强校验） |
+| `.env.example` | 配置模板（无真实凭证） |
+| `tests/local.bats` | 脚本静态检查与 .env 规则用例 |
+
+## 5. 修订历史
+
+| 版本 | 日期 | 说明 |
 |---|---|---|
-| 门户层 | 部署 `portal/`（公网 Node 应用 + sharecode L1 鉴权） | 不起 portal，直连容器 Caddy |
-| 访问入口 | 公网域名 + 分享码 | `http://<LAN_IP>:8080` 局域网直连 |
-| 登录 | `ENABLE_PORTAL_AUTH=1`（公网门户鉴权） | `ENABLE_PORTAL_AUTH=0`，可关登录（容器 Caddy auth-gate 仍常开，如需关用容器侧开关） |
-| VPN 对外 | `ENABLE_VPN=1`，对外分发订阅 | `ENABLE_VPN=0`，无对外代理/订阅 |
-
-补充：`local` 默认 `ENABLE_TLS=0`（局域网 IP 直连走 http，避免自签证书告警；对应 `gen-homepage-yaml.sh` 的 I6 修正）；`workbuddy` 默认 `ENABLE_TLS=1`。
-
-## 4. 特权口径
-
-`compose.local.yml` 显式继承 base compose 的特权声明（`cap_add: SYS_ADMIN` + `seccomp/apparmor=unconfined`），供 `/sys-share` 系统只读视图的实时 bind 使用。若不接受该权限面，移除 base 中这三个 flag，entrypoint 会自动回落快照模式（见 WP-002 §2.10）。
-
-## 5. 安全说明
-
-- `.env` 与 `values.yaml` 均不入库（`.gitignore` 已排除）；口令由容器启动时按场景生成并持久化，脚本内无明文。
-- 本外壳不挂宿主根/工作区目录，权限面小于 workbuddy 部署。
+| v1.0 | 2026-12-07 | 首版：9999 端口本地部署外壳（local-N） |

@@ -1,25 +1,52 @@
 #!/usr/bin/env bats
-# local 部署外壳契约测试（v10 D8/X2 补落：本地部署形态测试归属 develop/devbox/local/tests/）
-# 定位：零网络、零 docker 依赖的静态契约；起容器联调请用 solutions/devbox/tests/run-tests.sh
-ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"   # develop/devbox/local
-REPO="$(cd "$ROOT/../../.." && pwd)"                           # 仓库根
+# =============================================================================
+# local.bats —— develop/devbox/local 部署外壳用例（local-N，分支 local）
+# 只做不依赖 docker 运行时的静态/规则校验；部署级验证见 docs 验收报告。
+# =============================================================================
 
-@test "LC1 Given 三个脚本 When bash -n Then 全部语法通过" {
-  for f in "$ROOT"/scripts/*.sh; do bash -n "$f"; done
+DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+
+@test "scripts 通过 bash -n" {
+  bash -n "$DIR/scripts/detect-env.sh"
+  bash -n "$DIR/scripts/start.sh"
 }
 
-@test "LC2 Given compose.local.yml 叠加主 compose When docker compose config Then 解析通过且无宿主根 / 挂载" {
-  command -v docker >/dev/null 2>&1 || skip "无 docker"
-  # compose.local.yml 是叠加文件（镜像取自主 compose），单独 config 会报 invalid project
-  out=$(docker compose -f "$ROOT/../../../solutions/devbox/docker-compose.yml" -f "$ROOT/compose.local.yml" config 2>&1) || { echo "$out"; false; }
-  ! grep -qE '^[[:space:]]*-[[:space:]]+/:' <(printf '%s\n' "$out")
+@test "shellcheck error 级零告警" {
+  if command -v shellcheck >/dev/null; then
+    shellcheck --severity=error "$DIR/scripts/detect-env.sh" "$DIR/scripts/start.sh"
+  else
+    skip "shellcheck 未安装"
+  fi
 }
 
-@test "LC3 Given start.sh When checked Then 镜像取值可被 DEVBOX_IMAGE 覆盖且默认不带 digest 锁" {
-  grep -q 'DEVBOX_IMAGE="${DEVBOX_IMAGE:-' "$ROOT/scripts/start.sh"
-  ! grep -q 'DEVBOX_IMAGE="ghcr.io/zeek-zhao/devbox@sha256' "$ROOT/scripts/start.sh"
+@test "脚本不修改 Caddyfile :8080 监听" {
+  ! grep -rn 'config/caddy/Caddyfile\|config/vpn/Caddyfile' "$DIR/scripts/"
 }
 
-@test "LC4 Given 本地外壳 When checked Then 不含写死 devbox 主机名的强制默认（TS_HOSTNAME 留空=自动生成，v10）" {
-  ! grep -qE 'TS_HOSTNAME=devbox([^-a-z0-9]|$)' "$ROOT/scripts/start.sh" "$ROOT/compose.local.yml" "$ROOT/README.md"
+@test "compose.local.yml 保留强校验与只读语义" {
+  grep -q '${WB_WORKSPACE_DIR:?' "$DIR/compose.local.yml"
+  grep -q '${WB_HOST_BROWSE_DIR:?' "$DIR/compose.local.yml"
+  grep -q '/home/dev/workbuddy:ro' "$DIR/compose.local.yml"
+  grep -q ':8080"' "$DIR/compose.local.yml"
+}
+
+@test ".env.example 不含真实口令且端口为 9999" {
+  ! grep -qE 'PASSWORD|TOKEN|SECRET' "$DIR/.env.example"
+  grep -q '^WEB_PORT=9999$' "$DIR/.env.example"
+  grep -q '^SSH_PORT=127.0.0.1:2222$' "$DIR/.env.example"
+}
+
+@test "detect-env: 默认 9999 且 PUBLIC_URL 用 LOCAL_WEB_PORT" {
+  tmp="$(mktemp -d)"
+  HOME_BAK="$HOME"
+  HOME="$tmp"
+  LOCAL_WEB_PORT=9999 bash "$DIR/scripts/detect-env.sh" >/dev/null
+  grep -q '^WEB_PORT=9999$' "$DIR/.env"
+  grep -q '^SSH_PORT=127.0.0.1:2222$' "$DIR/.env"
+  grep -qE '^PUBLIC_URL=http://[0-9.]+:9999$' "$DIR/.env"
+  grep -q '^WB_HOST_BROWSE_DIR=' "$DIR/.env"
+  # 还原 .env 为模板语义（测试不污染工作树）
+  git -C "$DIR" checkout -- .env 2>/dev/null || rm -f "$DIR/.env"
+  HOME="$HOME_BAK"
+  rm -rf "$tmp"
 }
