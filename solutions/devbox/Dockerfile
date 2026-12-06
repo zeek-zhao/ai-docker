@@ -481,7 +481,15 @@ RUN curl -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && chmod +x /out/caddy
 #     替代原 GitHub release 下载。版本策略与 DSH 一致：latest 构建期解析，可显式覆盖（v10 V1）。
 #     /magpie 为纯静态 Go 二进制，无 glibc 依赖，注入 devbox 单容器后以 magpie web 模式运行。
 COPY --from=magpie-src /magpie /out/magpie
-RUN chmod +x /out/magpie && /out/magpie --version
+# v10 修复（CI smoke B10.1 实测）：versions.json 以二进制实际版本为权威源——
+# ghcr latest 指向的二进制（0.1.5822）会领先 GitHub API releases/latest（0.1.5821），
+# dsh-build 段按 API 推断的 MAGPIE_RESOLVED 与二进制必然存在漂移；此处直接捕获二进制版本覆盖。
+# 文件放 /tmp（services /out 会被 final 整体拷入 /usr/local/bin，不能混入 env 文件）。
+RUN chmod +x /out/magpie; \
+    MP_BIN="$(/out/magpie --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; \
+    [ -n "${MP_BIN}" ] || { echo "[magpie][ERROR] 无法从二进制获取版本"; /out/magpie --version || true; exit 1; }; \
+    echo "[magpie] 二进制实际版本 ${MP_BIN}"; \
+    printf 'MAGPIE_RESOLVED="%s"\n' "${MP_BIN}" > /tmp/magpie-version.env
 
 # ── 类别 E6 · HomePage —— 已移除发布包下载（v2 起无二进制资产，D5 变更）；
 #    改由独立阶段 homepage-src 从官方镜像提取，见 final 之前定义。
@@ -549,8 +557,9 @@ RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/ba
 COPY --from=dsh-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
 COPY --from=dsh-build /out/dsh-global/ /opt/dsh-global/
 COPY --from=dsh-build /out/dsh-version.env /opt/devbox/dsh-version.env
-# v10 V1：Magpie 解析版本（dsh-build 段产物）供 versions.json 写入实际安装版本
-COPY --from=dsh-build /out/magpie-version.env /opt/devbox/magpie-version.env
+# v10 修复：Magpie 版本以二进制实际版本为权威（services 段捕获，见 E5 注释）；
+# dsh-build 段 API 推断值仅用于插件清单匹配参考，不再作为 versions.json 来源
+COPY --from=services /tmp/magpie-version.env /opt/devbox/magpie-version.env
 # DSH CLI 全局包装入 nvm LTS node（与 dsh-build 的 node:lts 同为 v26.x，ABI 一致）：
 # 动态解析 nvm node 目录，把 dsh-global 的 node_modules/bin 合并进去，保持 dsh 命令可用。
 RUN set -eux; \
