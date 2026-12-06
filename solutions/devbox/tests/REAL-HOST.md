@@ -44,9 +44,9 @@
 | # | 命令 | 预期 |
 |---|---|---|
 | R11 | 重建容器并计时到 `/login` 可用 + SERVICES.md 生成 | ≤ CI 阈值（IMAGE_MAX_MB 同级 repo Variables：`STARTUP_MAX_SEC`，默认 180s；CI smoke job 自动记录） |
-| R12 | Magpie 面板升级插件 E2E（v11 U3）：面板点更新 → `magpie.bats` MG2/MG3/MG4 复查（落盘/无硬链/网关 /v1/models） | 更新成功、版本=清单、重载可加载；失败按 troubleshooting.md 四步归因并附 dsh-plugin-doctor.sh 输出 |
+| R12 | **发版必勾**（v12 §6）：Magpie 面板升级插件 E2E（v11 U3）——优先跑 `MG6`（容器内 `npm i -g playwright && npx playwright install chromium` 后，设 `MAGPIE_E2E_URL`/`MAGPIE_E2E_KEY` 执行 `bats tests/magpie.bats --filter MG6`）；无 Playwright 环境则人工面板点更新 → `magpie.bats` MG2/MG3/MG4 复查（落盘/无硬链/网关 /v1/models），**附升级前后截图** | 更新成功、版本=清单、重载可加载；失败按 troubleshooting.md 四步归因并附 dsh-plugin-doctor.sh 输出 |
 | R13 | DSH 面板安装插件 E2E（v11 U3/§4）：面板装插件 → `dsh.bats` DS2/DS3/DS5 复查 + `dsh-plugin-doctor.sh` 全量输出归档 | 安装成功、权限类错误消除（EACCES 归零）、失败分层归因（网络/包不存在/兼容/权限/锁） |
-| R14 | 源策略探测（v11）：重启容器 → SERVICES.md「依赖源策略」段与启动日志核对生效源/三端点连通性；显式 `NPM_REGISTRY` 覆盖一次验证 | 策略符合 §3.2 决策矩阵；覆盖生效（mode=manual-*） |
+| R14 | 源策略探测（v12）：重启容器 → SERVICES.md「依赖源策略」段与启动日志核对生效源/**逐端点连通性与延迟**；显式 `NPM_REGISTRY`/`SOURCE_POLICY` 覆盖各验证一次；若 `GH_PROXY` 仍在 env 中，确认出现弃用告警 | 策略符合 v12 GitHub 优先矩阵（GH 不通 → mirror*）；覆盖生效（mode=manual-*） |
 
 ## 5. 验收结论模板
 

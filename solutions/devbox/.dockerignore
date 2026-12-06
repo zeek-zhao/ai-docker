@@ -6,8 +6,6 @@
 docs/
 install/
 **/*.md
-!config/templates/**/*.md
-!config/**/*.md
 **/__pycache__/
 **/*.pyc
 **/.pytest_cache/

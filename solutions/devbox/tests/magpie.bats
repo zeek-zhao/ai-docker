@@ -66,3 +66,12 @@ PY
   [ "${MG_E2E:-}" = "1" ] || skip "面板升级 E2E 需真实面板会话与网络（CI 沙箱不可执行，SKIP；真机按 REAL-HOST.md R12 执行）"
   skip "真机执行路径占位：面板触发更新 → dsh-plugin-doctor/magpie 日志核查 → /v1/models 复查"
 }
+
+@test "MG6 Given 面板升级自动化 When MAGPIE_E2E_URL/KEY 与 Playwright 就绪 Then 驱动面板点更新并断言版本变化（env 缺失显式 SKIP）" {
+  if [ -z "${MAGPIE_E2E_URL:-}" ] || [ -z "${MAGPIE_E2E_KEY:-}" ]; then
+    skip "面板升级自动化需 MAGPIE_E2E_URL/MAGPIE_E2E_KEY（CI 缺省 SKIP；发版必测项按 REAL-HOST.md R12 人工执行并附截图）"
+  fi
+  command -v node >/dev/null 2>&1 || skip "无 node（镜像异常？）"
+  node -e "require('playwright')" >/dev/null 2>&1 || skip "playwright 未安装（npm i -g playwright && npx playwright install chromium 后重跑；CI 缺省 SKIP）"
+  MAGPIE_E2E_URL="$MAGPIE_E2E_URL" MAGPIE_E2E_KEY="$MAGPIE_E2E_KEY" node /tests/magpie-panel-update.mjs
+}
