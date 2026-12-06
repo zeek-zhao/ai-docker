@@ -159,5 +159,24 @@ t('rewriteLocation settings/about 补前缀', () => {
   assert.strictEqual(rewriteLocation('/magpie/', 303, '/?tab=about&view=settings'), '/magpie/?tab=about&view=settings');
 });
 
+// ---- upstreamProtocol（R35：反代协议感知，修 Caddy TLS 400）----
+const { upstreamProtocol } = require('../portal/lib/portal-core');
+t('Caddy 端口 + TLS 开 → https', () => {
+  assert.strictEqual(upstreamProtocol({ port: 8080, caddyPort: 8080, enableTls: true }), 'https');
+});
+t('Caddy 端口 + TLS 关 → http', () => {
+  assert.strictEqual(upstreamProtocol({ port: 8080, caddyPort: 8080, enableTls: false }), 'http');
+});
+t('VPN WS 端口(10001) + TLS 开 → 仍 http（Xray 明文不受影响）', () => {
+  assert.strictEqual(upstreamProtocol({ port: 10001, caddyPort: 8080, enableTls: true }), 'http');
+});
+t('自定义 Caddy 端口 + TLS 开 → https（端口以 caddyPort 为准）', () => {
+  assert.strictEqual(upstreamProtocol({ port: 9090, caddyPort: 9090, enableTls: true }), 'https');
+  assert.strictEqual(upstreamProtocol({ port: 9090, caddyPort: 8080, enableTls: true }), 'http');
+});
+t('端口字符串/数字等价', () => {
+  assert.strictEqual(upstreamProtocol({ port: '8080', caddyPort: 8080, enableTls: true }), 'https');
+});
+
 console.log(`\n${pass}/${total} PASS`);
 if (pass !== total) process.exit(1);

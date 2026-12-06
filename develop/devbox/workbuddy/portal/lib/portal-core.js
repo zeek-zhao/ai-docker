@@ -138,4 +138,14 @@ function createLoginLimiter({ maxFails = 5, windowMs = 5 * 60 * 1000, nowFn = Da
   return { isLocked, noteFail, clear, lockedFor, sweep, _size: () => fails.size };
 }
 
-module.exports = { createPortalCore, createLoginLimiter };
+// R35：DevBox 网关（Caddy:8080）在 ENABLE_TLS=1（默认）时只接受 HTTPS（自签证书），
+// portal 必须用 https 反代，否则 Caddy 回 400「Client sent an HTTP request to an HTTPS server.」。
+// 纯函数：给定上游端口与 TLS 开关，决定该端口应使用的传输协议。
+//   - Caddy 网关端口（默认 8080，由 UPSTREAM_PORT 传入）：TLS 开→https，关→http
+//   - VPN WS 直连端口（10001，Xray 明文）：恒为 http，不受 TLS 开关影响
+function upstreamProtocol({ port, caddyPort, enableTls }) {
+  const sameAsCaddy = String(port) === String(caddyPort);
+  return sameAsCaddy && enableTls ? 'https' : 'http';
+}
+
+module.exports = { createPortalCore, createLoginLimiter, upstreamProtocol };

@@ -38,9 +38,13 @@ GET /term/ /dsh/ /magpie/ /file-share/ /sys-share/ /_auth/status
                                      Server: CloudStudio Gateway
 ```
 
-- 400 响应体是 Go HTTP server 的标准报错 `Client sent an HTTP request to an HTTPS server.`，
-  `Server: CloudStudio Gateway`——**发布网关把 HTTPS 请求以明文 HTTP 回源到上游导致协议错配**，请求未到达 devbox。
-- 反证：同一路径在容器内直连 `127.0.0.1:8080` 全部 200；首页因由 portal 直接返回 HTML、不触发反代，故能开。
+- **（已更正）真正根因**：`portal/server.js` 原用 `http.request()` 明文反代到 DevBox Caddy:8080，
+  而 Caddy 在 `ENABLE_TLS=1`（默认）时对该端口启用自签 TLS、只收 HTTPS，
+  明文 HTTP 命中即回 `Client sent an HTTP request to an HTTPS server.`；400 经 portal/网关透传给用户。
+  `Server: CloudStudio Gateway` 只是网关透传上游错误时保留的头，**不代表错误由网关产生**。
+  初版曾误判为「平台网关回源错配、平台侧无法修」，二次深挖推翻——根因在本仓库代码，已修复。
+- 反证：`curl http://127.0.0.1:8080/` 复现 400，而 `curl -k https://127.0.0.1:8080/` 正常（302）；
+  首页因由 portal 直接返回 HTML、不触发反代，故能开。
 - 首页卡片 `path`（`/term/` `/dsh/` `/magpie/`）为相对路径，写法正确，非卡片链接问题。
 - 裸域名 403「链接不完整」由网关 L1 鉴权返回，必须带完整 `?sharecode=` 链接。
 
@@ -79,17 +83,19 @@ docker exec devbox tailscale --socket=/run/devbox/tailscaled.sock status --json 
 **注意**：新实例会拿到**新的** 100.x（旧 `100.89.86.47` 属已离线旧节点），请以 `tailscale ip -4` 实得地址为准，
 或用 `TS_HOSTNAME` + `TAILSCALE_API_KEY` 让 `ts-cleanup` 清理同名旧节点后复用固定名。
 
-### 3.2 workbuddy 域名：平台侧重发（本仓库无法修）
+### 3.2 workbuddy 域名服务 400：代码已修复（本仓库）
 
-按网关 403 页面自身指引：
+`portal/server.js` 改为**协议感知反代**（详见 `develop/devbox/workbuddy/docs/网关回源400-平台支持说明.md`）：
 
-1. WorkBuddy 客户端 → 头像 → 设置 → 数据管理 → 应用；
-2. 右侧三个点 → **下线应用**；
-3. **重新发布**，获取新的完整分享链接（新 sharecode）；
-4. 用新链接访问并复验 `/term/` `/dsh/` `/magpie/`。
+- `lib/portal-core.js` 新增纯函数 `upstreamProtocol({ port, caddyPort, enableTls })`：
+  Caddy 端口 + TLS 开 → `https`；VPN WS 端口（10001，Xray 明文）→ 恒 `http`。
+- `server.js` 新增 `upstreamRequest()`，三处反代（静默登录 / 页面反代 / WebSocket 反代）统一改用：
+  Caddy 走 `https.request` + 忽略自签证书校验，VPN WS 仍走 http。
+- 开关 `UPSTREAM_TLS`（默认 1，与镜像 `ENABLE_TLS` 对齐）；启动日志打印上游协议。
 
-若重发后仍 400：把 `20261206-workbuddy域名-网关回源400-平台支持说明.md` 发给 WorkBuddy 平台支持，
-指明「网关对子路径回源报 `Client sent an HTTP request to an HTTPS server`（明文 HTTP 打到 HTTPS 上游），首页路径正常」。
+**部署侧动作**：用修复后的 portal 代码重启发布应用（重新发布或更新 portal 进程），验收子路径不再 400。
+裸域名 403 仍需带完整 `?sharecode=` 链接（属 L1 鉴权，正常行为）。
+若平台方询问，用 `网关回源400-平台支持说明.md` §5 口径答复——**无需平台介入**。
 
 ## 4. 验证（沙箱实测，2026-12-06）
 
@@ -100,8 +106,10 @@ docker exec devbox tailscale --socket=/run/devbox/tailscaled.sock status --json 
 | tailnet 连通 | `tailscale ping 100.76.14.101`（用户真机） | ✅ `pong … via DERP(sin)`（多次 354ms~1s） |
 | 服务入口可达 | `ss -tlnp \| grep :8080` | ✅ Caddy 监听 `*:8080`，100.x 流量可达 |
 | 旧节点确认 | `tailscale status` | ✅ `100.89.86.47 devbox-3 offline`（证实用户访问的 IP 已离线） |
-| 网关 400 | 浏览器 + curl 登录态访问子路径 | ✅ 稳定复现 `400 CloudStudio Gateway` |
-| 容器内直连 | 登录态访问 `127.0.0.1:8080/<服务>` | ✅ 全部 200（反证镜像无故障） |
+| 网关 400 复现 | `curl http://127.0.0.1:8080/` | ✅ 400 `Client sent an HTTP request to an HTTPS server.`（root cause） |
+| HTTPS 对照 | `curl -k https://127.0.0.1:8080/` | ✅ 302（证明 Caddy 只收 HTTPS） |
+| 修复单测 | `node tests/portal-core.test.js` | ✅ 41/41（含 5 条协议 case） |
+| 修复后端到端 | 新 portal（https 模式）登录后访问子路径 | ✅ **400 全消失**；DSH/Magpie 返回带真实 token/key 的业务 302 |
 
 > 沙箱验证节点 `devbox-sandbox-verify` 已在验证后执行 `tailscale down` 并停止 `tailscaled`，未污染用户 tailnet。
 > 注：userspace-networking 模式下，容器内 `curl http://<自己100.x>:8080` 会超时（netstack 回环限制），
@@ -112,7 +120,7 @@ docker exec devbox tailscale --socket=/run/devbox/tailscaled.sock status --json 
 - [ ] 真机 `solutions/devbox/.env` 设 `ENABLE_TAILSCALE=1`，`docker compose up -d` 重建实例。
 - [ ] `tailscale status --json` 确认 `BackendState=Running` 且拿到新 100.x。
 - [ ] 真机（已在 tailnet）访问 `http://<新100.x>:8080/` 及首页各服务标签，6/6 通过。
-- [ ] WorkBuddy 客户端下线应用 → 重新发布 → 新链接复验子路径 200；否则提平台工单（附平台支持说明）。
+- [ ] 用修复后的 portal 代码重启/重新发布应用，确认启动日志含 `upstream … (https)`，复验子路径无 400。
 - [ ] 验收后轮换 `values.yaml` 中明文凭证（GH_TOKEN / tailscale.apiKey / authKey / session.secret）。
 
 ## 6. 关联

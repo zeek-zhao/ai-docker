@@ -17,6 +17,7 @@
 // =============================================================================
 
 const http = require('http');
+const https = require('https');
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
@@ -27,12 +28,27 @@ const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const { rewriteLocation } = require('./lib/location-rewrite');
 // P1-7：核心纯逻辑抽到 lib/portal-core.js，server 与单测共用同一份实现。
-const { createPortalCore, createLoginLimiter } = require('./lib/portal-core');
+// R35：upstreamProtocol 按端口解析反代协议——Caddy:8080 在 ENABLE_TLS=1（默认）用 https，VPN WS:10001 恒 http。
+const { createPortalCore, createLoginLimiter, upstreamProtocol } = require('./lib/portal-core');
 // W4：订阅三格式公共模块（与 vpn-sub.sh 共用），默认 host=PUBLIC_HOST port=443 tls=true
 const { buildVless, buildClash, buildSingbox } = require('./lib/subscription');
 
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = { host: '127.0.0.1', port: 8080 };
+// R35：Caddy 网关是否已启用自签 TLS。与镜像 entrypoint.d/10-base.sh 的 ENABLE_TLS（默认 1）对齐。
+// 部署侧可用 UPSTREAM_TLS=0 显式覆盖（仅当 DevBox 网关确实以 http 运行时）。
+const UPSTREAM_TLS = String(process.env.UPSTREAM_TLS ?? process.env.ENABLE_TLS ?? '1') !== '0';
+// 自签证书：https 反代必须忽略证书校验，否则 401/自签链错误；仅对本地上游 127.0.0.1 生效，安全可控。
+const REJECT_UNAUTHORIZED = String(process.env.UPSTREAM_TLS_REJECT_INVALID ?? '0') === '1';
+const httpsAgent = new https.Agent({ rejectUnauthorized: REJECT_UNAUTHORIZED });
+// 统一选择 http/https 请求模块：按目标端口决定协议（Caddy 用 https，VPN WS 用 http）。
+function upstreamRequest(port, opts, cb) {
+  const proto = upstreamProtocol({ port, caddyPort: UPSTREAM.port, enableTls: UPSTREAM_TLS });
+  if (proto === 'https') {
+    return https.request(Object.assign({}, opts, { agent: httpsAgent }), cb);
+  }
+  return http.request(opts, cb);
+}
 // F2：PUBLIC_HOST 默认不再写死他人沙箱域名；为空时启动告警并回落 127.0.0.1:${PORT}
 const PUBLIC_HOST = process.env.PUBLIC_HOST || '';
 const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || (PUBLIC_HOST ? 'https://' + PUBLIC_HOST : 'http://127.0.0.1:' + PORT);
@@ -153,7 +169,7 @@ function isAuthed(req) {
 function silentDevboxLogin() {
   return new Promise((resolve) => {
     const body = new URLSearchParams({ username: CREDS.devUser, password: CREDS.devPass, next: '/' }).toString();
-    const r = http.request({
+    const r = upstreamRequest(UPSTREAM.port, {
       hostname: UPSTREAM.host, port: UPSTREAM.port, path: '/login', method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
     }, (res) => {
@@ -508,7 +524,7 @@ function proxyRequest(req, res, pathname) {
     hostname: UPSTREAM.host, port: UPSTREAM.port, method: req.method,
     path: target, headers: proxyHeaders(req),
   };
-  const upstream = http.request(opts, (upRes) => {
+  const upstream = upstreamRequest(UPSTREAM.port, opts, (upRes) => {
     const outHeaders = Object.assign({}, upRes.headers);
     if (outHeaders.location) {
       outHeaders.location = rewriteLocation(pathname, upRes.statusCode || 0, outHeaders.location);
@@ -544,7 +560,8 @@ async function proxyUpgrade(req, socket, head) {
   const isWsVpn = u.pathname === '/vws' || u.pathname.startsWith('/vws/');
   // P1-6：wsUpstream 异步解析容器 IP（TTL 30s 缓存命中时无子进程调用）
   const up = isWsVpn ? await wsUpstream() : UPSTREAM;
-  const upstream = http.request({
+  // R35：up.port 决定协议——Caddy:8080 用 https（tls），VPN WS:10001 用 http（Xray 明文）。
+  const upstream = upstreamRequest(up.port, {
     hostname: up.host, port: up.port, method: req.method,
     path: target, headers: proxyHeaders(req),
   });
@@ -806,7 +823,7 @@ if (process.env.REQUIRE_PUBLIC_HOST === '1' && !PUBLIC_HOST) {
   process.exit(1);
 }
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port}, auth=on`);
+  console.log(`[wb-portal] listening on 0.0.0.0:${PORT}, upstream ${UPSTREAM.host}:${UPSTREAM.port} (${UPSTREAM_TLS ? 'https' : 'http'}), auth=on`);
   // F2：PUBLIC_HOST 未配置时告警（公网订阅/分享链接需显式注入 PUBLIC_HOST）
   if (!PUBLIC_HOST) console.warn(`[wb-portal] 警告：PUBLIC_HOST 未配置，对外链接按 http://127.0.0.1:${PORT} 组装；公网部署请设置 PUBLIC_HOST。`);
 });
