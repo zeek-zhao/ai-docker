@@ -68,12 +68,15 @@ start_source_policy() {
     local _t
     if _t="$(_probe "$2")"; then echo "ok ${_t:-0}" > "$_pdir/$1"; else echo "FAIL -" > "$_pdir/$1"; fi
   }
-  _probe_one gh-api      "https://api.github.com" &
-  _probe_one gh-web      "https://github.com" &
-  _probe_one gh-codeload "https://codeload.github.com" &
-  _probe_one npm         "https://registry.npmjs.org" &
-  _probe_one mirror      "https://registry.npmmirror.com" &
-  wait || true
+  # v12-1 修复：按 PID 精确等待探测 job——无参 wait 会连带等待 start_base 遗留的
+  # 常驻后台任务（auth-gate/ttyd 等）导致 entrypoint 死等（CI run 47648658781 实证）
+  local _p1 _p2 _p3 _p4 _p5
+  _probe_one gh-api      "https://api.github.com" & _p1=$!
+  _probe_one gh-web      "https://github.com" & _p2=$!
+  _probe_one gh-codeload "https://codeload.github.com" & _p3=$!
+  _probe_one npm         "https://registry.npmjs.org" & _p4=$!
+  _probe_one mirror      "https://registry.npmmirror.com" & _p5=$!
+  wait "$_p1" "$_p2" "$_p3" "$_p4" "$_p5" 2>/dev/null || true
 
   # GitHub 聚合：三个域任一不通即 GitHub 不可用（下载域常被单独限制）
   local GH_OK=1 NPM_OK=0 MIRROR_OK=0 _k
