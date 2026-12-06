@@ -62,3 +62,16 @@ _is_100x() { [[ "$1" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
   [ -s "$TRUST" ] || skip "DSH 未生成 trusted-hosts.txt，TL5 SKIP"
   grep -qE '^100\.[0-9]+\.[0-9]+\.[0-9]+' "$TRUST"
 }
+
+@test "TL6 Given 局域网其他机器 When ping 连通性 Then 通（有环境才测）" {
+  [ "${RUN_SKIP_CASES:-0}" = "1" ] && skip "RUN_SKIP_CASES=1：真机用例统一 SKIP"
+  [ -n "${LAN_PING_HOST:-}" ] || skip "未设置 LAN_PING_HOST（局域网对端 IPv4），TL6 SKIP：无第二台内网机器不测"
+  ping -c 2 -W 3 "$LAN_PING_HOST" >/dev/null 2>&1
+}
+
+@test "TL7 Given TS peer When ping 连通性 Then 通（有环境才测）" {
+  [ "${RUN_SKIP_CASES:-0}" = "1" ] && skip "RUN_SKIP_CASES=1：真机用例统一 SKIP"
+  [ -n "${TS_PEER_100X:-}" ] || skip "未设置 TS_PEER_100X，TL7 SKIP：无第二台 TS 设备不测"
+  _is_100x "$TS_PEER_100X" || skip "TS_PEER_100X 非 100.x 格式，TL7 SKIP"
+  ping -c 2 -W 3 "$TS_PEER_100X" >/dev/null 2>&1
+}
