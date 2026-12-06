@@ -31,7 +31,7 @@ stop_mock() { [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null; wait "$MOCK_PI
 
 run_cleanup() { # $@ 传给 ts-cleanup；输出到 stdout，rc 透传
   ( TS_API_BASE="http://127.0.0.1:$PORT/api/v2" TAILSCALE_API_KEY=testkey TS_SELF_ID="${TS_SELF_ID:-}" \
-    TS_ORPHAN_MAX_AGE_H="${TS_ORPHAN_MAX_AGE_H:-24}" bash "$CLEANUP_SH" "$@" 2>"$TDIR/err" )
+    TS_SELF_HOSTNAME="${TS_SELF_HOSTNAME:-}" TS_ORPHAN_MAX_AGE_H="${TS_ORPHAN_MAX_AGE_H:-24}" bash "$CLEANUP_SH" "$@" 2>"$TDIR/err" )
 }
 deletions() { # 输出已删除 id 列表
   [ -f "$TDIR/state.json.deletions.jsonl" ] && python3 -c '
@@ -64,11 +64,10 @@ TS_SELF_ID=d3 run_cleanup "devbox-target-qq1w2e" >/dev/null
 assert TC3 "Self 设备不删" "" "$(deletions)"
 stop_mock
 
-# TC4 本机以 devbox-2 注册、loop 执行 → 不删自己（容器 hostname 与设备名同段）
+# TC4 本机以 devbox-2 注册 → 不删自己（TS_SELF_HOSTNAME 注入本机 hostname：
+#     CI runner 无权执行 hostname 改名——曾致 TC4 本地绿 CI 红，v10 修复）
 start_mock '{"devices":[{"id":"d4","name":"devbox-2.tail123.ts.net.","connected":false,"lastSeen":"'$OLD'"}]}'
-( cd "$TDIR" && TS_API_BASE="http://127.0.0.1:$PORT/api/v2" TAILSCALE_API_KEY=testkey \
-  TS_HOSTNAME_HOST_SRC_OVERRIDE=1 bash -c "hostname devbox-2 2>/dev/null || true; \
-  TS_API_BASE=\"\$TS_API_BASE\" TAILSCALE_API_KEY=testkey bash \"$CLEANUP_SH\" devbox-target-abc234 2>/dev/null" >/dev/null ) || true
+TS_SELF_HOSTNAME=devbox-2 run_cleanup "devbox-target-abc234" >/dev/null
 assert TC4 "hostname 同名视为 Self 不删" "" "$(deletions)"
 stop_mock
 

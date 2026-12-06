@@ -30,7 +30,8 @@ KEY_FILE="${TS_API_KEY_FILE:-$HOME/.config/devbox/tailscale-api-key}"
 API="${TS_API_BASE:-https://api.tailscale.com/api/v2}"
 MAX_AGE_H="${TS_ORPHAN_MAX_AGE_H:-24}"
 SELF_ID="${TS_SELF_ID:-}"
-LOCAL_HOSTNAME="$(hostname -s 2>/dev/null || echo '')"
+# v10 修复：TS_SELF_HOSTNAME 可注入（CI 隔离测试用——runner 容器无权 hostname 改名，环境注入代替）
+LOCAL_HOSTNAME="${TS_SELF_HOSTNAME:-$(hostname -s 2>/dev/null || echo '')}"
 
 log() { printf '[ts-cleanup] %s\n' "$*"; }
 warn() { printf '[ts-cleanup][warn] %s\n' "$*" >&2; }

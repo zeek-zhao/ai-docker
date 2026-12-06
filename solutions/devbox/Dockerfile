@@ -125,101 +125,6 @@ RUN pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" 
  && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
 
 # -----------------------------------------------------------------------------
-# Stage 1: toolchain-build —— 语言工具链下载/编译（成品入 final，编译工具链不入）
-# -----------------------------------------------------------------------------
-FROM base AS toolchain-build
-
-ARG GH_PROXY=""
-ARG NVM_REPO="https://github.com/nvm-sh/nvm.git"
-# M15/D38：auto = 构建时解析最新稳定 tag（git ls-remote，无 API 限流）；也可显式钉版本（如 v0.40.3）
-ARG NVM_VERSION=auto
-ARG NVM_NODEJS_ORG_MIRROR=https://npmmirror.com/mirrors/node
-ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG GO_VERSION=auto
-ARG GO_PROXY=https://goproxy.cn,direct
-
-ENV NVM_DIR=/opt/nvm \
-    NVM_NODEJS_ORG_MIRROR=${NVM_NODEJS_ORG_MIRROR} \
-    GOBIN=/out/gobin \
-    GOPATH=/out/gopath
-
-# ── 类别 B1 · Node/NVM + 前端全局工具（PLAN §4.2；auto=解析最新稳定 tag） ──
-RUN mkdir -p "${NVM_DIR}" \
- && if [ "${NVM_VERSION}" = "auto" ]; then \
-      NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"; \
-    else NVMTAG="${NVM_VERSION}"; fi \
- && echo "[nvm] version=${NVMTAG}" \
- && git clone --depth 1 --branch "${NVMTAG}" "${GH_PROXY}${NVM_REPO}" "${NVM_DIR}" \
- && . "${NVM_DIR}/nvm.sh" \
- && nvm install --lts \
- && nvm alias default 'lts/*' \
- && npm config set registry "${NPM_REGISTRY}" \
- && npm install -g pnpm yarn typescript tsx eslint prettier vite bats \
- && pnpm config set registry "${NPM_REGISTRY}" --global \
- && echo "[toolchain] DSH 已迁至独立 dsh-build 阶段（见下方 Stage 1b）" \
- && npm cache clean --force \
- && pnpm store prune \
- && { yarn cache clean --global 2>/dev/null || true; \
-      rm -rf "${NVM_DIR}/.cache" /root/.cache/node/corepack /root/.cache/corepack /root/.yarn/cache \
-             /tmp/nvm.* /tmp/node-v* 2>/dev/null || true; }
-
-# ── 类别 B2 · Go 工具链（auto=从 go.dev 解析最新稳定版；PLAN §4.3） ──
-RUN set -eux; \
-    if [ "${GO_VERSION}" = "auto" ]; then \
-      GO_VERSION="$(curl -fsSL 'https://go.dev/dl/?mode=json' | grep -o '"version": *"go[0-9.]*"' | head -1 | grep -o 'go[0-9.]*' | sed 's/^go//')"; \
-    fi; \
-    curl -fsSL -o /tmp/go.tgz "https://mirrors.aliyun.com/golang/go${GO_VERSION}.linux-amd64.tar.gz" \
- && tar -C /usr/local -xzf /tmp/go.tgz \
- && rm -f /tmp/go.tgz \
- && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
- && ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
-
-# ── 类别 B3 · Go 通用工具链（GOBIN=/out/gobin，成品拷入 final 的 /usr/local/bin） ──
-RUN go env -w GOPROXY="${GO_PROXY}" \
- && go install golang.org/x/tools/cmd/goimports@latest \
- && go install golang.org/x/tools/gopls@latest \
- && go install honnef.co/go/tools/cmd/staticcheck@latest \
- && go install github.com/go-delve/delve/cmd/dlv@latest \
- && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest \
- && go install github.com/gokcehan/lf@latest \
- && rm -rf /out/gopath/pkg /root/.cache/go-build /tmp/go-build*
-
-# 4) auth-gate 会话鉴权微服务（R4 方案，源码在 config/caddy/authgate）
-COPY config/caddy/authgate/ /src/authgate/
-RUN cd /src/authgate \
- && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/auth-gate . \
- && rm -rf /src/authgate
-
-# 5) Bun（magpie 插件 workspace 依赖管理；restore-notes §0/§2.1；M15/D38：auto=release 最新）
-ARG BUN_VERSION=auto
-RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
-    if [ "${BUN_VERSION}" = "auto" ]; then \
-      if [ -r /run/secrets/gh_token ]; then \
-        BUNV="$(curl -fsSL -H "Authorization: Bearer $(cat /run/secrets/gh_token)" https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"; \
-      else \
-        BUNV="$(curl -fsSL https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"; \
-      fi; \
-    else BUNV="bun-${BUN_VERSION}"; fi \
- && echo "[bun] tag=${BUNV}" \
- && curl -fsSL -o /tmp/bun.zip \
-      "${GH_PROXY}https://github.com/oven-sh/bun/releases/download/${BUNV}/bun-linux-x64.zip" \
- && cd /tmp && unzip -q bun.zip && mv bun-linux-x64/bun /usr/local/bin/bun \
- && chmod +x /usr/local/bin/bun && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 \
- && bun --version
-
-# -----------------------------------------------------------------------------
-# ── 类别 B7 · Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install） ──
-#    产物 /out/skel-magpie/ → final 拷至 /etc/skel/.config/magpie/
-# v10 D7/V2：插件清单改为构建期由 gen-magpie-plugin-list.sh 动态生成（权威源 config/magpie/plugin-sources.yaml），
-#   生成物 plugins-package.json / plugins.json 不再入库；mcp-hub-servers.json 为手工配置，保留。
-COPY config/magpie/mcp-hub-servers.json /out/skel-magpie/
-COPY --from=dsh-build /out/magpie-gen/plugins-package.json /out/skel-magpie/plugins/package.json
-COPY --from=dsh-build /out/magpie-gen/plugins.json /out/skel-magpie/plugins.json
-RUN cd /out/skel-magpie/plugins \
- && bun install 2>&1 | tail -3 \
- && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true
-
-# -----------------------------------------------------------------------------
 # Stage 1b: dsh-build —— DSH CLI + 插件骨架（M33 重构）
 #   诉求：DSH 基于官方 node 镜像构建，做完 COPY 到 final；DSH 跟 latest 但解析成具体版本，
 #         Node 用最新 LTS（与 final 的 nvm LTS 同为 v26.x，ABI 一致可直接 COPY）；
@@ -318,6 +223,102 @@ RUN mkdir -p /out/dsh-global/node_modules /out/dsh-global/bin \
  && cp -a /out/dsh-prefix/lib/node_modules/. /out/dsh-global/node_modules/ \
  && cp -a /out/dsh-prefix/bin/. /out/dsh-global/bin/ \
  && rm -rf /out/dsh-prefix
+
+# -----------------------------------------------------------------------------
+# Stage 1: toolchain-build —— 语言工具链下载/编译（成品入 final，编译工具链不入）
+# -----------------------------------------------------------------------------
+FROM base AS toolchain-build
+
+ARG GH_PROXY=""
+ARG NVM_REPO="https://github.com/nvm-sh/nvm.git"
+# M15/D38：auto = 构建时解析最新稳定 tag（git ls-remote，无 API 限流）；也可显式钉版本（如 v0.40.3）
+ARG NVM_VERSION=auto
+ARG NVM_NODEJS_ORG_MIRROR=https://npmmirror.com/mirrors/node
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG GO_VERSION=auto
+ARG GO_PROXY=https://goproxy.cn,direct
+
+ENV NVM_DIR=/opt/nvm \
+    NVM_NODEJS_ORG_MIRROR=${NVM_NODEJS_ORG_MIRROR} \
+    GOBIN=/out/gobin \
+    GOPATH=/out/gopath
+
+# ── 类别 B1 · Node/NVM + 前端全局工具（PLAN §4.2；auto=解析最新稳定 tag） ──
+RUN mkdir -p "${NVM_DIR}" \
+ && if [ "${NVM_VERSION}" = "auto" ]; then \
+      NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"; \
+    else NVMTAG="${NVM_VERSION}"; fi \
+ && echo "[nvm] version=${NVMTAG}" \
+ && git clone --depth 1 --branch "${NVMTAG}" "${GH_PROXY}${NVM_REPO}" "${NVM_DIR}" \
+ && . "${NVM_DIR}/nvm.sh" \
+ && nvm install --lts \
+ && nvm alias default 'lts/*' \
+ && npm config set registry "${NPM_REGISTRY}" \
+ && npm install -g pnpm yarn typescript tsx eslint prettier vite bats \
+ && pnpm config set registry "${NPM_REGISTRY}" --global \
+ && echo "[toolchain] DSH 已迁至独立 dsh-build 阶段（见下方 Stage 1b）" \
+ && npm cache clean --force \
+ && pnpm store prune \
+ && { yarn cache clean --global 2>/dev/null || true; \
+      rm -rf "${NVM_DIR}/.cache" /root/.cache/node/corepack /root/.cache/corepack /root/.yarn/cache \
+             /tmp/nvm.* /tmp/node-v* 2>/dev/null || true; }
+
+# ── 类别 B2 · Go 工具链（auto=从 go.dev 解析最新稳定版；PLAN §4.3） ──
+RUN set -eux; \
+    if [ "${GO_VERSION}" = "auto" ]; then \
+      GO_VERSION="$(curl -fsSL 'https://go.dev/dl/?mode=json' | grep -o '"version": *"go[0-9.]*"' | head -1 | grep -o 'go[0-9.]*' | sed 's/^go//')"; \
+    fi; \
+    curl -fsSL -o /tmp/go.tgz "https://mirrors.aliyun.com/golang/go${GO_VERSION}.linux-amd64.tar.gz" \
+ && tar -C /usr/local -xzf /tmp/go.tgz \
+ && rm -f /tmp/go.tgz \
+ && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+ && ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
+
+# ── 类别 B3 · Go 通用工具链（GOBIN=/out/gobin，成品拷入 final 的 /usr/local/bin） ──
+RUN go env -w GOPROXY="${GO_PROXY}" \
+ && go install golang.org/x/tools/cmd/goimports@latest \
+ && go install golang.org/x/tools/gopls@latest \
+ && go install honnef.co/go/tools/cmd/staticcheck@latest \
+ && go install github.com/go-delve/delve/cmd/dlv@latest \
+ && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest \
+ && go install github.com/gokcehan/lf@latest \
+ && rm -rf /out/gopath/pkg /root/.cache/go-build /tmp/go-build*
+
+# 4) auth-gate 会话鉴权微服务（R4 方案，源码在 config/caddy/authgate）
+COPY config/caddy/authgate/ /src/authgate/
+RUN cd /src/authgate \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/auth-gate . \
+ && rm -rf /src/authgate
+
+# 5) Bun（magpie 插件 workspace 依赖管理；restore-notes §0/§2.1；M15/D38：auto=release 最新）
+ARG BUN_VERSION=auto
+RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
+    if [ "${BUN_VERSION}" = "auto" ]; then \
+      if [ -r /run/secrets/gh_token ]; then \
+        BUNV="$(curl -fsSL -H "Authorization: Bearer $(cat /run/secrets/gh_token)" https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"; \
+      else \
+        BUNV="$(curl -fsSL https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"; \
+      fi; \
+    else BUNV="bun-${BUN_VERSION}"; fi \
+ && echo "[bun] tag=${BUNV}" \
+ && curl -fsSL -o /tmp/bun.zip \
+      "${GH_PROXY}https://github.com/oven-sh/bun/releases/download/${BUNV}/bun-linux-x64.zip" \
+ && cd /tmp && unzip -q bun.zip && mv bun-linux-x64/bun /usr/local/bin/bun \
+ && chmod +x /usr/local/bin/bun && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 \
+ && bun --version
+
+# -----------------------------------------------------------------------------
+# ── 类别 B7 · Magpie 插件骨架（TD-003/Q3：page-free-tokens 本地 tgz 缺失已剔除，其余 bun install） ──
+#    产物 /out/skel-magpie/ → final 拷至 /etc/skel/.config/magpie/
+# v10 D7/V2：插件清单改为构建期由 gen-magpie-plugin-list.sh 动态生成（权威源 config/magpie/plugin-sources.yaml），
+#   生成物 plugins-package.json / plugins.json 不再入库；mcp-hub-servers.json 为手工配置，保留。
+COPY config/magpie/mcp-hub-servers.json /out/skel-magpie/
+COPY --from=dsh-build /out/magpie-gen/plugins-package.json /out/skel-magpie/plugins/package.json
+COPY --from=dsh-build /out/magpie-gen/plugins.json /out/skel-magpie/plugins.json
+RUN cd /out/skel-magpie/plugins \
+ && bun install 2>&1 | tail -3 \
+ && rm -rf /root/.bun/install/cache /root/.cache/bun 2>/dev/null || true
+
 
 # Stage 2: config —— 交互环境：Oh My Zsh(ys) / vim-fast / LazyVim / tmux / tmuxs
 # -----------------------------------------------------------------------------
