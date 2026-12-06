@@ -66,3 +66,11 @@
 - 更新后如果插件行为异常，先回退 plugin-sources.yaml 到已知良好版本并重建镜像（运行期升级不持久，见 upgrade.sh 口径）；
 - 面板单插件更新失败时按 troubleshooting.md《面板更新插件》四步归因，不要笼统重试。
 
+## github: 源插件运行期边界（v12-2，如实标注）
+
+`github:` 依赖在**构建期**由生成器固化为「`GH_PROXY_PREFIX`（可空）+ `https://codeload.github.com/<repo>/tar.gz/<ref>`」tarball spec 写进插件清单。该形态对运行期意味着：
+
+- **运行期不可原地改源**：清单 spec 是构建期固化产物，运行期没有"重新解析 github: 并应用新前缀"的路径；
+- GitHub 直连不可达且未配置 `GH_PROXY_PREFIX` 构建时，此类插件**在构建期就被跳过**（生成器告警，单点失败不拖垮整批）；已固化进清单的插件，运行期 GitHub 不通时面板点更新会失败——**需配置 `GH_PROXY_PREFIX` 重建镜像**，不是"点一下就成"；
+- 生效环境的边界状态见 SERVICES.md「依赖源策略」段的自动标注（GH 直连不通 + 无前缀 + 清单含 github tarball spec 时输出提示）。
+

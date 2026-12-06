@@ -9,15 +9,24 @@ SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}" \
   /usr/local/share/devbox/tools/runtime/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
 
-# v11 A4：SERVICES.md 输出当前生效源 + 各端点连通性（与启动日志同口径，便于事后定位）
+# v11 A4 / v12：SERVICES.md 输出当前生效源 + 各端点连通性（与启动日志同口径，便于事后定位）；
+# v12-2：github: 源插件（清单 spec 为 codeload tarball，构建期固化）在 GH 直连不可用且
+#   无前缀时如实标注「需重建镜像更新」，不输出"已配置代理前缀可用"类误导信息。
 if [ -s /var/lib/devbox/source-policy.env ]; then
   # shellcheck disable=SC1091
   . /var/lib/devbox/source-policy.env
-  printf '\n## 依赖源策略（v11 动态探测）\n\n- 生效 registry：`%s`（模式 %s）\n- GitHub 直连：%s；代理前缀：`%s`\n- 探测连通性：github=%s / npmjs=%s / npmmirror=%s（探测时间 %s）\n' \
+  _GH_NOTE=""
+  if [ "${SOURCE_GH_DIRECT:-0}" != "1" ] && [ -z "${SOURCE_GH_PROXY_PREFIX:-}" ] \
+     && grep -qs 'https://github.com/' "/home/${DEV_USER:-dev}/.config/magpie/plugins/package.json" 2>/dev/null; then
+    _GH_NOTE='\n- **github: 源插件运行期不可原地更新**：当前 GitHub 直连不通且未配置 `GH_PROXY_PREFIX`，此类插件（清单 spec 为 `https://github.com/...` tarball）面板点更新会失败——需配置 `GH_PROXY_PREFIX` 后重建镜像，或在 GitHub 可达的环境更新。'
+  fi
+  printf '\n## 依赖源策略（v12 GitHub 优先探测）\n\n- 生效 registry：`%s`（模式 %s）\n- GitHub 直连：%s；加速前缀：`%s`\n- 探测连通性：github=%s / npmjs=%s / npmmirror=%s（探测时间 %s）\n- 代理：运行期走标准 `HTTP_PROXY`/`HTTPS_PROXY`（`GH_PROXY` 为构建期前缀语义，运行期已弃用）%b\n' \
     "${SOURCE_NPM_REGISTRY:-}" "${SOURCE_POLICY_MODE:-}" \
     "$([ "${SOURCE_GH_DIRECT:-0}" = 1 ] && echo 通 || echo 不通)" "${SOURCE_GH_PROXY_PREFIX:-<无>}" \
     "${SOURCE_PROBE_GITHUB:-?}" "${SOURCE_PROBE_NPMJS:-?}" "${SOURCE_PROBE_MIRROR:-?}" "${SOURCE_PROBED_AT:-?}" \
+    "$_GH_NOTE" \
     >> "$SUMMARY" || log "警告：SERVICES.md 源策略段追加失败（不影响启动）"
+  unset _GH_NOTE
 fi
 
 # v8 R4：HomePage 三链接动态生成（此时 DSH token / Magpie key / 凭据均已就绪）。

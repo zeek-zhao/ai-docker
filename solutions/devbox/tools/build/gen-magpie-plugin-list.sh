@@ -155,11 +155,12 @@ for it in items:
             print(f'[gen-magpie]   ⚠ 跳过 {name}（github 不可达且未配置 GH_PROXY_PREFIX，单点失败源不拖垮整批；可用 GH_PROXY_PREFIX 或显式版本恢复）',file=sys.stderr)
             failed+=1; continue
         deps[name]=ver
-        if GH_PREFIX:
-            spec=GH_PREFIX+'https://github.com/'+str(ver)[len('github:'):]
-            print(f'[gen-magpie]   ✓ {name} @ {ver}（经代理前缀 {GH_PREFIX}）')
-        else:
-            spec=ver
+        # v12-2：github: 依赖固化为「前缀 + tarball URL」写进清单——运行期面板更新直接拉
+        # tarball，不依赖 git 解析；无 tag 时用 HEAD。运行期不可原地改源（见 maintenance.md）。
+        _repo=str(ver)[len('github:'):].split('@')[0].strip('/')
+        _ref=str(ver)[len('github:'):].split('@',1)[1] if '@' in str(ver)[len('github:'):] else 'HEAD'
+        spec=GH_PREFIX+f'https://codeload.github.com/{_repo}/tar.gz/{_ref}'
+        print(f'[gen-magpie]   ✓ {name} @ {_ref}（tarball 固化{"，经前缀 "+GH_PREFIX if GH_PREFIX else "，直连"}）')
         entry={'spec':spec}
         if it.get('off'): entry['off']=True
         if it.get('options'): entry['options']=it['options']

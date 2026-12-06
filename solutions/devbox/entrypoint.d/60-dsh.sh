@@ -20,29 +20,32 @@ start_dsh() {
       if [ ! -f "/home/$DEV_USER/.dsh/profiles/web/package.json" ]; then
         mkdir -p "/home/$DEV_USER/.dsh/profiles"
         if [ -d "/home/$DEV_USER/.dsh/profiles/desktop" ]; then
-          # M19/T19.1 瘦身：镜像不双拷模板，从 desktop 硬链接树生成 web 档案（零额外空间）
-          cp -al "/home/$DEV_USER/.dsh/profiles/desktop" "/home/$DEV_USER/.dsh/profiles/web" \
-            && echo "[entrypoint] web 档案已从 desktop 硬链接播种" \
-            || echo "[warn] web 档案硬链接播种失败，dsh 将使用默认空档案"
+          # v12-4（§3.4）：播种弃用 cp -al 硬链接——硬链接共享 inode，原地写 web 档案会连带
+          # 改掉 desktop（追加/原地修改类工具不安全）；改 CoW：--reflink=auto 支持则零成本，
+          # 不支持退化 cp -a 全拷贝，两份档案互不影响由结构保证。
+          # 属主回收不再依赖"硬链接继承 chown"副作用（守卫 chown 只落 web 本身）。
+          cp -a --reflink=auto "/home/$DEV_USER/.dsh/profiles/desktop" "/home/$DEV_USER/.dsh/profiles/web" 2>/dev/null \
+            || cp -a "/home/$DEV_USER/.dsh/profiles/desktop" "/home/$DEV_USER/.dsh/profiles/web" \
+            && echo "[entrypoint] web 档案已从 desktop 播种（CoW/全拷贝，与 desktop 互不影响）" \
+            || echo "[warn] web 档案播种失败，dsh 将使用默认空档案"
         else
           echo "[warn] 无 desktop 档案可播种，dsh 将使用默认空档案"
         fi
       fi
-      # v11 B2/B3：启动守卫——① web 档案属主回收（cp -al 硬链接播种保留 root 属主，
-      #   且发生在 start_base 的 chown 之后，首启后整个 profile 是 root 所有，
-      #   面板安装插件写 profile 必 EACCES——v11 复核根因③/①的疑似主链路，待真机 doctor 复核）；
+      # v11 B2/B3：启动守卫——① web 档案属主回收（v11 时 cp -al 硬链接播种曾保留 root 属主；
+      #   v12-4 播种已改 CoW/全拷贝，root 遗留仅可能来自旧版本升级场景，守卫继续兜底）；
       #   ② 安装中断残留清理（仅 .tmp*/.staging 且超 1h，防误删活跃安装；锁文件只诊断不删）
       _wp="/home/$DEV_USER/.dsh/profiles/web"
       if [ -d "$_wp" ]; then
         _bad="$(find "$_wp" ! -user "$DEV_USER" 2>/dev/null | wc -l || echo 0)"
         if [ "${_bad:-0}" -gt 0 ]; then
           chown -R "$DEV_USER:$DEV_USER" "$_wp" 2>/dev/null || true
-          log "v11 启动守卫：web 档案属主回收（${_bad} 条非 dev 条目，含硬链接播种的 root 遗留）"
+          log "v11 启动守卫：web 档案属主回收（${_bad} 条非 dev 条目，root 遗留回收）"
         fi
         find "$_wp/node_modules" -maxdepth 2 \( -name '.tmp*' -o -name '*.staging' \) -mmin +60 -exec rm -rf {} + 2>/dev/null || true
       fi
       # v11-CI：源策略统一——DSH 档案 npmrc registry 同步为运行期源策略决策。
-      # desktop/.npmrc 为构建期镜像源写死，web 由 cp -al 硬链接播种且 dsh 不消费注入的
+      # desktop/.npmrc 为构建期镜像源写死，web 由桌面档案播种且 dsh 不消费注入的
       # NPM_REGISTRY → official/manual-env 模式下面板装插件会偏离策略源，此处统一改写
       if [ -n "${SOURCE_NPM_REGISTRY:-}" ] && [ -d "$_wp" ]; then
         _npm_changed=0
