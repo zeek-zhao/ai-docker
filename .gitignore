@@ -52,3 +52,6 @@ develop/devbox/workbuddy/portal/credentials.json
 develop/devbox/workbuddy/portal/credentials.json.bak.*
 # 渲染器构建产物
 solutions/devbox/scripts/render-config/bin/
+
+# 本地临时调试 Dockerfile：严禁进入发布链路，仅本地验证用
+develop/devbox/workbuddy/Dockerfile.debug
