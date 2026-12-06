@@ -89,10 +89,11 @@
 
 DSH 面板「安装/更新插件」失败时，按以下四步区分根因（工具 `docker exec devbox dsh-plugin-doctor.sh` 一次性输出全部事实）：
 
-1. **registry 连通**：`dsh-plugin-doctor.sh` §4 输出 npmjs/npmmirror 可达性与生效源（`~/.npmrc` 的 registry，来源见 SERVICES.md「依赖源策略」）。不可达 → 配置 `NPM_REGISTRY`/`GH_PROXY` 后重启容器。
+1. **registry 连通**：`dsh-plugin-doctor.sh` §4 输出 npmjs/npmmirror 可达性与生效源（`~/.npmrc` 的 registry，来源见 SERVICES.md「依赖源策略」）。不可达 → 配置 `NPM_REGISTRY` 后重启容器。
 2. **lock/清单源地址**：检查 `~/.dsh/profiles/web` 内 lock 与 `package.json` 是否残留 `registry.npmjs.org` 硬链（v11 前 bun.lock 曾写死官方源；构建期已改显式镜像源）。有残留 → 删除对应 `node_modules` 重装。
-3. **代理变量**：`dsh-plugin-doctor.sh` §1 输出 dsh web 进程环境（NPM_REGISTRY/HTTP(S)_PROXY/NO_PROXY 应随源策略注入）。缺代理 → 检查 compose 的 `GH_PROXY`/`GH_PROXY_PREFIX` 透传与 `.env`。
+3. **代理变量**：`dsh-plugin-doctor.sh` §1 输出 dsh web 进程环境（NPM_REGISTRY/HTTP(S)_PROXY/NO_PROXY 应随源策略注入）。缺代理 → 检查 compose 的标准 `HTTP_PROXY`/`HTTPS_PROXY` 透传与 `.env`（v12 起 `GH_PROXY` 仅构建期前缀语义，运行期已弃用；GitHub 加速前缀用 `GH_PROXY_PREFIX`）。
 4. **错误目标路径**：`dsh-plugin-doctor.sh` §5 从 `/tmp/dsh-web.log` 提取 `EACCES/EROFS/permission denied` 的目标路径——指向**全局 nvm 前缀**（根因①）→ 兜底最小放开：`chown -R dev:dev /opt/nvm/versions/node/*/lib/node_modules/@deepseek-ai`（勿整目录放开）；指向 **profile 目录**（根因③，v11 已加启动守卫自动回收属主/清残留）→ 重启容器后再试。
+5. **github: 源插件**（v12-2）：清单中 spec 为 `https://github.com/...`（构建期已固化为前缀+tarball URL）的插件，运行期**不可原地更新**——GitHub 直连不可用时面板点更新会失败，需配置 `GH_PROXY_PREFIX` 重建镜像，SERVICES.md 已对生效环境标注。
 
 分层归因口径：`EACCES/EROFS/Permission denied` = 权限（走第 4 步）；`ETIMEDOUT/ECONNREFUSED/403/404 registry` = 网络或镜像站同步滞后（走第 1/2 步，可回退官方源或稍后重试）；版本不兼容 = 见 maintenance.md《插件兼容口径》。
 

@@ -89,11 +89,15 @@ services:
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
       ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
       ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"   # M33 O6：dsh-market gist 定时备份开关
-      # v11 A1：源策略人工覆盖入口（留空=启动期自动探测；GH_PROXY_PREFIX 用于 github: 依赖代理前缀，可关）
-      NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      # v11 A1：源策略人工覆盖入口（留空=启动期自动探测）
+      NPM_REGISTRY: "${NPM_REGISTRY:-}"              # 显式 npm registry，优先于探测
       SOURCE_POLICY: "${SOURCE_POLICY:-}"            # official|mirror 强制指定源，优先于探测
-      GH_PROXY_PREFIX: "${GH_PROXY_PREFIX:-}"        # 如 https://ghproxy.example/（留空=不启用）
-      GH_PROXY: "${GH_PROXY:-}"                      # 可选代理 URL（注入 HTTP(S)_PROXY，留空=不启用）
+      GH_PROXY_PREFIX: "${GH_PROXY_PREFIX:-}"        # GitHub 加速前缀（v12：构建期与运行期同名同义；github: 依赖拼接），如 https://ghproxy.example/
+      GH_PROXY: "${GH_PROXY:-}"                      # v12-3 弃用：此为构建期前缀语义，运行期不再注入代理（启动日志会打印弃用告警）
+      # v12-3：运行期代理走标准变量（08-source-policy 读取并注入 Magpie/DSH 子进程）
+      HTTP_PROXY: "${HTTP_PROXY:-}"                  # 如 http://127.0.0.1:7890（留空=不启用）
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"                # 如 http://127.0.0.1:7890（留空=不启用）
+      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}"
       MARKET_BACKUP_INTERVAL: "${MARKET_BACKUP_INTERVAL:-86400}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
       LANG: zh_CN.UTF-8
     volumes:

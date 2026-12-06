@@ -33,8 +33,19 @@ if [ -n "$NODE_BIN" ]; then
   NM="$PREFIX/lib/node_modules"
   say "全局 node_modules 属主: $(stat -c '%U:%G %a' "$NM" 2>/dev/null || echo '?')"
   say "  dev 可写: $([ -w "$NM" ] && echo 是 || echo 否)（以当前诊断用户视角，dev 视角见属主）"
-  # dev 视角可写性（真正判定）
-  sudo -u "$DEV_USER" test -w "$NM" 2>/dev/null && say "  dev 用户视角可写: 是" || say "  dev 用户视角可写: 否 ← 若面板安装写这里将报无权限（根因①命中）"
+  # dev 视角可写性（v12 §7：无 sudo/runuser 时降级为属主推断，不静默误报）
+  if _as_dev() { if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then sudo -u "$DEV_USER" "$@"; elif [ "$(id -u)" = "0" ] && command -v runuser >/dev/null 2>&1; then runuser -u "$DEV_USER" -- "$@"; else return 127; fi; }; _as_dev test -w "$NM" 2>/dev/null; then
+    say "  dev 用户视角可写: 是"
+  elif [ "$?" = "127" ]; then
+    _owner="$(stat -c '%U' "$NM" 2>/dev/null || echo '?')"
+    if [ "$_owner" = "$DEV_USER" ]; then
+      say "  dev 用户视角可写: 推断是（属主=$DEV_USER；无 sudo/runuser 未以 dev 视角验证）"
+    else
+      say "  dev 用户视角可写: 推断否（属主=$_owner≠$DEV_USER；无 sudo/runuser 未以 dev 视角验证）← 若面板安装写这里将报无权限（根因①疑似命中）"
+    fi
+  else
+    say "  dev 用户视角可写: 否 ← 若面板安装写这里将报无权限（根因①命中）"
+  fi
 else
   say "未找到 nvm node（DSH 未随镜像安装？）"
 fi
@@ -61,8 +72,18 @@ REG="${REG:-https://registry.npmmirror.com}"
 for _r in "https://registry.npmmirror.com" "https://registry.npmjs.org"; do
   curl -fsS -m 4 -o /dev/null "$_r" 2>/dev/null && say "  $_r 可达" || say "  $_r 不可达"
 done
-sudo -u "$DEV_USER" env HOME="$HOME_DEV" curl -fsS -m 4 -o /dev/null "$REG" 2>/dev/null \
-  && say "  dev 用户访问生效源 $REG 可达" || say "  dev 用户访问生效源 $REG 不可达 ← 检查代理/网络（根因②）"
+if _as_dev env HOME="$HOME_DEV" curl -fsS -m 4 -o /dev/null "$REG" 2>/dev/null; then
+  say "  dev 用户访问生效源 $REG 可达"
+elif [ "${?}" = "127" ]; then
+  # 无 sudo/runuser 可用：降级为诊断用户直测并标注未以 dev 视角验证
+  if curl -fsS -m 4 -o /dev/null "$REG" 2>/dev/null; then
+    say "  dev 用户访问生效源 $REG: 推断可达（无 sudo/runuser，以诊断用户视角实测）"
+  else
+    say "  dev 用户访问生效源 $REG 不可达 ← 检查代理/网络（根因②）"
+  fi
+else
+  say "  dev 用户访问生效源 $REG 不可达 ← 检查代理/网络（根因②）"
+fi
 
 hdr "5) dsh-web.log 近期错误目标路径（权限错 vs 网络错）"
 if [ -s "$LOG" ]; then
@@ -74,5 +95,5 @@ fi
 hdr "结论指引"
 say "· 根因①（dev 视角全局 node_modules 不可写 + 日志 EACCES 指向全局前缀）→ 兜底："
 say "    chown -R $DEV_USER:$DEV_USER <全局前缀>/lib/node_modules/@deepseek-ai  （仅放开 DSH 插件子目录，勿整目录放开）"
-say "· 根因②（registry 不可达/代理缺失）→ 配置 NPM_REGISTRY/GH_PROXY 后重启，见 SERVICES.md 源策略段"
+say "· 根因②（registry 不可达/代理缺失）→ 配置 NPM_REGISTRY 或标准 HTTP_PROXY/HTTPS_PROXY 后重启，见 SERVICES.md 源策略段"
 say "· 根因③（残留锁/属主异常）→ 重启容器（启动守卫自动修复属主与残留）或删除 $PROFILE/node_modules 后重装"
