@@ -123,8 +123,8 @@ fi
 #     无 TTY 且未声明非交互 → 明确报错退出（保留 M28 契约，绝不静默采用默认值）。
 has_tty() { { true </dev/tty; } 2>/dev/null && { true >/dev/tty; } 2>/dev/null; }
 if [ "$ACT" = "up" ] && [ "$NON_INTERACTIVE" != "1" ] && ! has_tty; then
-  echo "[!] 当前环境无法交互输入（如 curl|sh 管道/CI）。请下载后执行下载版，或改用非交互模式："
-  echo "    sh install.sh -f install.env --non-interactive"
+  echo "[!] 当前环境无法交互输入（如 curl|sh 管道/CI）。本安装器要求逐项人工确认，已退出（未做任何变更）。"
+  echo "    如需非交互安装，请下载后执行：sh install.sh -f install.env --non-interactive"
   exit 1
 fi
 # 非交互模式必须由 --non-interactive 显式确认，或配置内 CONFIRM=yes（防止无意识静默安装）
