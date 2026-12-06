@@ -4,6 +4,8 @@
 # 用途：只列包名 / 链接 / 可选版本约束；构建期由
 #   tools/build/gen-dsh-plugin-list.sh 结合 DSH 版本 + tools/build/plugin-version-match.sh
 #   自动解析每个插件「兼容的最新版本」，生成 package.json + bundles。
+# 兼容口径（v11 C7）：未声明 peerDeps 的插件为「取最新+假定兼容」（fallback-minor，未被证明兼容）；
+#   关键插件请写显式 range 约束。详见 docs/guides/maintenance.md《插件兼容口径》。
 #
 # 字段：
 #   name  必填  npm 包名（或 URL 型包的可读名，用 name 作 key）

@@ -56,3 +56,13 @@
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-11-28 | 首版发布（M12，含 D29 密钥方案） |
+
+
+## 插件兼容口径（v11 C7/U2，如实标注）
+
+`plugin-version-match.sh` 对**未声明 peerDeps 兼容范围**的插件走 `fallback-minor`（取最新 + 假定兼容）——这是「未被证明兼容」的乐观策略，不是兼容性背书。风险与对策：
+
+- **关键插件**（核心工作流依赖）应在 `config/dsh/plugin-sources.yaml` / `config/magpie/plugin-sources.yaml` 写显式 `range` 约束（如 `^2.1.0`），匹配器优先尊重显式范围；
+- 更新后如果插件行为异常，先回退 plugin-sources.yaml 到已知良好版本并重建镜像（运行期升级不持久，见 upgrade.sh 口径）；
+- 面板单插件更新失败时按 troubleshooting.md《面板更新插件》四步归因，不要笼统重试。
+

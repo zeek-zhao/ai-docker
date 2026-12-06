@@ -104,6 +104,21 @@ old_deps={}
 try: old_deps=json.load(open(old_pkg,encoding='utf-8')).get('dependencies',{})
 except Exception: pass
 
+# v11 C2/F4：github: 源支持 GH_PROXY_PREFIX 代理前缀；GitHub 不可达且无前缀时跳过该插件并告警
+#   （单点失败源不拖垮整批生成）。前缀约定：https://ghproxy.example/ + https://github.com/...（ghproxy 惯例）
+GH_PREFIX=os.environ.get('GH_PROXY_PREFIX','')
+def gh_reachable():
+    try:
+        probe='https://github.com'
+        if subprocess.run(['curl','-fsS','-m','6','-o','/dev/null',probe],timeout=10).returncode==0:
+            return True
+        if GH_PREFIX:
+            probe=GH_PREFIX+probe
+            return subprocess.run(['curl','-fsS','-m','6','-o','/dev/null',probe],timeout=10).returncode==0
+        return False
+    except Exception:
+        return False
+
 def resolve(it):
     name=it['name']
     if it.get('url'):
@@ -129,10 +144,27 @@ def resolve(it):
     return None,'无法解析'
 
 deps={}; plugins=[]; failed=0
+GH_OK=None  # 惰性探测：首个 github: 源出现时才探测一次
 for it in items:
     name=it['name']; ver,why=resolve(it)
     if not ver:
         print(f'[gen-magpie]   ✗ {name} {why}'); failed+=1; continue
+    if it.get('url') and str(ver).startswith('github:'):
+        if GH_OK is None: GH_OK=gh_reachable()
+        if not GH_OK and not GH_PREFIX:
+            print(f'[gen-magpie]   ⚠ 跳过 {name}（github 不可达且未配置 GH_PROXY_PREFIX，单点失败源不拖垮整批；可用 GH_PROXY_PREFIX 或显式版本恢复）',file=sys.stderr)
+            failed+=1; continue
+        deps[name]=ver
+        if GH_PREFIX:
+            spec=GH_PREFIX+'https://github.com/'+str(ver)[len('github:'):]
+            print(f'[gen-magpie]   ✓ {name} @ {ver}（经代理前缀 {GH_PREFIX}）')
+        else:
+            spec=ver
+        entry={'spec':spec}
+        if it.get('off'): entry['off']=True
+        if it.get('options'): entry['options']=it['options']
+        plugins.append(entry)
+        continue
     print(f'[gen-magpie]   ✓ {name} @ {ver} ({why})')
     if it.get('url'):
         deps[name]=ver

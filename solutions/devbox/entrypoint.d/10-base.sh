@@ -67,7 +67,14 @@ for _mp in "/home/$DEV_USER/workbuddy" /workspace; do
 done
 # WorkBuddy 宿主根只读挂载在 /home/$DEV_USER/workbuddy，必须排除：否则 chown 递归进整个宿主
 # 文件系统（/proc/sys/docker overlay 等）产生海量 EPERM 并卡死启动；逐顶层项 chown 跳过该挂载点。
-find "/home/$DEV_USER" -mindepth 1 -maxdepth 1 ! -name workbuddy -exec chown -R "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
+# v11 C4/Q4：每次重启对家目录全量 chown -R 扫盘（DSH 档案+Magpie node_modules 量级大）成本高——
+#   改为先 find 早退探测（! -user 命中第一条即停，全对齐时近零成本），仅存在属主漂移的顶层项才递归。
+find "/home/$DEV_USER" -mindepth 1 -maxdepth 1 ! -name workbuddy | while IFS= read -r _top; do
+  if [ -n "$(find "$_top" ! -user "$DEV_USER" -print -quit 2>/dev/null)" ]; then
+    chown -R "$DEV_USER:$DEV_USER" "$_top" 2>/dev/null || true
+    log "属主回收（存在漂移，递归）: $_top"
+  fi
+done
 chown "$DEV_USER:$DEV_USER" "/home/$DEV_USER" 2>/dev/null || true
 log "目录就绪: /home/$DEV_USER/{data,.config,go} + /workspace（挂载点属主已对齐，递归 chown 排除挂载点）"
 # 5.1 SSH（禁 root 直登）

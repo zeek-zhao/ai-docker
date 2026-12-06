@@ -136,6 +136,7 @@ RUN pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" 
 FROM node:${DSH_NODE_VERSION}-bookworm-slim AS dsh-build
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG DSH_VERSION=latest
+ARG GH_PROXY=""   # v11 C2：github: 源插件代理前缀（构建期透传给 magpie 插件清单生成器）
 # v10 V2：Magpie 插件清单在本 stage 动态生成（本 stage 具备 node/npm/python3；MAGPIE_VERSION 与顶部一致）
 ARG MAGPIE_VERSION=latest
 
@@ -211,7 +212,7 @@ RUN set -eux; \
 # v10 V2/D7：Magpie 插件清单构建期动态生成（→ /out/magpie-gen，final 前由 devtools 段 COPY 进 skel-magpie）
 RUN set -eux; \
     . /out/magpie-version.env; \
-    /build/tools/gen-magpie-plugin-list.sh \
+    GH_PROXY_PREFIX="${GH_PROXY:-}" /build/tools/gen-magpie-plugin-list.sh \
       --magpie-version "${MAGPIE_RESOLVED}" \
       --sources /build/config/magpie/plugin-sources.yaml \
       --out /out/magpie-gen > /tmp/genmag.log 2>&1 \

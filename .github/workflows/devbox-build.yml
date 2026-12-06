@@ -71,6 +71,23 @@ jobs:
           # S1(引用未加引号) 等历史告警先登记；此处仅阻断 error 级（SC2xxx），warning 仅报告。
           shellcheck -S error $TARGETS
 
+      # v11 C3/Q1：subscription.js 双副本一致性断言（物理单源不可行：portal 文件在构建上下文
+      # solutions/devbox 之外无法 COPY；build.sh N10 断言仅本地生效，CI 独立断言兜底）
+      - name: Assert subscription.js two-copy consistency (v11 C3)
+        run: |
+          AUTH="develop/devbox/workbuddy/portal/lib/subscription.js"
+          MIRROR="solutions/devbox/tools/runtime/subscription.js"
+          diff -q "$AUTH" "$MIRROR" || { echo "[FATAL] subscription.js 两副本漂移：$AUTH vs $MIRROR（以 portal/lib 为权威源同步）"; exit 1; }
+          echo "subscription.js 两副本一致（v11 C3 PASS）"
+
+      # v11 A5/D3：仓库级官方源硬链断言——源码/配置不得写死 registry.npmjs.org
+      #（运行期策略 08-source-policy 与 doctor 中的字面量为探测/诊断端点，属合法引用）
+      - name: Assert no npmjs hardcode outside probe/diag files (v11 A5)
+        run: |
+          HITS=$(grep -rl "registry.npmjs.org" --include="*.sh" --include="*.json" --include="*.yaml" --include="*.yml" --include="*.toml" --include="Dockerfile" solutions/ develop/ 2>/dev/null | grep -vE "08-source-policy.sh|dsh-plugin-doctor.sh|/docs/|/tests/" || true)
+          if [ -n "$HITS" ]; then echo "[FATAL] 官方源硬链残留（应统一走 NPM_REGISTRY/源策略）:"; echo "$HITS"; exit 1; fi
+          echo "无官方源硬链（v11 A5 PASS）"
+
   build-and-push:
     runs-on: ubuntu-latest
     outputs:

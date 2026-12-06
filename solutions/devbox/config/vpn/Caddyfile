@@ -81,6 +81,7 @@
 			reverse_proxy 127.0.0.1:3081 {
 				header_up Host 127.0.0.1:3081
 				header_up Origin http://127.0.0.1:3081
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 			}
 		}
 
@@ -92,6 +93,7 @@
 				header_up Host 127.0.0.1:3430
 				header_up Origin http://127.0.0.1:3430
 				header_up Referer http://127.0.0.1:3430/
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 				# FIX(magpie-redirect)：magpie web 用 ?k= 换 cookie 后返回 303 Location: /；
 				# handle_path 不回写前缀，浏览器被带回导航首页而非面板。此处把裸 / 重写为 /magpie/。
 				# 与 portal/lib/location-rewrite.js 的 rewriteLocation 行为一致，覆盖 devbox 单容器直连形态。
@@ -109,6 +111,7 @@
 				header_up Host 127.0.0.1:3430
 				header_up Origin http://127.0.0.1:3430
 				header_up Referer http://127.0.0.1:3430/
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 			}
 		}
 
@@ -122,6 +125,7 @@
 				header_up Host 127.0.0.1:3081
 				header_up Origin http://127.0.0.1:3081
 				header_up Referer http://127.0.0.1:3081/dsh/
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 			}
 		}
 		handle {
