@@ -206,7 +206,9 @@ teardown() { rm -f "$JAR"; }
   if [ ! -f "$RUN/dsh/enabled" ]; then skip "DSH 未启用"; fi
   # 兑换需经过网关（auth-gate Cookie + dsh 会话）；url.txt 为宿主入口形态，容器内测换 127.0.0.1 直达 Caddy（hairpin 不可依赖）
   local tok; tok=$(sed 's|.*/dsh/?token=||' "$RUN/dsh/url.txt" 2>/dev/null)
-  local code; code=$(curl -sk --max-time 20 -L -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' "https://127.0.0.1:8080/dsh/?token=$tok")
+  # v9 修复：原写法硬编码 https://127.0.0.1:8080，对 http 容器（ENABLE_TLS=0）恒为 SSL 错误 000；
+  # 改用 setup() 的 $BASE（DEVBOX_BURL 可覆盖），与 B2.x 路由矩阵口径一致。
+  local code; code=$(curl -sk --max-time 20 -L -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code}' "$BASE/dsh/?token=$tok")
   [ "$code" = "200" ]
 }
 

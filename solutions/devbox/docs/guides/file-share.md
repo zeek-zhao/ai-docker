@@ -14,7 +14,9 @@ filebrowser 以**单实例聚合根**暴露三类目录，网页内一眼可见�
 | `workbuddy/` | `/home/dev/workbuddy` | `WB_HOST_BROWSE_DIR` 显式指定；空值不挂载（Q4） | **只读**（Q2） |
 
 - 服务进程：`filebrowser -d /home/dev/.filebrowser/filebrowser.db -a 127.0.0.1 -p 8081 -b /file-share -r <聚合根>`
-- 聚合根：`FILEBROWSER_ROOT` 可配（默认 `/home/dev/files`），entrypoint 启动时按实际存在的目录动态生成软链
+- 聚合根：`FILEBROWSER_ROOT` 可配（默认 `/home/dev/files`），entrypoint 启动时按实际存在的目录 **bind mount** 落位
+  （实测：filebrowser 对逃逸根目录的软链一律 403，软链聚合不可用；bind 需 CAP_SYS_ADMIN，本部署具备，
+  失败时软链占位并告警）
 - 网关路由：Caddy `handle /file-share/*` → `127.0.0.1:8081`；公网入口 `https://<域名>/file-share/`（同域复用登录态）
 - **只读双保险**：第一道=挂载层 `:ro`（start-devbox.sh / compose.workbuddy.yml）；第二道=entrypoint `mount -o remount,ro,bind`（需 CAP_SYS_ADMIN，失败由挂载层兜底）
 

@@ -99,9 +99,12 @@ mkdir -p "$FB_DB_DIR"
 chown -R "$DEV_USER:$DEV_USER" "$FB_DB_DIR"
 # v9 M2（Q5 拍板）：单实例聚合根——同一浏览视图暴露三类目录：
 #   data/（rw）、workspace/（rw，未挂载则不出现）、workbuddy/（宿主浏览目录，ro）。
-# FILEBROWSER_ROOT 可配（默认聚合根）；聚合项按实际存在动态生成（软链）。
+# FILEBROWSER_ROOT 可配（默认聚合根）。
+# 实测（2026-12-06 线上）：filebrowser 对"逃逸根目录的软链"一律 403（安全防护），软链聚合不可用；
+# 改为 **bind mount** 进聚合根（需 CAP_SYS_ADMIN，本部署具备；sys-view 同机制已验证），
+# 失败时回落软链占位并明确告警（网页不可用，需手动排查）。
 # 只读双保险（Q2）：挂载层 :ro（start-devbox.sh / compose）为第一道保险，
-# 此处再 remount ro,bind 为第二道（需 CAP_SYS_ADMIN，失败不阻断——挂载层已兜底）。
+# bind 后再 remount ro,bind 为第二道。
 FB_ROOT="${FILEBROWSER_ROOT:-/home/$DEV_USER/files}"
 mkdir -p "$FB_ROOT"
 chown "$DEV_USER:$DEV_USER" "$FB_ROOT" 2>/dev/null || true
@@ -123,13 +126,23 @@ runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" sh -c "\
   exit 0"
 rm -f "$FB_USERS_JSON"
 FB_AGG=""
-for _pair in "data:/home/$DEV_USER/data" "workspace:/workspace" "workbuddy:/home/$DEV_USER/workbuddy"; do
-  _name="${_pair%%:*}"; _src="${_pair#*:}"
-  if [ -d "$_src" ]; then
-    ln -sfn "$_src" "$FB_ROOT/$_name"
-    FB_AGG="$FB_AGG $_name"
+_fb_bind() { # $1=聚合名 $2=容器内源 $3=ro(可选)
+  [ -d "$2" ] || return 0
+  mkdir -p "$FB_ROOT/$1"
+  if mount --bind "$2" "$FB_ROOT/$1" 2>/dev/null; then
+    if [ "$3" = "ro" ] && ! mount -o remount,ro,bind "$FB_ROOT/$1" 2>/dev/null; then
+      log "警告：$1 bind 成功但 remount,ro 失败（由挂载层 :ro 兜底）"
+    fi
+    FB_AGG="$FB_AGG $1(bind)"
+    return 0
   fi
-done
+  ln -sfn "$2" "$FB_ROOT/$1"
+  FB_AGG="$FB_AGG $1(link;无CAP_SYS_ADMIN，filebrowser 对逃逸软链 403，网页不可用)"
+  log "警告：$1 无法 bind（无 CAP_SYS_ADMIN？），已软链占位但网页不可浏览"
+}
+_fb_bind data "/home/$DEV_USER/data"
+_fb_bind workspace /workspace
+_fb_bind workbuddy "/home/$DEV_USER/workbuddy" ro
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
   filebrowser -d "$FB_DB" -a 127.0.0.1 -p 8081 -b /file-share -r "$FB_ROOT" &
 log "filebrowser 已启动 (127.0.0.1:8081, /file-share, root=$FB_ROOT, 聚合:$FB_AGG；data/workspace 可写、workbuddy 只读)"

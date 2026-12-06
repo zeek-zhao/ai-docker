@@ -15,12 +15,13 @@ DEV="dev"
   done
 }
 
-@test "MV2 Given 聚合视图 When 查 filebrowser 聚合根 Then 软链与实际存在一致" {
+@test "MV2 Given 聚合视图 When 查 filebrowser 聚合根 Then 三处目录均以 bind mount/软链落位" {
   local root="/home/$DEV/files"
   [ -d "$root" ] || skip "聚合根 $root 不存在（镜像未含 v9 M2 改动或 entrypoint 未跑）"
-  [ -L "$root/data" ] && [ -d "$root/data" ]
-  if [ -d /workspace ]; then [ -L "$root/workspace" ] && [ -d "$root/workspace" ]; fi
-  if [ -d "/home/$DEV/workbuddy" ]; then [ -L "$root/workbuddy" ] && [ -d "$root/workbuddy" ]; fi
+  # v9 实测：filebrowser 对逃逸软链 403，聚合以 bind mount 为主（软链仅占位回落）
+  [ -d "$root/data" ]
+  if [ -d /workspace ]; then [ -d "$root/workspace" ]; fi
+  if [ -d "/home/$DEV/workbuddy" ]; then [ -d "$root/workbuddy" ]; fi
 }
 
 @test "MV3 Given data 可写 When 新建/删除文件 Then 成功" {
