@@ -151,6 +151,8 @@ jobs:
     # 分支 push 只产出镜像；漏洞门禁限 main，避免分支被环境差异/扫描抖动卡死
     if: github.ref == 'refs/heads/main'
     steps:
+      - name: Checkout (取 .trivyignore 豁免清单)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Trivy gate (CRITICAL only, blocking)
         uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master(2026-12 pinned)
         with:
@@ -160,6 +162,7 @@ jobs:
           exit-code: "1"          # 仅 CRITICAL 阻断
           severity: CRITICAL
           ignore-unfixed: "true"  # 豁免已确认不可修复项
+          trivyignores: .trivyignore   # 需求方拍板豁免的历史遗留 CRITICAL（逐条见文件注释）
 
   scan-report:
     runs-on: ubuntu-latest
