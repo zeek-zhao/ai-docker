@@ -13,7 +13,7 @@
 - **M1/O2 双链路挂载收敛**：`start-devbox.sh` 补 `WB_WORKSPACE_DIR→/workspace:rw` 与 `WB_HOST_BROWSE_DIR→/home/dev/workbuddy:ro`（变量显式、空值不生成挂载行、禁止 /），与 compose 叠加文件（`compose.workbuddy.yml`/`compose.workspace.yml`）同源同名，消除"compose 挂了、docker run 没挂"漂移。
 - **M3 挂载点属主**：`10-base.sh` 预建 `/workspace`、`/home/dev/workbuddy` 挂载点；`mountpoint -q` 已挂载则跳过属主调整，仅对挂载点本身非递归 chown，递归 chown 仍排除挂载点。
 - **M2/M4 聚合视图**：`30-filebrowser.sh` 数据视图改单实例聚合根（`FILEBROWSER_ROOT` 可配，默认 `/home/dev/files`）：`data/`(rw)、`workspace/`(rw)、`workbuddy/`(ro) 动态软链；宿主目录 remount ro,bind 第二道保险；HomePage 卡片描述标注权限。
-- **P3 sharecode 换票兜底**：portal 守卫对带合法 sharecode（常量时间比较）的直达请求直接签发 `wb_auth`+`devbox_auth` 会话并剥离 query 中的 sharecode，不再一律 302 /login。
+- **P3 sharecode 换票兜底**：portal 守卫对带合法 sharecode（常量时间比较）的直达请求直接签发 `wb_auth`+`devbox_auth` 会话并剥离 query 中的 sharecode，不再一律 302 /login。实测边界（诚实记录）：workbuddy 公网链路的 L1 网关会在鉴权后剥离 `?sharecode=` 再转发（线上实测复现），故公网 A 类链接的换票由网关消费、portal 层兜底不触发；本兜底对**直连 portal**（不经 L1 网关）的部署形态生效（本地实例三场景实测通过：合法换票 302+cookie→200、错误码弹登录）。公网直达体验仍为"网关放行→门户登录一次→L3 免登"。
 - **P2 开关生效**：`ENABLE_PORTAL_AUTH=0`（local）时 `start-portal.sh` / `install-portal-service.sh` 跳过门户部署（L2 关闭）；容器内 auth-gate L3 恒开（Q6）。
 - **P4 TLS 口径**：`start-devbox.sh` 的 `ENABLE_TLS` 改为可传入、默认 0（workbuddy 链路 http），compose 默认 1 供独立部署，注释写明两链路口径。
 - **P1 口径文案**：登录页明示"三入口同一套凭证、会话各自独立"（Q1 方案 B）。
