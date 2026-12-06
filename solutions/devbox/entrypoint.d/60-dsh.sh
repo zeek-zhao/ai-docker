@@ -120,6 +120,11 @@ start_dsh() {
       # 导致 url.txt/SERVICES.md 记录失效链接（浏览器实测旧 token 401、新 token 303）。
       # 记录启动前行数，之后只在新追加的日志区间内抓取本次 token。
       : >> /tmp/dsh-web.log 2>/dev/null || true
+      # FIX(dsh-log-perm)：dsh web 由 dev 用户启动并以 >> 追加本日志；若首次由 entrypoint(root)
+      # 以 ": >>" 创建，文件属主为 root:root 644，runuser -u dev 追加时 Permission denied，
+      # 导致 dsh web 启动即失败、无 token 输出、url.txt 缺失（CI smoke B4.2/B4.2c/B9.2 红灯）。
+      # 触碰后交还属主给 dev，root 后续仍可无条件写入，不影响 token-sync 的跨次累积抓取。
+      chown "$DEV_USER:$DEV_USER" /tmp/dsh-web.log 2>/dev/null || true
       DSH_LOG_LINES_BEFORE="$(wc -l < /tmp/dsh-web.log 2>/dev/null || echo 0)"
       (
         runuser -u "$DEV_USER" -- env \
