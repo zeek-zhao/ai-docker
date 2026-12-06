@@ -3,12 +3,14 @@
 # 分支：deploy/workbuddy
 # =============================================================================
 # upgrade.sh —— DevBox 运行期一键升级（TD-009/T13.7/D34）
-# 文档编号：RT-003 · 版本：v1.0 · 2026-11-28 · 维护人：zeek.zhao
+# 文档编号：RT-003 · 版本：v1.1 · 2026-12-06 · 维护人：zeek.zhao
 # 通道：Tailscale（pkgs.tailscale.com stable）/ DSH（npm dist-tag latest）
 #       / Magpie（WP-004：二进制来自 ghcr.io/yetone/magpie:<版本> 官方镜像，运行期只探测提示
 #       重建镜像，不直接替换二进制）/ DSH 插件（plugin-version-match.sh 按 DSH 新版本自动匹配重装）。
 #       镜像级升级仍走 CI 构建期 auto-latest。
-# 用法：upgrade.sh [--check]   # --check 只探测版本不执行
+# ⚠ v10 V5 明确口径：运行期升级【非持久】——本脚本对容器文件系统的改动（npm -g、tailscale update）
+#   在容器重建/镜像升级/换机后即回滚；真正的版本升级必须走 CI 重建镜像。
+# 用法：upgrade.sh [--check]   # --check 只探测版本不执行（含当前镜像 versions.json vs 上游最新对照）
 # 注意：需容器可出外网；升级 dsh/magpie 后自动重启对应服务（不中断 Caddy/网关）
 # =============================================================================
 set -uo pipefail
@@ -40,7 +42,17 @@ new_magpie="$(curl -fsSL "https://api.github.com/repos/${MAGPIE_REPO}/releases/l
 
 log "当前版本: tailscale=${cur_tailscale} dsh=${cur_dsh} magpie=${cur_magpie}"
 log "最新版本: tailscale=${new_tailscale:-探测失败} dsh=${new_dsh:-探测失败} magpie=${new_magpie:-探测失败}"
-[ "$CHECK_ONLY" = "1" ] && exit 0
+# v10 V5：--check 输出镜像构建期记录的版本（versions.json）与运行期实装版本对照，暴露漂移
+if [ -f /opt/devbox/versions.json ]; then
+  IMG_DSH="$(python3 -c 'import json;print(json.load(open("/opt/devbox/versions.json")).get("dsh_version",""))' 2>/dev/null || true)"
+  IMG_MP="$(python3 -c 'import json;print(json.load(open("/opt/devbox/versions.json")).get("magpie_version",""))' 2>/dev/null || true)"
+  log "镜像记录（/opt/devbox/versions.json）: dsh=${IMG_DSH:-缺失} magpie=${IMG_MP:-缺失}"
+  [ -n "${IMG_DSH:-}" ] && [ "${IMG_DSH}" != "${cur_dsh}" ] && warn "运行期 DSH 已偏离镜像记录（${IMG_DSH} → ${cur_dsh}）：容器重建后即回滚到镜像版本"
+  [ -n "${IMG_MP:-}" ] && [ "${IMG_MP}" != "${cur_magpie}" ] && warn "运行期 Magpie 已偏离镜像记录（${IMG_MP} → ${cur_magpie}）：容器重建后即回滚到镜像版本"
+else
+  warn "缺 /opt/devbox/versions.json（旧镜像），无法对照镜像记录版本"
+fi
+[ "$CHECK_ONLY" = "1" ] && { warn "口径提醒（V5）：运行期升级非持久，容器重建即回滚；真升级须重建镜像（CI auto-latest）"; exit 0; }
 
 # ---------- 1) Tailscale（官方自带 update；无则跳过提示走镜像升级） ----------
 if [ -n "$new_tailscale" ] && [ "$new_tailscale" != "$cur_tailscale" ]; then
@@ -71,7 +83,7 @@ fi
 if [ -n "$new_magpie" ] && [ "$new_magpie" != "$cur_magpie" ]; then
   log "Magpie 有新版本 ${new_magpie}（当前 ${cur_magpie}）"
   warn "Magpie 二进制来自 ghcr.io/yetone/magpie:<版本>（构建期固定），运行期不直接替换。"
-  warn "升级请重建镜像：cd solutions/devbox && MAGPIE_VERSION=${new_magpie#v} WB_TARGET=final ../../develop/devbox/workbuddy/scripts/build-workbuddy.sh"
+  warn "真升级须重建镜像（运行期改动重建即回滚）：cd solutions/devbox && MAGPIE_VERSION=${new_magpie#v} WB_TARGET=final ../../develop/devbox/workbuddy/scripts/build-workbuddy.sh"
   MAGPIE_UPGRADED=0
 else
   log "Magpie 已是最新（或探测失败）——当前 ${cur_magpie}"

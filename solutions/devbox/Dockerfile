@@ -13,9 +13,11 @@ ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
 # M33：DSH/Node 全局 ARG（FROM node:${DSH_NODE_VERSION} 必须用全局声明，故置于首个 FROM 之前）
 ARG DSH_VERSION=latest
 ARG DSH_NODE_VERSION=lts
-# WP-004：Magpie 官方镜像版本 tag（无 v 前缀，与 ghcr.io/yetone/magpie:<版本> 一致）。
-# 官方镜像有版本 tag（0.1.5473 等），直接引用，不再拉 latest 打 tag。升级=改此值重建。
-ARG MAGPIE_VERSION=0.1.5473
+# WP-004（v10 V1）：Magpie 版本策略与 DSH 对齐——latest = 构建期跟随官方最新；
+# 可显式覆盖（CI AUTO_UPDATE_DEPS=0 固定重建时由 workflow 传具体版本）。
+# 解析失败回退上次可用版本并在构建日志告警（见 dsh-build 段解析 RUN）。
+# 注意：FROM ghcr.io/yetone/magpie:<tag> 依赖官方镜像存在 latest tag（待真实构建验证）。
+ARG MAGPIE_VERSION=latest
 
 # -----------------------------------------------------------------------------
 # Stage -1: xray-src —— 从官方 distroless 镜像提取静态二进制（仅取 bin）
@@ -132,8 +134,6 @@ ARG NVM_NODEJS_ORG_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG GO_VERSION=auto
 ARG GO_PROXY=https://goproxy.cn,direct
-# 兼容保留：升级脚本/旧引用仍可传 DSH_NPM_SPEC，构建期以顶部 DSH_VERSION 为准
-ARG DSH_NPM_SPEC="@deepseek-ai/dsh@latest"
 
 ENV NVM_DIR=/opt/nvm \
     NVM_NODEJS_ORG_MIRROR=${NVM_NODEJS_ORG_MIRROR} \
@@ -229,7 +229,31 @@ FROM node:${DSH_NODE_VERSION}-bookworm-slim AS dsh-build
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG DSH_VERSION=latest
 # v10 V2：Magpie 插件清单在本 stage 动态生成（本 stage 具备 node/npm/python3；MAGPIE_VERSION 与顶部一致）
-ARG MAGPIE_VERSION=0.1.5473
+ARG MAGPIE_VERSION=latest
+
+# v10 V1：Magpie 二进制版本解析（与 DSH 同策略）——显式版本直用；latest 经 GitHub API 解析，
+# 失败回退上次可用版本（LAST_GOOD_MAGPIE）并告警。产物 /out/magpie-version.env 供插件生成与 versions.json 使用。
+RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
+    if [ -n "${MAGPIE_VERSION}" ] && [ "${MAGPIE_VERSION}" != "latest" ]; then \
+      MP_RESOLVED="${MAGPIE_VERSION#v}"; \
+      echo "[magpie] 显式指定版本 ${MP_RESOLVED}"; \
+    else \
+      MP_RESOLVED="$(node -e ' \
+        const fs=require("fs"); const h={"User-Agent":"devbox-build","Accept":"application/vnd.github+json"}; \
+        try{const t=fs.readFileSync("/run/secrets/gh_token","utf8").trim(); if(t)h.Authorization="Bearer "+t;}catch(e){} \
+        fetch("https://api.github.com/repos/yetone/magpie/releases/latest",{headers:h}) \
+          .then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}) \
+          .then(j=>{const v=String(j.tag_name||"").replace(/^v/,""); if(!v)throw new Error("empty tag"); console.log(v)}) \
+          .catch(()=>process.exit(1))' 2>/dev/null || true)"; \
+      if [ -z "${MP_RESOLVED}" ]; then \
+        MP_RESOLVED="0.1.5473"; \
+        echo "[magpie][WARN] latest 解析失败（限流/网络？），回退上次可用版本 0.1.5473——本次构建未跟随最新，请排查后重建"; \
+      else \
+        echo "[magpie] latest -> ${MP_RESOLVED}"; \
+      fi; \
+    fi; \
+    printf 'MAGPIE_RESOLVED="%s"\n' "${MP_RESOLVED}" > /out/magpie-version.env; \
+    cat /out/magpie-version.env
 
 # 生成/匹配工具依赖：jq、python3（官方 slim 镜像默认无）
 RUN apt-get update && apt-get install -y --no-install-recommends jq python3 ca-certificates git \
@@ -276,8 +300,9 @@ RUN set -eux; \
 
 # v10 V2/D7：Magpie 插件清单构建期动态生成（→ /out/magpie-gen，final 前由 devtools 段 COPY 进 skel-magpie）
 RUN set -eux; \
+    . /out/magpie-version.env; \
     /build/tools/gen-magpie-plugin-list.sh \
-      --magpie-version "${MAGPIE_VERSION#v}" \
+      --magpie-version "${MAGPIE_RESOLVED}" \
       --sources /build/config/magpie/plugin-sources.yaml \
       --out /out/magpie-gen > /tmp/genmag.log 2>&1 \
       || { cat /tmp/genmag.log; exit 1; }; \
@@ -402,7 +427,7 @@ ARG LAZYGIT_VERSION=auto
 ARG DUST_VERSION=auto
 ARG FILEBROWSER_VERSION=auto
 ARG TAILSCALE_VERSION=auto
-# WP-004：Magpie 版本继承顶部全局 ARG（具体版本 tag），不再 auto 探测 release
+# WP-004（v10 V1）：Magpie 版本继承顶部全局 ARG（latest 或具体版本 tag）
 ARG MAGPIE_VERSION
 ARG CADDY_DOWNLOAD_URL="https://caddyserver.com/api/download?os=linux&arch=amd64"
 # 注：鉴权由独立 auth-gate + Caddy forward_auth 完成，无需额外 Caddy 模块
@@ -420,7 +445,7 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
     LG_V="${LAZYGIT_VERSION}"; [ "${LG_V}" = "auto" ]   && { LG_V="$(gh_latest jesseduffield/lazygit)" || LG_V=""; }; [ -z "${LG_V}" ] && LG_V="v0.66.3"; \
     DUST_V="${DUST_VERSION}";  [ "${DUST_V}" = "auto" ] && { DUST_V="$(gh_latest bootandy/dust)" || DUST_V=""; }; [ -z "${DUST_V}" ] && DUST_V="v1.2.8"; \
     FB_V="${FILEBROWSER_VERSION}"; [ "${FB_V}" = "auto" ] && { FB_V="$(gh_latest filebrowser/filebrowser)" || FB_V=""; }; [ -z "${FB_V}" ] && { echo "[filebrowser] 探测失败，回退 v2.63.23"; FB_V="v2.63.23"; }; \
-    MP_V="${MAGPIE_VERSION}";  [ -z "${MP_V}" ] && MP_V="0.1.5473"; \
+    MP_V="${MAGPIE_VERSION}";  [ -z "${MP_V}" ] && MP_V="latest"; \
     printf 'TTYD_V=%s\nLG_V=%s\nDUST_V=%s\nFB_V=%s\nMP_V=%s\n' "${TTYD_V}" "${LG_V}" "${DUST_V}" "${FB_V}" "${MP_V}" > /out/versions.env; \
     cat /out/versions.env
 
@@ -448,7 +473,7 @@ RUN . /out/versions.env \
 RUN curl -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && chmod +x /out/caddy
 
 # ── 类别 E5 · Magpie CLI（WP-004）：从官方版本镜像 magpie-src 提取静态二进制，
-#     替代原 GitHub release 下载。版本由顶部 ARG MAGPIE_VERSION 固定（如 0.1.5473）。
+#     替代原 GitHub release 下载。版本策略与 DSH 一致：latest 构建期解析，可显式覆盖（v10 V1）。
 #     /magpie 为纯静态 Go 二进制，无 glibc 依赖，注入 devbox 单容器后以 magpie web 模式运行。
 COPY --from=magpie-src /magpie /out/magpie
 RUN chmod +x /out/magpie && /out/magpie --version
@@ -519,6 +544,8 @@ RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/ba
 COPY --from=dsh-build /out/skel-dsh/ /etc/skel/.dsh/profiles/desktop/
 COPY --from=dsh-build /out/dsh-global/ /opt/dsh-global/
 COPY --from=dsh-build /out/dsh-version.env /opt/devbox/dsh-version.env
+# v10 V1：Magpie 解析版本（dsh-build 段产物）供 versions.json 写入实际安装版本
+COPY --from=dsh-build /out/magpie-version.env /opt/devbox/magpie-version.env
 # DSH CLI 全局包装入 nvm LTS node（与 dsh-build 的 node:lts 同为 v26.x，ABI 一致）：
 # 动态解析 nvm node 目录，把 dsh-global 的 node_modules/bin 合并进去，保持 dsh 命令可用。
 RUN set -eux; \
@@ -528,9 +555,11 @@ RUN set -eux; \
     chmod +x "${NODE_ROOT}/bin"/dsh* 2>/dev/null || true; \
     rm -rf /opt/dsh-global; \
     . /opt/devbox/dsh-version.env; \
-    python3 -c 'import json,sys; d={"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"magpie_version":sys.argv[4],"built_at":sys.argv[5]}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "${MAGPIE_VERSION}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    . /opt/devbox/magpie-version.env; \
+    MP_FINAL="${MAGPIE_RESOLVED}"; [ -n "${MP_FINAL}" ] || MP_FINAL="${MAGPIE_VERSION}"; \
+    python3 -c 'import json,sys; d={"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"magpie_version":sys.argv[4],"built_at":sys.argv[5]}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "${MP_FINAL}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
     cat /opt/devbox/versions.json; \
-    echo "[final] DSH CLI 已装入 ${NODE_ROOT}"
+    echo "[final] DSH CLI 已装入 ${NODE_ROOT}（Magpie=${MP_FINAL}）"
 # web-profile 插件模板（M10/D26）：dsh web 运行时用 web 档案（desktop 是 Electron 专属，web 版不读取），
 # 首启由 entrypoint 播种到 ~/.dsh/profiles/web，插件面板即出现完整插件列表
 # M19/T19.1 瘦身：web-profile 模板不再单独拷贝（省 ~627MB）——entrypoint 播种时
