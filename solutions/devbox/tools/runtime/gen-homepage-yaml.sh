@@ -110,7 +110,7 @@ mkdir -p "$CFG_DIR"
   echo "- 开发容器:"
   # I4：ttyd 无独立口令，统一经 Caddy auth-gate 登录，不再标注 dev/口令
   _emit_triplet "Web 终端"   "/term/"       "经网关统一登录，无独立终端口令"
-  _emit_triplet "文件共享"   "/file-share/" "账号 ${DEV_USER} / 口令 $(_esc "$DEV_PW")（数据视图 DB）"
+  _emit_triplet "文件共享"   "/file-share/" "账号 ${DEV_USER} / 口令 $(_esc "$DEV_PW")（v9 聚合视图：data/workspace 可写、workbuddy 只读）"
   if [ -n "$SYS_PW" ]; then
     _emit_triplet "系统视图"   "/sys-share/"  "账号 ${DEV_USER} / 口令 $(_esc "$SYS_PW")（只读视图 DB）"
   else

@@ -97,6 +97,17 @@ FB_DB_DIR="/home/$DEV_USER/.filebrowser"
 FB_DB="$FB_DB_DIR/filebrowser.db"
 mkdir -p "$FB_DB_DIR"
 chown -R "$DEV_USER:$DEV_USER" "$FB_DB_DIR"
+# v9 M2（Q5 拍板）：单实例聚合根——同一浏览视图暴露三类目录：
+#   data/（rw）、workspace/（rw，未挂载则不出现）、workbuddy/（宿主浏览目录，ro）。
+# FILEBROWSER_ROOT 可配（默认聚合根）；聚合项按实际存在动态生成（软链）。
+# 只读双保险（Q2）：挂载层 :ro（start-devbox.sh / compose）为第一道保险，
+# 此处再 remount ro,bind 为第二道（需 CAP_SYS_ADMIN，失败不阻断——挂载层已兜底）。
+FB_ROOT="${FILEBROWSER_ROOT:-/home/$DEV_USER/files}"
+mkdir -p "$FB_ROOT"
+chown "$DEV_USER:$DEV_USER" "$FB_ROOT" 2>/dev/null || true
+if [ -d "/home/$DEV_USER/workbuddy" ] && mount -o remount,ro,bind "/home/$DEV_USER/workbuddy" 2>/dev/null; then
+  log "workbuddy 视图已 remount,ro,bind（只读第二道保险）"
+fi
 FB_HASH="$(filebrowser hash "$DEV_PASSWORD" 2>/dev/null | tail -1)"
 FB_USERS_JSON="/tmp/devbox-fb-users.json"
 printf '[{"username":"%s","password":"%s","scope":".","perm":{"admin":true}}]\n' \
@@ -111,8 +122,16 @@ runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" sh -c "\
   fi
   exit 0"
 rm -f "$FB_USERS_JSON"
+FB_AGG=""
+for _pair in "data:/home/$DEV_USER/data" "workspace:/workspace" "workbuddy:/home/$DEV_USER/workbuddy"; do
+  _name="${_pair%%:*}"; _src="${_pair#*:}"
+  if [ -d "$_src" ]; then
+    ln -sfn "$_src" "$FB_ROOT/$_name"
+    FB_AGG="$FB_AGG $_name"
+  fi
+done
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
-  filebrowser -d "$FB_DB" -a 127.0.0.1 -p 8081 -b /file-share -r "/home/$DEV_USER/data" &
-log "filebrowser 已启动 (127.0.0.1:8081, /file-share, root=/home/$DEV_USER/data)"
+  filebrowser -d "$FB_DB" -a 127.0.0.1 -p 8081 -b /file-share -r "$FB_ROOT" &
+log "filebrowser 已启动 (127.0.0.1:8081, /file-share, root=$FB_ROOT, 聚合:$FB_AGG；data/workspace 可写、workbuddy 只读)"
 init_sys_view
 }
