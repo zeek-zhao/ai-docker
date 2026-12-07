@@ -51,6 +51,9 @@ services:
   # ── Magpie 独立容器（nightly 自研镜像；不发布宿主端口）───────────────────────
   magpie:
     image: ${MAGPIE_IMAGE:-ghcr.io/zeek-zhao/magpie:latest}   # nightly 自研构建（D6/D8）；digest 锁定见 mirrors.lock.json
+    # 共享 devbox-ts netns（D6 不变：仍独立容器/镜像/数据卷）——DSH/Caddy 经 127.0.0.1 回环访问网关，
+    # 免跨容器 gateway key 鉴权（DSH MCP 客户端不带 key；loopback 豁免与 v13 行为等价）
+    network_mode: "service:devbox-ts"
     container_name: ${DEVBOX_NAME:-devbox}-magpie
     restart: unless-stopped
     depends_on:
@@ -61,6 +64,7 @@ services:
       MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}"
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
       MAGPIE_TRUST_PROXY: "1"
+      MAGPIE_ALLOW_IPS: "${MAGPIE_ALLOW_IPS:-172.16.0.0/12,127.0.0.0/8}" # 网关跨容器来源放行（compose 网段浮动） # 网关跨容器来源放行（devbox→magpie:3425）
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
       HTTP_PROXY: "${HTTP_PROXY:-}"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
@@ -68,9 +72,8 @@ services:
       TZ: "${TZ:-Asia/Shanghai}"
       LANG: zh_CN.UTF-8
     volumes:
-      - magpie-data:/data                         # 配置/插件持久卷（D6：重建即丢手装插件，已接受）
-    networks:
-      - devbox-net
+      - magpie-data:/data                         # HOME=MAGPIE_HOME=/data：state+插件全落此卷（D6）
+      - ./magpie/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro   # 入口修正部署即生效
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]
       interval: 30s
@@ -122,6 +125,7 @@ services:
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"       # 透传给 SERVICES.md 渲染与链接生成（面板本体在 magpie 容器）
+      MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}" # DSH apiKeyEnv 认证 magpie 网关（magpie 容器同名 env）
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
       ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
       ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"
@@ -139,6 +143,11 @@ services:
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
       # v14 RF：脚本以仓库为准只读挂载（部署即生效，免去整镜像重建；下次构建烘焙后可删）
       - ./entrypoint.d/10-base.sh:/usr/local/bin/entrypoint.d/10-base.sh:ro
+      - ./entrypoint.d/50-magpie.sh:/usr/local/bin/entrypoint.d/50-magpie.sh:ro
+      - ./tools/runtime/magpie-backup.sh:/usr/local/bin/magpie-backup.sh:ro   # v14 卷路径修正部署即生效
+      - ./tools/runtime/gen-services-md.sh:/usr/local/bin/gen-services-md.sh:ro   # root 密码回落读取持久化凭证
+      - ./tools/runtime/magpie-restore.sh:/usr/local/bin/magpie-restore.sh:ro
+      - ./config/vpn/Caddyfile:/opt/devbox/config/vpn/Caddyfile:ro   # v14: magpie 上游 127.0.0.1，部署即生效
       - ./tools/runtime/gen-homepage-yaml.sh:/usr/local/bin/gen-homepage-yaml.sh:ro
       - ./entrypoint.d/70-tailscale.sh:/usr/local/bin/entrypoint.d/70-tailscale.sh:ro
       # v14：magpie 容器卷只读挂入（备份/还原与源策略检查读配置；还原需宿主临时 rw）

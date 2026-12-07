@@ -21,7 +21,8 @@ DEV="dev"
   # v9 实测：filebrowser 对逃逸软链 403，聚合以 bind mount 为主（软链仅占位回落）
   [ -d "$root/data" ]
   if [ -d /workspace ]; then [ -d "$root/workspace" ]; fi
-  if [ -d "/home/$DEV/workbuddy" ]; then [ -d "$root/workbuddy" ]; fi
+  # v14：workbuddy 聚合仅 workbuddy profile 注入（local profile 只有 data/workspace 两处）
+  if [ -d "/home/$DEV/workbuddy" ] && mount | grep -q '/home/dev/workbuddy '; then [ -d "$root/workbuddy" ]; fi
 }
 
 @test "MV3 Given data 可写 When 新建/删除文件 Then 成功" {

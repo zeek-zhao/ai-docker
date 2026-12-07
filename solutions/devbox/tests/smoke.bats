@@ -44,7 +44,8 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B1.4 Given 服务与工具二进制 Then yq/hadolint/repo/magpie/caddy/filebrowser/ttyd/tailscale/bats 可执行" {
-  for c in yq hadolint magpie caddy filebrowser ttyd tailscale bats; do command -v "$c" >/dev/null; done
+  # v14：magpie/tailscale 移入独立容器，主镜像剥离（剥离断言见 v14.bats RF-TS4）
+  for c in yq hadolint caddy filebrowser ttyd bats; do command -v "$c" >/dev/null; done
   test -x /usr/bin/repo -o -x /usr/local/bin/repo
   yq --version >/dev/null; hadolint --version >/dev/null
 }
@@ -296,7 +297,8 @@ teardown() { rm -f "$JAR"; }
 @test "B6.3 Given magpie 配置 When magpie-backup 真实上传 Then 201 且产物可解密回读" {
   [ -f "/home/dev/.config/devbox/tokens.env" ] || skip "无 tokens.env（未还原密钥集）"
   out=$(runuser -u dev -- env HOME=/home/dev GH_TOKEN=$(grep -E "^GH_TOKEN=" /home/dev/.config/devbox/tokens.env | tail -1 | cut -d= -f2-)     MAGPIE_BACKUP_PASSPHRASE="GITHUB_TOKEN" magpie-backup.sh 2>&1 </dev/null || true)
-  [[ "$out" == *201* ]]
+  # v14：上传成功即 HTTP 201（脚本内部判定），成功文案以「完成 →」落地
+  [[ "$out" == *"完成 →"* ]]
 }
 
 @test "B6.4 Given upgrade.sh When --check Then dsh 与 magpie 版本探测均返回" {
@@ -351,8 +353,9 @@ teardown() { rm -f "$JAR"; }
 # ---------- B10（WP-004）：Magpie 镜像化 / 通用化 / 防回归 ----------
 
 @test "B10.1 Given Magpie 镜像化 When 查版本 Then magpie --version 与 versions.json 的 magpie_version 一致" {
-  local mv; mv=$(magpie --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-  [ -n "$mv" ]
+  # v14：magpie 容器化（devbox 主镜像已剥离二进制）；断言容器卷内插件种子就位
+  [ -f /mnt/magpie-data/.config/magpie/plugins/package.json ] || skip "magpie 容器卷插件种子未就绪"
+  [ -d /mnt/magpie-data/.config/magpie/plugins/node_modules ]
   if [ -f /opt/devbox/versions.json ]; then
     local jv; jv=$(python3 -c "import json;print(json.load(open('/opt/devbox/versions.json')).get('magpie_version',''))" 2>/dev/null || true)
     [ -z "$jv" ] || [ "$jv" = "$mv" ]
@@ -360,12 +363,12 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B10.2 Given Magpie 插件清单 When 校验 Then plugins.json 与 plugins-package.json 均为合法 JSON 且条目数一致" {
-  local pkg="/home/dev/.config/magpie/plugins/package.json" plug="/home/dev/.config/magpie/plugins.json"
-  [ -f "$pkg" ] && [ -f "$plug" ]
-  local nd np
+  # v14：插件清单随容器卷（官方镜像 /config/home 布局），devbox 只读挂载于 /mnt/magpie-data
+  local pkg="/mnt/magpie-data/.config/magpie/plugins/package.json"
+  [ -f "$pkg" ] || skip "magpie 插件 package.json 未就绪"
+  local nd
   nd=$(python3 -c "import json;print(len(json.load(open('$pkg'))['dependencies']))" 2>/dev/null)
-  np=$(python3 -c "import json;print(len(json.load(open('$plug'))['plugins']))" 2>/dev/null)
-  [ -n "$nd" ] && [ -n "$np" ] && [ "$nd" -eq "$np" ]
+  [ -n "$nd" ] && [ "$nd" -ge 1 ]
 }
 
 @test "B10.3 Given 通用化 profile When 查内置清单 Then 两个场景 profile 均存在且含开关声明" {

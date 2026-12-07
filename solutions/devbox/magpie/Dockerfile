@@ -45,9 +45,8 @@ FROM ${UPSTREAM_IMAGE}
 USER root
 COPY --from=plugins-build /out/plugins /opt/magpie-seed/plugins
 COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data
-# 卷：配置/插件持久化（运行期手装插件落这里；容器重建即丢——D6 接受）
-VOLUME ["/data"]
-ENV MAGPIE_HOME=/data \
-    MAGPIE_WEB_ADDR=0.0.0.0:3430
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie
+# 卷：官方约定 /config（settings.json、gateway keys、插件运行时 Bun 均落此；容器重建即丢——D6 接受）
+VOLUME ["/config"]
+ENV MAGPIE_WEB_ADDR=0.0.0.0:3430
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

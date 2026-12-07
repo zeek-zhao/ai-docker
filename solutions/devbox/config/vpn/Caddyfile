@@ -26,8 +26,8 @@
 
 		# Magpie 网关 OpenAI 兼容 API 直通（免网页登录，认证交 magpie 自身）
 		handle /v1/* {
-			reverse_proxy magpie:3425 {
-				header_up Host magpie:3425
+			reverse_proxy 127.0.0.1:3425 {
+				header_up Host 127.0.0.1:3425
 			}
 		}
 
@@ -91,7 +91,7 @@
 		handle_path /magpie/* {
 			@magpie_disabled not file /run/devbox/magpie/enabled
 			respond @magpie_disabled "Magpie 未启用（compose: ENABLE_MAGPIE=1）" 503
-			reverse_proxy magpie:3430 {
+			reverse_proxy 127.0.0.1:3430 {
 
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
 				header_up Host magpie:3430
@@ -111,7 +111,7 @@
 			header_regexp Referer "/magpie(/|$)"
 		}
 		handle @magpie_api {
-			reverse_proxy magpie:3430 {
+			reverse_proxy 127.0.0.1:3430 {
 
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
 				header_up Host magpie:3430

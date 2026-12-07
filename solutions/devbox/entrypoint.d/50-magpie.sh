@@ -4,10 +4,10 @@
 # shellcheck source=/dev/null
 #
 # v14 变更：devbox 不再内置/启动 magpie 进程（二进制已剥离）——Magpie 运行在
-# magpie 容器（bridge devbox-net，服务名 magpie:3430/3425）。本模块职责：
+# magpie 容器（bridge devbox-net，服务名 127.0.0.1:3430/3425）。本模块职责：
 #   · key 保障不变（web/gateway 拆分，配置优先/持久化/随机生成）——key 经 compose
 #     env 透传给 magpie 容器，DSH 供给链（60-dsh）继续使用 MAGPIE_GATEWAY_KEY；
-#   · start_magpie() → 探测 magpie:3430 可达（≤60s）后置 enabled 标记放行 Caddy
+#   · start_magpie() → 探测 127.0.0.1:3430 可达（≤60s）后置 enabled 标记放行 Caddy
 #     /magpie 路由；不可达则不放行（Caddy 503 兜底），只告警不阻塞。
 
 # v8 R1：Magpie key 分场景生成，共用凭证库（web/gateway 拆分，绝不共用字面量）。
@@ -26,19 +26,19 @@ MAGPIE_SVC="${MAGPIE_SVC:-magpie}"   # bridge 服务名（compose devbox-net）
 start_magpie() {
   if [ "$ENABLE_MAGPIE" = "1" ]; then
     mkdir -p "$RUN_DIR/magpie"
-    log "Magpie：独立容器模式——等待 ${MAGPIE_SVC}:3430 就绪（≤60s）"
+    log "Magpie：独立容器模式（共享 netns）——等待 127.0.0.1:3430 就绪（≤60s）"
     _ok=0
     for _i in $(seq 1 30); do
-      _code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://${MAGPIE_SVC}:3430/" 2>/dev/null || true)"
+      _code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:3430/" 2>/dev/null || true)"
       [ -n "$_code" ] && [ "$_code" != "000" ] && { _ok=1; break; }
       sleep 2
     done
     if [ "$_ok" = "1" ]; then
       touch "$RUN_DIR/magpie/enabled"
-      log "Magpie 容器就绪（面板 ${MAGPIE_SVC}:3430 + 网关 3425；入口 /magpie/?k=，key 见 SERVICES.md）"
+      log "Magpie 容器就绪（面板 127.0.0.1:3430 + 网关 3425；入口 /magpie/?k=，key 见 SERVICES.md）"
     else
       rm -f "$RUN_DIR/magpie/enabled"
-      log "警告：60s 内 Magpie 容器不可达（${MAGPIE_SVC}:3430），/magpie 保持 503；DSH 供给链路可能失败"
+      log "警告：60s 内 Magpie 容器不可达（127.0.0.1:3430），/magpie 保持 503；DSH 供给链路可能失败"
     fi
   else
     rm -f "$RUN_DIR/magpie/enabled"

@@ -27,9 +27,11 @@ for f in "${CASES[@]}"; do docker cp "$HERE/$f" "$C:/tests/$f"; done
 # bats 在 nvm node bin 下，exec 非登录 shell 需显式补 PATH
 # v9 修复：docker exec 默认不透传宿主环境变量，原写法 DEVBOX_BURL/VPN_EXIT_IP/RUN_SKIP_CASES
 # 在容器内永远为空（smoke 的 https 默认 BASE 对 http 容器全挂、真机开关失效）。改 -e 显式透传。
+# -e WEB_PORT：容器内 bats 读 PORT="${WEB_PORT:-8080}"，避免宿主发布端口(8000)污染
 docker exec \
   -e SMOKE_HOST="${SMOKE_HOST:-127.0.0.1}" \
   -e SMOKE_WEB_PORT="$PORT" \
+  -e WEB_PORT="$PORT" \
   -e DEVBOX_BURL="${DEVBOX_BURL:-}" \
   -e VPN_EXIT_IP="${VPN_EXIT_IP:-}" \
   -e RUN_SKIP_CASES="${RUN_SKIP_CASES:-0}" \

@@ -28,7 +28,7 @@ setup() {
 }
 
 @test "RF-TS3 Given devbox 容器 When 查自身网络命名空间 Then 无独立 tailscaled 进程（v14：TS 归 sidecar）" {
-  ! pgrep -f 'tailscaled' >/dev/null
+  ! pgrep -x 'tailscaled' >/dev/null   # -x 精确匹配，避免 bats 自身 cmdline 自匹配误报
 }
 
 @test "RF-TS4 Given 镜像瘦身 When 查二进制 Then 主镜像不含 tailscale{,d} 与 magpie（剥离断言）" {

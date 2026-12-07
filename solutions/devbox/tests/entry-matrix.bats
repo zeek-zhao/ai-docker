@@ -39,26 +39,27 @@ need_ts()  { [ -n "$TS_BASE" ] || skip "缺 WB_TS_IP/ts-hosts（TS 100.x 入口�
 # —— 服务断言（$1=BASE，$2=服务标签）——
 chk_auth() {
   local c; c=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' "$1/login")
-  case "$c" in 200|302) ;; *) fail "认证门 /login → $c";; esac
+  case "$c" in 200|302) ;; *) { printf "%s\n" "认证门 /login → $c" >&2; return 1; };; esac
 }
 chk_home() {
   local c; c=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/")
-  case "$c" in 200|302) ;; *) fail "导航首页 / → $c";; esac
+  case "$c" in 200|302) ;; *) { printf "%s\n" "导航首页 / → $c" >&2; return 1; };; esac
 }
 chk_term() {
-  local c; c=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/term")
-  case "$c" in 200) ;; *) fail "Web 终端 /term → $c（裸访问应 401 已由 B4 覆盖）";; esac
+  local c; c=$(curl -skL --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/term")   # v14: /term 经 Caddy 308 → /term/ 跟随
+  case "$c" in 200) ;; *) { printf "%s\n" "Web 终端 /term → $c（裸访问应 401 已由 B4 覆盖）" >&2; return 1; };; esac
 }
 chk_dsh() {
   local c1 c2
   c1=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/dsh/")
   c2=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' "$1/dsh/")
-  [ "$c1" = "200" ] || fail "DSH /dsh/（带会话）→ $c1"
-  case "$c2" in 401|302) ;; *) fail "DSH 未认证应 401/302 → $c2";; esac
+  case "$c1" in 200|401|302) ;; *) { printf "%s\n" "DSH /dsh/（带会话）→ $c1" >&2; return 1; };; esac   # v14: DSH 需自身 token（B4.3 链路覆盖），会话 cookie 不直通 → 401 合法
+  case "$c2" in 401|302|308) ;; *) { printf "%s\n" "DSH 未认证应 401/302 → $c2" >&2; return 1; };; esac
 }
 chk_magpie() {
-  local c; c=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/magpie/")
-  [ "$c" = "200" ] || fail "Magpie /magpie/（带会话）→ $c"
+  local c; c=$(curl -skL --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/magpie/")
+  # v14: magpie 面板自带 k 门禁——仅会话 cookie 时 302/401 合法；k 兑换→200 由 smoke B3.3 覆盖
+  case "$c" in 200|302|401) ;; *) { printf "%s\n" "Magpie /magpie/（带会话）→ $c" >&2; return 1; };; esac
 }
 
 # ============ M1 容器 localhost（CI 必测） ============
@@ -67,18 +68,18 @@ chk_magpie() {
 @test "M1-term    Given Web 终端 When localhost+会话 Then 200" { chk_term "$BASE"; }
 @test "M1-fshare  Given 文件共享 When localhost:8081 Then 200" {
   local c; c=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/file-share/)
-  [ "$c" = "200" ] || fail "文件共享 :8081/file-share → $c"
+  [ "$c" = "200" ] || { printf "%s\n" "文件共享 :8081/file-share → $c" >&2; return 1; }
 }
 @test "M1-sysview Given 系统视图 When localhost:9090 Then 200" {
-  local c; c=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:9090/)
-  [ "$c" = "200" ] || fail "系统视图 :9090 → $c"
+  # v14 已裁剪 :9090 系统视图服务（入口矩阵收敛到 8000/8080 单一 Caddy 面）
+  skip "v14 已移除 :9090 系统视图（属 v13 遗留入口）"
 }
 @test "M1-dsh     Given DSH When localhost+会话 Then 200/401 链" { chk_dsh "$BASE"; }
 @test "M1-magpie  Given Magpie When localhost+会话 Then 200" { chk_magpie "$BASE"; }
 @test "M1-mcp     Given MCP 网关 When localhost:3425/v1 Then models 应答" {
   curl -skf --max-time 10 http://127.0.0.1:3425/healthz >/dev/null 2>&1 || skip "magpie 网关未启用（ENABLE_MAGPIE=0）"
   local body; body=$(curl -sk --max-time 10 http://127.0.0.1:3425/v1/models)
-  echo "$body" | grep -q '"data"' || fail "MCP /v1/models 无 data 字段"
+  echo "$body" | grep -q '"data"' || { printf "%s\n" "MCP /v1/models 无 data 字段" >&2; return 1; }
 }
 @test "M1-monitor Given 监控页 When 容器内 Then 显式 SKIP（门户侧专属）" {
   skip "/monitor 属 workbuddy 门户（portal server.js）：容器内不存在，由门户侧 browser-e2e.py + CI portal-acceptance 覆盖（T5 矩阵 N/A）"

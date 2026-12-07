@@ -9,7 +9,7 @@
 set -eu
 
 MAGPIE_HOME="${MAGPIE_HOME:-/data}"
-export HOME="${HOME:-$MAGPIE_HOME}"
+export HOME="$MAGPIE_HOME"   # 统一落卷：state 与插件种子都进 magpie-data（官方镜像 HOME=/config/home 是匿名卷，重建即丢）
 mkdir -p "$HOME/.config/magpie"
 
 # 插件种子：仅当持久卷中尚无插件目录时注入（保留用户运行期安装/升级结果）
@@ -22,4 +22,6 @@ MAGPIE_BIN="$(command -v magpie || echo /magpie)"
 [ -x "$MAGPIE_BIN" ] || { echo "[magpie][FATAL] 找不到 magpie 可执行" >&2; exit 1; }
 
 cd "$HOME"
-exec "$MAGPIE_BIN" web --addr "${MAGPIE_WEB_ADDR:-0.0.0.0:3430}" --no-open
+# serve 模式（gateway + web 同进程）：仅此模式会把 MAGPIE_GATEWAY_KEY 种入 caller-keys.json
+# （web 模式不种，DSH 供给链 401——2026-12-07 实测）；--web 兼面板，gateway 监听 MAGPIE_ADDR(3425)
+exec "$MAGPIE_BIN" serve --web="${MAGPIE_WEB_ADDR:-0.0.0.0:3430}"

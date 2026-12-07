@@ -9,7 +9,7 @@
         displayName: Magpie · Responses
         apiKeyEnv: MAGPIE_GATEWAY_KEY
         api: openai-responses
-        baseURL: http://magpie:3425/v1
+        baseURL: http://127.0.0.1:3425/v1
         models:
         - id: auto/grok-4.7
           name: Grok 4.7 · routing group
@@ -46,7 +46,7 @@
         displayName: Magpie
         apiKeyEnv: MAGPIE_GATEWAY_KEY
         api: openai-completions
-        baseURL: http://magpie:3425/v1
+        baseURL: http://127.0.0.1:3425/v1
         models:
         - id: auto/glm-5.3-flash
           name: GLM-5.3-Flash · routing group
@@ -95,7 +95,7 @@
   name: '@deepseek-ai/dsh-web-search-deepseek'
   config:
     apiKeyEnv: MAGPIE_GATEWAY_KEY
-    baseURL: http://magpie:3425/v1
+    baseURL: http://127.0.0.1:3425/v1
     model: zeek/zhipu/glm-5.3-flash
 - id: plugin-market
   name: '@deepseek-ai/dsh-plugin-market'
@@ -108,7 +108,8 @@
     config:
       serverName: magpie
       transport: streamable-http
-      url: http://magpie:3425/mcp/magpie/hub/dsh
+      url: http://127.0.0.1:3425/mcp/magpie/hub/dsh
+      apiKeyEnv: MAGPIE_GATEWAY_KEY   # v14 gateway 强制鉴权（跨容器非 loopback 必带 key）
 - id: genui
   disabled: false
 - id: image-gen
