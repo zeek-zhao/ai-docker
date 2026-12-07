@@ -9,7 +9,7 @@
 # =============================================================================
 
 deploy:
-  image: "devbox:dl9"        # DL-009 新镜像（构建期根治 pnpm store）；留空回退 GHCR latest
+  image: ""                   # 留空回退 compose 默认 GHCR latest（CI 构建）
 
 network:
   web_port: 9999             # 宿主网页端口（容器内 Caddy 固定 :8080）
