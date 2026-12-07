@@ -33,8 +33,14 @@ const rec = (entry, id, name, ok, note = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} [${entry}] ${id} ${name}${note ? " — " + note : ""}`);
 };
 
+function chromePath() {
+  for (const p of ["/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser"]) {
+    try { readFileSync(p); return p; } catch {}
+  }
+  return "/usr/bin/chromium";
+}
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: chromePath(),
   headless: true,
   args: ["--no-sandbox", "--ignore-certificate-errors"],
 });

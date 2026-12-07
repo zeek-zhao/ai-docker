@@ -54,7 +54,7 @@ teardown() { rm -f "$JAR"; }
 
 @test "B2.1 Given 容器启动 When 查监听 Then 六服务端口全 LISTEN" {
   local out; out=$(ss -tln)
-  for p in ":22 " ":3000 " ":7681 " ":8081 " ":9090 " ":8080 "; do
+  for p in ":22 " ":3000 " ":7681 " ":8081 " ":9090 " ":${WEB_PORT:-8000} "; do
     echo "$out" | grep -qF "$p"
   done
 }

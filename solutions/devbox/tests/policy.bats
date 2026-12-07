@@ -49,11 +49,10 @@ run_policy() {
 
 # ---------- P 系列 ----------
 
-@test "P1 Given 全部端点可达 When 探测 Then official 且 GH 直连（GitHub 优先口径）" {
+@test "P1 Given 全部端点可达 When 探测 Then mirror（v16 国内代理优先口径，RF-005）" {
   run_policy ok ok ok
-  [ "$MODE" = "official" ]
-  [ "$REG" = "https://registry.npmjs.org" ]
-  grep -q '^SOURCE_GH_DIRECT="1"$' "$TEST_SP"
+  [ "$MODE" = "mirror" ]
+  grep -q '^SOURCE_GH_DIRECT="0"$' "$TEST_SP"
 }
 
 @test "P2 Given GitHub 不可达而 npmjs/镜像可达 When 探测 Then 直接 mirror（不再 official-gh-proxy）" {
