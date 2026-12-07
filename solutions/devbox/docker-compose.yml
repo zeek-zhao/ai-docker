@@ -84,7 +84,6 @@ services:
   devbox:
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}
     container_name: ${DEVBOX_NAME:-devbox}
-    hostname: devbox
     restart: unless-stopped
     # 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN；不可用时回落 cp -a 快照
     cap_add:
