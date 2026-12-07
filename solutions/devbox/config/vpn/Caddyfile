@@ -120,9 +120,38 @@
 			}
 		}
 
+		# ---------- v16（RF-005 M1）：Our Free Model 管理控制台 ----------
+		# 控制台服务只监听共享 netns 回环（18900=standalone 服务，18990=一次性 handoff，
+		# 端口经 `magpie plugin options magpie-our-free-model {"port":18900,"consolePort":18990}` 固定）。
+		# handoff 校验 Host 必须等于自身地址 → header_up 伪装为回环；303 Location 回环地址改写回 /console。
+		handle /console-open/* {
+			handle_path /console-open/* {
+				reverse_proxy 127.0.0.1:18990 {
+					header_up Host 127.0.0.1:18990
+					header_down Location "http://127.0.0.1:18900" "/console"
+				}
+			}
+		}
+		handle /console/* {
+			handle_path /console/* {
+				reverse_proxy 127.0.0.1:18900 {
+					header_up Host 127.0.0.1:18900
+					header_down Location "http://127.0.0.1:18900" "/console"
+					flush_interval -1
+				}
+			}
+		}
+		# 控制台 SPA 绝对路径资源（/assets/... 等带 /console Referer 的请求免前缀直通）
+		@console_assets header_regexp Referer "/console(/|$)"
+		handle @console_assets {
+			reverse_proxy 127.0.0.1:18900 {
+				header_up Host 127.0.0.1:18900
+			}
+		}
+
 		# / → HomePage 导航首页（兜底，必须置于 route 末位）
 		@dsh_xhr {
-			not path /term* /file-share* /sys-share* /v1/* /vless* /vws* /dsh/* /magpie* /_auth* /login /logout /api/*
+			not path /term* /file-share* /sys-share* /v1/* /vless* /vws* /dsh/* /magpie* /console* /_auth* /login /logout /api/*
 			header_regexp Referer "/dsh(/|$)"
 		}
 		handle @dsh_xhr {
