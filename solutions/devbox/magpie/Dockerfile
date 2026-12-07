@@ -17,7 +17,7 @@ ARG UPSTREAM_IMAGE
 FROM node:22-bookworm-slim AS plugins-build
 ARG GH_PROXY=""
 ARG NPM_REGISTRY
-RUN apt-get update && apt-get install -y --no-install-recommends jq python3 git ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends jq python3 git curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && npm config set registry "${NPM_REGISTRY}" --global
 WORKDIR /build
