@@ -568,11 +568,17 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/entrypoint.d/*.sh \
  && chmod 755 /home/dev/data
 
 # ── 类别 F5 · 浏览器自动化依赖（系统库 + Google Chrome 官方 deb；无 snap 依赖） ──
+# 网络韧性：dl.google.com 在部分网络下数据面被阻断（HEAD 通、下载挂起）——
+# 主路径带超时重试，失败回落 playwright chromium-headless-shell（npmmirror 二进制源可达）
+# 并软链到 /usr/bin/chromium，browser-e2e 探测链 google-chrome→chromium 兼容。
 RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
  && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
- && curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
- && apt-get install -y /tmp/chrome.deb \
- && rm -f /tmp/chrome.deb \
+ && { curl -fSL --retry 2 --connect-timeout 10 -m 240 \
+        https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+      && apt-get install -y /tmp/chrome.deb && rm -f /tmp/chrome.deb; } \
+ || { npx -y playwright@1.49.1 install chromium-headless-shell \
+      && _SH="$(find /root/.cache/ms-playwright /home/dev/.cache/ms-playwright -type f -name 'chrome-headless-shell' 2>/dev/null | head -1)" \
+      && [ -n "$_SH" ] && ln -sf "$_SH" /usr/bin/chromium; } \
  && npm cache clean --force >/dev/null 2>&1 || true \
  && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
 
