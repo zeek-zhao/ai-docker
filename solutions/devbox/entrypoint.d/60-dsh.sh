@@ -88,8 +88,8 @@ start_dsh() {
         _pf="/home/$DEV_USER/.dsh/profiles/$_prof/pnpm-workspace.yaml"
         [ -f "$_pf" ] || continue
         if ! grep -q "^storeDir:" "$_pf"; then
-          printf "\n# DL-009 P0: 固定 pnpm store 到 dev 可写位置（防 root 首跑记录 /root store）\nstoreDir: '/home/%s/.local/share/pnpm/store/v11'\n" "$DEV_USER" >> "$_pf"
-          log "DL-009 store 守卫：$_prof 档案写入 storeDir=/home/$DEV_USER/.local/share/pnpm/store/v11"
+          printf "\n# DL-009 P0: 固定 pnpm store 到 dev 可写位置（防 root 首跑记录 /root store）\nstoreDir: '/home/dev/.pnpm-store'\n" >> "$_pf"
+          log "DL-009 store 守卫：$_prof 档案写入 storeDir=/home/dev/.pnpm-store"
         fi
       done
       # v11 B2/B3：启动守卫——① web 档案属主回收（v11 时 cp -al 硬链接播种曾保留 root 属主；

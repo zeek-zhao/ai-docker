@@ -200,12 +200,20 @@ RUN set -eux; \
     tail -5 /tmp/gen.log; \
     cp /build/config/dsh/cordis.yml /build/config/dsh/cordis.patch.yml /out/skel-dsh/; \
     printf 'registry=%s\nstore-dir=/home/dev/.pnpm-store\n' "${NPM_REGISTRY}" > /out/skel-dsh/.npmrc; \
+    # DL-009 P0（build-time）：本段 pnpm 以 root 运行，node_modules/.modules.yaml 会记录
+    # storeDir=/root/.local/share/pnpm/store/v11，而段尾又将该 store 删除 → 运行期 dev 用户
+    # pnpm 解析出另一个 store，pnpm 拒绝一切 install/update（GUI 升级按钮全挂）。
+    # 在 skel-dsh 的 pnpm-workspace.yaml 顶层固化 storeDir（与 .npmrc store-dir 一致，
+    # 与调用用户无关），段尾的 /root store 清理不再影响记录。
+    printf "\n# DL-009: 固定 pnpm store（构建期 root 安装遗留 /root store 记录已随镜像清理）\nstoreDir: '/home/dev/.pnpm-store'\n" >> /out/skel-dsh/pnpm-workspace.yaml; \
     cd /out/skel-dsh; \
     # v11 A5：显式 registry（skel-dsh 的 .npmrc 随镜像分发到运行期，运行期被 08-source-policy 生成的 ~/.npmrc 覆盖）
     pnpm install --frozen-lockfile=false --prefer-offline --registry "${NPM_REGISTRY}" \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 \
       || { tail -30 /tmp/pi.log; exit 1; }; \
     tail -3 /tmp/pi.log; \
+    grep -q "^storeDir: '/home/dev/.pnpm-store'" node_modules/.modules.yaml \
+      || { echo "storeDir 未按预期记录"; tail -5 node_modules/.modules.yaml; exit 1; }; \
     [ -d node_modules/@deepseek-ai ] || { echo "插件安装产物缺失 @deepseek-ai"; exit 1; }; \
     rm -rf node_modules/.cache /tmp/pi.log /tmp/gen.log /root/.cache/pnpm /root/.local/share/pnpm/store
 
