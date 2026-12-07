@@ -126,14 +126,14 @@ start_dsh() {
       fi
       if [ -z "${DSH_PUBLIC_URL:-}" ] && [ "$ENABLE_TAILSCALE" = "1" ] && [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
         _dhost="$(grep -v '^100\.' "$RUN_DIR/dsh/ts-hosts" 2>/dev/null | head -1)"; [ -z "$_dhost" ] && _dhost="$(head -1 "$RUN_DIR/dsh/ts-hosts")"
-        DSH_PUBLIC_URL="${SCHEME}://${_dhost}:${WEB_PORT:-8080}/dsh/"
+        DSH_PUBLIC_URL="${SCHEME}://${_dhost}:${WEB_PORT:-8000}/dsh/"
         log "DSH_PUBLIC_URL 采用 Tailscale 探测地址：$DSH_PUBLIC_URL"
       fi
       if [ -z "${DSH_PUBLIC_URL:-}" ]; then
         _CIP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-        [ -n "$_CIP" ] && DSH_PUBLIC_URL="${SCHEME}://${_CIP}:8080/dsh/"
+        [ -n "$_CIP" ] && DSH_PUBLIC_URL="${SCHEME}://${_CIP}:${WEB_PORT:-8000}/dsh/"
       fi
-      DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${SCHEME}://127.0.0.1:8080/dsh/}"
+      DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-${SCHEME}://127.0.0.1:${WEB_PORT:-8000}/dsh/}"
       # D12 实证：dsh fence 在代理场景校验 X-Forwarded-Host 必须 ∈ trusted-host（Caddy 无法删/改 XFH 自动头）
       # v8 R5：五类默认信任来源——逐个列举（禁通配符/0.0.0.0/0）：
       #   ① 分享域名（PUBLIC_HOST / PUBLIC_URL / DSH_PUBLIC_URL）

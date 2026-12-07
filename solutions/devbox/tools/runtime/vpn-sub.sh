@@ -21,7 +21,7 @@ NODE_BIN="$(ls -d /opt/nvm/versions/node/*/bin 2>/dev/null | head -1)"
 
 HOST="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
 HOST="${HOST:-127.0.0.1}"
-PORT="${WEB_PORT:-8080}"
+PORT="${WEB_PORT:-8000}"
 TLS=0
 while [ $# -gt 0 ]; do
   case "$1" in

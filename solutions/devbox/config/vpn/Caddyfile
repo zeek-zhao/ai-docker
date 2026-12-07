@@ -9,7 +9,7 @@
 	admin off
 }
 
-:8080 {
+:{$WEB_PORT:8000} {   # v15：对外统一 8000（env 可覆盖；LAN/TS 同一端口面）
 	encode zstd gzip
 
 	route {
@@ -94,13 +94,12 @@
 			reverse_proxy 127.0.0.1:3430 {
 
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
-				header_up Host magpie:3430
-				header_up Origin http://magpie:3430
-				header_up Referer http://magpie:3430/
+				header_up Host {host}            # v15：上游头域与对外入口一致（{host}=入口地址:端口）
+				header_up Origin https://{host}  # v15：全站 https
+				header_up Referer https://{host}/magpie/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 				# FIX(magpie-redirect)：magpie web 用 ?k= 换 cookie 后返回 303 Location: /；
 				# handle_path 不回写前缀，浏览器被带回导航首页而非面板。此处把裸 / 重写为 /magpie/。
-				# 与 portal/lib/location-rewrite.js 的 rewriteLocation 行为一致，覆盖 devbox 单容器直连形态。
 				header_down Location ^/$ /magpie/
 			}
 		}
@@ -114,9 +113,9 @@
 			reverse_proxy 127.0.0.1:3430 {
 
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
-				header_up Host magpie:3430
-				header_up Origin http://magpie:3430
-				header_up Referer http://magpie:3430/
+				header_up Host {host}
+				header_up Origin https://{host}
+				header_up Referer https://{host}/magpie/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 			}
 		}

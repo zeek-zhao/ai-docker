@@ -8,7 +8,7 @@
 # =============================================================================
 setup() {
   HOST="${SMOKE_HOST:-127.0.0.1}"
-  PORT="${WEB_PORT:-8080}"
+  PORT="${WEB_PORT:-8000}"
   BASE="${DEVBOX_BURL:-https://${HOST}:${PORT}}"
   RUN=/run/devbox
   SUMMARY="${RUN}/SERVICES.md"

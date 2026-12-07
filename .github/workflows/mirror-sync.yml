@@ -1,7 +1,7 @@
 # =============================================================================
 # mirror-sync —— 上游镜像 nightly 同步/自研构建（RF v14 §3.3）
 #   · tailscale/tailscale:stable  → crane copy 多架构保留 → ghcr/zeek-zhao/tailscale:{latest,stable-<UTC日期到分>}（D7/D8）
-#   · ghcr.io/yetone/magpie 稳定版 → 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{latest,<ver>-<日期到分>}（D6）
+#   · ghcr.io/yetone/magpie 稳定版（stable release tag + 镜像 semver tag 兜底）→ 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{stable,<ver>-<日期到分>}（D6；v15 复核 2.5：弃 latest 滚动通道）
 #   · 结果写回 solutions/devbox/config/mirrors.lock.json（digest 锁定，D7）
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
@@ -81,6 +81,7 @@ jobs:
 
   build-magpie:
     if: ${{ inputs.skip_magpie != true }}
+    continue-on-error: true   # v15 复核 2.5/2.7：同步失败只告警不阻断主构建
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.push.outputs.tag }}
@@ -104,14 +105,23 @@ jobs:
           curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
           tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
 
-      - name: 解析上游稳定版 digest
+      - name: 解析上游稳定版 digest（v15 stable 通道）
         id: upstream
         run: |
           set -euo pipefail
-          # 官方 latest tag 的 digest 作为构建基座（稳定版口径 = 官方 latest 发布）
-          DIGEST="$(crane digest ghcr.io/yetone/magpie:latest)"
+          # v15（复核 2.5）：跟踪最新 stable release tag；ghcr 无该版本 tag 时回落镜像最高 semver tag；
+          # 不使用 latest/edge 滚动通道。digest 按 tag 锁定。
           VER="$(curl -fsSL --retry 4 https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-          [ -n "${VER}" ] || { echo "无法解析官方版本号"; exit 1; }
+          [ -n "${VER}" ] || { echo "无法解析官方 stable 版本号"; exit 1; }
+          if ! DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}" 2>/dev/null)"; then
+            echo "ghcr 无 ${VER} tag，回落镜像最高 semver tag"
+            TOKEN="$(curl -fsSL "https://ghcr.io/token?scope=repository:yetone/magpie:pull" | grep -oE '"token":"[^"]+"' | cut -d'"' -f4)"
+            VER="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://ghcr.io/v2/yetone/magpie/tags/list" \
+              | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+"' | tr -d '"' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+            [ -n "${VER}" ] || { echo "ghcr 无任何 semver tag"; exit 1; }
+            DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}")"
+          fi
+          echo "channel=stable" >> "$GITHUB_OUTPUT"
           {
             echo "ref=ghcr.io/yetone/magpie@${DIGEST}"
             echo "digest=${DIGEST}"
@@ -129,23 +139,23 @@ jobs:
           tags: magpie:ci
           load: true
 
-      - name: 推送 ghcr tag（版本-日期到分 + latest）
+      - name: 推送 ghcr tag（版本-日期到分 + stable）
         id: push
         run: |
           set -euo pipefail
           MP_TAG="${{ steps.upstream.outputs.version }}-$(date -u '+%Y%m%d-%H%M')"
           echo "tag=${MP_TAG}" >> "$GITHUB_OUTPUT"
           docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
-          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:latest"
+          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:stable"
           docker push "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
-          docker push "ghcr.io/${OWNER_LOWER}/magpie:latest"
+          docker push "ghcr.io/${OWNER_LOWER}/magpie:stable"
           DIGEST="$(docker buildx imagetools inspect "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}" | grep -oE 'sha256:[0-9a-f]{64}' | head -1 || crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}" 2>/dev/null || true)"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           {
             echo "### magpie 自研镜像完成"
             echo "- 基座: ${{ steps.upstream.outputs.ref }}（版本 ${{ steps.upstream.outputs.version }}）"
             echo "- 插件: config/magpie/plugin-sources.yaml 最新兼容版（strict）"
-            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG} + latest"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG} + stable（v15 弃 latest 滚动）"
             echo "- digest: ${DIGEST}"
           } >> "$GITHUB_STEP_SUMMARY"
 

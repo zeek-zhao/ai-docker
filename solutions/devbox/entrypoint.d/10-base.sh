@@ -129,22 +129,22 @@ if [ "${ENABLE_TLS:-1}" = "1" ]; then
       -subj "/CN=devbox" -addext "subjectAltName=DNS:devbox,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
     chmod 600 /var/lib/devbox/tls/key.pem
   fi
-  sed "s|^:8080 {|&\n\ttls /var/lib/devbox/tls/cert.pem /var/lib/devbox/tls/key.pem|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen
+  sed "s|^:{[$]WEB_PORT:8000} {|&\n\ttls /var/lib/devbox/tls/cert.pem /var/lib/devbox/tls/key.pem|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen   # v15：[$] 匹配字面 $，避免 \$WEB_PORT 展开成 \8000 触发 sed Invalid back reference
   if grep -q "tls /var/lib" /run/devbox/Caddyfile.gen; then
     CADDY_CONF="/run/devbox/Caddyfile.gen"
-    log "Caddy TLS 已启用（自签证书；浏览器访问 https://IP:8080 需手动信任一次；secure context 下 tmux 拖选即复制）"
+    log "Caddy TLS 已启用（自签证书；浏览器访问 https://IP:$WEB_PORT 需手动信任一次；secure context 下 tmux 拖选即复制）"
   else
     log "警告：tls 注入失败，回退 http"
   fi
 else
   log "TLS 未启用（ENABLE_TLS=0）：tmux 拖选自动复制需 secure context，建议开启"
 fi
-log "Caddy 启动（对外 :8080，${SCHEME}，统一会话鉴权）"
+log "Caddy 启动（对外 :$WEB_PORT，${SCHEME}，统一会话鉴权；v15 全站 https）"
 /usr/local/bin/caddy run --config "$CADDY_CONF" --adapter caddyfile &
 CADDY_PID=$!
 _wait_i=0
 while [ "$_wait_i" -lt 30 ]; do
-  if curl -skf -o /dev/null "${SCHEME}://127.0.0.1:8080/" 2>/dev/null; then
+  if curl -skf -o /dev/null "${SCHEME}://127.0.0.1:$WEB_PORT/" 2>/dev/null; then
     break
   fi
   sleep 1

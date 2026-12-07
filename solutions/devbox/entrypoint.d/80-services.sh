@@ -47,7 +47,8 @@ if [ -f "$HOMEPAGE_GEN" ]; then
     chmod 600 "${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}/sharecode" 2>/dev/null || true
   fi
   RUN_DIR="$RUN_DIR" WB_SECRET_PERSIST_DIR="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}" DEV_USER="$DEV_USER" DEV_PASSWORD="$DEV_PASSWORD" \
-  PUBLIC_URL="${PUBLIC_URL:-}" PUBLIC_HOST="${PUBLIC_HOST:-}" SCHEME="$SCHEME" WEB_PORT="${WEB_PORT:-8080}" \
+  PUBLIC_URL="${PUBLIC_URL:-}" PUBLIC_HOST="${PUBLIC_HOST:-}" SCHEME="$SCHEME" WEB_PORT="${WEB_PORT:-8000}" \
+  LAN_IP="${LAN_IP:-}" MAGICDNS_SUFFIX="${MAGICDNS_SUFFIX:-}" TS_HOSTNAME="${TS_HOSTNAME:-}" ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}" \
   ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" SHARECODE="${SC_VAL:-}" \
     bash "$HOMEPAGE_GEN" || log "警告：HomePage services.yaml 生成失败（gen-homepage-yaml.sh）"
 else
@@ -55,7 +56,7 @@ else
 fi
 # W4：gen-services-md.sh 会重写整个 SERVICES.md，故 VPN（本地）段须在其后再追加（幂等）
 if [ "${ENABLE_VPN:-0}" = "1" ]; then
-  WEB_PORT="${WEB_PORT:-8080}" bash /usr/local/share/devbox/tools/runtime/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
+  WEB_PORT="${WEB_PORT:-8000}" bash /usr/local/share/devbox/tools/runtime/vpn-sub.sh --port "$WEB_PORT" --tls 0 >/dev/null 2>&1 \
     || log "警告：VPN 本地订阅段追加失败，不影响启动"
 fi
 log "服务汇总已生成: docker exec $(hostname) cat /run/devbox/SERVICES.md"

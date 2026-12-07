@@ -3,9 +3,10 @@
 # gen-homepage-yaml.sh —— 启动时动态生成 HomePage services.yaml（v14 RF · D9）
 #
 # 首页只渲染 4 张链路卡（每张卡内含全部服务入口链接 + 明文凭据，可点击跳转/复制）：
-#   卡 1 · 主机局域网（LAN IPv4）—— http://<LAN IP>（v14 宿主端口 8000 → 容器 Caddy :8080）
-#   卡 2 · Tailscale IPv4 —— http://100.x:8080（sidecar 共享 netns，Caddy 端口直连）
-#   卡 3 · Tailscale 域名 —— https://<MagicDNS FQDN>（devbox-ts 上 tailscale serve 443→8080）
+#   v15：三卡统一 https://<host>:8000（Caddy TLS 全站 https；对外端口单一 WEB_PORT=8000，SSH 2222 不变）
+#   卡 1 · 主机局域网（LAN IPv4）—— https://<LAN IP>:8000
+#   卡 2 · Tailscale IPv4 —— https://100.x:8000（sidecar 共享 netns，Caddy 端口直连）
+#   卡 3 · Tailscale 域名 —— https://<MagicDNS FQDN>:8000
 #   卡 4 · Workbuddy 发布域名 —— SCHEME://PUBLIC_HOST + sharecode（仅 A 类 host 可用时渲染；
 #          local profile 无发布域名时自动省略该卡）
 #
@@ -23,9 +24,8 @@ CFG_DIR="${HOMEPAGE_CONFIG_DIR:-/opt/homepage/config}"
 OUT="$CFG_DIR/services.yaml"
 PERSIST="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}"
 SCHEME="${SCHEME:-https}"
-WEB_PORT="${WEB_PORT:-8080}"
-CADDY_PORT="${CADDY_PORT:-8080}"
-TS_SERVE_PORT="${TS_SERVE_PORT:-443}"
+WEB_PORT="${WEB_PORT:-8000}"
+CADDY_PORT="${WEB_PORT:-8000}"   # v15：对外端口统一 8000（与 Caddy 监听一致）
 
 # ---------- 四类 host ----------
 # 卡 4 · 分享域名（PUBLIC_URL / PUBLIC_HOST）
@@ -50,15 +50,23 @@ for f in "$RUN_DIR/dsh/ts-hosts" "$PERSIST/ts-hosts.cache"; do
   B_DNS="$(grep -vE '^100\.' "$f" 2>/dev/null | head -n1)"
   [ -n "$B_DNS" ] && break
 done
-B_BASE=""; [ -n "$B_HOST" ] && B_BASE="http://${B_HOST}:${CADDY_PORT}"
-if [ -n "$B_DNS" ]; then
-  if [ "$TS_SERVE_PORT" = "443" ]; then D_BASE="https://${B_DNS}"; else D_BASE="https://${B_DNS}:${TS_SERVE_PORT}"; fi
-else
-  D_BASE=""
-fi
-# 卡 1 · LAN IPv4（共享 netns 下 hostname -I 即宿主视角网卡）
-C_HOST="${LAN_IP:-$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|100\.|172\.1[6-9]\.|172\.2[0-9]\.|172\.3[01]\.|192\.168\.|10\.)' | head -1)}"
-C_BASE=""; [ -n "$C_HOST" ] && C_BASE="http://${C_HOST}:${WEB_PORT}"
+# v15：全站 https，端口统一 WEB_PORT
+B_BASE=""; [ -n "$B_HOST" ] && B_BASE="https://${B_HOST}:${CADDY_PORT}"
+D_BASE=""; [ -n "$B_DNS" ] && D_BASE="https://${B_DNS}:${CADDY_PORT}"
+# 卡 1 · LAN IPv4（v15 重写）：默认路由出口 src 优先；排除 lo/tailscale(100.64/10)/docker bridge(172.16-31)；
+# 保留 192.168/10、172.16-31 之外的真实内网段；LAN_IP env 手动覆盖优先；禁止 docker 段入对外链接
+detect_lan_ip() {
+  [ -n "$LAN_IP" ] && { printf '%s' "$LAN_IP"; return 0; }
+  _ip="$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+  if [ -z "$_ip" ]; then
+    _ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 \
+      | grep -vE '^(127\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1)"
+  fi
+  case "$_ip" in 172.1[6-9].*|172.2[0-9].*|172.3[01].*) _ip="";; esac   # 兜底：docker 段不外泄
+  printf '%s' "$_ip"
+}
+C_HOST="$(detect_lan_ip)"
+C_BASE=""; [ -n "$C_HOST" ] && C_BASE="https://${C_HOST}:${CADDY_PORT}"
 
 # ---------- 凭据（按服务独立，从状态文件读；只写产物，不打印） ----------
 DEV_USER="${DEV_USER:-dev}"
