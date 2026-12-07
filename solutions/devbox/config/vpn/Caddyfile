@@ -26,8 +26,8 @@
 
 		# Magpie 网关 OpenAI 兼容 API 直通（免网页登录，认证交 magpie 自身）
 		handle /v1/* {
-			reverse_proxy 127.0.0.1:3425 {
-				header_up Host 127.0.0.1:3425
+			reverse_proxy magpie:3425 {
+				header_up Host magpie:3425
 			}
 		}
 
@@ -91,12 +91,12 @@
 		handle_path /magpie/* {
 			@magpie_disabled not file /run/devbox/magpie/enabled
 			respond @magpie_disabled "Magpie 未启用（compose: ENABLE_MAGPIE=1）" 503
-			reverse_proxy 127.0.0.1:3430 {
+			reverse_proxy magpie:3430 {
 
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
-				header_up Host 127.0.0.1:3430
-				header_up Origin http://127.0.0.1:3430
-				header_up Referer http://127.0.0.1:3430/
+				header_up Host magpie:3430
+				header_up Origin http://magpie:3430
+				header_up Referer http://magpie:3430/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 				# FIX(magpie-redirect)：magpie web 用 ?k= 换 cookie 后返回 303 Location: /；
 				# handle_path 不回写前缀，浏览器被带回导航首页而非面板。此处把裸 / 重写为 /magpie/。
@@ -111,12 +111,12 @@
 			header_regexp Referer "/magpie(/|$)"
 		}
 		handle @magpie_api {
-			reverse_proxy 127.0.0.1:3430 {
+			reverse_proxy magpie:3430 {
 
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
-				header_up Host 127.0.0.1:3430
-				header_up Origin http://127.0.0.1:3430
-				header_up Referer http://127.0.0.1:3430/
+				header_up Host magpie:3430
+				header_up Origin http://magpie:3430
+				header_up Referer http://magpie:3430/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
 			}
 		}

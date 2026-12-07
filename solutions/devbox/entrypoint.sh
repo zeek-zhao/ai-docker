@@ -55,7 +55,7 @@ main() {
   start_source_policy # 08-source-policy：v11 A1~A4 动态源探测（dev 用户就绪后、DSH/Magpie 之前）
   start_filebrowser   # 30-filebrowser：数据视图 + init_sys_view
   start_homepage      # 40-homepage
-  start_tailscale     # 70-tailscale
+  detect_tailscale    # 70-tailscale（v14：sidecar 状态探测，不再跑 tailscaled）
   start_caddy         # 10-base：Caddy 先监听（D12 时序）
   ensure_magpie_keys  # 50-magpie：key 保障先于 DSH/Magpie
   start_dsh           # 60-dsh

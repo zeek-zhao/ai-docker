@@ -33,8 +33,10 @@ services:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
       - TS_EXTRA_ARGS=--accept-dns=false
+      - TS_SERVE_CONFIG=/etc/devbox/ts-serve.json # https 443 → 127.0.0.1:8080（共享 netns 即 devbox Caddy）；LE 证书由 serve 自动管理
     volumes:
       - tailscale-state:/var/lib/tailscale        # 身份持久化：重建不变 100.x（验收项）
+      - ./config/ts-serve.json:/etc/devbox/ts-serve.json:ro
     networks:
       - devbox-net
     # D1/D3：sidecar 共享网络栈模式下端口必须发布在持有网络栈的服务上
@@ -135,6 +137,8 @@ services:
     volumes:
       - ./data:/home/dev/data
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
+      # v14：magpie 容器卷只读挂入（备份/还原与源策略检查读配置；还原需宿主临时 rw）
+      - magpie-data:/mnt/magpie-data:ro
 
   # ── TS 孤儿设备清理（手动触发，D12）────────────────────────────────────────
   # 用法：docker compose -p devbox --profile ts-cleanup run --rm ts-cleanup <目标名可选>

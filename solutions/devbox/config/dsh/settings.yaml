@@ -6,7 +6,7 @@ llm-pi-ai:
       displayName: Magpie
       apiKeyEnv: MAGPIE_GATEWAY_KEY
       api: openai-completions
-      baseURL: http://127.0.0.1:3425/v1
+      baseURL: http://magpie:3425/v1
       models:
       - id: auto/glm-5.3-flash
         name: GLM-5.3-Flash · routing group
@@ -46,7 +46,7 @@ llm-pi-ai:
       displayName: Magpie · Responses
       apiKeyEnv: MAGPIE_GATEWAY_KEY
       api: openai-responses
-      baseURL: http://127.0.0.1:3425/v1
+      baseURL: http://magpie:3425/v1
       models:
       - id: auto/grok-4.7
         name: Grok 4.7 · routing group

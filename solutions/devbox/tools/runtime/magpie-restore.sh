@@ -47,25 +47,16 @@ if ! printf '%s' "$PHRASE" | openssl enc -d -aes-256-cbc -pbkdf2 -a -pass stdin 
 fi
 
 # 4) 还原（密文=tar.gz，内含 ~/.config/magpie 相对结构）
-CFG="${MAGPIE_CFG_DIR:-/home/dev/.config/magpie}" # 固定 dev 家（root 执行脚本时 $HOME=/root 会错位）
+# v14：还原写入 magpie 容器卷（devbox 只读挂载 magpie-data；还原需临时可写——
+# 本脚本在宿主或 devbox 内以 docker cp/卷方式写回，默认写到 /mnt/magpie-data 需 rw 挂载）
+CFG="${MAGPIE_DATA_DIR:-/mnt/magpie-data}/.config/magpie"
 mkdir -p "$CFG"
-tar -xzf "$TMP" -C "$CFG" && echo "[magpie-restore] 已解包至 $CFG"
+tar -xzf "$TMP" -C "$CFG" && echo "[magpie-restore] 已解包至 $CFG（容器内路径 /data/.config/magpie）"
 rm -f "$TMP" "$TMP.age"
 
-# 5) 重启 magpie 使配置生效
+# 5) 重启 magpie 使配置生效（v14：magpie 为独立容器——docker restart 由宿主执行；
+#    devbox 内无 docker CLI，提示操作者执行）
 if [ "$RESTART" = 1 ]; then
-  pkill -f "[m]agpie web" 2>/dev/null || true
-  sleep 1
-  chown -R dev:dev "$CFG" 2>/dev/null || true
-  # 以 dev 身份重启（与 entrypoint 启动形态一致，日志/进程归属 dev）
-  runuser -u dev -- bash -c '
-    _mweb="${MAGPIE_WEB_KEY:-}"; [ -z "$_mweb" ] && [ -s /var/lib/devbox/magpie-web-key ] && _mweb="$(cat /var/lib/devbox/magpie-web-key)"
-    _mgw="${MAGPIE_GATEWAY_KEY:-}"; [ -z "$_mgw" ] && [ -s /var/lib/devbox/magpie-gateway-key ] && _mgw="$(cat /var/lib/devbox/magpie-gateway-key)"
-    MAGPIE_WEB_KEY="$_mweb" \
-    MAGPIE_TRUST_PROXY=1 MAGPIE_WEB_URL="${MAGPIE_WEB_URL:-http://127.0.0.1:8080/magpie/}" \
-    MAGPIE_GATEWAY_KEY="$_mgw" \
-    NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-/etc/ssl/certs/ca-certificates.crt}" \
-    nohup magpie web --addr 127.0.0.1:3430 --no-open >> /tmp/magpie-web.log 2>&1 &'
-  echo "[magpie-restore] magpie 已重启（dev 身份，日志 /tmp/magpie-web.log）"
+  echo "[magpie-restore] 请在宿主执行：docker restart devbox-magpie（容器名以实际为准）"
 fi
 echo "[magpie-restore] 完成"

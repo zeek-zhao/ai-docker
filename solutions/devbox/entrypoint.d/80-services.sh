@@ -22,7 +22,7 @@ if [ -s /var/lib/devbox/source-policy.env ]; then
   . /var/lib/devbox/source-policy.env
   _GH_NOTE=""
   if [ "${SOURCE_GH_DIRECT:-0}" != "1" ] && [ -z "${SOURCE_GH_PROXY_PREFIX:-}" ] \
-     && grep -qs 'https://github.com/' "/home/${DEV_USER:-dev}/.config/magpie/plugins/package.json" 2>/dev/null; then
+     && grep -qs 'https://github.com/' "${MAGPIE_DATA_DIR:-/mnt/magpie-data}/.config/magpie/plugins/package.json" 2>/dev/null; then
     _GH_NOTE='\n- **github: 源插件运行期不可原地更新**：当前 GitHub 直连不通且未配置 `GH_PROXY_PREFIX`，此类插件（清单 spec 为 `https://github.com/...` tarball）面板点更新会失败——需配置 `GH_PROXY_PREFIX` 后重建镜像，或在 GitHub 可达的环境更新。'
   fi
   printf '\n## 依赖源策略（v12 GitHub 优先探测）\n\n- 生效 registry：`%s`（模式 %s）\n- GitHub 直连：%s；加速前缀：`%s`\n- 探测连通性：github=%s / npmjs=%s / npmmirror=%s（探测时间 %s）\n- 代理：运行期走标准 `HTTP_PROXY`/`HTTPS_PROXY`（`GH_PROXY` 为构建期前缀语义，运行期已弃用）%b\n' \
@@ -73,7 +73,7 @@ if [ "${ENABLE_MAGPIE_BACKUP:-0}" = "1" ]; then
        GH_SRC=$(grep -E "^GH_TOKEN=" "/home/$DEV_USER/.config/devbox/tokens.env" | tail -1 | cut -d= -f2-)
      fi
      [ -z "$GH_SRC" ] && { log "备份跳过（无 GH_TOKEN）"; continue; }
-     [ -d "/home/$DEV_USER/.config/magpie" ] || { log "备份跳过（magpie 配置不存在）"; continue; }
+     [ -d "${MAGPIE_DATA_DIR:-/mnt/magpie-data}/.config/magpie" ] || { log "备份跳过（magpie 容器卷不存在）"; continue; }
      runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" GH_TOKEN="$GH_SRC" \
        MAGPIE_BACKUP_PASSPHRASE="${MAGPIE_BACKUP_PASSPHRASE:-GITHUB_TOKEN}" \
        /usr/local/bin/magpie-backup.sh >/dev/null 2>&1 \

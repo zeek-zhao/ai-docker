@@ -15,8 +15,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "${GH_TOKEN:-}" ] || { echo "错误：需要 GH_TOKEN 环境变量"; exit 1; }
 PHRASE="$(printenv MAGPIE_BACKUP_PASSPHRASE 2>/dev/null || true)"; PHRASE="${PHRASE:-GITHUB_TOKEN}"
-CFG="$HOME/.config/magpie"
-[ -d "$CFG" ] || { echo "未找到 $CFG"; exit 1; }
+CFG="${MAGPIE_DATA_DIR:-/mnt/magpie-data}/.config/magpie"   # v14：magpie 配置在独立容器卷（devbox 只读挂载）
+[ -d "$CFG" ] || { echo "未找到 $CFG（magpie 容器卷未挂载？）"; exit 1; }
 
 # 1) 打包核心配置（排除锁文件与图标缓存）
 STAMP=$(date +%Y%m%d-%H%M%S)
