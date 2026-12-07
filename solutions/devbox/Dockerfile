@@ -576,9 +576,12 @@ RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
  && { curl -fSL --retry 2 --connect-timeout 10 -m 240 \
         https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
       && apt-get install -y /tmp/chrome.deb && rm -f /tmp/chrome.deb; } \
- || { npx -y playwright@1.49.1 install chromium-headless-shell \
-      && _SH="$(find /root/.cache/ms-playwright /home/dev/.cache/ms-playwright -type f -name 'chrome-headless-shell' 2>/dev/null | head -1)" \
-      && [ -n "$_SH" ] && ln -sf "$_SH" /usr/bin/chromium; } \
+ || { curl -fSL --retry 2 --connect-timeout 10 -m 240 \
+        https://cdn.npmmirror.com/binaries/chrome-for-testing/141.0.7390.54/linux64/chrome-headless-shell-linux64.zip -o /tmp/chs.zip \
+      && mkdir -p /opt/chrome-headless \
+      && python3 -m zipfile -e /tmp/chs.zip /opt/chrome-headless/ && rm -f /tmp/chs.zip \
+      && chmod +x /opt/chrome-headless/chrome-headless-shell-linux64/chrome-headless-shell \
+      && ln -sf /opt/chrome-headless/chrome-headless-shell-linux64/chrome-headless-shell /usr/bin/chromium; } \
  && npm cache clean --force >/dev/null 2>&1 || true \
  && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
 
