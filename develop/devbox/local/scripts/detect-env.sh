@@ -75,6 +75,9 @@ tmp="$(mktemp)"
   echo "ENABLE_TAILSCALE=$(bool features.tailscale)"
   echo "WB_WORKSPACE_DIR=${WB_WS}"
   echo "WB_HOST_BROWSE_DIR=${WB_BROWSE}"
+  # DL-010：deploy.image 非空时写入 DEVBOX_IMAGE，compose 变更检测据此重建容器
+  CFG_IMG="$(awk '/^deploy:/{f=1;next} f && /^[^[:space:]#]/{f=0} f && /^[[:space:]]+image:/{sub(/^[[:space:]]+image:[[:space:]]*/,"");sub(/[[:space:]]*#.*$/,"");gsub(/["'\'']/,"");print;exit}' "$CFG_FILE")"
+  [ -n "$CFG_IMG" ] && echo "DEVBOX_IMAGE=${CFG_IMG}"
 } > "$tmp"
 mv "$tmp" "$ENV_FILE"
 

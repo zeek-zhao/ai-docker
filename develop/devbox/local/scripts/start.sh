@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
 ENV_FILE="${HERE}/.env"
 
-[ -f "$ENV_FILE" ] || { echo "[start] 未发现 .env，从 config.yaml 渲染 …"; bash "$HERE/detect-env.sh"; }
+[ -f "$ENV_FILE" ] || { echo "[start] 未发现 .env，从 config.yaml 渲染 …"; bash "$HERE/scripts/detect-env.sh"; }
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 

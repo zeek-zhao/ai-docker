@@ -9,7 +9,7 @@
 # =============================================================================
 
 deploy:
-  image: ""                  # 留空 = ghcr.io/zeek-zhao/devbox:latest；本地镜像如 devbox:dl9
+  image: "devbox:dl9"        # DL-009 新镜像（构建期根治 pnpm store）；留空回退 GHCR latest
 
 network:
   web_port: 9999             # 宿主网页端口（容器内 Caddy 固定 :8080）
