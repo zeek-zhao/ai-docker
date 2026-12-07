@@ -1,9 +1,9 @@
 {
   "tailscale": {
     "upstream": "docker.io/tailscale/tailscale:stable",
-    "copy_tag": "stable-20261207-1036",
+    "copy_tag": "stable-20261207-1042",
     "latest": "latest",
     "digest": "sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4",
-    "synced_at": "2026-12-07T10:37:02+00:00"
+    "synced_at": "2026-12-07T10:43:18+00:00"
   }
 }
