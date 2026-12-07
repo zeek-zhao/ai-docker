@@ -125,6 +125,7 @@ jobs:
           file: solutions/devbox/magpie/Dockerfile
           build-args: |
             UPSTREAM_IMAGE=${{ steps.upstream.outputs.ref }}
+            MAGPIE_VER=${{ steps.upstream.outputs.version }}
           tags: magpie:ci
           load: true
 

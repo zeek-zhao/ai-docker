@@ -49,8 +49,8 @@ docker compose -p devbox \
   up -d
 
 echo
-echo "[start] 完成。访问入口：${PUBLIC_URL:-http://<LAN_IP>:${WEB_PORT:-9999}}/"
-echo "[start] 自检：docker port devbox   # 期望 8080/tcp -> 0.0.0.0:${WEB_PORT:-9999}"
+echo "[start] 完成。访问入口：${PUBLIC_URL:-http://<LAN_IP>:${WEB_PORT:-8000}}/"
+echo "[start] 自检：docker port devbox   # 期望 8080/tcp -> 0.0.0.0:${WEB_PORT:-8000}"
 
 # DL-009 P2：启动成功后自动备份凭证到本地 backup/ 并推送 backup 私有仓（失败不阻断）
 ( sleep 20   # 等健康检查/凭证生成

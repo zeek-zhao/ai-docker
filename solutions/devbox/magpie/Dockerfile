@@ -24,16 +24,12 @@ WORKDIR /build
 COPY tools/build/plugin-version-match.sh tools/build/gen-magpie-plugin-list.sh /build/tools/
 COPY config/magpie/plugin-sources.yaml /build/config/magpie/
 RUN chmod +x /build/tools/*.sh
-# UPSTREAM_IMAGE 形如 ghcr.io/yetone/magpie@sha256:... 或 :tag；从镜像标签解析版本号
-ARG UPSTREAM_IMAGE
+# 官方版本号由 CI 显式传入（workflow 已用 GitHub API 解析；容器内不再自行解析——
+# 教训：builder 内 curl api.github.com 匿名访问被限流 → 无法解析版本）
+ARG MAGPIE_VER
 RUN set -eux; \
-    MP_VER="$(printf '%s' "${UPSTREAM_IMAGE}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"; \
-    if [ -z "${MP_VER}" ]; then \
-      apt-get update >/dev/null 2>&1 && apt-get install -y --no-install-recommends skopeo >/dev/null 2>&1 || true; \
-      MP_VER="$(curl -fsSL https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; \
-    fi; \
-    [ -n "${MP_VER}" ] || { echo "[magpie-build][FATAL] 无法解析官方版本号"; exit 1; }; \
-    echo "[magpie-build] 官方版本 ${MP_VER}"; \
+    [ -n "${MAGPIE_VER}" ] || { echo "[magpie-build][FATAL] 缺少构建参数 MAGPIE_VER"; exit 1; }; \
+    echo "[magpie-build] 官方版本 ${MAGPIE_VER}"; \
     /build/tools/gen-magpie-plugin-list.sh \
       --magpie-version "${MP_VER}" \
       --sources /build/config/magpie/plugin-sources.yaml \

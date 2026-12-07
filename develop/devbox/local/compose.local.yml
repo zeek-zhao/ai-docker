@@ -1,24 +1,25 @@
 # =============================================================================
-# compose.local.yml —— local 部署叠加层（local-N，分支 local）
-# 文档编号：DL-002 · 版本：v1.0 · 2026-12-07 · 维护人：zeek.zhao
+# compose.local.yml —— local 部署叠加层（local-N，分支 local；v14 · RF）
+# 文档编号：DL-002 · 版本：v2.0 · 2026-12-07 · 维护人：zeek.zhao
 # 用法（仓库根目录执行）：
 #   docker compose -p devbox \
 #     -f solutions/devbox/docker-compose.yml \
 #     -f develop/devbox/local/compose.local.yml up -d
 # 说明：只改宿主侧；容器内 Caddy :8080 监听不动。
+# v14 变更：devbox 以 network_mode: "service:devbox-ts" 共享网络栈——
+#   宿主端口发布必须写在 devbox-ts 服务上（D1/D3）；工作区/浏览目录挂载仍在 devbox。
 # 挂载默认开启（方案文档 §四）：${VAR:?} 缺失即报错，不静默回落；
 #   WB_HOST_BROWSE_DIR 禁止填 /。
 # =============================================================================
 services:
-  devbox:
+  devbox-ts:
     ports: !override
-      - "${WEB_PORT:?WEB_PORT 必须显式指定（期望 9999）}:8080"
+      - "${WEB_PORT:?WEB_PORT 必须显式指定（期望 8000）}:8080"
       - "${SSH_PORT:-127.0.0.1:2222}:22"
+
+  devbox:
     volumes: !override
       - ${WB_WORKSPACE_DIR:?必须显式指定工作目录}:/workspace:rw
       - ${WB_HOST_BROWSE_DIR:?必须显式指定浏览目录（禁止 /）}:/home/dev/workbuddy:ro
-      - devbox-tailscale:/var/lib/tailscale
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
-
-volumes:
-  devbox-tailscale: {}
+      - magpie-data:/mnt/magpie-data:ro

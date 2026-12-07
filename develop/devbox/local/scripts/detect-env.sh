@@ -78,6 +78,41 @@ tmp="$(mktemp)"
   # DL-010：deploy.image 非空时写入 DEVBOX_IMAGE，compose 变更检测据此重建容器
   CFG_IMG="$(awk '/^deploy:/{f=1;next} f && /^[^[:space:]#]/{f=0} f && /^[[:space:]]+image:/{sub(/^[[:space:]]+image:[[:space:]]*/,"");sub(/[[:space:]]*#.*$/,"");gsub(/["'\'']/,"");print;exit}' "$CFG_FILE")"
   [ -n "$CFG_IMG" ] && echo "DEVBOX_IMAGE=${CFG_IMG}"
+  # v14（RF）：TS/Magpie 镜像渲染——config 显式值优先；留空按 mirrors.lock.json digest 锁定
+  LOCK_FILE="${REPO_ROOT:-$(cd "$HERE/../../.." && pwd)}/solutions/devbox/config/mirrors.lock.json"
+  lock_image() { # $1=镜像名（tailscale/magpie）→ ghcr digest 锁定引用；锁缺失输出空
+    [ -f "$LOCK_FILE" ] || return 0
+    python3 -c "
+import json
+try: d=json.load(open('$LOCK_FILE'))
+except Exception: raise SystemExit()
+e=d.get('$1') or {}
+dig=e.get('digest') or ''
+print('ghcr.io/zeek-zhao/$1@'+dig if dig else '')" 2>/dev/null || true
+  }
+  TS_IMG_CFG="$(awk '/^deploy:/{f=1;next} f && /^[^[:space:]#]/{f=0} f && /^[[:space:]]+ts_image:/{sub(/^[[:space:]]+ts_image:[[:space:]]*/,"");sub(/[[:space:]]*#.*$/,"");gsub(/["'\'']/,"");print;exit}' "$CFG_FILE")"
+  MP_IMG_CFG="$(awk '/^deploy:/{f=1;next} f && /^[^[:space:]#]/{f=0} f && /^[[:space:]]+magpie_image:/{sub(/^[[:space:]]+magpie_image:[[:space:]]*/,"");sub(/[[:space:]]*#.*$/,"");gsub(/["'\'']/,"");print;exit}' "$CFG_FILE")"
+  TS_IMAGE_OUT="${TS_IMG_CFG:-$(lock_image tailscale)}"
+  MAGPIE_IMAGE_OUT="${MP_IMG_CFG:-$(lock_image magpie)}"
+  [ -n "$TS_IMAGE_OUT" ] && echo "TS_IMAGE=${TS_IMAGE_OUT}"
+  [ -n "$MAGPIE_IMAGE_OUT" ] && echo "MAGPIE_IMAGE=${MAGPIE_IMAGE_OUT}"
+  # v14：TS 节点名（devbox-<宿主短名>-<6位随机>，D4）——首启生成并持久化，重启沿用
+  TS_NODE_FILE="${HERE}/.ts-node-name"
+  if [ -s "$TS_NODE_FILE" ]; then
+    TS_NODE_NAME_OUT="$(tr -d '[:space:]' < "$TS_NODE_FILE")"
+  else
+    _h="$(hostname -s 2>/dev/null | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g' | cut -c1-20)"
+    [ "$_h" = "" ] && _h="host"
+    TS_NODE_NAME_OUT="devbox-${_h}-$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-' | cut -c1-6)"
+    printf '%s' "$TS_NODE_NAME_OUT" > "$TS_NODE_FILE" && chmod 600 "$TS_NODE_FILE"
+  fi
+  echo "TS_NODE_NAME=${TS_NODE_NAME_OUT}"
+  # v14：TS_AUTHKEY 从 values.yaml（tailscale.authKey）直读——只在 .env 落地（生成物，不入库）
+  VALUES_FILE="${REPO_ROOT:-$(cd "$HERE/../../.." && pwd)}/solutions/devbox/config/values.yaml"
+  if [ -f "$VALUES_FILE" ]; then
+    TS_AUTHKEY_OUT="$(awk '/^  tailscale:/{f=1;next} /^[^[:space:]#]/{f=0} f && /^[[:space:]]+authKey:/{sub(/^[[:space:]]+authKey:[[:space:]]*/,"");sub(/[[:space:]]*#.*$/,"");gsub(/["'\'']/,"");print;exit}' "$VALUES_FILE")"
+    [ -n "$TS_AUTHKEY_OUT" ] && echo "TS_AUTHKEY=${TS_AUTHKEY_OUT}"
+  fi
 } > "$tmp"
 mv "$tmp" "$ENV_FILE"
 
