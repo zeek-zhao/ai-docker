@@ -175,6 +175,9 @@ start_dsh() {
       _th_add "$(_th_host "$DSH_PUBLIC_URL")" share
       _th_add "$(_th_host "${PUBLIC_URL:-}")" share
       _th_add "${PUBLIC_HOST:-}" share
+      # v16（RF-005 M3）：物理机 LAN IP（共享 netns 下 hostname -I 只见容器网段，需显式纳入；
+      # 同时供 auth-gate /sso-sync 会话同步页与 DSH --trusted-host）
+      _th_add "${LAN_IP:-}" extra
       # ③④ 容器全部网卡 IPv4（hostname -I 已含容器 IP 与可见 LAN IP）；首个按 R4 C 类记 lan
       _first_lan=1
       for _ip in $(hostname -I 2>/dev/null); do

@@ -91,8 +91,8 @@ log "sshd 已启动（容器内 :22）"
 COOKIE_SECRET="$(ensure_credential 'cookie-secret' sessionsecret '' 'cookie-secret（会话签名密钥）')"
 AUTH_USER="$DEV_USER" AUTH_PASSWORD="$DEV_PASSWORD" \
 SESSION_TTL_HOURS="${SESSION_TTL_HOURS:-168}" COOKIE_SECRET="$COOKIE_SECRET" \
-LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
-log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h)"
+SSO_PEERS_FILE=/run/devbox/dsh/trusted-hosts.txt SSO_PORT="${WEB_PORT:-8000}" LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
+log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h, SSO 同步开)"
 
 # 5.3 ttyd Web 终端（以 dev 身份，禁 root 会话，PLAN §6.1）
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \

@@ -149,9 +149,17 @@
 			}
 		}
 
+		# ---------- v16（RF-005 M3）：跨入口会话同步（票换登，需已登录） ----------
+		handle /sso-sync {
+			reverse_proxy 127.0.0.1:9090
+		}
+		handle /sso-ticket {
+			reverse_proxy 127.0.0.1:9090
+		}
+
 		# / → HomePage 导航首页（兜底，必须置于 route 末位）
 		@dsh_xhr {
-			not path /term* /file-share* /sys-share* /v1/* /vless* /vws* /dsh/* /magpie* /console* /_auth* /login /logout /api/*
+			not path /term* /file-share* /sys-share* /v1/* /vless* /vws* /dsh/* /magpie* /console* /sso-sync* /sso-ticket* /_auth* /login /logout /api/*
 			header_regexp Referer "/dsh(/|$)"
 		}
 		handle @dsh_xhr {
