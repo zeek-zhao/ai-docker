@@ -33,10 +33,8 @@ services:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
       - TS_EXTRA_ARGS=--accept-dns=false
-      - TS_SERVE_CONFIG=/etc/devbox/ts-serve.json # https 443 → 127.0.0.1:8080（共享 netns 即 devbox Caddy）；LE 证书由 serve 自动管理
     volumes:
       - tailscale-state:/var/lib/tailscale        # 身份持久化：重建不变 100.x（验收项）
-      - ./config/ts-serve.json:/etc/devbox/ts-serve.json:ro
     networks:
       - devbox-net
     # D1/D3：sidecar 共享网络栈模式下端口必须发布在持有网络栈的服务上
@@ -114,8 +112,11 @@ services:
       SSH_PORT: "${SSH_PORT:-2222}"
       TZ: "${TZ:-Asia/Shanghai}"
       ENABLE_TLS: "${ENABLE_TLS:-1}"
-      ENABLE_TAILSCALE: "0"                       # v14：容器内 tailscaled 已剥离；TS 由 devbox-ts 提供
+      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # v14 sidecar=1：容器内 tailscaled 已剥离；TS 由 devbox-ts 提供
+      TS_SERVE_PORT: "${TS_SERVE_PORT:-443}"      # sidecar serve 端口；卡 3 MagicDNS 链接生成用
+      LAN_IP: "${LAN_IP:-}"                       # 宿主局域网 IP（卡 1 生成用；共享 netns 内不可见宿主网卡）
       TS_HOSTNAME: "${TS_NODE_NAME:-}"            # 仅供 SERVICES 文案/渲染读取
+      MAGICDNS_SUFFIX: "${MAGICDNS_SUFFIX:-}"     # MagicDNS 后缀；卡 3 FQDN 拼装（70-tailscale 回退）
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
       ENABLE_DSH: "${ENABLE_DSH:-0}"
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
@@ -136,6 +137,10 @@ services:
     volumes:
       - ./data:/home/dev/data
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
+      # v14 RF：脚本以仓库为准只读挂载（部署即生效，免去整镜像重建；下次构建烘焙后可删）
+      - ./entrypoint.d/10-base.sh:/usr/local/bin/entrypoint.d/10-base.sh:ro
+      - ./tools/runtime/gen-homepage-yaml.sh:/usr/local/bin/gen-homepage-yaml.sh:ro
+      - ./entrypoint.d/70-tailscale.sh:/usr/local/bin/entrypoint.d/70-tailscale.sh:ro
       # v14：magpie 容器卷只读挂入（备份/还原与源策略检查读配置；还原需宿主临时 rw）
       - magpie-data:/mnt/magpie-data:ro
 

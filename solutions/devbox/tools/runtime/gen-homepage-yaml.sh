@@ -57,7 +57,7 @@ else
   D_BASE=""
 fi
 # 卡 1 · LAN IPv4（共享 netns 下 hostname -I 即宿主视角网卡）
-C_HOST="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|100\.|$)' | head -1)"
+C_HOST="${LAN_IP:-$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|100\.|172\.1[6-9]\.|172\.2[0-9]\.|172\.3[01]\.|192\.168\.|10\.)' | head -1)}"
 C_BASE=""; [ -n "$C_HOST" ] && C_BASE="http://${C_HOST}:${WEB_PORT}"
 
 # ---------- 凭据（按服务独立，从状态文件读；只写产物，不打印） ----------

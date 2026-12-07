@@ -32,6 +32,10 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
           sleep 3
         done
       fi
+      # 回退：镜像无 nslookup 时由 TS_HOSTNAME + MAGICDNS_SUFFIX 拼装（compose 渲染，D4/D9）
+      if [ -z "$_ts_fqdn" ] && [ -n "${TS_HOSTNAME:-}" ] && [ -n "${MAGICDNS_SUFFIX:-}" ]; then
+        _ts_fqdn="${TS_HOSTNAME}.${MAGICDNS_SUFFIX}"
+      fi
     fi
     _ts_out=""
     [ -n "$_ts_ip" ] && _ts_out="$_ts_ip"
