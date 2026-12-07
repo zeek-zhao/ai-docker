@@ -31,7 +31,7 @@ RUN set -eux; \
     [ -n "${MAGPIE_VER}" ] || { echo "[magpie-build][FATAL] 缺少构建参数 MAGPIE_VER"; exit 1; }; \
     echo "[magpie-build] 官方版本 ${MAGPIE_VER}"; \
     /build/tools/gen-magpie-plugin-list.sh \
-      --magpie-version "${MP_VER}" \
+      --magpie-version "${MAGPIE_VER}" \
       --sources /build/config/magpie/plugin-sources.yaml \
       --out /out/magpie-gen --strict; \
     test -s /out/magpie-gen/plugins-package.json; \
