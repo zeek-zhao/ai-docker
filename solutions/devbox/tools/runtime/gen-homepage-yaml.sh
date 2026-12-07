@@ -49,8 +49,7 @@ for f in "$RUN_DIR/dsh/ts-hosts" "$PERSIST/ts-hosts.cache"; do
   [ -n "$B_HOST" ] && break
 done
 [ -z "$B_HOST" ] && B_HOST="$(ip -4 addr show tailscale0 2>/dev/null | grep -oE '100\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-# DL-007：MagicDNS 域名（ts-hosts 非 100.x 行）；tailscale serve 只按域名 Host 路由，
-# 域名:TS_SERVE_PORT（serve --http 映射到容器内 8080）；裸 IP:WEB_PORT 不通。
+# DL-008：MagicDNS 域名走 https（serve --https=443，tailnet 内自动签发 LE 证书）；IP/局域网仍 http
 TS_SERVE_PORT="${TS_SERVE_PORT:-9999}"
 B_DNS=""
 for f in "$RUN_DIR/dsh/ts-hosts" "$PERSIST/ts-hosts.cache"; do
@@ -61,7 +60,7 @@ done
 # I6：IP 直连固定 http。IPv4 走容器内 Caddy 端口（userspace-networking 同端口转发），不经 serve
 CADDY_PORT="${CADDY_PORT:-8080}"
 B_BASE=""; [ -n "$B_HOST" ] && B_BASE="http://${B_HOST}:${CADDY_PORT}"
-D_BASE=""; [ -n "$B_DNS" ] && D_BASE="http://${B_DNS}:${TS_SERVE_PORT}"
+D_BASE=""; [ -n "$B_DNS" ] && D_BASE="https://${B_DNS}"
 # C 本机 LAN IPv4（首个非 127 的 IPv4）
 C_HOST="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|$)' | head -1)"
 C_BASE=""; [ -n "$C_HOST" ] && C_BASE="http://${C_HOST}:${WEB_PORT}"
@@ -104,7 +103,7 @@ _emit_triplet() { # $1 服务名 $2 path+query $3 凭据描述(已转义)
   printf '    - %s（分享）:\n        icon: mdi-launch\n        href: "%s"\n        description: "%s · 分享链接"\n' "$name" "$a" "$cred"
   if [ -n "$D_BASE" ]; then
     d="$(_url "$D_BASE" "$suffix")"
-    printf '    - %s（TS 域名）:\n        icon: mdi-lan-connect\n        href: "%s"\n        description: "%s · Tailscale 域名（serve 代理）"\n' "$name" "$d" "$cred"
+    printf '    - %s（TS 域名）:\n        icon: mdi-lan-connect\n        href: "%s"\n        description: "%s · Tailscale 域名（HTTPS serve 代理）"\n' "$name" "$d" "$cred"
   else
     printf '    - %s（TS 域名）:\n        icon: mdi-lan-connect\n        href: "#"\n        description: "%s · —（未接入 TS）"\n' "$name" "$cred"
   fi

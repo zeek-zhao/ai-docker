@@ -150,10 +150,12 @@ if [ "$ENABLE_TAILSCALE" = "1" ]; then
     if [ -n "$_ts_out" ]; then
       printf '%s\n' "$_ts_out" > /var/lib/devbox/ts-hosts.cache 2>/dev/null || true
       log "Tailscale 信任探测：$(echo $_ts_out | tr '\n' ' ')"
-      # DL-007：配置 tailscale serve（域名:9999 → 容器内 8080），homepage TS 域名卡依赖此链路
+      # DL-007/008：配置 tailscale serve（https 443 + http 9999 → 容器内 8080），homepage TS 卡依赖此链路
       bash /usr/local/share/devbox/tools/runtime/ts-serve.sh 2>/dev/null || true
-      # serve 就绪后重跑 gen-services-md 与 gen-homepage-yaml，刷新 TS 链接
-      ( sleep 3; bash /usr/local/share/devbox/tools/runtime/gen-services-md.sh >/dev/null 2>&1 || true ) &
+      # serve 就绪后重跑 gen-services-md 与 gen-homepage-yaml，刷新 TS 链接（含 https 域名卡）
+      ( sleep 3
+        bash /usr/local/share/devbox/tools/runtime/gen-services-md.sh >/dev/null 2>&1 || true
+        bash /usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh >/dev/null 2>&1 || true ) &
     else
       log "Tailscale 探测无结果（未登录/超时），信任收集走回落路径"
     fi

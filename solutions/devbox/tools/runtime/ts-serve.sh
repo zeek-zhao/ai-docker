@@ -10,6 +10,6 @@ if [ ! -S "$TS_SOCKET" ]; then
   echo "[ts-serve] tailscaled socket 不存在，跳过（未启用 TS？）" >&2
   exit 0
 fi
-tailscale --socket="$TS_SOCKET" serve --bg --http="$TS_SERVE_PORT" http://127.0.0.1:8080 >/dev/null 2>&1 || \
-tailscale --socket="$TS_SOCKET" serve --bg --https="$TS_SERVE_PORT" http://127.0.0.1:8080 >/dev/null 2>&1 || true
-echo "[ts-serve] serve 已就绪：http://<MagicDNS域名>:${TS_SERVE_PORT}/ → 127.0.0.1:8080"
+tailscale --socket="$TS_SOCKET" serve --bg --https=443 http://127.0.0.1:8080 >/dev/null 2>&1 || true
+tailscale --socket="$TS_SOCKET" serve --bg --http="$TS_SERVE_PORT" http://127.0.0.1:8080 >/dev/null 2>&1 || true
+echo "[ts-serve] serve 已就绪：https://<MagicDNS域名>/（443，LE 证书）与 http://<MagicDNS域名>:${TS_SERVE_PORT}/ → 127.0.0.1:8080"

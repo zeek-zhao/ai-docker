@@ -31,7 +31,13 @@ url_suffix() { printf '%s' "$1" | sed -E 's|^[a-z]+://[^/]+||'; }
 TS_HOST="$(ts_host_pick)"
 LAN_BASE="${PUBLIC_URL:-${SCHEME}://<宿主IP>:${WEB_PORT}}"
 TS_BASE=""
-[ -n "$TS_HOST" ] && TS_BASE="${SCHEME}://${TS_HOST}:${WEB_PORT}"
+# DL-008：MagicDNS 域名走 https://域名（serve 443，LE 证书）；仅当无域名只有 100.x IP 时回落 http://IP:WEB_PORT
+if [ -n "$TS_HOST" ]; then
+  case "$TS_HOST" in
+    100.*) TS_BASE="http://${TS_HOST}:${WEB_PORT}" ;;
+    *)     TS_BASE="https://${TS_HOST}" ;;
+  esac
+fi
 
 DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
 DSH_SUFFIX=""; [ -n "$DSH_TOKEN_URL" ] && DSH_SUFFIX="$(url_suffix "$DSH_TOKEN_URL")"
