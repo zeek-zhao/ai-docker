@@ -77,21 +77,33 @@ jobs:
             && echo "compose config OK"
 
   build:
-    name: 镜像构建（target=final）
+    name: 镜像构建并推送 GHCR（target=final）
     needs: validate
     runs-on: ubuntu-latest
     continue-on-error: true   # 网络抖动容错：失败不阻塞，但在 Actions 单独标红
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
-      - name: 构建镜像（不推送）
-        uses: docker/build-push-action@v6
+      - uses: actions/setup-go@v5
         with:
-          context: solutions/devbox
-          target: final
-          tags: devbox:ci
-          # GH Actions 出海网络良好，无需镜像代理
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          go-version: stable   # build.sh 内编译 render-config 需 Go 工具链
+
+      - name: 构建镜像（build.sh 全流程：CA 注入 + render-config 编译 + 一致性校验）
+        run: |
+          cd solutions/devbox
+          TARGET=final TAG=devbox:ci bash scripts/build.sh
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 推送镜像 ghcr.io/${{ github.repository_owner }}/devbox:latest
+        run: |
+          docker tag devbox:ci ghcr.io/${{ github.repository_owner }}/devbox:latest
+          docker push ghcr.io/${{ github.repository_owner }}/devbox:latest
