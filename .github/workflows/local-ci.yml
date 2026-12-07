@@ -70,9 +70,9 @@ jobs:
           cd develop/devbox/local
           bash scripts/detect-env.sh >/dev/null
           docker compose -p ci-check \
-            -f ../../solutions/devbox/docker-compose.yml \
+            -f ../../../solutions/devbox/docker-compose.yml \
             -f compose.local.yml \
-            --project-directory ../../solutions/devbox \
+            --project-directory ../../../solutions/devbox \
             --env-file .env config >/dev/null \
             && echo "compose config OK"
 

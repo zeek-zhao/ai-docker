@@ -223,8 +223,13 @@ RUN set -eux; \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 \
       || { tail -30 /tmp/pi.log; exit 1; }; \
     tail -3 /tmp/pi.log; \
-    grep -q "storeDir: */home/dev/.pnpm-store" node_modules/.modules.yaml \
-      || { echo "storeDir 未按预期记录"; tail -5 node_modules/.modules.yaml; exit 1; }; \
+    # DL-010 校验：pnpm 12 的 .modules.yaml 不再记录 storeDir 字段（格式已变），
+    # 改为校验配置解析：pnpm store path / config 必须命中 /home/dev/.pnpm-store；
+    # 运行期由 60-dsh.sh 守卫兜底（幂等写 pnpm-workspace.yaml storeDir）。
+    _sp="$(pnpm store path 2>/dev/null || true)"; \
+    _sc="$(pnpm config get store-dir 2>/dev/null || true)"; \
+    { echo "$_sp" | grep -q "/home/dev/.pnpm-store" || echo "$_sc" | grep -q "/home/dev/.pnpm-store"; } \
+      || { echo "storeDir 解析未命中 /home/dev/.pnpm-store（got path=$_sp config=$_sc）"; exit 1; }; \
     [ -d node_modules/@deepseek-ai ] || { echo "插件安装产物缺失 @deepseek-ai"; exit 1; }; \
     rm -rf node_modules/.cache /tmp/pi.log /tmp/gen.log /root/.cache/pnpm /root/.local/share/pnpm/store
 
