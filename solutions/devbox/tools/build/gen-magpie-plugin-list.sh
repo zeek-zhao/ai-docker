@@ -98,7 +98,7 @@ echo "[gen-magpie] Magpie=${MP_VER} 插件项=${ITEM_COUNT}"
 
 # ---- 2) 逐项解析版本 ---------------------------------------------------------
 python3 - "$ITEMS_JSON" "$MP_VER" "$OLD_PKG" "$HERE/plugin-version-match.sh" "$NPM" "$STRICT" "$OUT" <<'PY'
-import sys, json, subprocess, os
+import sys, json, subprocess, os, time
 items=json.loads(sys.argv[1]); mp=sys.argv[2]; old_pkg=sys.argv[3]; matcher=sys.argv[4]; npm=sys.argv[5]; strict=sys.argv[6]=='1'; OUT=sys.argv[7]
 old_deps={}
 try: old_deps=json.load(open(old_pkg,encoding='utf-8')).get('dependencies',{})
@@ -108,16 +108,22 @@ except Exception: pass
 #   （单点失败源不拖垮整批生成）。前缀约定：https://ghproxy.example/ + https://github.com/...（ghproxy 惯例）
 GH_PREFIX=os.environ.get('GH_PROXY_PREFIX','')
 def gh_reachable():
-    try:
-        probe='https://github.com'
-        if subprocess.run(['curl','-fsS','-m','6','-o','/dev/null',probe],timeout=10).returncode==0:
-            return True
-        if GH_PREFIX:
-            probe=GH_PREFIX+probe
-            return subprocess.run(['curl','-fsS','-m','6','-o','/dev/null',probe],timeout=10).returncode==0
-        return False
-    except Exception:
-        return False
+    # v14 RF（refactor-10）：CI runner 上 github.com 探测曾出现瞬时 DNS 失败 → strict 中止整批。
+    # 加固：github.com 重试 3 次（6s 超时、2s 间隔）→ codeload.github.com 兜底 → GH_PROXY_PREFIX。
+    probes = ['https://github.com', 'https://codeload.github.com']
+    if GH_PREFIX:
+        probes.append(GH_PREFIX + 'https://github.com')
+    for attempt in range(3):
+        for probe in probes:
+            try:
+                if subprocess.run(['curl', '-fsS', '-m', '6', '-o', '/dev/null', probe],
+                                  timeout=10).returncode == 0:
+                    return True
+            except Exception:
+                pass
+        if attempt < 2:
+            time.sleep(2)
+    return False
 
 def resolve(it):
     name=it['name']
