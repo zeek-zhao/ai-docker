@@ -11,6 +11,7 @@
 #     （用户装的新插件落同一持久卷，重建即丢——D6 已确认接受）。
 # =============================================================================
 ARG NPM_REGISTRY="https://registry.npmmirror.com"
+ARG UPSTREAM_IMAGE
 
 # ---- builder：生成插件清单并安装（产物 /out/plugins） ------------------------
 FROM node:22-bookworm-slim AS plugins-build
@@ -43,8 +44,7 @@ RUN set -eux; \
     for _t in 1 2 3; do npm install --omit=dev --registry "${NPM_REGISTRY}" > /tmp/npmi.log 2>&1 && break || { [ "$_t" = 3 ] && { tail -30 /tmp/npmi.log; exit 1; }; sleep 10; }; done; \
     test -d /out/plugins/node_modules && [ -n "$(ls /out/plugins/node_modules | head -1)" ] || { echo "[magpie-build][FATAL] 插件安装为空"; exit 1; }
 
-# ---- final：官方镜像 + 插件种子 + 入口 ---------------------------------------
-ARG UPSTREAM_IMAGE
+# ---- final：官方镜像 + 插件种子 + 入口（UPSTREAM_IMAGE 为文件顶部全局 ARG）----
 FROM ${UPSTREAM_IMAGE}
 USER root
 COPY --from=plugins-build /out/plugins /opt/magpie-seed/plugins

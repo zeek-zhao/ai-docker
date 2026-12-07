@@ -1,31 +1,155 @@
 # =============================================================================
-# docker-compose.yml —— DevBox 一键编排
-# 文档编号：BD-002 · 版本：v1.2 · 2026-11-29 · 维护人：zeek.zhao
-# 集中配置（M15）：所有参数从同目录 .env 文件读取（docker compose 原生机制）——
-#   cp .env.example .env && vi .env   # 编辑一次，之后 docker compose -p devbox up -d 即可
-#   （环境变量前缀传参仍兼容，优先级高于 .env）
-# 用法：docker compose -p devbox up -d
-# M12：项目名/容器名统一 devbox（DevBox）；Tailscale state 命名卷持久化（重建免重登录）
+# docker-compose.yml —— DevBox 一键编排（v14 · RF refactor/ts-magpie-arch）
+# 文档编号：BD-002 · 版本：v14.0 · 2026-12-07 · 维护人：zeek.zhao
+#
+# v14 架构（RF-000 决策 D1–D13）：
+#   · devbox-ts    —— Tailscale 官方镜像 sidecar（内核模式，持身份卷），
+#                     devbox 以 network_mode: "service:devbox-ts" 共享其网络栈；
+#                     全部宿主端口发布在本服务上（D1/D3：8000）
+#   · magpie       —— 独立容器（nightly 自研镜像，官方版+插件烘焙），bridge devbox-net，
+#                     不发布宿主端口；devbox Caddy 反代 magpie:3430/3425（D6/D8）
+#   · devbox       —— 主容器（镜像已剥离 tailscale/magpie），DSH 仍在容器内（D10）
+#   · ts-cleanup   —— 手动触发（--profile ts-cleanup），不再作为 init 依赖（D12）
+#   · 启动顺序：devbox-ts → magpie → devbox（D5）
+#
+# 用法：docker compose -p devbox --env-file .env up -d
 # =============================================================================
 name: devbox
 
 services:
-  # M17/T17.1 + v10 C2（S2 时序反转修复）：孤儿清理改为一次性 init 容器——
-  #   完整清理完成后才允许 devbox 启动（depends_on service_completed_successfully），
-  #   消除"devbox 先注册、清理后跑导致撞名拿 devbox-2"的竞态。
-  #   目标名 TS_HOSTNAME 留空（首次安装容器内自动生成）：空目标=仅按孤儿规则清 devbox* 离线设备（connected=true 永不删）。
-  ts-cleanup:
-    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}   # 复用主镜像（内含 jq/curl）
-    container_name: ${DEVBOX_NAME:-devbox}-ts-cleanup
-    restart: "no"   # v10 C2：一次性执行，跑完即退（原 --loop 常驻取消，清理在每次启动前都会执行一遍）
+  # ── Tailscale sidecar（身份持有者 + 网络栈提供者）────────────────────────────
+  devbox-ts:
+    image: ${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}   # nightly 同步副本（D7/D8）；digest 锁定见 mirrors.lock.json
+    container_name: ${DEVBOX_NAME:-devbox}-ts
+    hostname: ${TS_NODE_NAME:-devbox-ts}          # 节点名 devbox-<宿主短名>-<6位随机>，detect-env 首启生成并持久化（D4）
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun                 # 内核模式；缺失时容器启动即报错（D11：不做回退）
     environment:
-      TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"   # 管理台生成 API access token（.env 配置）；留空则读渲染产物
-      TS_HOSTNAME: "${TS_HOSTNAME:-}"               # v10 C2：默认空=容器内自动生成；显式传入则同名设备受保护
-      # 方式二：明文文件——本容器启动时自行渲染该条目（只渲染 tailscale-api-key，开销极小）
+      - TS_HOSTNAME=${TS_NODE_NAME:-devbox-ts}
+      - TS_AUTHKEY=${TS_AUTHKEY:-}                # values 渲染（免交互上线，D4）；空则容器日志打印交互登录 URL
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_EXTRA_ARGS=--accept-dns=false
+    volumes:
+      - tailscale-state:/var/lib/tailscale        # 身份持久化：重建不变 100.x（验收项）
+    networks:
+      - devbox-net
+    # D1/D3：sidecar 共享网络栈模式下端口必须发布在持有网络栈的服务上
+    ports:
+      - "${WEB_PORT:-8000}:8080"
+      - "${SSH_PORT:-2222}:22"
+    healthcheck:
+      test: ["CMD-SHELL", "tailscale status --peers=false >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ── Magpie 独立容器（nightly 自研镜像；不发布宿主端口）───────────────────────
+  magpie:
+    image: ${MAGPIE_IMAGE:-ghcr.io/zeek-zhao/magpie:latest}   # nightly 自研构建（D6/D8）；digest 锁定见 mirrors.lock.json
+    container_name: ${DEVBOX_NAME:-devbox}-magpie
+    restart: unless-stopped
+    depends_on:
+      devbox-ts:
+        condition: service_started
+    environment:
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"       # 与 devbox 共用凭证（values 渲染；留空随机持久化）
+      MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}"
+      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
+      MAGPIE_TRUST_PROXY: "1"
+      NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}"
+      TZ: "${TZ:-Asia/Shanghai}"
+      LANG: zh_CN.UTF-8
+    volumes:
+      - magpie-data:/data                         # 配置/插件持久卷（D6：重建即丢手装插件，已接受）
+    networks:
+      - devbox-net
+    healthcheck:
+      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ── devbox 主容器（共享 devbox-ts 网络栈）───────────────────────────────────
+  devbox:
+    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}
+    container_name: ${DEVBOX_NAME:-devbox}
+    hostname: devbox
+    restart: unless-stopped
+    # 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN；不可用时回落 cp -a 快照
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    network_mode: "service:devbox-ts"             # D1：共享 TS 网络栈；不得再声明 networks/ports
+    depends_on:
+      devbox-ts:
+        condition: service_healthy                # D5：先入网
+      magpie:
+        condition: service_started                # D5：再 Magpie
+    healthcheck:
+      test: ["CMD-SHELL", "code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ] || { code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]; }"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    environment:
+      HOST_UID: "${HOST_UID:-1000}"
+      HOST_GID: "${HOST_GID:-1000}"
+      DEV_USER: "${DEV_USER:-dev}"
+      DEV_PASSWORD: "${DEV_PASSWORD:-}"
+      ROOT_PASSWORD: "${ROOT_PASSWORD:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      WEB_PORT: "${WEB_PORT:-8000}"
+      SSH_PORT: "${SSH_PORT:-2222}"
+      TZ: "${TZ:-Asia/Shanghai}"
+      ENABLE_TLS: "${ENABLE_TLS:-1}"
+      ENABLE_TAILSCALE: "0"                       # v14：容器内 tailscaled 已剥离；TS 由 devbox-ts 提供
+      TS_HOSTNAME: "${TS_NODE_NAME:-}"            # 仅供 SERVICES 文案/渲染读取
+      WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
+      ENABLE_DSH: "${ENABLE_DSH:-0}"
+      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
+      DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"       # 透传给 SERVICES.md 渲染与链接生成（面板本体在 magpie 容器）
+      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
+      ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
+      ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"
+      NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      SOURCE_POLICY: "${SOURCE_POLICY:-}"
+      GH_PROXY_PREFIX: "${GH_PROXY_PREFIX:-}"
+      GH_PROXY: "${GH_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10,magpie}"
+      MARKET_BACKUP_INTERVAL: "${MARKET_BACKUP_INTERVAL:-86400}"
+      LANG: zh_CN.UTF-8
+    volumes:
+      - ./data:/home/dev/data
+      - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
+
+  # ── TS 孤儿设备清理（手动触发，D12）────────────────────────────────────────
+  # 用法：docker compose -p devbox --profile ts-cleanup run --rm ts-cleanup <目标名可选>
+  ts-cleanup:
+    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}
+    container_name: ${DEVBOX_NAME:-devbox}-ts-cleanup
+    profiles: ["ts-cleanup"]
+    restart: "no"
+    network_mode: bridge
+    environment:
+      TAILSCALE_API_KEY: "${TAILSCALE_API_KEY:-}"
+      TS_HOSTNAME: "${TS_HOSTNAME:-}"
       TS_API_KEY_FILE: /home/dev/.config/devbox/tailscale-api-key
     volumes:
-      - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro   # values.yaml + manifest + templates（只读；W2-6 参数化）
-    # 先渲染 API Key 再执行一轮清理；渲染失败不影响清理脚本自身的降级逻辑
+      - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
     entrypoint:
       - bash
       - -lc
@@ -35,85 +159,10 @@ services:
         --only tailscale-api-key --mode apply >/dev/null 2>&1 || true;
         exec bash /usr/local/bin/ts-cleanup.sh "$${TS_HOSTNAME:-}"
 
-  devbox:
-    # M16：镜像唯一来源=GHCR（compose 不再本地 build，避免 up 行为不一致）；本地构建用 scripts/build.sh
-    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}
-    container_name: ${DEVBOX_NAME:-devbox}
-    hostname: devbox
-    restart: unless-stopped
-    # 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN + 放开 seccomp/apparmor 的 mount 限制；
-    # 不可用时 entrypoint 自动回落 cp -a 快照（物理只读）。安全面变差，见 docs/从零部署指南.md。
-    cap_add:
-      - SYS_ADMIN
-    security_opt:
-      - seccomp=unconfined
-      - apparmor=unconfined
-    depends_on:
-      ts-cleanup:
-        condition: service_completed_successfully   # v10 C2：清理完成后再起 devbox（S2）
-    healthcheck: # M19/T19.6：编排健康检查（网关 login 可达即视为就绪）
-      test: ["CMD-SHELL", "code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ] || { code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8080/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]; }"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
-
-    ports:
-      - "${WEB_PORT:-8080}:8080"
-      - "${SSH_PORT:-2222}:22"
-    # W2-4：profile 开关作为默认值来自 env_file（在 environment 之前，environment 显式值覆盖之）
-    env_file:
-      - path: ./config/profiles/${DEVBOX_PROFILE:-local}.env
-        required: false
-    environment:
-      HOST_UID: "${HOST_UID:-1000}"
-      HOST_GID: "${HOST_GID:-1000}"
-      DEV_USER: "${DEV_USER:-dev}"
-      DEV_PASSWORD: "${DEV_PASSWORD:-}"          # 留空则启动时自动生成 24 位随机密码（D30），见容器内 /run/devbox/SERVICES.md
-      ROOT_PASSWORD: "${ROOT_PASSWORD:-}"        # 留空同上（root 随机生成）
-      PUBLIC_URL: "${PUBLIC_URL:-}"              # 对外访问地址（如 http://192.168.1.10:8080），用于 DSH token 链接生成；留空自动探测容器 IP
-      WEB_PORT: "${WEB_PORT:-8080}"              # 透传宿主网页端口（SERVICES.md 文案准确性；M16）
-      SSH_PORT: "${SSH_PORT:-2222}"              # 透传宿主 SSH 端口（同上）
-      TZ: "${TZ:-Asia/Shanghai}"
-      ENABLE_TLS: "${ENABLE_TLS:-1}"          # 1=自签 https（默认，T22.2）；secure context 下 tmux 拖选即复制
-      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # 1=启用用户态 tailscale（首启读渲染产物 tailscale-authkey）
-      TS_HOSTNAME: "${TS_HOSTNAME:-}"             # v10 C2：默认空=容器内自动生成 devbox-<宿主>-<6位>（生成后持久化，见 tailscale-access.md）
-      WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"   # 挂载的配置目录（values.yaml 优先）
-      ENABLE_DSH: "${ENABLE_DSH:-0}"              # 1=启用 /dsh 反代（dsh web 3081，镜像内置）
-      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 1=启用 /magpie 反代（面板 3430 + 网关 3425，镜像内置）
-      DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
-      # M29/D: DEVBOX_EXTRA_TRUSTED_HOSTS 由 env_file 的 profile(config/profiles/*.env) 提供，
-      # 不在此处用 ${VAR:-} 覆盖——否则 shell 未设时传空值会冲掉 profile 的本地域名/LAN IP。
-      # 调用者临时覆盖用: docker compose run -e DEVBOX_EXTRA_TRUSTED_HOSTS="..." devbox
-      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"   # W3-4：配置优先；留空则容器 entrypoint 随机生成并持久化（重启不变），链接见 SERVICES.md
-      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"       # 可选：Magpie 对外入口（默认 http://127.0.0.1:8080/magpie/）
-      ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
-      ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"   # M33 O6：dsh-market gist 定时备份开关
-      # v11 A1：源策略人工覆盖入口（留空=启动期自动探测）
-      NPM_REGISTRY: "${NPM_REGISTRY:-}"              # 显式 npm registry，优先于探测
-      SOURCE_POLICY: "${SOURCE_POLICY:-}"            # official|mirror 强制指定源，优先于探测
-      GH_PROXY_PREFIX: "${GH_PROXY_PREFIX:-}"        # GitHub 加速前缀（v12：构建期与运行期同名同义；github: 依赖拼接），如 https://ghproxy.example/
-      GH_PROXY: "${GH_PROXY:-}"                      # v12-3 弃用：此为构建期前缀语义，运行期不再注入代理（启动日志会打印弃用告警）
-      # v12-3：运行期代理走标准变量（08-source-policy 读取并注入 Magpie/DSH 子进程）
-      HTTP_PROXY: "${HTTP_PROXY:-}"                  # 如 http://127.0.0.1:7890（留空=不启用）
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"                # 如 http://127.0.0.1:7890（留空=不启用）
-      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}"
-      MARKET_BACKUP_INTERVAL: "${MARKET_BACKUP_INTERVAL:-86400}"  # 1=每日自动备份 Magpie 配置到 backup 仓（GH_TOKEN 走容器 env 或密文还原产物）
-      LANG: zh_CN.UTF-8
-    volumes:
-      - ./data:/home/dev/data            # 容器数据/上传目录（PLAN §7.3）
-      # W1：宿主根/工作区挂载已移出通用模板——见 develop/devbox/workbuddy/compose.workbuddy.yml
-      # 通用安装绝不挂宿主根；workbuddy 部署按需用叠加文件显式挂具体目录（禁止 /）
-      # Tailscale state 持久化（M12/D29：命名卷，容器重建免重登录）
-      - devbox-tailscale:/var/lib/tailscale
-      # 配置目录（只读）：values.yaml 含凭证，严禁入库；未挂载则用镜像内置 values.default.yaml
-      - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
-      # docker socket（默认不挂；只读挂载仍有提权面，仅可信环境）
-      # - /var/run/docker.sock:/var/run/docker.sock:ro
-      # DSH 网关/面板二进制注入点（ENABLE_DSH=1 时需要）
-      # - ./run/dsh:/run/devbox/dsh:ro
-      # Magpie 二进制注入点（ENABLE_MAGPIE=1 时需要）
-      # - ./run/magpie:/run/devbox/magpie:ro
+networks:
+  devbox-net:
+    driver: bridge
 
 volumes:
-  devbox-tailscale: {}   # Tailscale state（机器身份/节点密钥）持久化
+  tailscale-state: {}   # devbox-ts 身份（节点密钥）持久化
+  magpie-data: {}       # magpie 配置/插件持久卷
