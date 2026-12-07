@@ -40,7 +40,7 @@ yaml_get() { # $1=section.key（小写），输出原始值；不存在输出空
 bool() { case "$(yaml_get "$1")" in true|True|1) echo 1;; *) echo 0;; esac; }
 
 # --- 各项读取与默认值 ---------------------------------------------------------
-WEB_PORT="${LOCAL_WEB_PORT:-$(yaml_get network.web_port)}"; WEB_PORT="${WEB_PORT:-9999}"
+WEB_PORT="${LOCAL_WEB_PORT:-$(yaml_get network.web_port)}"; WEB_PORT="${WEB_PORT:-8000}"
 SSH_OUT="$(yaml_get network.ssh_bind)"; SSH_OUT="${SSH_BIND_OVERRIDE:-${SSH_OUT:-127.0.0.1:2222}}"
 PROFILE="$(yaml_get features.profile)"; PROFILE="${PROFILE:-local}"
 

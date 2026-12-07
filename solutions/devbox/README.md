@@ -61,15 +61,15 @@ solutions/devbox/
 ```bash
 WEB_PORT=8080 SSH_PORT=2222 ENABLE_DSH=1 ENABLE_MAGPIE=1 docker compose -p devbox up -d
 # 访问 http://<宿主>:${WEB_PORT}/（dev / 123）
-# 本地部署（9999 端口 + 挂载默认开启）请用 develop/devbox/local/ 外壳：
-#   cd develop/devbox/local && LOCAL_WEB_PORT=9999 ./scripts/detect-env.sh && ./scripts/start.sh
+# 本地部署（8000 端口 + 挂载默认开启）请用 develop/devbox/local/ 外壳：
+#   cd develop/devbox/local && LOCAL_WEB_PORT=8000 ./scripts/detect-env.sh && ./scripts/start.sh
 ```
 
 ## 4. 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
-| v1.6 | 2026-12-07 | 本地部署外壳提示：快速开始补充 `develop/devbox/local/`（9999 端口 + 挂载默认开启）入口（local-N） |
+| v1.6 | 2026-12-07 | 本地部署外壳提示：快速开始补充 `develop/devbox/local/`（8000 端口 + 挂载默认开启）入口（local-N） |
 | v1.5 | 2026-12-02 | 配置改为 `config/values.yaml` 渲染驱动（manifest 落位）；废弃 age 加密并删除 `pack.sh`；目录树/脚本清单/简介同步 |
 | v1.1 | 2026-11-28 | M12：DevBox 更名/文档体系重组/Tailscale 持久化（D29）/升级 ARG 化 |
 | v1.0 | 2026-11-27 | 首版（M1） |

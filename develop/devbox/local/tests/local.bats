@@ -37,14 +37,14 @@ DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   ! ls "$DIR/.env.example" 2>/dev/null   # DL-010：模板已删除
 }
 
-@test "detect-env: config.yaml 渲染 .env（默认 9999/回环 SSH/动态 PUBLIC_URL）" {
+@test "detect-env: config.yaml 渲染 .env（默认 8000/回环 SSH/动态 PUBLIC_URL）" {
   tmp="$(mktemp -d)"
   HOME_BAK="$HOME"
   HOME="$tmp"
-  LOCAL_WEB_PORT=9999 bash "$DIR/scripts/detect-env.sh" >/dev/null
-  grep -q '^WEB_PORT=9999$' "$DIR/.env"
+  LOCAL_WEB_PORT=8000 bash "$DIR/scripts/detect-env.sh" >/dev/null
+  grep -q '^WEB_PORT=8000$' "$DIR/.env"
   grep -q '^SSH_PORT=127.0.0.1:2222$' "$DIR/.env"
-  grep -qE '^PUBLIC_URL=http://[0-9.]+:9999$' "$DIR/.env"
+  grep -qE '^PUBLIC_URL=http://[0-9.]+:8000$' "$DIR/.env"
   grep -q '^ENABLE_TAILSCALE=' "$DIR/.env"
   grep -q '^WB_HOST_BROWSE_DIR=' "$DIR/.env"
   # 还原 .env 为生成物语义（测试不污染工作树）
