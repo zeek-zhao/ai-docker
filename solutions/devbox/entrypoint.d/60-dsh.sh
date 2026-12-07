@@ -78,6 +78,20 @@ start_dsh() {
         mkdir -p "/home/$DEV_USER/.dsh/profiles"
         _seed_web_profile || true   # 失败已写 seed-failed 标记 + ERROR 日志，不静默继续但不阻断启动
       fi
+      # DL-009 P0：store 固化守卫——历史上容器曾以 root 首跑 dsh，pnpm 把 store 记录到
+      #   /root/.local/share/pnpm/store/v11（内容已随镜像层丢失），dev 用户跑 pnpm 时解析出
+      #   另一个 store → pnpm 拒绝一切 install/update（面板"升级"按钮全部失败）。
+      #   此处在每次启动前幂等地把两个档案的 pnpm-workspace.yaml 顶层写入 storeDir（单引号，
+      #   Windows 路径才需注意转义，此处为容器内 Linux 路径），使 store 与调用用户无关、
+      #   升级永远命中 /home/<dev>/.local/share/pnpm/store/v11。
+      for _prof in web desktop; do
+        _pf="/home/$DEV_USER/.dsh/profiles/$_prof/pnpm-workspace.yaml"
+        [ -f "$_pf" ] || continue
+        if ! grep -q "^storeDir:" "$_pf"; then
+          printf "\n# DL-009 P0: 固定 pnpm store 到 dev 可写位置（防 root 首跑记录 /root store）\nstoreDir: '/home/%s/.local/share/pnpm/store/v11'\n" "$DEV_USER" >> "$_pf"
+          log "DL-009 store 守卫：$_prof 档案写入 storeDir=/home/$DEV_USER/.local/share/pnpm/store/v11"
+        fi
+      done
       # v11 B2/B3：启动守卫——① web 档案属主回收（v11 时 cp -al 硬链接播种曾保留 root 属主；
       #   v12-4 播种已改 CoW/全拷贝，root 遗留仅可能来自旧版本升级场景，守卫继续兜底）；
       #   ② 安装中断残留清理（仅 .tmp*/.staging 且超 1h，防误删活跃安装；锁文件只诊断不删）

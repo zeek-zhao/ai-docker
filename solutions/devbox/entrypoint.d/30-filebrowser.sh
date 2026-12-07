@@ -142,9 +142,20 @@ _fb_bind() { # $1=聚合名 $2=容器内源 $3=ro(可选)
 }
 _fb_bind data "/home/$DEV_USER/data"
 _fb_bind workspace /workspace
-_fb_bind workbuddy "/home/$DEV_USER/workbuddy" ro
+# DL-009 P1：workbuddy 视图仅在 workbuddy profile 挂载；本地部署（local 等）不显示
+# workbuddy 相关入口。若镜像/旧挂载残留了 files/workbuddy，则向 filebrowser 注入
+# Disallow 规则隐藏该目录（须在 filebrowser 启动前写入，运行中 DB 有锁）。
+if [ "${DEVBOX_PROFILE:-local}" = "workbuddy" ]; then
+  _fb_bind workbuddy "/home/$DEV_USER/workbuddy" ro
+else
+  if [ -d "$FB_ROOT/workbuddy" ] || [ -d "/home/$DEV_USER/files/workbuddy" ]; then
+    runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
+      filebrowser -d "$FB_DB" rules add /workbuddy >/dev/null 2>&1 || true
+    log "DL-009：非 workbuddy profile，workbuddy 视图已隐藏（filebrowser Disallow /workbuddy）"
+  fi
+fi
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
   filebrowser -d "$FB_DB" -a 127.0.0.1 -p 8081 -b /file-share -r "$FB_ROOT" &
-log "filebrowser 已启动 (127.0.0.1:8081, /file-share, root=$FB_ROOT, 聚合:$FB_AGG；data/workspace 可写、workbuddy 只读)"
+log "filebrowser 已启动 (127.0.0.1:8081, /file-share, root=$FB_ROOT, 聚合:$FB_AGG；data/workspace 可写${DEVBOX_PROFILE:+，profile=$DEVBOX_PROFILE})"
 init_sys_view
 }

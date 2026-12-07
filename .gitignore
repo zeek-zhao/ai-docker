@@ -59,3 +59,6 @@ solutions/devbox/scripts/render-config/bin/
 
 # 本地临时调试 Dockerfile：严禁进入发布链路，仅本地验证用
 develop/devbox/workbuddy/Dockerfile.debug
+
+# DL-009：凭证备份只在本地与 backup 私有仓，严禁入库
+develop/devbox/local/backup/
