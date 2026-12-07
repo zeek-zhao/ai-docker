@@ -1,80 +1,83 @@
 #!/usr/bin/env bash
 # =============================================================================
-# detect-env.sh —— local 部署环境探测与 .env 生成（local-N 任务，分支 local）
-# 文档编号：DL-001 · 版本：v1.0 · 2026-12-07 · 维护人：zeek.zhao
-# 规则（方案文档 §3.1）：
-#   LOCAL_WEB_PORT 优先级：显式环境变量 > 已有 .env 的 WEB_PORT > 默认 9999
-#   WEB_PORT 写出用 LOCAL_WEB_PORT，且"继承已有值"，不再强制覆盖（修 K3）
-#   PUBLIC_URL = http://${LAN_IP}:${LOCAL_WEB_PORT}
-#   WB_HOST_BROWSE_DIR 禁止填 /；缺失不静默回落（占位由 .env.example 提供）
-# 用法：LOCAL_WEB_PORT=9999 ./scripts/detect-env.sh   （在 develop/devbox/local 下）
+# detect-env.sh —— local 部署配置渲染（DL-010，分支 local）
+# 文档编号：DL-001 · 版本：v2.0 · 2026-12-07 · 维护人：zeek.zhao
+# 变更（DL-010）：ENV 手工配置废弃 —— 唯一配置源为 config.yaml；
+#   本脚本读取 config.yaml → 渲染生成 .env（compose 仍需 --env-file，故 .env
+#   只是"生成物"：不入库、不手改、每次全量重写）。
+# 用法：./scripts/detect-env.sh   （在 develop/devbox/local 下）
 # =============================================================================
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CFG_FILE="${HERE}/config.yaml"
 ENV_FILE="${HERE}/.env"
 
-# --- WEB_PORT：显式 env > 已有 .env > 默认 9999 -------------------------------
-env_port="${LOCAL_WEB_PORT:-}"
-dot_port=""
-if [ -f "$ENV_FILE" ]; then
-  # shellcheck disable=SC1090
-  dot_port="$(grep -E '^WEB_PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
-fi
-if [ -n "$env_port" ]; then
-  WEB_PORT_OUT="$env_port"
-elif [ -n "$dot_port" ]; then
-  WEB_PORT_OUT="$dot_port"   # 继承已有值，不覆盖
+[ -f "$CFG_FILE" ] || { echo "FATAL: 缺少配置源 $CFG_FILE" >&2; exit 1; }
+
+# --- yaml 扁平读取（两级：section.key；值内 # 注释剥离；引号剥离）-------------
+yaml_get() { # $1=section.key（小写），输出原始值；不存在输出空串
+  local sect="${1%%.*}" key="${1#*.}" val
+  val="$(awk -v S="$sect" -v K="$key" '
+    /^[[:space:]]*#/ { next }
+    $0 ~ "^"S":" { insec=1; next }
+    /^[^[:space:]#]/ { insec=0 }
+    insec && $0 ~ "^[[:space:]]+"K":" {
+      sub("^[[:space:]]+"K":[[:space:]]*", ""); print; exit
+    }' "$CFG_FILE")"
+  val="${val%%#*}"            # 行内注释剥离
+  # 去首尾空白；成对引号剥离
+  val="$(printf '%s' "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  if [ -n "$val" ]; then
+    case "$val" in
+      \"*\") val="${val#\"}"; val="${val%\"}" ;;
+      \'*\') val="${val#\'}"; val="${val%\'}" ;;
+    esac
+  fi
+  printf '%s' "$val"
+}
+
+bool() { case "$(yaml_get "$1")" in true|True|1) echo 1;; *) echo 0;; esac; }
+
+# --- 各项读取与默认值 ---------------------------------------------------------
+WEB_PORT="${LOCAL_WEB_PORT:-$(yaml_get network.web_port)}"; WEB_PORT="${WEB_PORT:-9999}"
+SSH_OUT="$(yaml_get network.ssh_bind)"; SSH_OUT="${SSH_BIND_OVERRIDE:-${SSH_OUT:-127.0.0.1:2222}}"
+PROFILE="$(yaml_get features.profile)"; PROFILE="${PROFILE:-local}"
+
+PUBLIC_URL_CFG="$(yaml_get network.public_url)"
+if [ -n "$PUBLIC_URL_CFG" ] && [ "$PUBLIC_URL_CFG" != "auto" ]; then
+  PUBLIC_URL_OUT="$PUBLIC_URL_CFG"
 else
-  WEB_PORT_OUT="9999"
+  # 动态探测 LAN IP（去 IP 固化：任何环境部署均自动适配）
+  LAN_IP="$(hostname -I 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i !~ /^127\./) {print $i; exit}}')"
+  [ -n "$LAN_IP" ] || LAN_IP="127.0.0.1"
+  PUBLIC_URL_OUT="http://${LAN_IP}:${WEB_PORT}"
 fi
 
-# --- SSH_PORT：默认只绑回环，不对外暴露（宿主只开放 9999）---------------------
-SSH_OUT=""
-if [ -f "$ENV_FILE" ]; then
-  SSH_OUT="$(grep -E '^SSH_PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
-fi
-SSH_OUT="${SSH_PORT:-${SSH_OUT:-127.0.0.1:2222}}"
+WB_WS="$(yaml_get mounts.workspace_dir)";  WB_WS="${WB_WS:-$HOME/workspace}"
+WB_BROWSE="$(yaml_get mounts.host_browse_dir)"; WB_BROWSE="${WB_BROWSE:-$HOME}"
+[ "$WB_BROWSE" = "/" ] && { echo "FATAL: host_browse_dir 禁止填 /" >&2; exit 1; }
 
-# --- LAN IP：首个非 127 地址 ---------------------------------------------------
-LAN_IP="$(hostname -I 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i !~ /^127\./) {print $i; exit}}')"
-[ -n "$LAN_IP" ] || LAN_IP="127.0.0.1"
-PUBLIC_URL_OUT="http://${LAN_IP}:${WEB_PORT_OUT}"
-
-# --- 挂载目录（缺失给占位默认，强制校验交给 compose ${VAR:?}）-----------------
-WB_WS=""
-WB_BROWSE=""
-if [ -f "$ENV_FILE" ]; then
-  WB_WS="$(grep -E '^WB_WORKSPACE_DIR=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
-  WB_BROWSE="$(grep -E '^WB_HOST_BROWSE_DIR=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '[:space:]')"
-fi
-WB_WS="${WB_WORKSPACE_DIR:-${WB_WS:-$HOME/workspace}}"
-WB_BROWSE="${WB_HOST_BROWSE_DIR:-${WB_BROWSE:-$HOME}}"
-if [ "$WB_BROWSE" = "/" ]; then
-  echo "FATAL: WB_HOST_BROWSE_DIR 禁止填 /" >&2
-  exit 1
-fi
-
-# --- 写出 .env（键值全量重写；不影响 .env 中其他用户自定义键）----------------
+# --- 写出 .env（生成物；compose --env-file 契约不变）--------------------------
 tmp="$(mktemp)"
 {
-  echo "# 由 detect-env.sh 于 $(date '+%Y-%m-%dT%H:%M:%S%z') 生成（local 部署）"
-  echo "WEB_PORT=${WEB_PORT_OUT}"
+  echo "# 由 detect-env.sh 于 $(date '+%Y-%m-%dT%H:%M:%S%z') 从 config.yaml 生成（勿手改）"
+  echo "WEB_PORT=${WEB_PORT}"
   echo "SSH_PORT=${SSH_OUT}"
   echo "PUBLIC_URL=${PUBLIC_URL_OUT}"
-  echo "DEVBOX_PROFILE=local"
-  echo "ENABLE_PORTAL_AUTH=0"
-  echo "ENABLE_VPN=0"
-  echo "ENABLE_TLS=0"
-  echo "SCHEME=http"
-  echo "ENABLE_DSH=1"
-  echo "ENABLE_MAGPIE=1"
+  echo "DEVBOX_PROFILE=${PROFILE}"
+  echo "ENABLE_PORTAL_AUTH=$(bool features.portal_auth)"
+  echo "ENABLE_VPN=$(bool features.vpn)"
+  echo "ENABLE_TLS=$(bool features.tls)"
+  echo "SCHEME=$(yaml_get features.scheme)"
+  echo "ENABLE_DSH=$(bool features.dsh)"
+  echo "ENABLE_MAGPIE=$(bool features.magpie)"
+  echo "ENABLE_TAILSCALE=$(bool features.tailscale)"
   echo "WB_WORKSPACE_DIR=${WB_WS}"
   echo "WB_HOST_BROWSE_DIR=${WB_BROWSE}"
 } > "$tmp"
 mv "$tmp" "$ENV_FILE"
 
-echo "[detect-env] WEB_PORT=${WEB_PORT_OUT}  PUBLIC_URL=${PUBLIC_URL_OUT}"
-echo "[detect-env] SSH_PORT=${SSH_OUT}（仅回环）"
-echo "[detect-env] WB_WORKSPACE_DIR=${WB_WS}  WB_HOST_BROWSE_DIR=${WB_BROWSE}"
-echo "[detect-env] .env 已写入：${ENV_FILE}"
+echo "[detect-env] 配置源：config.yaml → 已渲染 .env"
+echo "[detect-env] WEB_PORT=${WEB_PORT}  PUBLIC_URL=${PUBLIC_URL_OUT}"
+echo "[detect-env] 开关 dsh=$(bool features.dsh) magpie=$(bool features.magpie) tailscale=$(bool features.tailscale)"

@@ -4,7 +4,7 @@
 # 文档编号：DL-003 · 版本：v1.0 · 2026-12-07 · 维护人：zeek.zhao
 # 流程：source .env → 拉 GHCR 镜像（失败回落本地已有镜像并记录）→ compose up -d
 #       （base + local 叠加）→ 完成提示用 ${PUBLIC_URL}（不再硬编码 :8080）
-# 用法：./scripts/start.sh   （需先跑 detect-env.sh 生成 .env）
+# 用法：./scripts/start.sh   （.env 缺失时自动由 detect-env.sh 从 config.yaml 渲染）
 # =============================================================================
 set -euo pipefail
 
@@ -12,9 +12,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
 ENV_FILE="${HERE}/.env"
 
-[ -f "$ENV_FILE" ] || { echo "FATAL: 缺少 $ENV_FILE，请先执行 scripts/detect-env.sh" >&2; exit 1; }
+[ -f "$ENV_FILE" ] || { echo "[start] 未发现 .env，从 config.yaml 渲染 …"; bash "$HERE/detect-env.sh"; }
 # shellcheck disable=SC1090
 source "$ENV_FILE"
+
+# DL-010：镜像可经 config.yaml deploy.image 覆盖（留空 = GHCR 默认）
+CFG_IMAGE="$(awk '/^deploy:/{f=1;next} f && /^[^[:space:]#]/{f=0} f && /^[[:space:]]+image:/{sub(/^[[:space:]]+image:[[:space:]]*/,"");sub(/[[:space:]]*#.*$/,"");gsub(/["'\'']/,"");print;exit}' "$HERE/config.yaml" 2>/dev/null || true)"
+[ -n "${LOCAL_IMAGE_OVERRIDE:-}" ] && CFG_IMAGE="$LOCAL_IMAGE_OVERRIDE"
 
 # 等待 dockerd 就绪
 for i in $(seq 1 30); do
@@ -23,7 +27,8 @@ for i in $(seq 1 30); do
   sleep 2
 done
 
-IMAGE="${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}"
+IMAGE="${CFG_IMAGE:-${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox:latest}}"
+[ -z "$CFG_IMAGE" ] || echo "[start] 使用 config.yaml 指定镜像：${IMAGE}"
 echo "[start] 拉取镜像 ${IMAGE} …"
 if ! docker pull "$IMAGE"; then
   if docker image inspect "$IMAGE" >/dev/null 2>&1; then

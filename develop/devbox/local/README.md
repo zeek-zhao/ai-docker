@@ -16,8 +16,7 @@
 ```bash
 # 在仓库根目录
 cd develop/devbox/local
-LOCAL_WEB_PORT=9999 ./scripts/detect-env.sh   # 生成/维护 .env（WEB_PORT 继承已有值，不再强制覆盖）
-./scripts/start.sh                            # 拉 GHCR 镜像并 compose up -d（base + 本叠加层）
+./scripts/start.sh   # .env 缺失时自动从 config.yaml 渲染 → 拉镜像 → compose up -d
 ```
 
 自检：
@@ -28,30 +27,36 @@ curl -sI http://127.0.0.1:9999/ | head -1
 docker exec devbox env | grep WEB_PORT   # 期望 9999
 ```
 
-## 3. 关键配置（.env）
+## 3. 关键配置（config.yaml，DL-010 起为唯一配置源）
 
-| 键 | 说明 |
+所有部署配置（含开关项）只写在 `config.yaml`；`.env` 由 `scripts/detect-env.sh`
+渲染生成（生成物：不入库、不手改）。yaml 中不存在/关闭的配置项在界面自动隐藏。
+
+| 配置项 | 说明 |
 |---|---|
-| `WEB_PORT` | 宿主网页端口，9999；`LOCAL_WEB_PORT` 显式传入时覆盖，否则继承已有值 |
-| `SSH_PORT` | 默认 `127.0.0.1:2222`，仅回环不对外（宿主只开放 9999） |
-| `PUBLIC_URL` | `http://<LAN_IP>:9999`，detect-env.sh 自动计算 |
-| `WB_WORKSPACE_DIR` | 挂到容器 `/workspace`（读写），必须显式指定 |
-| `WB_HOST_BROWSE_DIR` | 挂到容器 `/home/dev/workbuddy`（只读），禁止 `/` |
+| `network.web_port` | 宿主网页端口，9999；`LOCAL_WEB_PORT` 环境变量可临时覆盖 |
+| `network.ssh_bind` | 默认 `127.0.0.1:2222`，仅回环不对外（宿主只开放 9999） |
+| `network.public_url` | `auto` = 运行时探测 LAN IP（推荐）；也可显式指定 |
+| `mounts.workspace_dir` | 挂到容器 `/workspace`（读写）；留空 = `$HOME/workspace` |
+| `mounts.host_browse_dir` | 挂到容器 `/home/dev/workbuddy`（只读），禁止 `/`；留空 = `$HOME` |
+| `features.*` | 各服务开关（dsh/magpie/tailscale 等） |
+| `deploy.image` | 留空 = GHCR 默认镜像；本地镜像填 `devbox:dl9` 等 |
 
-模板见 `.env.example`；严禁在 `.env` 写真实口令并提交。
+严禁在 `config.yaml` 写真实口令（凭证走 backup 仓 values.local.yaml）。
 
 ## 4. 文件清单
 
 | 文件 | 说明 |
 |---|---|
-| `scripts/detect-env.sh` | 环境探测与 .env 生成（WEB_PORT 继承语义，修 K3） |
-| `scripts/start.sh` | 启动：source .env → GHCR 拉镜像 → compose 叠加 up → PUBLIC_URL 提示 |
+| `config.yaml` | 唯一配置源（DL-010） |
+| `scripts/detect-env.sh` | config.yaml → 渲染生成 .env（compose --env-file 契约不变） |
+| `scripts/start.sh` | 启动：渲染 .env → 拉镜像 → compose 叠加 up → PUBLIC_URL 提示 |
 | `compose.local.yml` | 叠加层：9999 端口映射 + workspace/浏览目录挂载（`${VAR:?}` 强校验） |
-| `.env.example` | 配置模板（无真实凭证） |
-| `tests/local.bats` | 脚本静态检查与 .env 规则用例 |
+| `tests/local.bats` | 脚本静态检查与配置渲染用例 |
 
 ## 5. 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-07 | 首版：9999 端口本地部署外壳（local-N） |
+| v2.0 | 2026-12-07 | DL-010：ENV 废弃，唯一配置源 config.yaml；删除 .env.example；补 local 分支 CI（local-ci.yml） |

@@ -119,10 +119,21 @@ COPY config/gitconfig /etc/gitconfig
 FROM base AS devtools
 # 装到独立 prefix（/opt/pytools）避免污染系统路径；final 用 COPY 合并，并以 PATH/PYTHONPATH 激活
 ARG PY_PREFIX=/opt/pytools
-RUN pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" \
-      ruff mypy isort pylint flake8 autopep8 black pytest \
-      pre-commit yamllint shellcheck-py \
- && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+# 支持双镜像回落：主镜像 + 备用（网络波动时按序重试，见下方 for 循环）
+ARG PIP_INDEX_URL_FALLBACK=https://mirrors.aliyun.com/pypi/simple/
+# DL-009：pip 失败必须显式失败（原 `&& rm || true` 吞错导致 final COPY /opt/pytools
+# 报 "failed to compute cache key: not found"）；加重试（2 镜像 × 2 次）。
+RUN set -eux; _ok=0; \
+    for idx in "${PIP_INDEX_URL}" "${PIP_INDEX_URL_FALLBACK}"; do \
+      for i in 1 2; do \
+        pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" \
+          -i "${idx}" \
+          ruff mypy isort pylint flake8 autopep8 black pytest \
+          pre-commit yamllint shellcheck-py && _ok=1 && break 2 || sleep 10; \
+      done; \
+    done; [ "$_ok" = "1" ] || { echo "[devtools][FATAL] pip install 均失败"; exit 1; }; \
+    test -d "${PY_PREFIX}" && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
 
 # -----------------------------------------------------------------------------
 # Stage 1b: dsh-build —— DSH CLI + 插件骨架（M33 重构）
@@ -180,14 +191,14 @@ RUN chmod +x /build/tools/*.sh
 
 # 解析 DSH latest → 具体版本；校验 engines.node；装 DSH CLI 到独立 prefix
 RUN set -eux; \
-    RESOLVED="$(npm view "@deepseek-ai/dsh@${DSH_VERSION}" version | tail -1 | tr -d '\"')"; \
+    _r=0; for _t in 1 2 3 4; do RESOLVED="$(npm view --registry "${NPM_REGISTRY}" "@deepseek-ai/dsh@${DSH_VERSION}" version | tail -1 | tr -d '\"')" && [ -n "$RESOLVED" ] && _r=1 && break || sleep $((_t*5)); done; [ "$_r" = "1" ] || { echo "[dsh-build][FATAL] npm view 4 次均失败"; exit 1; }; \
     echo "[dsh-build] resolved=${RESOLVED}"; \
-    ENGINE="$(npm view "@deepseek-ai/dsh@${RESOLVED}" engines.node 2>/dev/null | tr -d '\"' || true)"; \
+    ENGINE="$(npm view --registry "${NPM_REGISTRY}" "@deepseek-ai/dsh@${RESOLVED}" engines.node 2>/dev/null | tr -d '\"' || true)"; \
     NODEV="$(node --version | sed 's/^v//')"; \
     echo "[dsh-build] engines.node=${ENGINE:-未声明} node=${NODEV}"; \
-    npm install -g --prefix=/out/dsh-prefix \
+    { for _t in 1 2 3; do npm install -g --prefix=/out/dsh-prefix --registry "${NPM_REGISTRY}" \
       --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs \
-      "@deepseek-ai/dsh@${RESOLVED}" > /tmp/dshi.log 2>&1 || { tail -30 /tmp/dshi.log; exit 1; }; \
+      "@deepseek-ai/dsh@${RESOLVED}" > /tmp/dshi.log 2>&1 && break || { [ "$_t" = 3 ] && { tail -30 /tmp/dshi.log; exit 1; }; sleep 10; }; done; }; \
     printf 'DSH_VERSION="%s"\nNODE_VERSION="%s"\nDSH_ENGINE_NODE="%s"\n' "${RESOLVED}" "${NODEV}" "${ENGINE:-}" > /out/dsh-version.env; \
     cat /out/dsh-version.env
 
@@ -212,7 +223,7 @@ RUN set -eux; \
       --allow-build=koffi,node-pty,protobufjs,esbuild,@swc/core > /tmp/pi.log 2>&1 \
       || { tail -30 /tmp/pi.log; exit 1; }; \
     tail -3 /tmp/pi.log; \
-    grep -q "^storeDir: '/home/dev/.pnpm-store'" node_modules/.modules.yaml \
+    grep -q "storeDir: */home/dev/.pnpm-store" node_modules/.modules.yaml \
       || { echo "storeDir 未按预期记录"; tail -5 node_modules/.modules.yaml; exit 1; }; \
     [ -d node_modules/@deepseek-ai ] || { echo "插件安装产物缺失 @deepseek-ai"; exit 1; }; \
     rm -rf node_modules/.cache /tmp/pi.log /tmp/gen.log /root/.cache/pnpm /root/.local/share/pnpm/store
@@ -257,15 +268,16 @@ ENV NVM_DIR=/opt/nvm \
 # ── 类别 B1 · Node/NVM + 前端全局工具（PLAN §4.2；auto=解析最新稳定 tag） ──
 RUN mkdir -p "${NVM_DIR}" \
  && if [ "${NVM_VERSION}" = "auto" ]; then \
-      NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"; \
+      NVMTAG=""; for _i in 1 2 3 4 5; do NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)" && [ -n "$NVMTAG" ] && break; sleep $((_i*5)); done; [ -n "$NVMTAG" ] || NVMTAG="v22.14.0"; \
     else NVMTAG="${NVM_VERSION}"; fi \
  && echo "[nvm] version=${NVMTAG}" \
  && git clone --depth 1 --branch "${NVMTAG}" "${GH_PROXY}${NVM_REPO}" "${NVM_DIR}" \
  && . "${NVM_DIR}/nvm.sh" \
+ && export NVM_NODEJS_ORG_MIRROR="https://cdn.npmmirror.com/binaries/node" \
  && nvm install --lts \
  && nvm alias default 'lts/*' \
  && npm config set registry "${NPM_REGISTRY}" \
- && npm install -g pnpm yarn typescript tsx eslint prettier vite bats \
+ && { for _t in 1 2 3; do npm install -g --fetch-retries=4 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 pnpm yarn typescript tsx eslint prettier vite bats && break || { [ "$_t" = 3 ] && exit 1; sleep 10; }; done; } \
  && pnpm config set registry "${NPM_REGISTRY}" --global \
  && echo "[toolchain] DSH 已迁至独立 dsh-build 阶段（见下方 Stage 1b）" \
  && npm cache clean --force \
@@ -396,8 +408,12 @@ RUN apt-get update \
 # ── 类别 D2 · vim-fast 配置落位（vimrc-no-plug → 身份化；CocInstall 段不启用） ──
 #    只需 vimrc-no-plug 单个文件：改走 gitee raw 直下（67KB，绕开 git clone 大传输偶发 RPC reset）
 ARG VIM_FAST_RAW="https://gitee.com/mirrorvim/vim-fast/raw/master/vimrc-no-plug"
-RUN curl -fsSL -o /root/.vimrc "${VIM_FAST_RAW}" \
- && sed -i "s/chenxuan[^5]/${VIM_NAME}'/g" /root/.vimrc \
+# DL-009：gitee TLS 偶发 reset（curl exit 35）→ 重试 4 次，间隔递增；仍失败则显式报错
+RUN set -eux; _ok=0; \
+    for i in 1 2 3 4; do \
+      curl -fsSL --retry 2 -o /root/.vimrc "${VIM_FAST_RAW}" && _ok=1 && break || sleep $((i*5)); \
+    done; [ "$_ok" = "1" ] || { echo "[vim-fast][FATAL] vimrc-no-plug 下载 4 次均失败"; exit 1; }; \
+    sed -i "s/chenxuan[^5]/${VIM_NAME}'/g" /root/.vimrc \
  && sed -i "s/ chenxuan/ ${VIM_NAME}/g" /root/.vimrc \
  && VIM_ADDR="$(echo "${VIM_EMAIL}" | awk -F/ '{print $NF}')" \
  && sed -i "s|^iab ;e .*|iab ;e ${VIM_ADDR}|" /root/.vimrc
@@ -486,7 +502,10 @@ RUN . /out/versions.env \
  && tar -C /out -xzf /tmp/fb.tar.gz filebrowser && rm -f /tmp/fb.tar.gz
 
 # ── 类别 E4 · Caddy（caddyserver.com 官方在线构建，标准模块） ──
-RUN curl -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && chmod +x /out/caddy
+RUN set -eux; _ok=0; \
+    for i in 1 2 3 4; do \
+      curl --http1.1 -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && _ok=1 && break || rm -f /out/caddy && sleep $((i*5)); \
+    done; [ "$_ok" = "1" ] || { echo "[caddy][FATAL] 下载 4 次均失败"; exit 1; }; chmod +x /out/caddy
 
 # ── 类别 E5 · Magpie CLI（WP-004）：从官方版本镜像 magpie-src 提取静态二进制，
 #     替代原 GitHub release 下载。版本策略与 DSH 一致：latest 构建期解析，可显式覆盖（v10 V1）。

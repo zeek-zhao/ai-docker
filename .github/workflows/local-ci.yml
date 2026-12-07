@@ -1,0 +1,95 @@
+# =============================================================================
+# .github/workflows/local-ci.yml —— local 分支 CI（DL-010，WF-002）
+# 版本：v1.0 · 2026-12-07 · 维护人：zeek.zhao
+# 触发：local 分支 push / PR，以及手动。两级验证：
+#   job1 validate（快）：shell/bash 语法、yaml/compose 配置校验 —— 必须过
+#   job2 build（慢）：完整镜像构建（target=final），验证 Dockerfile 可构建 —— 尽力而为，不阻塞合并
+#     （构建依赖大镜像下载与外网镜像源，CI 环境网络抖动可能导致偶发失败；
+#      validate 已覆盖配置正确性，build 失败会在 Actions 页面单独呈现）
+# =============================================================================
+name: local-ci
+
+on:
+  push:
+    branches: [local]
+  pull_request:
+    branches: [local]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: 静态校验（bash/yaml/compose）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: bash 语法检查（全部 shell 脚本）
+        run: |
+          set -e
+          fail=0
+          while IFS= read -r -d '' f; do
+            bash -n "$f" || { echo "FAIL: $f"; fail=1; }
+          done < <(find solutions/devbox/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
+          exit $fail
+
+      - name: yaml 语法检查
+        run: |
+          set -e
+          python3 - <<'EOF'
+          import sys, glob, yaml
+          files = (glob.glob('develop/devbox/local/**/*.y*ml', recursive=True)
+                   + glob.glob('solutions/devbox/config/**/*.y*ml', recursive=True))
+          bad = []
+          for f in files:
+              try:
+                  with open(f) as fh:
+                      yaml.safe_load(fh)
+              except Exception as e:
+                  bad.append(f"{f}: {e}")
+          if bad:
+              print('\n'.join(bad)); sys.exit(1)
+          print(f"OK: {len(files)} 个 yaml 全部通过")
+          EOF
+
+      - name: config.yaml 渲染自检（detect-env.sh）
+        run: |
+          cd develop/devbox/local
+          bash scripts/detect-env.sh
+          test -f .env
+          grep -q '^WEB_PORT=' .env
+          grep -q '^PUBLIC_URL=' .env
+          grep -q '^ENABLE_TAILSCALE=' .env
+
+      - name: compose 配置校验（叠加 local 外壳）
+        run: |
+          cd develop/devbox/local
+          bash scripts/detect-env.sh >/dev/null
+          docker compose -p ci-check \
+            -f ../../solutions/devbox/docker-compose.yml \
+            -f compose.local.yml \
+            --project-directory ../../solutions/devbox \
+            --env-file .env config >/dev/null \
+            && echo "compose config OK"
+
+  build:
+    name: 镜像构建（target=final）
+    needs: validate
+    runs-on: ubuntu-latest
+    continue-on-error: true   # 网络抖动容错：失败不阻塞，但在 Actions 单独标红
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建镜像（不推送）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/devbox
+          target: final
+          tags: devbox:ci
+          # GH Actions 出海网络良好，无需镜像代理
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

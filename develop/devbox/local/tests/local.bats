@@ -2,6 +2,7 @@
 # =============================================================================
 # local.bats —— develop/devbox/local 部署外壳用例（local-N，分支 local）
 # 只做不依赖 docker 运行时的静态/规则校验；部署级验证见 docs 验收报告。
+# DL-010：ENV 手工配置废弃 → 唯一配置源 config.yaml，.env 为生成物。
 # =============================================================================
 
 DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
@@ -30,13 +31,13 @@ DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   grep -q ':8080"' "$DIR/compose.local.yml"
 }
 
-@test ".env.example 不含真实口令且端口为 9999" {
-  ! grep -qE 'PASSWORD|TOKEN|SECRET' "$DIR/.env.example"
-  grep -q '^WEB_PORT=9999$' "$DIR/.env.example"
-  grep -q '^SSH_PORT=127.0.0.1:2222$' "$DIR/.env.example"
+@test "config.yaml 是唯一配置源且不含真实口令" {
+  [ -f "$DIR/config.yaml" ]
+  ! grep -qE 'PASSWORD|TOKEN|SECRET|ghp_' "$DIR/config.yaml"
+  ! ls "$DIR/.env.example" 2>/dev/null   # DL-010：模板已删除
 }
 
-@test "detect-env: 默认 9999 且 PUBLIC_URL 用 LOCAL_WEB_PORT" {
+@test "detect-env: config.yaml 渲染 .env（默认 9999/回环 SSH/动态 PUBLIC_URL）" {
   tmp="$(mktemp -d)"
   HOME_BAK="$HOME"
   HOME="$tmp"
@@ -44,8 +45,9 @@ DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   grep -q '^WEB_PORT=9999$' "$DIR/.env"
   grep -q '^SSH_PORT=127.0.0.1:2222$' "$DIR/.env"
   grep -qE '^PUBLIC_URL=http://[0-9.]+:9999$' "$DIR/.env"
+  grep -q '^ENABLE_TAILSCALE=' "$DIR/.env"
   grep -q '^WB_HOST_BROWSE_DIR=' "$DIR/.env"
-  # 还原 .env 为模板语义（测试不污染工作树）
+  # 还原 .env 为生成物语义（测试不污染工作树）
   git -C "$DIR" checkout -- .env 2>/dev/null || rm -f "$DIR/.env"
   HOME="$HOME_BAK"
   rm -rf "$tmp"
