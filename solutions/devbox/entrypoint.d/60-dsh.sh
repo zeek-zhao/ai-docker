@@ -118,6 +118,17 @@ start_dsh() {
         find "/home/$DEV_USER/.dsh/profiles" -name .npmrc -exec chown "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
         [ "$_npm_changed" = "1" ] && log "v11 启动守卫：DSH 档案 npmrc registry 已同步为源策略 ${SOURCE_NPM_REGISTRY}"
       fi
+      # v16（RF-005 M2）：cordis.patch.yml 启动同步——档案播种自带的是构建期旧版补丁，
+      # 新增 MCP client/插件 insert 不刷新永远不生效（2026-12-08 实测 4 个 mcp-* insert 未激活）。
+      # 补丁是宿主托管配置（/run/wb-config 渲染自仓库 config/dsh），每次启动强制对齐。
+      if [ -d "$_wp" ] && [ -f "${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml" ]; then
+        _patch_src="${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml"
+        if ! cmp -s "$_patch_src" "$_wp/cordis.patch.yml"; then
+          cp "$_patch_src" "$_wp/cordis.patch.yml" 2>/dev/null \
+            && chown "$DEV_USER:$DEV_USER" "$_wp/cordis.patch.yml" 2>/dev/null || true
+          log "v16 启动守卫：cordis.patch.yml 已同步（含 MCP/插件 insert）"
+        fi
+      fi
       # M15：对外地址解析链（用户报告 url.txt 落 127.0.0.1）——
       # DSH_PUBLIC_URL 显式 > PUBLIC_URL（.env 集中配置，含宿主地址）> 容器 IP 探测 > 127.0.0.1 兜底；
       # 容器无法感知宿主端口映射，精确对外地址请用 PUBLIC_URL 配置

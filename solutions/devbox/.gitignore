@@ -5,3 +5,4 @@ secrets/key.txt
 secrets/*.tmp
 .buildctx/
 .env
+mcp-servers/

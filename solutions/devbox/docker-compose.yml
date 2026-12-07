@@ -144,6 +144,8 @@ services:
       # v14 RF：脚本以仓库为准只读挂载（部署即生效，免去整镜像重建；下次构建烘焙后可删）
       - ./entrypoint.d/10-base.sh:/usr/local/bin/entrypoint.d/10-base.sh:ro
       - ./entrypoint.d/50-magpie.sh:/usr/local/bin/entrypoint.d/50-magpie.sh:ro
+      - ./entrypoint.d/60-dsh.sh:/usr/local/bin/entrypoint.d/60-dsh.sh:ro   # v16：cordis.patch.yml 启动同步
+      - ./mcp-servers:/opt/mcp-servers   # v16：MCP servers（stdio）持久安装（gitignore，bun add 维护）
       - ./tools/runtime/magpie-backup.sh:/usr/local/bin/magpie-backup.sh:ro   # v14 卷路径修正部署即生效
       - ./tools/runtime/gen-services-md.sh:/usr/local/bin/gen-services-md.sh:ro   # root 密码回落读取持久化凭证
       - ./tools/runtime/magpie-restore.sh:/usr/local/bin/magpie-restore.sh:ro
