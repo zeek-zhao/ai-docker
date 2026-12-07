@@ -11,6 +11,13 @@ name: mirror-sync
 on:
   schedule:
     - cron: "20 2 * * *"
+  push:
+    branches: [refactor/ts-magpie-arch]
+    paths:
+      - ".github/workflows/mirror-sync.yml"
+      - "solutions/devbox/magpie/**"
+      - "solutions/devbox/config/magpie/**"
+      - "solutions/devbox/tools/build/**"
   workflow_dispatch:
     inputs:
       skip_magpie:
