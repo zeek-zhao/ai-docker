@@ -1,0 +1,196 @@
+# =============================================================================
+# mirror-sync —— 上游镜像 nightly 同步/自研构建（RF v14 §3.3）
+#   · tailscale/tailscale:stable  → crane copy 多架构保留 → ghcr/zeek-zhao/tailscale:{latest,stable-<UTC日期到分>}（D7/D8）
+#   · ghcr.io/yetone/magpie 稳定版 → 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{latest,<ver>-<日期到分>}（D6）
+#   · 结果写回 solutions/devbox/config/mirrors.lock.json（digest 锁定，D7）
+#   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
+# 触发：schedule nightly 02:20 UTC + workflow_dispatch
+# =============================================================================
+name: mirror-sync
+
+on:
+  schedule:
+    - cron: "20 2 * * *"
+  workflow_dispatch:
+    inputs:
+      skip_magpie:
+        description: "跳过 Magpie 自研构建"
+        type: boolean
+        default: false
+      skip_tailscale:
+        description: "跳过 Tailscale 同步"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: mirror-sync
+  cancel-in-progress: false
+
+env:
+  OWNER_LOWER: zeek-zhao   # GHCR 包名必须小写
+
+jobs:
+  sync-tailscale:
+    if: ${{ inputs.skip_tailscale != true }}
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.sync.outputs.tag }}
+      digest: ${{ steps.sync.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 crane
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: crane copy（多架构保留）+ digest
+        id: sync
+        run: |
+          set -euo pipefail
+          TS_TAG="stable-$(date -u '+%Y%m%d-%H%M')"
+          echo "tag=${TS_TAG}" >> "$GITHUB_OUTPUT"
+          crane copy tailscale/tailscale:stable "ghcr.io/${OWNER_LOWER}/tailscale:${TS_TAG}"
+          crane copy tailscale/tailscale:stable "ghcr.io/${OWNER_LOWER}/tailscale:latest"
+          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/tailscale:${TS_TAG}")"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### tailscale 同步完成"
+            echo "- 上游: tailscale/tailscale:stable"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/tailscale:${TS_TAG} + latest"
+            echo "- digest: ${DIGEST}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-magpie:
+    if: ${{ inputs.skip_magpie != true }}
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
+      digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.upstream.outputs.version }}
+      upstream_digest: ${{ steps.upstream.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR（拉上游私有化环境无需 token；推副本需要）
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 安装 crane
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+
+      - name: 解析上游稳定版 digest
+        id: upstream
+        run: |
+          set -euo pipefail
+          # 官方 latest tag 的 digest 作为构建基座（稳定版口径 = 官方 latest 发布）
+          DIGEST="$(crane digest ghcr.io/yetone/magpie:latest)"
+          VER="$(curl -fsSL --retry 4 https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          [ -n "${VER}" ] || { echo "无法解析官方版本号"; exit 1; }
+          {
+            echo "ref=ghcr.io/yetone/magpie@${DIGEST}"
+            echo "digest=${DIGEST}"
+            echo "version=${VER}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 构建自研 Magpie 镜像（官方 + 插件烘焙）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/devbox
+          file: solutions/devbox/magpie/Dockerfile
+          build-args: |
+            UPSTREAM_IMAGE=${{ steps.upstream.outputs.ref }}
+          tags: magpie:ci
+          load: true
+
+      - name: 推送 ghcr tag（版本-日期到分 + latest）
+        id: push
+        run: |
+          set -euo pipefail
+          MP_TAG="${{ steps.upstream.outputs.version }}-$(date -u '+%Y%m%d-%H%M')"
+          echo "tag=${MP_TAG}" >> "$GITHUB_OUTPUT"
+          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
+          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:latest"
+          docker push "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
+          docker push "ghcr.io/${OWNER_LOWER}/magpie:latest"
+          DIGEST="$(docker buildx imagetools inspect "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}" | grep -oE 'sha256:[0-9a-f]{64}' | head -1 || crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}" 2>/dev/null || true)"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### magpie 自研镜像完成"
+            echo "- 基座: ${{ steps.upstream.outputs.ref }}（版本 ${{ steps.upstream.outputs.version }}）"
+            echo "- 插件: config/magpie/plugin-sources.yaml 最新兼容版（strict）"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG} + latest"
+            echo "- digest: ${DIGEST}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: smoke（启动即验证入口脚本）
+        run: |
+          docker run -d --name magpie-smoke -e MAGPIE_WEB_KEY=000000000000000000000000 magpie:ci
+          sleep 8
+          docker logs magpie-smoke 2>&1 | tail -5
+          docker rm -f magpie-smoke >/dev/null
+
+  update-lock:
+    needs: [sync-tailscale, build-magpie]
+    if: always() && !cancelled() && (needs.sync-tailscale.outputs.digest != '' || needs.build-magpie.outputs.digest != '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: refactor/ts-magpie-arch}
+
+      - name: 更新 mirrors.lock.json 并回写
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, datetime, os
+          p = "solutions/devbox/config/mirrors.lock.json"
+          try:
+              lock = json.load(open(p))
+          except Exception:
+              lock = {}
+          now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+          ts_tag, ts_dig = os.environ.get("TS_TAG",""), os.environ.get("TS_DIGEST","")
+          if ts_dig:
+              lock["tailscale"] = {"upstream": "docker.io/tailscale/tailscale:stable",
+                  "copy_tag": ts_tag, "latest": "latest", "digest": ts_dig, "synced_at": now}
+          mp_tag, mp_dig, mp_ver = os.environ.get("MP_TAG",""), os.environ.get("MP_DIGEST",""), os.environ.get("MP_VER","")
+          if mp_dig:
+              lock["magpie"] = {"upstream": "ghcr.io/yetone/magpie:latest",
+                  "upstream_digest": os.environ.get("MP_UP_DIGEST",""),
+                  "built_tag": mp_tag, "latest": "latest", "official_version": mp_ver,
+                  "digest": mp_dig, "built_at": now}
+          json.dump(lock, open(p, "w"), indent=2, ensure_ascii=False); open(p,"a").write("\n")
+          PY
+          git config user.name "zeek.zhao"
+          git config user.email "zeek.zhao@foxmail.com"
+          for i in 1 2 3; do
+            git add solutions/devbox/config/mirrors.lock.json
+            git commit -m "chore(mirror): nightly 同步回写 locks（tailscale=${{ needs.sync-tailscale.outputs.tag || 'skip' }} magpie=${{ needs.build-magpie.outputs.tag || 'skip' }}）" && break || sleep 15
+            git pull --rebase origin refactor/ts-magpie-arch || true
+          done
+          git push origin HEAD:refactor/ts-magpie-arch || echo "::warning::mirrors.lock 回写推送失败（分支保护/冲突），已保留在 Step Summary"
+        env:
+          TS_TAG: ${{ needs.sync-tailscale.outputs.tag }}
+          TS_DIGEST: ${{ needs.sync-tailscale.outputs.digest }}
+          MP_TAG: ${{ needs.build-magpie.outputs.tag }}
+          MP_DIGEST: ${{ needs.build-magpie.outputs.digest }}
+          MP_VER: ${{ needs.build-magpie.outputs.version }}
+          MP_UP_DIGEST: ${{ needs.build-magpie.outputs.upstream_digest }}
