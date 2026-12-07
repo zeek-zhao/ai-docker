@@ -151,6 +151,7 @@ services:
       - ./tools/runtime/magpie-restore.sh:/usr/local/bin/magpie-restore.sh:ro
       - ./config/vpn/Caddyfile:/opt/devbox/config/vpn/Caddyfile:ro   # v14: magpie 上游 127.0.0.1，部署即生效
       - ./tools/runtime/gen-homepage-yaml.sh:/usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh:ro   # v15：挂到 80-services 的 HOMEPAGE_GEN 首选路径（旧 /usr/local/bin 挂载被镜像内旧副本遮蔽）
+      - ./tools/runtime/e2e-browser.mjs:/usr/local/share/devbox/tools/runtime/e2e-browser.mjs:ro   # v16 M4：浏览器全链路验收（固定用例表）
       - ./entrypoint.d/70-tailscale.sh:/usr/local/bin/entrypoint.d/70-tailscale.sh:ro
       - ./entrypoint.d/80-services.sh:/usr/local/bin/entrypoint.d/80-services.sh:ro   # v15：LAN_IP/MagicDNS 透传修复部署即生效
       # v14：magpie 容器卷只读挂入（备份/还原与源策略检查读配置；还原需宿主临时 rw）

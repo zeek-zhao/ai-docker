@@ -141,20 +141,20 @@
 				}
 			}
 		}
-		# 控制台 SPA 绝对路径资源（/assets/... 等带 /console Referer 的请求免前缀直通）
-		@console_assets header_regexp Referer "/console(/|$)"
-		handle @console_assets {
-			reverse_proxy 127.0.0.1:18900 {
-				header_up Host 127.0.0.1:18900
-			}
-		}
-
 		# ---------- v16（RF-005 M3）：跨入口会话同步（票换登，需已登录） ----------
 		handle /sso-sync {
 			reverse_proxy 127.0.0.1:9090
 		}
 		handle /sso-ticket {
 			reverse_proxy 127.0.0.1:9090
+		}
+
+		# 控制台 SPA 绝对路径资源（/assets/... 等带 /console Referer 的请求免前缀直通）
+		@console_assets header_regexp Referer "/console(/|$)"
+		handle @console_assets {
+			reverse_proxy 127.0.0.1:18900 {
+				header_up Host 127.0.0.1:18900
+			}
 		}
 
 		# / → HomePage 导航首页（兜底，必须置于 route 末位）

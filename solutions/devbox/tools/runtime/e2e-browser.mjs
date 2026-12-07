@@ -1,0 +1,134 @@
+// =============================================================================
+// e2e-browser.mjs —— 浏览器全链路验收（RF-005 M4，固定用例表）
+// 运行：bun /opt/e2e/e2e-browser.mjs [entry ...]   （缺省跑全部入口）
+// 依赖：/opt/mcp-servers/node_modules/playwright-core + /usr/bin/chromium（镜像烘焙）
+// 用例（每入口全量）：B1 登录→首页三卡 | B2 /term/ | B3 /file-share/ | B4 /dsh/
+//   B5 /magpie/?k= | B6 /console/ 登录后可达 | B7 /sso-ticket 需登录（JSON）
+//   B8 SSO 跨入口换票免登（首入口登录→余入口 ticket 换 Cookie）
+// 输出：逐用例 PASS/FAIL 表 + 退出码（全绿 0）
+// =============================================================================
+import { chromium } from "/opt/mcp-servers/node_modules/playwright-core/index.mjs";
+import { readFileSync } from "node:fs";
+
+const PORT = process.env.WEB_PORT || "8000";
+const USER = process.env.AUTH_USER || "dev";
+const PASS = process.env.DEV_PASSWORD || "";
+if (!PASS) { console.error("DEV_PASSWORD 必填"); process.exit(2); }
+
+const ENTRIES = process.argv.slice(2).length
+  ? process.argv.slice(2)
+  : ["10.22.67.213", "100.115.66.64", "devbox-rsz-ed-svr146-1ba2d7.tail0b7621.ts.net"];
+
+function readTok(p, re) {
+  try { const m = readFileSync(p, "utf8").match(re); return m ? m[1] : ""; } catch { return ""; }
+}
+const DSH_TOKEN = readTok("/run/devbox/dsh/url.txt", /token=([A-Za-z0-9._-]+)/);
+const MAGPIE_KEY = (() => {
+  try { return readFileSync("/var/lib/devbox/magpie-web-key", "utf8").trim(); } catch { return process.env.MAGPIE_WEB_KEY || ""; }
+})();
+
+const results = [];
+const rec = (entry, id, name, ok, note = "") => {
+  results.push({ entry, id, name, ok, note });
+  console.log(`${ok ? "PASS" : "FAIL"} [${entry}] ${id} ${name}${note ? " — " + note : ""}`);
+};
+
+const browser = await chromium.launch({
+  executablePath: "/usr/bin/chromium",
+  headless: true,
+  args: ["--no-sandbox", "--ignore-certificate-errors"],
+});
+
+async function freshCtx() {
+  const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } });
+  return ctx;
+}
+
+async function login(page, base) {
+  await page.goto(`${base}/login?next=/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  await page.fill("input[name=username]", USER);
+  await page.fill("input[name=password]", PASS);
+  await Promise.all([page.waitForURL((u) => !String(u).includes("/login"), { timeout: 20000 }), page.press("input[name=password]", "Enter")]);
+}
+
+for (const entry of ENTRIES) {
+  const base = `https://${entry}:${PORT}`;
+  const ctx = await freshCtx();
+  const page = await ctx.newPage();
+  try {
+    // B1 登录 → 首页三卡
+    await login(page, base);
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    const cards = await page.$$eval("a[href]", (as) => as.map((a) => a.getAttribute("href")));
+    const hasLan = cards.some((h) => h && h.startsWith(`https://${entry}:${PORT}`));
+    const noHttp = cards.every((h) => !h || !h.startsWith("http://"));
+    rec(entry, "B1", "登录+首页链接全 https 且含本入口", hasLan && noHttp, `links=${cards.length}`);
+
+    // B2 /term/（断言看 HTTP 状态与 ttyd 容器，不看正文含 404 字样）
+    const resp2 = await page.goto(`${base}/term/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    rec(entry, "B2", "/term/ 可达", (resp2?.status() || 0) === 200, `status=${resp2?.status()}`);
+
+    // B3 /file-share/
+    await page.goto(`${base}/file-share/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    rec(entry, "B3", "/file-share/ 可达", (await page.content()).length > 500);
+
+    // B4 /dsh/
+    if (DSH_TOKEN) {
+      await page.goto(`${base}/dsh/?token=${DSH_TOKEN}`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const ok4 = !page.url().includes("/login") && (await page.title()).length > 0;
+      rec(entry, "B4", "/dsh/?token= 免登进入", ok4, page.url());
+    } else rec(entry, "B4", "/dsh/?token= 免登进入", false, "无 token");
+
+    // B5 /magpie/?k=
+    if (MAGPIE_KEY) {
+      await page.goto(`${base}/magpie/?k=${MAGPIE_KEY}`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const ok5 = !page.url().includes("/login") && (await page.content()).includes("<");
+      rec(entry, "B5", "/magpie/?k= 可达", ok5, page.url());
+    } else rec(entry, "B5", "/magpie/?k= 可达", false, "无 key");
+
+    // B6 /console/（已登录会话应直通控制台页或其登录态）
+    await page.goto(`${base}/console/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    const c6 = await page.content();
+    rec(entry, "B6", "/console/ 控制台可达", !page.url().includes("/login"), page.url());
+
+    // B7 /sso-ticket 已登录 → JSON 票（带诊断）
+    const t = await page.evaluate(async () => {
+      const r = await fetch("/sso-ticket", { credentials: "same-origin" });
+      let ticket = "";
+      try { ticket = (await r.json()).ticket || ""; } catch {}
+      return { ticket, status: r.status, url: location.href };
+    });
+    rec(entry, "B7", "/sso-ticket 签发", !!t.ticket, `status=${t.status} at=${t.url}`);
+    globalThis.__tickets = globalThis.__tickets || {};
+    globalThis.__tickets[entry] = { ctx, page };
+  } catch (e) {
+    rec(entry, "ERR", "入口整体异常", false, String(e).slice(0, 120));
+  }
+  // ctx 统一保留（首入口登录态供 B8 现场取新票），B8 后统一关闭
+}
+
+// B8 跨入口换票：首入口保持登录态，每个目标现场取新票（60s TTL 不可跨用例复用）
+const first = ENTRIES[0];
+for (const entry of ENTRIES.slice(1)) {
+  const ctx = await freshCtx();
+  const page = await ctx.newPage();
+  try {
+    const srcPage = globalThis.__tickets?.[first]?.page;
+    const t = srcPage ? await srcPage.evaluate(async () => {
+      const r = await fetch("/sso-ticket", { credentials: "same-origin" });
+      return r.ok ? (await r.json()).ticket : "";
+    }) : "";
+    if (!t) { rec(entry, "B8", "跨入口换票免登", false, "无源票"); }
+    else {
+      await page.goto(`https://${entry}:${PORT}/login?ticket=${t}&next=/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+      rec(entry, "B8", "跨入口换票免登", !page.url().includes("/login"), page.url());
+    }
+  } catch (e) { rec(entry, "B8", "跨入口换票免登", false, String(e).slice(0, 80)); }
+  await ctx.close();
+}
+if (globalThis.__tickets?.[first]) await globalThis.__tickets[first].ctx.close();
+
+await browser.close();
+const fails = results.filter((r) => !r.ok).length;
+console.log(`\n===== e2e 汇总：${results.length - fails}/${results.length} PASS${fails ? `，${fails} FAIL` : "，全绿"} =====`);
+process.exit(fails ? 1 : 0);
