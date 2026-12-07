@@ -35,13 +35,15 @@ jobs:
           done < <(find solutions/devbox/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
           exit $fail
 
-      - name: yaml 语法检查
+      - name: yaml 语法检查（非 compose 文件）
         run: |
           set -e
           python3 - <<'EOF'
           import sys, glob, yaml
-          files = (glob.glob('develop/devbox/local/**/*.y*ml', recursive=True)
-                   + glob.glob('solutions/devbox/config/**/*.y*ml', recursive=True))
+          # compose 文件含 !override 等 Compose 特有 tag，由下方 compose config 步骤校验
+          files = [f for f in (glob.glob('develop/devbox/local/**/*.y*ml', recursive=True)
+                               + glob.glob('solutions/devbox/config/**/*.y*ml', recursive=True))
+                   if 'compose' not in f.rsplit('/', 1)[-1]]
           bad = []
           for f in files:
               try:
