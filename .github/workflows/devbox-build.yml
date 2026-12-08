@@ -362,11 +362,11 @@ jobs:
         run: |
           docker exec devbox-smoke mkdir -p /tests
           # v11 D2：纳入 magpie.bats / dsh.bats（MG/DS 系列，面板 E2E 用例无会话时显式 SKIP）
-          for f in smoke.bats magpie.bats dsh.bats policy.bats v13.bats; do docker cp "solutions/devbox/tests/$f" "devbox-smoke:/tests/$f"; done
+          for f in smoke.bats magpie.bats dsh.bats policy.bats v13-seeding-watermark.bats; do docker cp "solutions/devbox/tests/$f" "devbox-smoke:/tests/$f"; done
           docker exec devbox-smoke sh -c '
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
             export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8000
-            cd /tests && timeout 900 bats --tap smoke.bats magpie.bats dsh.bats policy.bats v13.bats' 2>&1 | tee /tmp/bats.log | tail -400 || true
+            cd /tests && timeout 900 bats --tap smoke.bats magpie.bats dsh.bats policy.bats v13-seeding-watermark.bats' 2>&1 | tee /tmp/bats.log | tail -400 || true
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
           echo "BATS RESULT: PASS=$PASS FAIL=$FAIL"
