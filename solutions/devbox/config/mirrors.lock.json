@@ -1,18 +1,18 @@
 {
   "tailscale": {
     "upstream": "docker.io/tailscale/tailscale:stable",
-    "copy_tag": "stable-20261208-0058",
+    "copy_tag": "stable-20261208-0304",
     "latest": "latest",
     "digest": "sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4",
-    "synced_at": "2026-12-08T01:01:57+00:00"
+    "synced_at": "2026-12-08T03:06:47+00:00"
   },
   "magpie": {
     "upstream": "ghcr.io/yetone/magpie:latest",
-    "upstream_digest": "sha256:fef175db91eaa004ccc6912939af66dc3bb32a1cb6d21bbe899af9d112da0443",
-    "built_tag": "0.1.5915-20261208-0101",
+    "upstream_digest": "sha256:0ea88ac0c20d577d125304d4908783849624581c2e7d2ac5ceeb7238114e3311",
+    "built_tag": "0.1.5916-20261208-0306",
     "latest": "latest",
-    "official_version": "0.1.5915",
-    "digest": "sha256:71bd89919f6a63d42a64424f44c94581010901aa719eda16b921111da8ad8269",
-    "built_at": "2026-12-08T01:01:57+00:00"
+    "official_version": "0.1.5916",
+    "digest": "sha256:bd14b183a604c0cbf6b8780cc8ed1d3e334c9442d33dd65e3510a6626e497c67",
+    "built_at": "2026-12-08T03:06:47+00:00"
   }
 }
