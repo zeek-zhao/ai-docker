@@ -43,6 +43,7 @@ fi
 plugin_hash="$( { cat "${GEN_OUT}/package.json"; grep -oE 'https?://[^"'"'"' ]+' "${SNAP}" | sort -u; } | sha256sum | awk '{print $1}' )"
 
 # 6) 写 resolved.json
+mkdir -p "${ROOT}/state"
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cat > "${OUT}" <<EOF
 {"dsh_version":"${resolved}","plugin_hash":"${plugin_hash}","generated_at":"${ts}"}
