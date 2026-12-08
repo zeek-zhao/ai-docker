@@ -5,10 +5,12 @@
 // 用例（每入口全量）：B1 登录→首页三卡 | B2 /term/ | B3 /file-share/ | B4 /dsh/
 //   B5 /magpie/?k= | B6 /console/ 登录后可达 | B7 /sso-ticket 需登录（JSON）
 //   B8 SSO 跨入口换票免登（首入口登录→余入口 ticket 换 Cookie）
+//   B9–B11 RF-007 桥接/权限（容器内文件断言，每入口跑一次记首入口）
 // 输出：逐用例 PASS/FAIL 表 + 退出码（全绿 0）
 // =============================================================================
 import { chromium } from "/opt/mcp-servers/node_modules/playwright-core/index.mjs";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, existsSync } from "node:fs";
+import { execSync } from "node:child_process";
 
 const PORT = process.env.WEB_PORT || "8000";
 const USER = process.env.AUTH_USER || "dev";
@@ -133,6 +135,41 @@ for (const entry of ENTRIES.slice(1)) {
   await ctx.close();
 }
 if (globalThis.__tickets?.[first]) await globalThis.__tickets[first].ctx.close();
+
+// B9–B11（RF-007）：容器内文件断言（一次即可，不随入口重复）
+{
+  const E = ENTRIES[0];
+  try {
+    // B9 指令桥接：AGENTS.md/PROJECT.md 含 magpie-library 托管块与 marker
+    const ag = (() => { try { return readFileSync("/home/dev/data/AGENTS.md", "utf8"); } catch { return ""; } })();
+    const pj = (() => { try { return readFileSync("/home/dev/data/PROJECT.md", "utf8"); } catch { return ""; } })();
+    rec(E, "B9", "指令桥接（AGENTS.md+PROJECT.md 托管块含 marker）",
+      ag.includes("BEGIN magpie-library-instructions") && ag.includes("DEVBOX-MCP-V17")
+      && pj.includes("BEGIN magpie-library-instructions"), `agents=${ag.length}B proj=${pj.length}B`);
+  } catch (e) { rec(E, "B9", "指令桥接", false, String(e).slice(0, 80)); }
+  try {
+    // B10 技能桥接：~/.dsh/skills 两个技能存在且属主/权限正确
+    const need = ["devbox-env-report", "devbox-mcp-smoke"];
+    const missing = need.filter((s) => !existsSync(`/home/dev/.dsh/skills/${s}/SKILL.md`));
+    let st = "ok";
+    try { st = statSync("/home/dev/.dsh/skills").mode.toString(8).slice(-3); } catch {}
+    rec(E, "B10", "技能桥接（skills 目录齐备）", missing.length === 0, missing.join(",") || `mode=${st}`);
+  } catch (e) { rec(E, "B10", "技能桥接", false, String(e).slice(0, 80)); }
+  try {
+    // B11 权限守卫：三 profile patch=dev664、settings/credentials=dev600
+    const probe = (p) => { try { const s = statSync(p); return `${s.mode.toString(8).slice(-3)}:${execSync(`stat -c %U ${p}`).toString().trim()}`; } catch { return "missing"; } };
+    const bad = [];
+    for (const prof of ["web", "desktop", "headless"]) {
+      const v = probe(`/home/dev/.dsh/profiles/${prof}/cordis.patch.yml`);
+      if (v !== "664:dev") bad.push(`${prof}=${v}`);
+    }
+    for (const f of ["settings.yaml", ".credentials.yaml"]) {
+      const v = probe(`/home/dev/.dsh/${f}`);
+      if (v !== "600:dev") bad.push(`${f}=${v}`);
+    }
+    rec(E, "B11", "权限守卫（patch664/凭据600 全 dev）", bad.length === 0, bad.join(" ") || "all-dev");
+  } catch (e) { rec(E, "B11", "权限守卫", false, String(e).slice(0, 80)); }
+}
 
 await browser.close();
 const fails = results.filter((r) => !r.ok).length;

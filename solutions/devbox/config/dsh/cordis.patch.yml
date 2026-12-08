@@ -1,3 +1,4 @@
+# managed-by: magpie-agent-ui (seed from repo RF-007；运行期由 magpie Agents UI 管理，仓库仅首播种子；强推需删除档案内本文件后重启)
 # DSH patch 层（精简版 2026-12-05）：保留 magpie 供给链(llm-pi-ai/默认模型/web-search)、
 # 插件市场(plugin-market)、MCP 客户端(insert magpie-mcp)与功能插件开关；删除 UI 外观/会话类 patch。
 # 其余配置可在 DSH 面板导入后重启 dsh web 补回，详见 docs/从零部署指南.md。
@@ -182,7 +183,7 @@
 - id: agent-default-model
   config:
     provider: magpie
-    model: our-free-model/deepseek-v4.1-flash-free
+    model: our-free-model/kilo-auto/free
 - id: web-search-deepseek
   name: '@deepseek-ai/dsh-web-search-deepseek'
   config:

@@ -138,16 +138,16 @@ start_dsh() {
       #   （settings.yaml、两档案 cordis.patch.yml、npmrc）必须回收为 dev，否则 dev 侧
       #   dsh web 读不到 0600 root 文件（DS2 用例断言）。
       chown -R "$DEV_USER:$DEV_USER" "/home/$DEV_USER/.dsh/" 2>/dev/null || true
-      # v16（RF-005 M2）：cordis.patch.yml 启动同步——档案播种自带的是构建期旧版补丁，
-      # 新增 MCP client/插件 insert 不刷新永远不生效（2026-12-08 实测 4 个 mcp-* insert 未激活）。
-      # 补丁是宿主托管配置（/run/wb-config 渲染自仓库 config/dsh），每次启动强制对齐。
-      if [ -d "$_wp" ] && [ -f "${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml" ]; then
+      # RF-007 P0-2：cordis.patch.yml 改为「缺失才播种」——magpie Agents UI 是 patch 的
+      #   唯一运行期写入方（wired 后经 /data/.dsh 共享 bind 直写本文件）；启动强制同步会
+      #   把 UI 下发的模型/设置打回仓库旧值（2026-12-08 实证）。仓库版只作首次种子，
+      #   结构性变更（MCP insert/插件开关）需要强推时删除档案内 patch 重启即可。
+      if [ -d "$_wp" ] && [ -f "${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml" ] && [ ! -f "$_wp/cordis.patch.yml" ]; then
         _patch_src="${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml"
-        if ! cmp -s "$_patch_src" "$_wp/cordis.patch.yml"; then
-          cp "$_patch_src" "$_wp/cordis.patch.yml" 2>/dev/null \
-            && chown "$DEV_USER:$DEV_USER" "$_wp/cordis.patch.yml" 2>/dev/null || true
-          log "v16 启动守卫：cordis.patch.yml 已同步（含 MCP/插件 insert）"
-        fi
+        cp "$_patch_src" "$_wp/cordis.patch.yml" 2>/dev/null || true
+        chown "$DEV_USER:$DEV_USER" "$_wp/cordis.patch.yml" 2>/dev/null || true
+        chmod 664 "$_wp/cordis.patch.yml" 2>/dev/null || true
+        log "RF-007 播种：cordis.patch.yml 缺失，已从仓库种子初始化（此后归 magpie UI 管理或手动删除重建）"
       fi
       # M15：对外地址解析链（用户报告 url.txt 落 127.0.0.1）——
       # DSH_PUBLIC_URL 显式 > PUBLIC_URL（.env 集中配置，含宿主地址）> 容器 IP 探测 > 127.0.0.1 兜底；
@@ -282,14 +282,40 @@ start_dsh() {
       # v13 §5.3.3：enabled 标记只在确认 3081 可连后写（重试 3 次），避免标记与真实状态不一致导致 502。
       # 注意：dsh web 未带 token 时返回 401（证明在监听且正常），curl -f 会把 401 误判为失败——
       # 故用 HTTP 响应码非 000 判定"端口可连"，而非要求 2xx。
-      # v17 P4：属主延迟回收——实证 root 侧写入发生在 dsh web 启动后 ~26s 的档案
-      #   初始化期（settings.yaml/两档案 cordis.patch.yml 600 root），同步守卫跑得太早；
-      #   延迟 90s 等初始化落定后再回收（后台，不阻塞启动链）
+      # RF-007 P0-1′：权限守卫循环（15s）——取代 v17 P4 一次性延迟 90s 回收。
+      #   写入方责任划分：dsh web 以 dev 运行（runuser）天然 dev:dev；我方 root 脚本写入点
+      #   均已"写完即 chown+chmod"；唯一无法在写入点修复的是 magpie UI（root，三方二进制）
+      #   保存 patch 落 root 600 → 守卫 ≤15s 收敛为基准矩阵，不动内容、无错零开销。
+      #   基准矩阵：.dsh 树 dev:dev；patch=664；settings.yaml/.credentials.yaml=600（密钥）；目录=755。
+      _perm_repair() {  # $1=path $2=owner $3=mode  —— 写入点自修复 + 守卫共用
+        chown "$2" "$1" 2>/dev/null; chmod "$3" "$1" 2>/dev/null || true
+      }
       (
-        sleep 90
-        chown -R "$DEV_USER:$DEV_USER" "/home/$DEV_USER/.dsh/" 2>/dev/null || true
-        log "v17 属主延迟回收完成"
+        while :; do
+          sleep 15
+          _fix=0
+          # 目录树属主（仅错位条目，避免整树 chown 抖动 mtime）
+          _bad="$(find "/home/$DEV_USER/.dsh" ! -user "$DEV_USER" 2>/dev/null | head -200)"
+          if [ -n "$_bad" ]; then
+            printf '%s\n' "$_bad" | while IFS= read -r _p; do chown "$DEV_USER:$DEV_USER" "$_p" 2>/dev/null; done
+            _fix=1
+          fi
+          for _prof in web desktop headless; do
+            _pp="/home/$DEV_USER/.dsh/profiles/$_prof/cordis.patch.yml"
+            [ -f "$_pp" ] || continue
+            _cur="$(stat -c '%U:%a' "$_pp" 2>/dev/null || true)"
+            if [ "$_cur" != "$DEV_USER:664" ]; then _perm_repair "$_pp" "$DEV_USER:$DEV_USER" 664; _fix=1; fi
+          done
+          for _sf in settings.yaml .credentials.yaml; do
+            _sp="/home/$DEV_USER/.dsh/$_sf"
+            [ -f "$_sp" ] || continue
+            _cur="$(stat -c '%U:%a' "$_sp" 2>/dev/null || true)"
+            if [ "$_cur" != "$DEV_USER:600" ]; then _perm_repair "$_sp" "$DEV_USER:$DEV_USER" 600; _fix=1; fi
+          done
+          [ "$_fix" = "1" ] && log "RF-007 权限守卫：属主/权限错位已收敛（15s 周期）"
+        done
       ) &
+      # 守卫进程随容器退出（entrypoint 是 PID1 树成员），无需显式清理
       _dsh_up=0
       for _try in 1 2 3; do
         _dsh_code="$(curl -s -o /dev/null -w '%{http_code}' -m 2 "http://127.0.0.1:3081/" 2>/dev/null || true)"

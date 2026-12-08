@@ -78,6 +78,58 @@ ln -sf "$MAGPIE_HOME/bin/dsh" /usr/local/bin/dsh 2>/dev/null || true
 [ -d "$MAGPIE_HOME/.dsh/profiles" ] || echo "[magpie][WARN] $MAGPIE_HOME/.dsh 不存在：DSH home 共享卷未挂载，Agents 页将看不到 DeepSeek Harness" >&2
 
 cd "$HOME"
+
+# RF-007 桥接：magpie 的 library sync 对 dsh 只下发供应商+模型（profiles/*/cordis.patch.yml），
+#   指令与技能不下发（DSH 无原生 instructions 配置项）。桥接为 glue 循环（30s 幂等）：
+#   ① library/instructions.md → DSH 工作区 PROJECT.md 托管块（MemSearch 读工作区规则文件）
+#   ② library/skills/* → 共享 data/.dsh/skills/（DSH 技能目录 ~/.dsh/skills 即此 bind）
+#   权限基准与 60-dsh.sh 守卫一致：1000:1000（dev），目录 775、文件 664。
+_DSH_UID=1000
+_lib_glue() {
+  _chg=0
+  # ① PROJECT.md 托管块（MARKER 成对替换，缺失则追加）
+  if [ -s /data/library/instructions.md ]; then
+    # DSH 原生指令通道：工作区根 AGENTS.md 会被自动注入会话系统上下文
+    _ws=/mnt/devdata/AGENTS.md
+    mkdir -p /mnt/devdata
+    [ -f "$_ws" ] || { printf '# devbox 工作区\n' > "$_ws"; }
+    _blk_start="<!-- BEGIN magpie-library-instructions (managed) -->"
+    _blk_end="<!-- END magpie-library-instructions -->"
+    if grep -qF "$_blk_start" "$_ws"; then
+      sed -i "/^${_blk_start}$/,/^${_blk_end}$/d" "$_ws"
+    fi
+    { printf '%s\n' "$_blk_start"; cat /data/library/instructions.md; printf '%s\n' "$_blk_end"; } >> "$_ws"
+    chown "$_DSH_UID:$_DSH_UID" "$_ws" 2>/dev/null; chmod 664 "$_ws" 2>/dev/null || true
+    # MemSearch 维护通道：PROJECT.md（记忆摘要的规则上下文）
+    _ws2=/mnt/devdata/PROJECT.md
+    _bs2="# BEGIN magpie-library-instructions (managed)"
+    _be2="# END magpie-library-instructions"
+    [ -f "$_ws2" ] || { printf '# devbox 工作区\n' > "$_ws2"; }
+    if grep -qF "$_bs2" "$_ws2"; then
+      sed -i "/^${_bs2}$/,/^${_be2}$/d" "$_ws2"
+    fi
+    { printf '%s\n' "$_bs2"; cat /data/library/instructions.md; printf '%s\n' "$_be2"; } >> "$_ws2"
+    chown "$_DSH_UID:$_DSH_UID" "$_ws2" 2>/dev/null; chmod 664 "$_ws2" 2>/dev/null || true
+    _chg=1
+  fi
+  # ② 技能目录镜像（内容级 diff，避免整目录反复 cp 抖动）
+  if [ -d /data/library/skills ]; then
+    for _sk in /data/library/skills/*/; do
+      _name="$(basename "$_sk")"; _dst="/data/.dsh/skills/$_name"
+      mkdir -p "$_dst"
+      if ! diff -r -q "$_sk" "$_dst" > /dev/null 2>&1; then
+        cp -a "$_sk." "$_dst/" 2>/dev/null && _chg=1
+      fi
+    done
+    [ -d /data/.dsh/skills ] && chown -R "$_DSH_UID:$_DSH_UID" /data/.dsh/skills 2>/dev/null \
+      && find /data/.dsh/skills -type d -exec chmod 775 {} + 2>/dev/null \
+      && find /data/.dsh/skills -type f -exec chmod 664 {} + 2>/dev/null
+  fi
+  [ "$_chg" = "1" ] && echo "[magpie][glue] library 指令/技能已桥接到 DSH 工作区与技能目录"
+}
+_lib_glue
+( while :; do sleep 30; _lib_glue; done ) &
+
 # serve 模式（gateway + web 同进程）：仅此模式会把 MAGPIE_GATEWAY_KEY 种入 caller-keys.json
 # （web 模式不种，DSH 供给链 401——2026-12-07 实测）；--web 兼面板，gateway 监听 MAGPIE_ADDR(3425)
 exec "$MAGPIE_BIN" serve --web="${MAGPIE_WEB_ADDR:-0.0.0.0:3430}"
