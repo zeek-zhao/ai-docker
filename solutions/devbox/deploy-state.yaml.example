@@ -1,16 +1,50 @@
-# deploy-state.yaml.example —— 复制为 deploy-state.yaml 并填真实值（deploy-state.yaml 已 gitignore）
-meta:   { host: myhost, lan_ip: "192.168.1.10", updated: "1970-01-01" }
-ports:  { web: 8000, ssh: "2222" }
-images: { devbox: "", tailscale: "", magpie: "" }   # 空 = compose/GHCR 默认
+# =============================================================================
+# deploy-state.yaml.example —— 唯一本地部署配置事实源【模板】（仓库入库版，仅占位符）
+# 真身 deploy-state.yaml 含明文凭据，只放本地（600），严禁提交。
+# 用法：cp deploy-state.yaml.example deploy-state.yaml 后按注释填写真实值。
+# =============================================================================
+
+meta:
+  host: my-host                    # 宿主机短名（仅标识用）
+  lan_ip: 192.168.1.10             # LAN 入口 IP
+  updated: "1970-01-01"
+
+ports:
+  web: 9999                        # 门户端口；v15 起全站 https
+  ssh: "127.0.0.1:2222"            # SSH 仅绑回环
+
+images:
+  devbox: ""                       # devbox 镜像：本地 tag 或空 = GHCR latest
+  tailscale: ""                    # 空 = mirrors.lock.json digest 锁定
+  magpie: ""                       # 空 = mirrors.lock.json digest 锁定
+
 tailscale:
-  node_name: devbox-myhost-abc123
-  authkey: tskey-auth-xxxx
-  magicdns_suffix: tailnet-xxxx.ts.net
-  api_key: tskey-api-xxxx
+  node_name: devbox-my-host-abcdef         # TS 节点名（首启生成后固定）
+  authkey: "tskey-auth-xxxx"               # TS 预授权密钥（敏感）
+  magicdns_suffix: tailnet-xxxx.ts.net     # MagicDNS 后缀
+  api_key: "tskey-api-xxxx"                # TS API key（敏感）
+
 credentials:
-  dev_password: changeit
-  root_password: changeit
-  magpie_web_key: ""
-  magpie_gateway_key: ""
-magpie:    { providers: "" }
-services:  { dsh: "1", magpie: "1", tailscale: "1", tls: "1" }
+  dev_password: "changeme"                 # dev 口令：门户/终端/SSH dev
+  root_password: "changeme"                # root 口令：SSH root/su
+  magpie_web_key: "changeme"               # Magpie Web 密钥（/magpie/?k=）
+  magpie_gateway_key: "sk-changeme"        # Magpie 网关密钥（Bearer）
+
+magpie:
+  providers: ""                    # 附加供应商（zhipu=sk-xxx）
+
+services:
+  portal: "1"                      # 门户首页
+  portal_auth: "0"                 # 登录门
+  dsh: "1"                         # DeepSeek Harness
+  magpie: "1"                      # Magpie
+  tailscale: "1"                   # Tailscale sidecar
+  tls: "1"                         # 全站 https
+  file-share: "1"                  # 文件共享
+  terminal: "1"                    # Web 终端
+  console: "1"                     # 控制台
+  vpn: "0"                         # VPN/TUN
+
+mounts:
+  workspace_dir: ""                # 空 = $HOME/workspace；禁止 /
+  host_browse_dir: ""              # 空 = $HOME；禁止 /

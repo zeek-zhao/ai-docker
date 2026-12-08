@@ -3,6 +3,12 @@
 > 分支：`deploy/workbuddy`（基于 `ai-devbox` 切出）
 > 用途：把 ai-devbox 的 Docker 镜像拉取并封装进 WorkBuddy 沙箱，
 > 由 supervisord 随容器自启动，供导航页卡片跳转访问。
+>
+> **⚠ 历史口径提示（v18，2026-12-08）**：本文档以下内容停留在 v9 时代（portal 守卫/ts serve 443）。
+> 当前部署事实：local profile 下 workbuddy 入口已隐藏；全站 https:9999；Tailscale sidecar
+> 共享 netns（ts serve 已退役）。部署唯一入口 `solutions/devbox/deploy-up.sh up -d`，
+> 唯一配置源 `solutions/devbox/deploy-state.yaml`。本目录仅保留门户测试
+> `tests/browser-e2e.py`（MATRIX/entry-matrix 引用）与 portal 凭证渲染外壳。
 
 ## 1. 组成
 

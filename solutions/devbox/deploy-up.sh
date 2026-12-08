@@ -33,7 +33,16 @@ lines = [
     f"ENABLE_MAGPIE={g('services','magpie', d='1')}",
     f"ENABLE_TAILSCALE={g('services','tailscale', d='1')}",
     f"ENABLE_TLS={g('services','tls', d='1')}",
+    f"ENABLE_PORTAL_AUTH={g('services','portal_auth', d='0')}",
+    f"ENABLE_VPN={g('services','vpn', d='0')}",
+    f"WB_WORKSPACE_DIR={g('mounts','workspace_dir')}",
+    f"WB_HOST_BROWSE_DIR={g('mounts','host_browse_dir')}",
 ]
+# v18：SCHEME/PUBLIC_URL 由 tls 开关与端口推导（全站 https 口径单一来源）
+_tls = g('services','tls', d='1') in ('1','true','True')
+_scheme = 'https' if _tls else 'http'
+lines.append(f"SCHEME={_scheme}")
+lines.append(f"PUBLIC_URL={_scheme}://{g('meta','lan_ip', d='127.0.0.1')}:{g('ports','web', d='9999')}")
 img = g('images')
 if img.get('devbox'):    lines.append(f"DEVBOX_IMAGE={img['devbox']}")
 if img.get('tailscale'): lines.append(f"TS_IMAGE={img['tailscale']}")

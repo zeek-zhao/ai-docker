@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
 # v14.bats —— v14 RF（D1–D9）：sidecar 拓扑 / TS 服务发现 / 首页 4 卡渲染
-# 运行：tests/run-tests.sh <容器> v14.bats（容器内执行）。
+# 运行：tests/run-tests.sh <容器> v14-ts-sidecar.bats（容器内执行）。
 # 容器内无 docker/compose，拓扑口径以「共享 netns 痕迹」+「生成器产物」验证；
 # 宿主侧 compose 渲染由 develop/devbox/local/tests/local.bats 与 CI validate 覆盖。
 # =============================================================================

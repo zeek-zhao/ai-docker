@@ -25,17 +25,14 @@ PORTAL="$ROOT/portal"
 MODE="apply"
 
 # render-config 的 check() 会校验清单里【所有】item 的模板（不受 --only 约束）。
-# 合并后清单含 devbox 模板(vpn/、devbox/)与 workbuddy 模板(templates/portal/)，
-# 分处两个 config 目录。构造临时 config-root 把两类模板聚合：portal 模板仍以
-# workbuddy/config/templates/portal 为唯一事实源（此处仅链接），devbox 模板做链接。
+# 合并后清单含 devbox 模板(vpn/、devbox/、templates/portal/)，v18 起全部收口到
+# solutions/devbox/config/（portal 模板唯一事实源 = solutions/devbox/config/templates/portal）。
 TEMPLATES_ROOT="$(mktemp -d)"
 cleanup_tpl() { rm -rf "$TEMPLATES_ROOT"; }
 trap cleanup_tpl EXIT
-for d in vpn devbox; do
+for d in vpn devbox templates; do
   [ -e "$DEVBOX_CFG/$d" ] && ln -s "$DEVBOX_CFG/$d" "$TEMPLATES_ROOT/$d"
 done
-mkdir -p "$TEMPLATES_ROOT/templates"
-ln -s "$ROOT/config/templates/portal" "$TEMPLATES_ROOT/templates/portal"
 
 case "${1:-}" in
   --check)   MODE="check" ;;

@@ -1,22 +1,27 @@
 # DevBox（devbox）—— 全栈随身开发容器工程
 
-> 文档编号：RD-001 · 版本：v1.5 · 日期：2026-12-02 · 作者：zeek.zhao（AI 执行） · 评审：需求方已确认 · 状态：已发布
+> 文档编号：RD-001 · 版本：v1.7 · 日期：2026-12-08 · 作者：zeek.zhao（AI 执行） · 评审：需求方已确认 · 状态：已发布
 > 原始需求：`docs/plans/archive/PLAN-original.md`（ZeekDevAI Container 全栈随身开发容器方案）
 
 ## 0. 最小使用路径（M19：只看这里即可上手）
 
 ```bash
 git clone https://github.com/zeek-zhao/ai-docker && cd ai-docker/solutions/devbox
-# ① 配置：只需 3 处（uid/gid 与端口，其余默认）
-cp .env.example .env && vim .env          # HOST_UID/GID、WEB_PORT、SSH_PORT
-# ② 配置值：从私有备份仓取 values.yaml（唯一事实源，含全部凭证）
-#    backup 仓 devbox-workbuddy/values.yaml → config/values.yaml（0600）
-#    未提供也可启动：用镜像内置 values.default.yaml，VPN 开箱可用，家目录凭证跳过
-# ③ 自检并启动
-./tools/env-check.sh --env .env && docker compose -p devbox up -d
-# ④ 取凭证与入口（随机密码/服务地址/密钥位置，一页全览）
+# ① 配置（v18 起【唯一配置事实源】= deploy-state.yaml，含端口/开关/凭证/挂载，逐项中文注释）
+cp deploy-state.yaml.example deploy-state.yaml && vim deploy-state.yaml
+# ② 自检并启动（唯一部署入口；禁止裸 docker compose —— 镜像 digest 由 mirrors.lock.json 锁定注入）
+./deploy-up.sh up -d
+# ③ 取凭证与入口（随机密码/服务地址/密钥位置，一页全览）
 docker exec devbox cat /run/devbox/SERVICES.md
 ```
+
+> **v18 配置统一说明（历史迁移）**：v17 及以前的 `develop/devbox/local/config.yaml`（DL-010 唯一配置源）、
+> `solutions/devbox/.env`、`config/values.yaml` 多源并存曾致端口/协议漂移（8000/http vs 9999/https）。
+> 自 v18 起：**唯一事实源 = `solutions/devbox/deploy-state.yaml`**；`develop/devbox/local/scripts/detect-env.sh`
+> 改读同一 YAML 渲染 `.env`（生成物）；`config.yaml` 已删除；`develop/devbox/local/README.md` 并入本文档；
+> `config/values.yaml` 仅作 values 渲染链兜底（compose 20-render），不再承载部署开关。访问口径：
+> 全站 https、端口 9999（`https://<LAN_IP>:9999` / `https://<TS_IP>:9999` / `https://<节点名>.<magicdns>:9999`），
+> 纯 http 返回 400 属预期。
 
 文档总索引（受控）见 `docs/README.md`（DC-002，含全部文档清单与三条阅读路径）；文档控制规则见 `docs/00-文档控制程序.md`。其余文档按需查阅：**密钥/备份/加密** → `docs/guides/security-ops.md`（GD-006，五维度总表+部署/轮换/灾备流程）；使用细节 → `docs/guides/usage.md`；升级 → `docs/guides/upgrade.md`；维护 → `docs/guides/maintenance.md`；架构 → `docs/architecture/design.md`。
 
@@ -59,16 +64,17 @@ solutions/devbox/
 ## 3. 快速开始
 
 ```bash
-WEB_PORT=8080 SSH_PORT=2222 ENABLE_DSH=1 ENABLE_MAGPIE=1 docker compose -p devbox up -d
-# 访问 http://<宿主>:${WEB_PORT}/（dev / 123）
-# 本地部署（8000 端口 + 挂载默认开启）请用 develop/devbox/local/ 外壳：
-#   cd develop/devbox/local && LOCAL_WEB_PORT=8000 ./scripts/detect-env.sh && ./scripts/start.sh
+./deploy-up.sh up -d
+# 访问 https://<宿主>:9999/（dev 账号见 deploy-state.yaml credentials）
+# local 外壳（同栈 alternate 启动器，共享同一配置源）：
+#   cd develop/devbox/local && ./scripts/detect-env.sh && ./scripts/start.sh
 ```
 
 ## 4. 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.7 | 2026-12-08 | v18 配置统一：唯一事实源 deploy-state.yaml（服务维度+逐项中文注释）；config.yaml 删除、local README 并入本文档；detect-env.sh 改读同一 YAML；全站 https:9999 口径 |
 | v1.6 | 2026-12-07 | 本地部署外壳提示：快速开始补充 `develop/devbox/local/`（8000 端口 + 挂载默认开启）入口（local-N） |
 | v1.5 | 2026-12-02 | 配置改为 `config/values.yaml` 渲染驱动（manifest 落位）；废弃 age 加密并删除 `pack.sh`；目录树/脚本清单/简介同步 |
 | v1.1 | 2026-11-28 | M12：DevBox 更名/文档体系重组/Tailscale 持久化（D29）/升级 ARG 化 |

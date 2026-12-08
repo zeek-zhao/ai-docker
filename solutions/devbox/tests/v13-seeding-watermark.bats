@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
 # v13.bats —— v13 播种加固 / 水位 / 探测的可注入单元测试（V13 系列）
-# 运行：容器内 bats v13.bats（source 60-dsh.sh 后注入 stub，不依赖真实 dsh 进程）
+# 运行：容器内 bats v13-seeding-watermark.bats（source 60-dsh.sh 后注入 stub，不依赖真实 dsh 进程）
 # 口径：覆盖 V13_PROFILES_BASE/V13_SEED_MARKER/_v13_avail_kb/_v13_dir_kb/log 验证分支。
 # =============================================================================
 setup() {
