@@ -134,6 +134,10 @@ start_dsh() {
         find "/home/$DEV_USER/.dsh/profiles" -name .npmrc -exec chown "$DEV_USER:$DEV_USER" {} + 2>/dev/null || true
         [ "$_npm_changed" = "1" ] && log "v11 启动守卫：DSH 档案 npmrc registry 已同步为源策略 ${SOURCE_NPM_REGISTRY}"
       fi
+      # v17：DSH home 全局属主回收——.dsh 已迁宿主 bind（v17 P0），启动期 root 写入
+      #   （settings.yaml、两档案 cordis.patch.yml、npmrc）必须回收为 dev，否则 dev 侧
+      #   dsh web 读不到 0600 root 文件（DS2 用例断言）。
+      chown -R "$DEV_USER:$DEV_USER" "/home/$DEV_USER/.dsh/" 2>/dev/null || true
       # v16（RF-005 M2）：cordis.patch.yml 启动同步——档案播种自带的是构建期旧版补丁，
       # 新增 MCP client/插件 insert 不刷新永远不生效（2026-12-08 实测 4 个 mcp-* insert 未激活）。
       # 补丁是宿主托管配置（/run/wb-config 渲染自仓库 config/dsh），每次启动强制对齐。
@@ -278,6 +282,14 @@ start_dsh() {
       # v13 §5.3.3：enabled 标记只在确认 3081 可连后写（重试 3 次），避免标记与真实状态不一致导致 502。
       # 注意：dsh web 未带 token 时返回 401（证明在监听且正常），curl -f 会把 401 误判为失败——
       # 故用 HTTP 响应码非 000 判定"端口可连"，而非要求 2xx。
+      # v17 P4：属主延迟回收——实证 root 侧写入发生在 dsh web 启动后 ~26s 的档案
+      #   初始化期（settings.yaml/两档案 cordis.patch.yml 600 root），同步守卫跑得太早；
+      #   延迟 90s 等初始化落定后再回收（后台，不阻塞启动链）
+      (
+        sleep 90
+        chown -R "$DEV_USER:$DEV_USER" "/home/$DEV_USER/.dsh/" 2>/dev/null || true
+        log "v17 属主延迟回收完成"
+      ) &
       _dsh_up=0
       for _try in 1 2 3; do
         _dsh_code="$(curl -s -o /dev/null -w '%{http_code}' -m 2 "http://127.0.0.1:3081/" 2>/dev/null || true)"

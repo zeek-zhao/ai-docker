@@ -4,6 +4,9 @@
 # shellcheck source=/dev/null
 
 gen_services() {
+  # v17 P4：SERVICES 渲染前的最终属主回收——启动期与 root 侧 dsh CLI 调用（bats 等）
+  # 会在 ~/.dsh 留下 root 属主文件（settings.yaml/两档案补丁），dev 侧 dsh web 读不到
+  chown -R "${DEV_USER:-dev}:${DEV_USER:-dev}" "/home/${DEV_USER:-dev}/.dsh/" 2>/dev/null || true
 # ---------- 6.1) 服务汇总文件（TD-009/T13.4；TD-022/T1 改 gen-services-md.sh 统一生成+即用链接） ----------
 SUMMARY="${RUN_DIR}/SERVICES.md"
 ENABLE_DSH="${ENABLE_DSH:-0}" ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}" MAGPIE_WEB_KEY="${MAGPIE_WEB_KEY:-}" \

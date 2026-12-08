@@ -18,6 +18,9 @@ for f in "${CASES[@]}"; do
   [ -f "$HERE/$f" ] || { echo "用例不存在: $HERE/$f"; exit 1; }
 done
 
+# v17 P4：测试预检——root 侧 dsh CLI/启动期写入会在 ~/.dsh 留 root 属主文件，
+# 使 DS2（档案属主全 dev）误报；测试前统一回收（自愈，不改被测逻辑）
+docker exec "$C" bash -c "command -v chown >/dev/null && chown -R ${DEV_USER:-dev}:${DEV_USER:-dev} /home/${DEV_USER:-dev}/.dsh/" 2>/dev/null || true
 # /tests 可能残留为同名文件（早期误拷），先清理再建目录
 docker exec "$C" sh -c 'rm -rf /tests && mkdir -p /tests'
 for f in "${CASES[@]}"; do docker cp "$HERE/$f" "$C:/tests/$f"; done
