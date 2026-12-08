@@ -72,7 +72,10 @@ async function apiProbe(path, { max = 300 } = {}) {
   try {
     await navigate(p, '/');
     const html = await p.content();
-    const cards = ['Web 终端', '文件共享', 'VPN 代理', 'DevBox 控制台', 'Magpie 面板'];
+    // v18 P1（RF-006 E4 复验修正）：/ 由 gethomepage 提供（workbuddy 门户是独立部署），
+    // 卡片名以 gen-homepage-yaml.sh 实际生成的 services.yaml 为准；
+    // 旧清单里的「VPN 代理/DevBox 控制台/Magpie 面板」属门户命名，homepage 上不存在 → 恒 2/5。
+    const cards = ['Web 终端', '文件共享', 'Magpie', 'DSH', '系统视图'];
     const hit = cards.filter((c) => html.includes(c)).length;
     if (hit < 3) throw new Error(`服务卡片命中不足: ${hit}/${cards.length}`);
     ok(`E2 首页导航中心（服务卡片命中 ${hit}/${cards.length}）`);
