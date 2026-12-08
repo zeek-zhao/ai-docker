@@ -348,7 +348,7 @@ jobs:
           T0=$(date +%s)
           for i in $(seq 1 120); do
             sleep 3
-            if docker exec devbox-smoke curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then
+            if docker exec devbox-smoke curl -skf -o /dev/null https://127.0.0.1:8000/login && docker exec devbox-smoke test -f /run/devbox/SERVICES.md; then
               T1=$(date +%s); ELAPSED=$((T1-T0))
               echo "启动耗时（就绪轮询窗口内）：${ELAPSED}s（阈值 ${STARTUP_MAX_SEC}s）" >> "$GITHUB_STEP_SUMMARY"
               if [ "$ELAPSED" -gt "$STARTUP_MAX_SEC" ]; then
@@ -365,7 +365,7 @@ jobs:
           for f in smoke.bats magpie.bats dsh.bats policy.bats v13.bats; do docker cp "solutions/devbox/tests/$f" "devbox-smoke:/tests/$f"; done
           docker exec devbox-smoke sh -c '
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
-            export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8080
+            export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8000
             cd /tests && timeout 900 bats --tap smoke.bats magpie.bats dsh.bats policy.bats v13.bats' 2>&1 | tee /tmp/bats.log | tail -400 || true
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
@@ -417,7 +417,7 @@ jobs:
         run: |
           for i in $(seq 1 40); do
             sleep 3
-            if docker exec devbox-e2e curl -skf -o /dev/null https://127.0.0.1:8080/login && docker exec devbox-e2e test -f /run/devbox/SERVICES.md; then exit 0; fi
+            if docker exec devbox-e2e curl -skf -o /dev/null https://127.0.0.1:8000/login && docker exec devbox-e2e test -f /run/devbox/SERVICES.md; then exit 0; fi
           done
           echo "web 未就绪"; exit 1
       - name: Copy e2e script
@@ -440,7 +440,7 @@ jobs:
           CHROME=$(command -v chromium || command -v chromium-browser || command -v google-chrome || true)
           [ -n "$CHROME" ] || { echo "未找到系统 chromium"; exit 1; }
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$CHROME"
-          export BASE_URL=https://127.0.0.1:8080
+          export BASE_URL=https://127.0.0.1:8000
           export DEV_PASSWORD="$(sed -n "s|.*dev / \([^ （]*\).*|\1|p" /run/devbox/SERVICES.md | head -1)"
           [ -n "$DEV_PASSWORD" ] || { echo "取不到 DEV_PASSWORD"; exit 1; }
           export DSH_TOKEN="$(grep -oE "token=[A-Za-z0-9_-]+" /run/devbox/dsh/url.txt | head -1)"

@@ -4,6 +4,9 @@
 # shellcheck source=/dev/null
 
 start_base() {
+# v18 B：WEB_PORT 唯一事实源=deploy-state.yaml（deploy-up.sh 注入）；镜像内裸跑
+# （如 CI 冒烟 docker run）无该变量时给默认值，避免 set -u 崩溃（fix: smoke-test）
+WEB_PORT="${WEB_PORT:-8000}"
 # ---------- 1) 对齐权限：开发用户 UID/GID 对齐本地（PLAN §7.2.1） ----------
 mkdir -p "$RUN_DIR"
 # D37：ubuntu:24.04 基础镜像自带 ubuntu 用户/组（uid/gid=1000），与 compose 默认
