@@ -394,6 +394,9 @@ COPY --from=devtools /opt/pytools/ /opt/pytools/
 COPY --from=interactive-config /usr/share/oh-my-zsh /usr/share/oh-my-zsh
 COPY --from=interactive-config /etc/skel/ /etc/skel/
 COPY --from=interactive-config /usr/share/doc/fzf/examples/ /usr/share/doc/fzf/examples/
+# F2b · vim-fast 成品（对齐源 Dockerfile:540-541：skel 配置；二进制=base apt /usr/bin/vim）
+COPY --from=vim-fast /root/.vimrc /etc/skel/.vimrc
+COPY --from=vim-fast /root/.vim/ /etc/skel/.vim/
 
 # ── F3 · 服务成品（ttyd / filebrowser / Caddy / yq / hadolint / repo / xray） ──
 COPY --from=services /out/ /usr/local/bin/
