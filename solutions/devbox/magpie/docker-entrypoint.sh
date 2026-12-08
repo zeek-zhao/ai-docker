@@ -22,7 +22,11 @@ mkdir -p "$MAGPIE_HOME/plugins"
 
 # 种子插件：逐个 plugin add（magpie 自装自注册，走容器代理与 npm 镜像）；已在列表的跳过
 if [ -f "$SEED_PKG" ]; then
-  CURRENT="$("$MAGPIE_BIN" plugin list --json 2>/dev/null || echo '[]')"
+  # v18 P1：plugin list --json 可能超 MAX_ARG_STRLEN（单参数 ≤128KB），argv 直传触发
+  # "Argument list too long"（E2BIG；set -e 下进程直接退出）——改走临时文件传递
+  CURRENT_TMP="$(mktemp /tmp/magpie-current.XXXXXX)"
+  "$MAGPIE_BIN" plugin list --json >"$CURRENT_TMP" 2>/dev/null || printf '[]' >"$CURRENT_TMP"
+  CURRENT="$(cat "$CURRENT_TMP")"
   NODE_BIN="$(command -v node || true)"
   if [ -n "$NODE_BIN" ]; then
     "$NODE_BIN" -e '
@@ -39,7 +43,7 @@ if [ -f "$SEED_PKG" ]; then
       for (const pv of (cur.providers || [])) have.add(String(pv.id || ""));
       for (const [name, spec] of Object.entries(seed.dependencies || {}))
         console.log(have.has(name) ? "SKIP\t" + name : "ADD\t" + (String(spec).startsWith("github:") ? spec : name));
-    ' "$SEED_PKG" "$CURRENT" | while IFS="	" read -r op name; do
+    ' "$SEED_PKG" "$CURRENT_TMP" | while IFS="	" read -r op name; do
       if [ "$op" = "ADD" ]; then
         echo "[magpie] plugin add $name ..."
         "$MAGPIE_BIN" plugin add "$name" >/dev/null 2>&1 \
@@ -47,6 +51,7 @@ if [ -f "$SEED_PKG" ]; then
           || echo "[magpie][WARN] plugin add $name: 失败（网络/镜像不可达时下次启动重试）" >&2
       fi
     done
+    rm -f "$CURRENT_TMP"
   fi
 fi
 
@@ -121,11 +126,14 @@ _lib_glue() {
         cp -a "$_sk." "$_dst/" 2>/dev/null && _chg=1
       fi
     done
-    [ -d /data/.dsh/skills ] && chown -R "$_DSH_UID:$_DSH_UID" /data/.dsh/skills 2>/dev/null \
-      && find /data/.dsh/skills -type d -exec chmod 775 {} + 2>/dev/null \
-      && find /data/.dsh/skills -type f -exec chmod 664 {} + 2>/dev/null
+    # v18 P1：set -e 下 `[ -d … ] && …` 链在目录缺失时整链返回 1 → 静默退出；显式 || true 兜底
+    if [ -d /data/.dsh/skills ]; then
+      chown -R "$_DSH_UID:$_DSH_UID" /data/.dsh/skills 2>/dev/null || true
+      find /data/.dsh/skills -type d -exec chmod 775 {} + 2>/dev/null || true
+      find /data/.dsh/skills -type f -exec chmod 664 {} + 2>/dev/null || true
+    fi
   fi
-  [ "$_chg" = "1" ] && echo "[magpie][glue] library 指令/技能已桥接到 DSH 工作区与技能目录"
+  if [ "$_chg" = "1" ]; then echo "[magpie][glue] library 指令/技能已桥接到 DSH 工作区与技能目录"; fi
 }
 _lib_glue
 ( while :; do sleep 30; _lib_glue; done ) &
