@@ -338,13 +338,15 @@ jobs:
         run: |
           # v18 B：magpie 独立容器且为 netns holder（compose 中 holder=devbox-ts；CI 简化由 magpie 持有），
           # devbox 再以 container:magpie 加入——start_magpie 的一次性就绪探测即可命中（magpie→devbox 顺序）
+          # v18 B：CI 无 smoke-magpie-* secrets（留空致 magpie 退出 1），就地生成 key
+          MP_WEB_KEY=$(openssl rand -hex 16); MP_GW_KEY=$(openssl rand -hex 16)
           docker run -d --name devbox-smoke-magpie \
-            -e MAGPIE_WEB_KEY=smoke-magpie-web-key -e MAGPIE_GATEWAY_KEY=smoke-magpie-gw-key \
+            -e MAGPIE_WEB_KEY="$MP_WEB_KEY" -e MAGPIE_GATEWAY_KEY="$MP_GW_KEY" \
             -e MAGPIE_TRUST_PROXY=1 -v devbox-ci-magpie-data:/data \
             ghcr.io/zeek-zhao/magpie:stable
           for i in $(seq 1 30); do docker exec devbox-smoke-magpie curl -s -o /dev/null --max-time 3 http://127.0.0.1:3430/ 2>/dev/null && break; sleep 3; done
           docker ps -a --filter name=devbox-smoke-magpie --format 'magpie: {{.Status}}'
-          docker logs devbox-smoke-magpie 2>&1 | tail -5 || true
+          docker logs devbox-smoke-magpie 2>&1 | tail -60 || true
           docker run -d --name devbox-smoke --network container:devbox-smoke-magpie \
             -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
@@ -417,13 +419,14 @@ jobs:
             -v /workspace:/workspace:rw \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
           # v18 B：magpie 独立容器且为 netns holder（同 smoke-test）
+          MP_WEB_KEY=$(openssl rand -hex 16); MP_GW_KEY=$(openssl rand -hex 16)
           docker run -d --name devbox-e2e-magpie \
-            -e MAGPIE_WEB_KEY=smoke-magpie-web-key -e MAGPIE_GATEWAY_KEY=smoke-magpie-gw-key \
+            -e MAGPIE_WEB_KEY="$MP_WEB_KEY" -e MAGPIE_GATEWAY_KEY="$MP_GW_KEY" \
             -e MAGPIE_TRUST_PROXY=1 -v devbox-ci-magpie-data:/data \
             ghcr.io/zeek-zhao/magpie:stable
           for i in $(seq 1 30); do docker exec devbox-e2e-magpie curl -s -o /dev/null --max-time 3 http://127.0.0.1:3430/ 2>/dev/null && break; sleep 3; done
           docker ps -a --filter name=devbox-e2e-magpie --format 'magpie: {{.Status}}'
-          docker logs devbox-e2e-magpie 2>&1 | tail -5 || true
+          docker logs devbox-e2e-magpie 2>&1 | tail -60 || true
           docker run -d --name devbox-e2e --network container:devbox-e2e-magpie \
             -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
             -v "$GITHUB_WORKSPACE":/home/dev/workbuddy:ro \
