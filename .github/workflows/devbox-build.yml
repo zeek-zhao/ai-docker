@@ -341,11 +341,13 @@ jobs:
           # v18 B：CI 无 smoke-magpie-* secrets（留空致 magpie 退出 1），就地生成 key
           MP_WEB_KEY=$(openssl rand -hex 16); MP_GW_KEY=$(openssl rand -hex 16)
           # v18 B：双容器均 --network host（免 netns holder 依赖；runner 端口空闲）；magpie 退出立即回显全量日志
+          # CI 直启 /magpie serve（绕过 entrypoint 的种子插件安装——CI 环境在该步确定性退出 1，
+          # 种子插件非冒烟断言依赖；本地/compose 部署仍走完整 entrypoint）
           docker run -d --name devbox-smoke-magpie --network host \
             -e MAGPIE_WEB_KEY="$MP_WEB_KEY" -e MAGPIE_GATEWAY_KEY="$MP_GW_KEY" \
-            -e GITHUB_TOKEN=${{ github.token }} \
             -e MAGPIE_TRUST_PROXY=1 -v devbox-ci-magpie-data:/data \
-            ghcr.io/zeek-zhao/magpie:stable
+            --entrypoint /magpie ghcr.io/zeek-zhao/magpie:stable \
+            serve --web=0.0.0.0:3430
           for i in $(seq 1 40); do
             st=$(docker inspect -f '{{.State.Status}}' devbox-smoke-magpie 2>/dev/null || echo gone)
             if [ "$st" != "running" ]; then echo "magpie 提前退出（status=$st）"; docker logs devbox-smoke-magpie 2>&1 | tail -80 || true; exit 1; fi
@@ -426,9 +428,9 @@ jobs:
           MP_WEB_KEY=$(openssl rand -hex 16); MP_GW_KEY=$(openssl rand -hex 16)
           docker run -d --name devbox-e2e-magpie --network host \
             -e MAGPIE_WEB_KEY="$MP_WEB_KEY" -e MAGPIE_GATEWAY_KEY="$MP_GW_KEY" \
-            -e GITHUB_TOKEN=${{ github.token }} \
             -e MAGPIE_TRUST_PROXY=1 -v devbox-ci-magpie-data:/data \
-            ghcr.io/zeek-zhao/magpie:stable
+            --entrypoint /magpie ghcr.io/zeek-zhao/magpie:stable \
+            serve --web=0.0.0.0:3430
           for i in $(seq 1 40); do
             st=$(docker inspect -f '{{.State.Status}}' devbox-e2e-magpie 2>/dev/null || echo gone)
             if [ "$st" != "running" ]; then echo "magpie 提前退出（status=$st）"; docker logs devbox-e2e-magpie 2>&1 | tail -80 || true; exit 1; fi
