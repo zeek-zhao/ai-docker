@@ -338,7 +338,19 @@ jobs:
         run: |
           docker run -d --name devbox-smoke \
             -e HOST_UID=1001 -e HOST_GID=1001 -e ENABLE_DSH=1 -e ENABLE_MAGPIE=1 \
+            -e DEV_PASSWORD=smoke-dev-pw-2026 \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+          # v18 B：magpie 独立容器（共享 devbox netns）；就绪探测在 devbox entrypoint 一次性执行，
+          # 故先起 sidecar 再重启 devbox，保证 start_magpie 探测能命中（等价 compose 启动顺序 magpie→devbox）
+          docker run -d --name devbox-smoke-magpie --network container:devbox-smoke \
+            -e MAGPIE_WEB_KEY=smoke-magpie-web-key -e MAGPIE_GATEWAY_KEY=smoke-magpie-gw-key \
+            ghcr.io/zeek-zhao/magpie:stable
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null --max-time 3 http://127.0.0.1:3430/ 2>/dev/null || true
+            docker exec devbox-smoke curl -s -o /dev/null --max-time 3 http://127.0.0.1:3430/ && break
+            sleep 3
+          done
+          docker restart devbox-smoke
       # v10 T7：启动耗时基线——记录容器启动到 /login 可用 + SERVICES.md 生成耗时，
       # 超阈值失败（阈值走 repo Variables.STARTUP_MAX_SEC，默认 180s，不硬编码）
       - name: Wait for web ready (启动耗时基线 T7)
@@ -365,7 +377,7 @@ jobs:
           for f in smoke.bats magpie.bats dsh.bats policy.bats v13-seeding-watermark.bats; do docker cp "solutions/devbox/tests/$f" "devbox-smoke:/tests/$f"; done
           docker exec devbox-smoke sh -c '
             export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH
-            export SMOKE_HOST=127.0.0.1 SMOKE_WEB_PORT=8000
+            export SMOKE_HOST=127.0.0.1 WEB_PORT=8000
             cd /tests && timeout 900 bats --tap smoke.bats magpie.bats dsh.bats policy.bats v13-seeding-watermark.bats' 2>&1 | tee /tmp/bats.log | tail -400 || true
           FAIL=$(awk '/^not ok/{f++} END{print f+0}' /tmp/bats.log)
           PASS=$(awk '/^ok/{a++} END{print a+0}' /tmp/bats.log)
@@ -407,6 +419,12 @@ jobs:
             -v "$GITHUB_WORKSPACE":/home/dev/workbuddy:ro \
             -v /workspace:/workspace:rw \
             ghcr.io/zeek-zhao/devbox@${{ needs.build-and-push.outputs.digest }}
+          # v18 B：magpie 独立容器 sidecar（同 smoke-test：先起 sidecar 再重启 devbox，保证就绪探测命中）
+          docker run -d --name devbox-e2e-magpie --network container:devbox-e2e \
+            -e MAGPIE_WEB_KEY=smoke-magpie-web-key -e MAGPIE_GATEWAY_KEY=smoke-magpie-gw-key \
+            ghcr.io/zeek-zhao/magpie:stable
+          for i in $(seq 1 30); do docker exec devbox-e2e curl -s -o /dev/null --max-time 3 http://127.0.0.1:3430/ && break; sleep 3; done
+          docker restart devbox-e2e
       - name: Verify WorkBuddy mounts (仓库目录只读 / workspace 读写)
         run: |
           docker exec devbox-e2e sh -c '

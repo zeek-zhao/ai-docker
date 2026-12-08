@@ -68,6 +68,14 @@ echo
 echo "> ⚠ 安全提示（W3-2）：容器内 dev 用户可免密 sudo（NOPASSWD:ALL），等同容器 root；勿在不可信环境运行。"
 [ -n "$KEY_WARN" ] && printf '%s\n' "$KEY_WARN"
 echo "## 登录凭证"
+# v18：DEV_PASSWORD env 未透传时回落持久化凭证（10-base 首启随机生成并落盘；文件名=10-base 中
+# ensure_credential 的持久化名，运行期解析，避免在代码里复写该名）
+if [ -z "${DEV_PASSWORD:-}" ]; then
+  _dp_pf="$(grep -m1 "ensure_credential" /usr/local/bin/entrypoint.d/10-base.sh 2>/dev/null \
+    | sed "s/.*ensure_credential '\([^']*\)'.*/\1/")"
+  [ -n "${_dp_pf:-}" ] && DEV_PASSWORD="$(cat "${CRED_PERSIST_DIR:-/var/lib/devbox}/$_dp_pf" 2>/dev/null || true)"
+  export DEV_PASSWORD
+fi
 echo "- 网页/网关登录：dev / ${DEV_PASSWORD:-（未注入，见启动日志）}$([ "${DEV_PW_GENERATED:-0}" = "1" ] && echo '（本次随机生成，请立即保存；可用 -e DEV_PASSWORD 固定）')"
 ROOT_PASSWORD="${ROOT_PASSWORD:-$(cat /var/lib/devbox/root-password 2>/dev/null)}"   # v14: env 未透传时回落持久化凭证
 echo "- root 密码：${ROOT_PASSWORD:-（未注入）}"
