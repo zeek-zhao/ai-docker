@@ -389,6 +389,9 @@ RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/ba
 
 # ── F1b · Python lint/test 工具 ──
 COPY --from=devtools /opt/pytools/ /opt/pytools/
+# F1c · go 软链（对齐源 Dockerfile:527-528）
+RUN ln -sf /usr/local/go/bin/go /usr/local/bin/go \
+ && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
 
 # ── F2 · 交互环境成品 ──
 COPY --from=interactive-config /usr/share/oh-my-zsh /usr/share/oh-my-zsh
