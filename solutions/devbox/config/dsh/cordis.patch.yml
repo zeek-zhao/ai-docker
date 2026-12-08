@@ -5,117 +5,210 @@
   name: '@deepseek-ai/dsh-llm-pi-ai'
   config:
     providers:
-      magpie-responses:
-        displayName: Magpie · Responses
-        apiKeyEnv: MAGPIE_GATEWAY_KEY
-        api: openai-responses
-        baseURL: http://127.0.0.1:3425/v1
-        models:
-        - id: auto/grok-4.7
-          name: Grok 4.7 · routing group
-          contextWindow: 200000
-          maxTokens: 16384
-          input:
-          - text
-          - image
-          reasoningEfforts:
-            low: low
-            medium: medium
-            high: high
-            xhigh: xhigh
-          compat:
-            supportsStrictMode: true
-        - id: copilot/gpt-5.3-codex
-          name: GPT-5.3-Codex · Copilot
-          contextWindow: 272000
-          maxTokens: 16384
-          input:
-          - text
-          - image
-          reasoningEfforts:
-            low: low
-            medium: medium
-            high: high
-            xhigh: xhigh
-          compat:
-            supportsStrictMode: true
-        streamIdleTimeoutMs: 600000
-        compat:
-          supportsDeveloperRole: false
       magpie:
         displayName: Magpie
         apiKeyEnv: MAGPIE_GATEWAY_KEY
         api: openai-completions
         baseURL: http://127.0.0.1:3425/v1
         models:
-        - id: auto/glm-5.3-flash
-          name: GLM-5.3-Flash · routing group
-          contextWindow: 1000000
-          maxTokens: 16384
-          input:
-          - text
-          - image
-          reasoningEfforts:
-            low: low
-            high: high
-            max: max
-        - id: zeek/zhipu/glm-5.3-flash
-          name: GLM-5.3-Flash · GLM_CodePlan · zeek
-          contextWindow: 1000000
-          maxTokens: 16384
-          input:
-          - text
-          - image
-          reasoningEfforts:
-            low: low
-            high: high
-            max: max
-        - id: zeek/zhipu/glm-5.4
-          name: GLM-5.4 · GLM_CodePlan · zeek
-          contextWindow: 1000000
-          maxTokens: 16384
-          input:
-          - text
-          - image
-          reasoningEfforts:
-            low: low
-            high: high
-            max: max
+          - id: our-free-model/big-pickle
+            name: Big Pickle · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/mimo-v2.6-flash-free
+            name: MiMo V2.6 Flash · Our Free Model
+            contextWindow: 1048576
+            input: [text, image]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/deepseek-v4.1-flash-free
+            name: Deepseek V4 1 Flash Free · Our Free Model
+            contextWindow: 128000
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/iceman-free
+            name: Iceman Free · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/flint-40b-free
+            name: Flint 40B Free · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/nemotron-3.5-super-vl-free
+            name: Nemotron 3 5 Super Vl Free · Our Free Model
+            contextWindow: 128000
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/nemotron-3.5-lightning-free
+            name: Nemotron 3.5 Lightning · Our Free Model
+            contextWindow: 128000
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/hy4-flash-free
+            name: Hy4 flash Free · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/seaglass-alpha-free
+            name: Seaglass Alpha Free · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/subq-savant-1.4-free
+            name: Subq Savant 1 4 Free · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/tinsel-alpha-free
+            name: Tinsel Alpha Free · Our Free Model
+            contextWindow: 131072
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/kilo-auto/free
+            name: Kilo Auto Free · Our Free Model
+            contextWindow: 256000
+            input: [text]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/stealth/tinsel-alpha
+            name: Kilo Tinsel Alpha · Our Free Model
+            contextWindow: 1048576
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/recursive/flint-v1.1:free
+            name: Kilo Flint 1.1 · Our Free Model
+            contextWindow: 262144
+            input: [text]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/scaledown/toolcall:free
+            name: Kilo Toolcall · Our Free Model
+            contextWindow: 1000000
+            input: [text]
+            reasoningEfforts:
+              low: light
+          - id: our-free-model/liquid/lfm-3-1.7b:free
+            name: Kilo LFM3-1.7B · Our Free Model
+            contextWindow: 262144
+            maxTokens: 8192
+            input: [text]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/particle-ai/particle-1:free
+            name: Kilo Particle-1 · Our Free Model
+            contextWindow: 1048576
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/nvidia/nemotron-3.5-super-vl:free
+            name: Kilo Nemotron 3.5 Super VL · Our Free Model
+            contextWindow: 1000000
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/nvidia/nemotron-3.5-lightning:free
+            name: Kilo Nemotron 3.5 Lightning · Our Free Model
+            contextWindow: 1000000
+            input: [text]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/nvidia/nemotron-3-ultra-550b-a55b:free
+            name: Kilo Nemotron 3 Ultra · Our Free Model
+            contextWindow: 1000000
+            input: [text]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+            name: Kilo Nemotron 3 Nano Omni · Our Free Model
+            contextWindow: 256000
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/google/gemma-4-31b-it:free
+            name: Kilo Gemma 4 31B · Our Free Model
+            contextWindow: 262144
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+          - id: our-free-model/openrouter/free
+            name: Kilo OpenRouter Free Models Router · Our Free Model
+            contextWindow: 200000
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
         streamIdleTimeoutMs: 600000
         compat:
           supportsDeveloperRole: false
           supportsStore: false
           maxTokensField: max_tokens
           requiresReasoningContentOnAssistantMessages: true
+        defaultMaxTokens: 32768
 - id: agent-default-model
   config:
     provider: magpie
-    model: zeek/zhipu/glm-5.3-flash
+    model: our-free-model/deepseek-v4.1-flash-free
 - id: web-search-deepseek
   name: '@deepseek-ai/dsh-web-search-deepseek'
   config:
     apiKeyEnv: MAGPIE_GATEWAY_KEY
     baseURL: http://127.0.0.1:3425/v1
-    model: zeek/zhipu/glm-5.3-flash
+    model: our-free-model/deepseek-v4.1-flash-free
 - id: plugin-market
   name: '@deepseek-ai/dsh-plugin-market'
   config:
     indexes:
-    - https://dshopen.org/index.json
+      - https://dshopen.org/index.json
 - insert:
-  - id: magpie-mcp-magpie
-    name: '@deepseek-ai/dsh-mcp-client'
-    config:
-      serverName: magpie
-      transport: streamable-http
-      url: http://127.0.0.1:3425/mcp/magpie/hub/dsh
-      apiKeyEnv: MAGPIE_GATEWAY_KEY   # v14 gateway 强制鉴权（跨容器非 loopback 必带 key）
-      startupTimeoutMs: 15000         # v16：网关启动预算（RF-005 M2 超时/重试适配）
-      reconnect:                      # v16：断线指数退避重连（0.5s 起、上限 30s、单次故障最多 10 次）
-        enabled: true
-        initialDelayMs: 500
-        maxDelayMs: 30000
-        maxAttempts: 10
+    - id: magpie-mcp-magpie
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: magpie
+        transport: streamable-http
+        url: http://127.0.0.1:3425/mcp/magpie/hub/dsh
+        apiKeyEnv: MAGPIE_GATEWAY_KEY # v14 gateway 强制鉴权（跨容器非 loopback 必带 key）
+        startupTimeoutMs: 15000 # v16：网关启动预算（RF-005 M2 超时/重试适配）
+        reconnect:
+          # v16：断线指数退避重连（0.5s 起、上限 30s、单次故障最多 10 次）
+          enabled: true
+          initialDelayMs: 500
+          maxDelayMs: 30000
+          maxAttempts: 10
 - id: genui
   disabled: false
 - id: image-gen
@@ -123,4 +216,4 @@
 - id: dsh-at-file
   disabled: false
 - id: skills-manager
-  disabled: false   # v17：开启技能管理（magpie library skill 供给 DSH）
+  disabled: false # v17：开启技能管理（magpie library skill 供给 DSH）

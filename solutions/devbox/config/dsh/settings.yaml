@@ -8,9 +8,9 @@ llm-pi-ai:
       api: openai-completions
       baseURL: http://127.0.0.1:3425/v1
       models:
-      - id: auto/glm-5.3-flash
-        name: GLM-5.3-Flash · routing group
-        contextWindow: 1000000
+      - id: our-free-model/deepseek-v4.1-flash-free
+        name: Deepseek V4 1 Flash Free · Our Free Model
+        contextWindow: 128000
         maxTokens: 16384
         input:
         - text
@@ -18,10 +18,9 @@ llm-pi-ai:
         reasoningEfforts:
           low: low
           high: high
-          max: max
-      - id: zeek/zhipu/glm-5.3-flash
-        name: GLM-5.3-Flash · GLM_CodePlan · zeek
-        contextWindow: 1000000
+      - id: our-free-model/big-pickle
+        name: Big Pickle · Our Free Model
+        contextWindow: 131072
         maxTokens: 16384
         input:
         - text
@@ -29,10 +28,9 @@ llm-pi-ai:
         reasoningEfforts:
           low: low
           high: high
-          max: max
-      - id: zeek/zhipu/glm-5.4
-        name: GLM-5.4 · GLM_CodePlan · zeek
-        contextWindow: 1000000
+      - id: our-free-model/mimo-v2.6-flash-free
+        name: MiMo V2.6 Flash · Our Free Model
+        contextWindow: 1048576
         maxTokens: 16384
         input:
         - text
@@ -40,7 +38,6 @@ llm-pi-ai:
         reasoningEfforts:
           low: low
           high: high
-          max: max
       streamIdleTimeoutMs: 600000
     magpie-responses:
       displayName: Magpie · Responses
@@ -48,9 +45,9 @@ llm-pi-ai:
       api: openai-responses
       baseURL: http://127.0.0.1:3425/v1
       models:
-      - id: auto/grok-4.7
-        name: Grok 4.7 · routing group
-        contextWindow: 200000
+      - id: our-free-model/deepseek-v4.1-flash-free
+        name: Deepseek V4 1 Flash Free · Our Free Model
+        contextWindow: 128000
         maxTokens: 16384
         input:
         - text
@@ -62,9 +59,9 @@ llm-pi-ai:
           xhigh: xhigh
         compat:
           supportsStrictMode: true
-      - id: copilot/gpt-5.3-codex
-        name: GPT-5.3-Codex · Copilot
-        contextWindow: 272000
+      - id: our-free-model/big-pickle
+        name: Big Pickle · Our Free Model
+        contextWindow: 131072
         maxTokens: 16384
         input:
         - text

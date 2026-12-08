@@ -70,6 +70,8 @@ if [ ! -x "$MAGPIE_HOME/bin/dsh" ]; then
   chmod +x "$MAGPIE_HOME/bin/dsh"
 fi
 export PATH="$MAGPIE_HOME/bin:$PATH"
+# login shell（sh -lc）会重置 PATH，登录式探测 `command -v dsh` 须在标准 PATH 内：
+ln -sf "$MAGPIE_HOME/bin/dsh" /usr/local/bin/dsh 2>/dev/null || true
 
 # v17 P0：DSH home 共享卷（compose ./data/.dsh:/data/.dsh）——magpie 扫 HOME/.dsh 才把
 # DeepSeek Harness 纳入 Agents 页（默认可见、可管模型/MCP/技能）；缺失时只告警不阻断。
