@@ -15,17 +15,19 @@ while [ $# -gt 0 ]; do
 done
 [ -n "${GH_TOKEN:-}" ] || { echo "错误：需要 GH_TOKEN 环境变量"; exit 1; }
 PHRASE="$(printenv MAGPIE_BACKUP_PASSPHRASE 2>/dev/null || true)"; PHRASE="${PHRASE:-GITHUB_TOKEN}"
-CFG="${MAGPIE_DATA_DIR:-/mnt/magpie-data}/.config/magpie" 
-[ -d "$CFG" ] || { echo "未找到 $CFG（magpie 容器卷未挂载？）"; exit 1; }
-
-# 1) 打包核心配置（v14 卷布局：state 文件在卷根 $DATA，插件在 $DATA/.config/magpie/plugins）
+# v18 P1（RF-006 E4）：magpie 0.1.59xx 卷布局再变——state 文件全在卷根 $DATA，
+# 插件目录为 $DATA/plugins（旧 $DATA/.config/magpie 已不存在，硬编码路径致 B6.3 失败）。
 DATA="${MAGPIE_DATA_DIR:-/mnt/magpie-data}"
+[ -d "$DATA" ] || { echo "未找到 $DATA（magpie 容器卷未挂载？）"; exit 1; }
+
+# 1) 打包核心配置（state 文件在卷根 $DATA，插件在 $DATA/plugins）
 STAMP=$(date +%Y%m%d-%H%M%S)
 TMP=$(mktemp /tmp/magpie-backup.XXXXXX)
 tar -czf "$TMP" -C "$DATA" \
   --exclude='*.lock' --exclude='icons' \
-  plugins.yml gateway.json cli-identity.json caller-keys.json auto-backups \
-  .config/magpie/plugins/package.json .config/magpie/plugins/package-lock.json 2>/dev/null || true
+  plugins.yml plugins.json gateway.json cli-identity.json caller-keys.json \
+  settings.json stash.json auto-backups plugins/package.json plugins/bun.lock \
+  2>/dev/null || true
 [ -s "$TMP" ] || { echo "打包为空"; rm -f "$TMP"; exit 1; }
 
 # 2) 口令加密（与 restore 对称：openssl aes-256-cbc+pbkdf2）
