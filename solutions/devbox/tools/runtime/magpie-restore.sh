@@ -46,12 +46,13 @@ if ! printf '%s' "$PHRASE" | openssl enc -d -aes-256-cbc -pbkdf2 -a -pass stdin 
   echo "解密失败：口令不匹配或密文损坏（MAGPIE_BACKUP_PASSPHRASE）"; rm -f "$TMP" "$TMP.enc"; exit 1
 fi
 
-# 4) 还原（密文=tar.gz，内含 ~/.config/magpie 相对结构）
+# 4) 还原（密文=tar.gz，内含 magpie 卷相对结构）
 # v14：还原写入 magpie 容器卷（devbox 只读挂载 magpie-data；还原需临时可写——
 # 本脚本在宿主或 devbox 内以 docker cp/卷方式写回，默认写到 /mnt/magpie-data 需 rw 挂载）
-CFG="${MAGPIE_DATA_DIR:-/mnt/magpie-data}/.config/magpie"
+# v18 P1：与 backup 对齐新卷布局——state/插件直接落卷根（旧 .config/magpie 已不存在）
+CFG="${MAGPIE_DATA_DIR:-/mnt/magpie-data}"
 mkdir -p "$CFG"
-tar -xzf "$TMP" -C "$CFG" && echo "[magpie-restore] 已解包至 $CFG（容器内路径 /data/.config/magpie）"
+tar -xzf "$TMP" -C "$CFG" && echo "[magpie-restore] 已解包至 $CFG（容器内路径 /data）"
 rm -f "$TMP" "$TMP.age"
 
 # 5) 重启 magpie 使配置生效（v14：magpie 为独立容器——docker restart 由宿主执行；
