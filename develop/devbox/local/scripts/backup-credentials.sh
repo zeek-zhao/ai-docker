@@ -74,18 +74,26 @@ YAML
 chmod 600 "$OUT"
 echo "[backup] 已生成 $OUT"
 
+# v17 P3：deploy-state.yaml（部署态/凭据汇总）一并纳入备份
+DEPLOY_STATE="$ROOT/solutions/devbox/deploy-state.yaml"
+if [ -f "$DEPLOY_STATE" ]; then
+  cp "$DEPLOY_STATE" "$OUT_DIR/deploy-state.yaml"; chmod 600 "$OUT_DIR/deploy-state.yaml"
+  echo "[backup] 已纳入 deploy-state.yaml"
+fi
+
 if [ "$PUSH" = "1" ]; then
   BK="${BACKUP_REPO:-$(dirname "$ROOT")/backup}"
   [ -d "$BK/.git" ] || { echo "错误：备份仓不存在：$BK" >&2; exit 1; }
   mkdir -p "$BK/devbox-local"
   cp "$OUT" "$BK/devbox-local/values.local.yaml"
+  [ -f "$OUT_DIR/deploy-state.yaml" ] && cp "$OUT_DIR/deploy-state.yaml" "$BK/devbox-local/deploy-state.yaml"
   cd "$BK"
   if [ -f "$SECRETS" ]; then
     git remote set-url origin "https://x-access-token:$(cat "$SECRETS")@github.com/zeek-zhao/backup.git"
   fi
-  git add devbox-local/values.local.yaml
+  git add devbox-local/values.local.yaml devbox-local/deploy-state.yaml 2>/dev/null || git add devbox-local/values.local.yaml
   git -c user.name=zeek.zhao -c user.email=zeek.zhao@foxmail.com \
     commit -m "backup: 凭证自动备份 $(date +%F-%H%M)" >/dev/null || echo "[backup] 无变化"
   git push 2>&1 | tail -1
-  echo "[backup] 已推送 backup 私有仓 devbox-local/values.local.yaml"
+  echo "[backup] 已推送 backup 私有仓 devbox-local/{values.local,deploy-state}.yaml"
 fi

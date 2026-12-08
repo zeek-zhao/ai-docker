@@ -1,0 +1,16 @@
+# deploy-state.yaml.example —— 复制为 deploy-state.yaml 并填真实值（deploy-state.yaml 已 gitignore）
+meta:   { host: myhost, lan_ip: "192.168.1.10", updated: "1970-01-01" }
+ports:  { web: 8000, ssh: "2222" }
+images: { devbox: "", tailscale: "", magpie: "" }   # 空 = compose/GHCR 默认
+tailscale:
+  node_name: devbox-myhost-abc123
+  authkey: tskey-auth-xxxx
+  magicdns_suffix: tailnet-xxxx.ts.net
+  api_key: tskey-api-xxxx
+credentials:
+  dev_password: changeit
+  root_password: changeit
+  magpie_web_key: ""
+  magpie_gateway_key: ""
+magpie:    { providers: "" }
+services:  { dsh: "1", magpie: "1", tailscale: "1", tls: "1" }

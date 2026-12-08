@@ -119,13 +119,13 @@ services:
       SSH_PORT: "${SSH_PORT:-2222}"
       TZ: "${TZ:-Asia/Shanghai}"
       ENABLE_TLS: "${ENABLE_TLS:-1}"
-      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # v14 sidecar=1：容器内 tailscaled 已剥离；TS 由 devbox-ts 提供
+      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-1}"  # v14 sidecar=1：容器内 tailscaled 已剥离；TS 由 devbox-ts 提供
       LAN_IP: "${LAN_IP:-}"                       # 宿主局域网 IP（卡 1 生成用；共享 netns 内不可见宿主网卡）
       TS_HOSTNAME: "${TS_NODE_NAME:-}"            # 仅供 SERVICES 文案/渲染读取
       MAGICDNS_SUFFIX: "${MAGICDNS_SUFFIX:-}"     # MagicDNS 后缀；卡 3 FQDN 拼装（70-tailscale 回退）
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
-      ENABLE_DSH: "${ENABLE_DSH:-0}"
-      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-0}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
+      ENABLE_DSH: "${ENABLE_DSH:-1}"
+      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-1}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"       # 透传给 SERVICES.md 渲染与链接生成（面板本体在 magpie 容器）
       MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}" # DSH apiKeyEnv 认证 magpie 网关（magpie 容器同名 env）
