@@ -421,6 +421,9 @@ jobs:
           sudo mkdir -p /workspace
           docker rm -f devbox-e2e devbox-e2e-magpie >/dev/null 2>&1 || true
           MP_WEB_KEY=$(openssl rand -hex 16); MP_GW_KEY=$(openssl rand -hex 16)
+          # v18 P1：key 需跨 step 注入容器持久化文件（否则 gen-services-md 写入 SERVICES.md 的
+          # key 与 sidecar 实际 WEB key 不一致 → E6 面板 401 空页，RF-006 CI 实测复现）
+          echo "MP_WEB_KEY=$MP_WEB_KEY" >> "$GITHUB_ENV"
           docker run -d --name devbox-e2e-magpie --network host \
             -e MAGPIE_WEB_KEY="$MP_WEB_KEY" -e MAGPIE_GATEWAY_KEY="$MP_GW_KEY" \
             -e MAGPIE_TRUST_PROXY=1 -v devbox-ci-magpie-data:/data \
@@ -453,6 +456,8 @@ jobs:
         run: |
           docker exec devbox-e2e mkdir -p /tests
           docker cp develop/devbox/workbuddy/tests/e2e.mjs devbox-e2e:/tests/e2e.mjs
+          # v18 P1：把 sidecar 实际 WEB key 同步进容器并重刷 SERVICES.md，保证 E6 取到的 key 可用
+          docker exec devbox-e2e sh -c "umask 077; printf %s '$MP_WEB_KEY' > /var/lib/devbox/magpie-web-key; command -v gen-services-md.sh >/dev/null 2>&1 && gen-services-md.sh || true"
       # devbox 全服务网页 E2E（E1~E7）：认证门/首页/终端/文件共享/DSH/Magpie/MCP 网关，
       # 逐服务断言真实渲染或 API 应答，保证服务不但起来还能正常访问使用；截图留证于 /tmp/e2e-shots。
       # （容器监控/VPN 说明页属 workbuddy 门户独立部署，由 browser-e2e.py 覆盖）
