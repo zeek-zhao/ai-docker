@@ -116,37 +116,6 @@
         initialDelayMs: 500
         maxDelayMs: 30000
         maxAttempts: 10
-  # v16（RF-005 M2）：实用开发 MCP servers（stdio，bun 直启持久卷安装，RF-005 §5 握手实测）
-  - id: mcp-filesystem
-    name: '@deepseek-ai/dsh-mcp-client'
-    config:
-      serverName: filesystem
-      transport: stdio
-      command: bun
-      args: ["/opt/mcp-servers/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js", "--", "/home/dev", "/opt/mcp-servers"]
-  - id: mcp-memory
-    name: '@deepseek-ai/dsh-mcp-client'
-    config:
-      serverName: memory
-      transport: stdio
-      command: bun
-      args: ["/opt/mcp-servers/node_modules/@modelcontextprotocol/server-memory/dist/index.js"]
-      env:
-        MEMORY_FILE_PATH: /opt/mcp-servers/memory.json
-  - id: mcp-sequential-thinking
-    name: '@deepseek-ai/dsh-mcp-client'
-    config:
-      serverName: sequential-thinking
-      transport: stdio
-      command: bun
-      args: ["/opt/mcp-servers/node_modules/@modelcontextprotocol/server-sequential-thinking/dist/index.js"]
-  - id: mcp-sqlite
-    name: '@deepseek-ai/dsh-mcp-client'
-    config:
-      serverName: sqlite
-      transport: stdio
-      command: bun
-      args: ["/opt/mcp-servers/sqlite-launch.mjs"]
 - id: genui
   disabled: false
 - id: image-gen
@@ -154,4 +123,4 @@
 - id: dsh-at-file
   disabled: false
 - id: skills-manager
-  disabled: true
+  disabled: false   # v17：开启技能管理（magpie library skill 供给 DSH）

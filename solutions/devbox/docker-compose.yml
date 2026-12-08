@@ -74,6 +74,9 @@ services:
       LANG: zh_CN.UTF-8
     volumes:
       - magpie-data:/data                         # HOME=MAGPIE_HOME=/data：state+插件全落此卷（D6）
+      - ./data/.dsh:/data/.dsh                    # v17：DSH home 经宿主 bind 共享，magpie 才能检测并纳管 DSH（Agents 页默认可见）
+      - ./data:/mnt/devdata                       # v17：hub router 在 magpie 容器内跑 stdio MCP，filesystem/memory 落宿主持久目录
+      - ./mcp-servers:/opt/mcp-servers:ro         # v17：MCP server 脚本（sqlite-launch.mjs 等）供 router 直启
       - ./magpie/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro   # 入口修正部署即生效
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]

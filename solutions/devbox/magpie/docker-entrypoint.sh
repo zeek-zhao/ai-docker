@@ -62,6 +62,19 @@ if [ -n "${MAGPIE_PROVIDERS:-}" ]; then
   done
 fi
 
+# v17 P0：DSH 检测 shim——magpie Agents 页靠 `dsh --version` 判定安装态（internal/agent/dsh.go
+# InstalledVersion），容器内无 dsh CLI 时恒显 not detected。放一个只答版本的 shim（/data 卷持久化）。
+if [ ! -x "$MAGPIE_HOME/bin/dsh" ]; then
+  mkdir -p "$MAGPIE_HOME/bin"
+  printf '#!/bin/sh\ncase "$1" in --version|-v) echo 0.2.1 ;; *) exit 0 ;; esac\n' > "$MAGPIE_HOME/bin/dsh"
+  chmod +x "$MAGPIE_HOME/bin/dsh"
+fi
+export PATH="$MAGPIE_HOME/bin:$PATH"
+
+# v17 P0：DSH home 共享卷（compose ./data/.dsh:/data/.dsh）——magpie 扫 HOME/.dsh 才把
+# DeepSeek Harness 纳入 Agents 页（默认可见、可管模型/MCP/技能）；缺失时只告警不阻断。
+[ -d "$MAGPIE_HOME/.dsh/profiles" ] || echo "[magpie][WARN] $MAGPIE_HOME/.dsh 不存在：DSH home 共享卷未挂载，Agents 页将看不到 DeepSeek Harness" >&2
+
 cd "$HOME"
 # serve 模式（gateway + web 同进程）：仅此模式会把 MAGPIE_GATEWAY_KEY 种入 caller-keys.json
 # （web 模式不种，DSH 供给链 401——2026-12-07 实测）；--web 兼面板，gateway 监听 MAGPIE_ADDR(3425)

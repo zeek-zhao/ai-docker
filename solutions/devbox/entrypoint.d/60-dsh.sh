@@ -60,6 +60,22 @@ _seed_web_profile() {
 # Electron application"），CLI 侧一律使用默认 web profile；desktop 档案保留在镜像内供云端导入参考。
 start_dsh() {
   if [ "$ENABLE_DSH" = "1" ]; then
+    # v17 P0：DSH home 迁移到宿主 bind（./data/.dsh）并留符号链接——magpie 容器经同一
+    # bind 挂载（/data/.dsh）才能扫描到 ~/.dsh/profiles/*/cordis.patch.yml，Agents 页
+    # 才默认显示 DeepSeek Harness（magpie 仅扫自己 HOME；跨容器文件系统不可见）。
+    _dsh_real="/home/$DEV_USER/.dsh"
+    _dsh_shared="/home/$DEV_USER/data/.dsh"
+    if [ ! -L "$_dsh_real" ]; then
+      mkdir -p "/home/$DEV_USER/data"
+      if [ -d "$_dsh_real" ]; then
+        cp -a "$_dsh_real/." "$_dsh_shared/" 2>/dev/null && rm -rf "$_dsh_real" \
+          || log "警告：DSH home 迁移失败，magpie 侧 Agents 页将看不到 DeepSeek Harness"
+      fi
+      mkdir -p "$_dsh_shared"
+      ln -sfn "$_dsh_shared" "$_dsh_real"
+      chown -h "$DEV_USER:$DEV_USER" "$_dsh_real" 2>/dev/null || true
+      log "v17 DSH home 已共享至宿主 data/.dsh（magpie Agents 页可见）"
+    fi
     # v13 §5.3：精确定位——用 nvm which node 推导同版本 bin 目录，避免 ls|head -1 选中无 dsh 的版本
     NODE_BIN_DIR="$(bash -c '. /opt/nvm/nvm.sh >/dev/null 2>&1; dirname "$(nvm which node 2>/dev/null)"' 2>/dev/null || true)"
     if [ -z "$NODE_BIN_DIR" ] || [ ! -x "${NODE_BIN_DIR}/dsh" ]; then
