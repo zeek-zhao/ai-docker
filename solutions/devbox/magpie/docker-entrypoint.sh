@@ -138,6 +138,32 @@ _lib_glue() {
 _lib_glue
 ( while :; do sleep 30; _lib_glue; done ) &
 
+# v19 R39：控制台托管服务自启动（MAGPIE_CONSOLE_AUTO=1，与 deploy-state services.console 同源）。
+#   插件托管运行器（managed-runner）只在 UI「打开账号管理控制台」时懒启动，容器重建后
+#   /console/ 恒 502（e2e B6 FAIL 实证）。此处按插件同款机制预启动：
+#   dataDir/port/consolePort 与 Caddyfile.gen 假设一致（18900/18990，R39 固定）；
+#   parentPid 指向本入口（exec 后即 magpie serve PID），magpie 退出运行器随之退出；
+#   stdin 经 FIFO 由 holder 保持打开（runner 读到首行 JSON 后以 stdin EOF/父进程死亡判停）。
+if [ "${MAGPIE_CONSOLE_AUTO:-0}" = "1" ]; then
+  _ofm_runner="$MAGPIE_HOME/plugins/node_modules/magpie-our-free-model/src/managed-runner.mjs"
+  if [ -f "$_ofm_runner" ] && command -v node >/dev/null 2>&1; then
+    _ofm_dir="$MAGPIE_HOME/ofm-console"; mkdir -p "$_ofm_dir"
+    # 插件 options 与预启动同源（幂等）：UI 侧再点控制台时 attachOrBusy 挂到同一实例，不双启
+    "$MAGPIE_BIN" plugin options magpie-our-free-model \
+      "{\"managed\":{\"port\":18900,\"consolePort\":18990,\"consoleAccess\":\"local\",\"autoInstallNode\":false,\"dataDir\":\"$_ofm_dir\"}}" \
+      >/dev/null 2>&1 || echo "[magpie][console][WARN] plugin options 写入失败（下次启动重试）" >&2
+    _ofm_fifo=/tmp/ofm-console.fifo
+    rm -f "$_ofm_fifo"; mkfifo "$_ofm_fifo" || true
+    nohup sh -c 'exec sleep infinity > "$1"' sh "$_ofm_fifo" >/dev/null 2>&1 &
+    nohup node "$_ofm_runner" < "$_ofm_fifo" > "$_ofm_dir/console-runner.log" 2>&1 &
+    printf '{"dataDir":"%s","port":18900,"consolePort":18990,"consoleAccess":"local","autoInstallNode":false,"parentPid":%s}\n' \
+      "$_ofm_dir" "$$" > "$_ofm_fifo" || echo "[magpie][console][WARN] 运行器启动参数写入失败" >&2
+    echo "[magpie][console] 托管控制台已预启动（18900/18990，dataDir=$_ofm_dir）"
+  else
+    echo "[magpie][console][WARN] our-free-model 插件或 node 缺失，控制台未预启动" >&2
+  fi
+fi
+
 # serve 模式（gateway + web 同进程）：仅此模式会把 MAGPIE_GATEWAY_KEY 种入 caller-keys.json
 # （web 模式不种，DSH 供给链 401——2026-12-07 实测）；--web 兼面板，gateway 监听 MAGPIE_ADDR(3425)
 exec "$MAGPIE_BIN" serve --web="${MAGPIE_WEB_ADDR:-0.0.0.0:3430}"

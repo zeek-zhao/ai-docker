@@ -67,6 +67,7 @@ services:
       MAGPIE_TRUST_PROXY: "1"
       MAGPIE_ALLOW_IPS: "${MAGPIE_ALLOW_IPS:-172.16.0.0/12,127.0.0.0/8}" # 网关跨容器来源放行（compose 网段浮动） # 网关跨容器来源放行（devbox→magpie:3425）
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      MAGPIE_CONSOLE_AUTO: "${ENABLE_CONSOLE:-0}"  # v19 R39：=1 时入口自启 our-free-model 托管控制台（18900/18990，与 services.console 开关同源）
       HTTP_PROXY: "${HTTP_PROXY:-}"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}"

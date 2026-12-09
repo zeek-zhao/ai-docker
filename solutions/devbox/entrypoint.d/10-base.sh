@@ -21,8 +21,12 @@ if id "$DEV_USER" >/dev/null 2>&1; then
   usermod -o -u "$HOST_UID" -g "$HOST_GID" -d "/home/$DEV_USER" -s /usr/bin/zsh "$DEV_USER"
 else
   useradd -M -u "$HOST_UID" -g "$HOST_GID" -d "/home/$DEV_USER" -s /usr/bin/zsh "$DEV_USER"
-  cp -a /etc/skel/. "/home/$DEV_USER/"
 fi
+# v19 R38：skel 播种改为无条件幂等（no-clobber）——原先只在新建用户时 cp -a，老用户
+#   复用（宿主 UID 变更重建容器等场景）会跳过，导致 bind 挂载的 ~/.dsh 缺
+#   settings.yaml（RF-007 基准矩阵要求 600；e2e B11/bats RF-PERM2 因此 FAIL/skip）。
+#   -n 不覆盖已有文件，UI/守卫管理的既有内容不受影响。
+cp -an /etc/skel/. "/home/$DEV_USER/" 2>/dev/null || true
 echo "$DEV_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev
 chmod 440 /etc/sudoers.d/dev
 log "dev 用户就绪: uid=${HOST_UID} gid=${HOST_GID} shell=zsh"

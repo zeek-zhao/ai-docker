@@ -19,7 +19,7 @@ if (!PASS) { console.error("DEV_PASSWORD 必填"); process.exit(2); }
 
 const ENTRIES = process.argv.slice(2).length
   ? process.argv.slice(2)
-  : ["10.22.67.213", "100.115.66.64", "devbox-rsz-ed-svr146-1ba2d7.tail0b7621.ts.net"];
+  : ["10.22.67.213", "100.96.211.21", "devbox-rsz-ed-svr146-1ba2d7.tail0b7621.ts.net"];
 
 function readTok(p, re) {
   try { const m = readFileSync(p, "utf8").match(re); return m ? m[1] : ""; } catch { return ""; }
@@ -27,6 +27,10 @@ function readTok(p, re) {
 const DSH_TOKEN = readTok("/run/devbox/dsh/url.txt", /token=([A-Za-z0-9._-]+)/);
 const MAGPIE_KEY = (() => {
   try { return readFileSync("/var/lib/devbox/magpie-web-key", "utf8").trim(); } catch { return process.env.MAGPIE_WEB_KEY || ""; }
+})();
+// R39：控制台管理 forwardKey（devbox 只读挂载 magpie-data；等价一次性 handoff 的尾段交换）
+const CONSOLE_KEY = (() => {
+  try { return JSON.parse(readFileSync("/mnt/magpie-data/ofm-console/settings.json", "utf8")).forwardKey || ""; } catch { return ""; }
 })();
 
 const results = [];
@@ -94,10 +98,26 @@ for (const entry of ENTRIES) {
       rec(entry, "B5", "/magpie/?k= 可达", ok5, page.url());
     } else rec(entry, "B5", "/magpie/?k= 可达", false, "无 key");
 
-    // B6 /console/（已登录会话应直通控制台页或其登录态）
-    await page.goto(`${base}/console/`, { waitUntil: "domcontentloaded", timeout: 20000 });
-    const c6 = await page.content();
-    rec(entry, "B6", "/console/ 控制台可达", !page.url().includes("/login"), page.url());
+    // B6 /console/（R39：托管控制台会话交换——等价于 UI「打开账号管理控制台」的一次性
+    //   handoff 尾段：forwardKey → /api/management/session 换 HttpOnly 管理 cookie → /console/。
+    //   Node 侧直连 127.0.0.1:18900（共享 netns），浏览器读不到 Set-Cookie 故不在页面内换）
+    let ok6 = false, note6 = page.url();
+    try {
+      if (!CONSOLE_KEY) throw new Error("无 forwardKey（控制台未预启动？）");
+      const sess = await fetch("http://127.0.0.1:18900/api/management/session", {
+        method: "POST", headers: { "content-type": "application/json", origin: "http://127.0.0.1:18900" },
+        body: JSON.stringify({ key: CONSOLE_KEY }), redirect: "error",
+      });
+      await sess.body?.cancel();
+      const sc = (sess.headers.getSetCookie ? sess.headers.getSetCookie() : [sess.headers.get("set-cookie")]).join("\n");
+      const m = sc.match(/([^=;\s]+)=([^;\s]*)/);
+      if (!sess.ok || !m) throw new Error(`session 交换失败 status=${sess.status}`);
+      await ctx.addCookies([{ name: m[1], value: m[2], url: `${base}/`, httpOnly: true, secure: true, sameSite: "Lax" }]);
+      const resp = await page.goto(`${base}/console/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+      ok6 = !!resp && resp.ok() && !page.url().includes("/login");
+      note6 = page.url();
+    } catch (e6) { note6 = String(e6).split("\n")[0].slice(0, 120); }
+    rec(entry, "B6", "/console/ 控制台可达", ok6, note6);
 
     // B7 /sso-ticket 已登录 → JSON 票（带诊断）
     const t = await page.evaluate(async () => {

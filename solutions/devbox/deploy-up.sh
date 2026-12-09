@@ -35,6 +35,7 @@ lines = [
     f"ENABLE_TLS={g('services','tls', d='1')}",
     f"ENABLE_PORTAL_AUTH={g('services','portal_auth', d='0')}",
     f"ENABLE_VPN={g('services','vpn', d='0')}",
+    f"ENABLE_CONSOLE={g('services','console', d='0')}",   # v19 R39：控制台托管服务自启动开关
     f"WB_WORKSPACE_DIR={g('mounts','workspace_dir')}",
     f"WB_HOST_BROWSE_DIR={g('mounts','host_browse_dir')}",
 ]
