@@ -27,6 +27,13 @@ fi
 #   settings.yaml（RF-007 基准矩阵要求 600；e2e B11/bats RF-PERM2 因此 FAIL/skip）。
 #   -n 不覆盖已有文件，UI/守卫管理的既有内容不受影响。
 cp -an /etc/skel/. "/home/$DEV_USER/" 2>/dev/null || true
+# v19 R38 补充：~/.dsh 实际是符号链接（→ data/.dsh，v17 P0 迁移），GNU cp -an 对
+#   「目录符号链接」按非目录文件拒绝（cannot overwrite non-directory）——对 .dsh 内
+#   种子文件逐个显式补种（单文件 -n 语义正常：存在即跳过）。
+for _sf in /etc/skel/.dsh/* /etc/skel/.dsh/.[!.]*; do
+  [ -e "$_sf" ] || continue
+  cp -an "$_sf" "/home/$DEV_USER/.dsh/" 2>/dev/null || true
+done
 echo "$DEV_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev
 chmod 440 /etc/sudoers.d/dev
 log "dev 用户就绪: uid=${HOST_UID} gid=${HOST_GID} shell=zsh"

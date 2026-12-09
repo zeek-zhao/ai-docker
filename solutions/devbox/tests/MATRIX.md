@@ -39,7 +39,7 @@
 | 入口 | 地址 |
 |---|---|
 | LAN | `https://10.22.67.213:9999` |
-| Tailscale IPv4 | `https://100.115.66.64:9999` |
+| Tailscale IPv4 | `https://100.96.211.21:9999` |
 | MagicDNS | `https://devbox-rsz-ed-svr146-1ba2d7.tail0b7621.ts.net` |
 
 每入口 7 服务：登录门 → 首页 3 卡 → Web 终端(/term/) → 文件共享(/file-share/) → 系统视图(/sys-share/) → DSH(/dsh/?token=) → Magpie(/magpie/?k=) → 控制台(/console/)；外加 B8 SSO 换票与 B9–B11 桥接断言。

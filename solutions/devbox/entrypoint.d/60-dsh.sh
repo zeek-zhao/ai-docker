@@ -76,6 +76,20 @@ start_dsh() {
       chown -h "$DEV_USER:$DEV_USER" "$_dsh_real" 2>/dev/null || true
       log "v17 DSH home 已共享至宿主 data/.dsh（magpie Agents 页可见）"
     fi
+    # v19 R38：skel 种子补种（幂等 no-clobber）——10-base 时 ~/.dsh 尚未就位（迁移前
+    #   为普通目录/不存在），整目录 cp -an 在容器重建场景下实测多次漏 settings.yaml；
+    #   迁移落定后对共享 home 显式补种。settings.yaml 属密钥基准 600。
+    #   （R38C：显式逐文件写法——通配循环在 boot 实测未命中，不再依赖 glob）
+    for _name in settings.yaml; do
+      _sf="/etc/skel/.dsh/$_name"
+      _dst="$_dsh_shared/$_name"
+      if [ -f "$_sf" ] && [ ! -e "$_dst" ]; then
+        cp -a "$_sf" "$_dst"
+        chown "$DEV_USER:$DEV_USER" "$_dst" 2>/dev/null || true
+        chmod 600 "$_dst" 2>/dev/null || true
+        log "R38 skel 补种：$_dst"
+      fi
+    done
     # v13 §5.3：精确定位——用 nvm which node 推导同版本 bin 目录，避免 ls|head -1 选中无 dsh 的版本
     NODE_BIN_DIR="$(bash -c '. /opt/nvm/nvm.sh >/dev/null 2>&1; dirname "$(nvm which node 2>/dev/null)"' 2>/dev/null || true)"
     if [ -z "$NODE_BIN_DIR" ] || [ ! -x "${NODE_BIN_DIR}/dsh" ]; then

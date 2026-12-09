@@ -176,17 +176,21 @@ if (globalThis.__tickets?.[first]) await globalThis.__tickets[first].ctx.close()
     rec(E, "B10", "技能桥接（skills 目录齐备）", missing.length === 0, missing.join(",") || `mode=${st}`);
   } catch (e) { rec(E, "B10", "技能桥接", false, String(e).slice(0, 80)); }
   try {
-    // B11 权限守卫：三 profile patch=dev664、settings/credentials=dev600
+    // B11 权限守卫：三 profile patch=dev664、credentials=dev600；
+    //   settings.yaml 允许缺失——dsh web 启动会导入并改名 settings.yaml.imported（正常消费），
+    //   断言改为「settings.yaml(600) 或 settings.yaml.imported 至少其一存在」。
     const probe = (p) => { try { const s = statSync(p); return `${s.mode.toString(8).slice(-3)}:${execSync(`stat -c %U ${p}`).toString().trim()}`; } catch { return "missing"; } };
     const bad = [];
     for (const prof of ["web", "desktop", "headless"]) {
       const v = probe(`/home/dev/.dsh/profiles/${prof}/cordis.patch.yml`);
       if (v !== "664:dev") bad.push(`${prof}=${v}`);
     }
-    for (const f of ["settings.yaml", ".credentials.yaml"]) {
-      const v = probe(`/home/dev/.dsh/${f}`);
-      if (v !== "600:dev") bad.push(`${f}=${v}`);
-    }
+    const cred = probe(`/home/dev/.dsh/.credentials.yaml`);
+    if (cred !== "600:dev") bad.push(`.credentials.yaml=${cred}`);
+    const set = probe(`/home/dev/.dsh/settings.yaml`);
+    const setImp = probe(`/home/dev/.dsh/settings.yaml.imported`);
+    if (set === "missing" && setImp === "missing") bad.push("settings.yaml=missing(and no .imported)");
+    else if (set !== "missing" && set !== "600:dev") bad.push(`settings.yaml=${set}`);
     rec(E, "B11", "权限守卫（patch664/凭据600 全 dev）", bad.length === 0, bad.join(" ") || "all-dev");
   } catch (e) { rec(E, "B11", "权限守卫", false, String(e).slice(0, 80)); }
 }
