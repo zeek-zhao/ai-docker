@@ -5,8 +5,8 @@
 set -uo pipefail
 LAYER="${1:?usage: verify.sh <layer> <tag>}"; TAG="${2:?need tag}"
 rc=0
-check() { # check <描述> <sh 表达式>
-  if docker run --rm "${TAG}" sh -c "$2" >/dev/null 2>&1; then
+check() { # check <描述> <sh 表达式> —— --entrypoint 覆盖 dsh 层 ENTRYPOINT；timeout 防挂
+  if timeout 120 docker run --rm --entrypoint "${TAG}" sh -c "$2" >/dev/null 2>&1; then
     echo "[verify][${LAYER}] ✓ $1"
   else
     echo "[verify][${LAYER}] ✗ $1"; rc=1

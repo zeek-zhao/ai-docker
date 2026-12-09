@@ -1,0 +1,45 @@
+# ============================================================
+# plugin-sources.yaml —— DSH 插件源清单（唯一手工维护入口）
+#
+# 用途：只列包名 / 链接 / 可选版本约束；构建期由
+#   tools/build/gen-dsh-plugin-list.sh 结合 DSH 版本 + tools/build/plugin-version-match.sh
+#   自动解析每个插件「兼容的最新版本」，生成 package.json + bundles。
+# 兼容口径（v11 C7）：未声明 peerDeps 的插件为「取最新+假定兼容」（fallback-minor，未被证明兼容）；
+#   关键插件请写显式 range 约束。详见 docs/guides/maintenance.md《插件兼容口径》。
+#
+# 字段：
+#   name  必填  npm 包名（或 URL 型包的可读名，用 name 作 key）
+#   url   可选  tgz / git 链接，填写则原样写入（不做版本匹配）
+#   range 可选  semver 约束（如 "^0.7"）；不填则取兼容最新版
+#   core  可选  peer 核心包名，默认 @deepseek-ai/cordis
+#   note  可选  说明
+# ============================================================
+version: 1
+plugins:
+  - name: "@deepseek-ai/dsh-experimental-voice-input-bundle"
+  - name: "@deepseek-harness-tui/dsh-tui"
+  - name: "@liustack/modlens"
+  - name: "@liustack/modsearch"
+  - name: "@michengai/dsh-automation"
+  - name: "@michengai/dsh-skills-manager"
+  - name: "@y1x1n/dsh-prompt-optimizer"
+  - name: "@zilliz/memsearch-dsh"
+  - name: billion-context
+  - name: ds-bot
+  - name: ds-harness-remote
+  # dsh-at-file / dsh-better-sidebar 历史上因私有 rc peer 无法安装，默认不纳入；
+  # 如需启用，取消注释并确保私有 registry 可达（构建期会校验 peer 兼容）。
+  # - name: dsh-at-file
+  - name: dsh-bot-toggle
+    url: "https://github.com/JackWoods-code/dsh-bot-toggle/releases/download/v0.4.1/dsh-bot-toggle-0.4.1.tgz"
+  - name: dsh-context
+  - name: dsh-genui
+  - name: dsh-image-gen
+  - name: dsh-remote
+  - name: dsh-rtk-workbench
+  - name: dsh-session-manager
+  - name: dsh-voice-mode
+  - name: dsh-wsl-suite
+  - name: dshmarket
+  - name: dsh-web-notification
+    url: "github:2h0n/dsh-web-notification"
