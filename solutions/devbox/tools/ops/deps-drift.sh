@@ -13,21 +13,22 @@ docker rm -f "$C" >/dev/null 2>&1
 docker run -d --name "$C" -e HOST_UID=1001 -e HOST_GID=1001 "$IMG" >/dev/null
 for i in $(seq 1 40); do sleep 3; docker exec "$C" curl -sf -o /dev/null http://127.0.0.1:8080/login && break; done
 NB='export PATH="$(ls -d /opt/nvm/versions/node/*/bin | head -1)":$PATH'
-inver(){ docker exec "$C" sh -c "$NB; $1" 2>/dev/null | tail -1; }
+inver(){ docker exec "$C" sh -c "$NB; $1" 2>/dev/null | grep -m1 -oE "[0-9]+\.[0-9]+\.[0-9]+"; }
+# R36：lazygit --version 单行含 version=0.67.0 与 git version=2.43.0，tail -1 曾错取 git 版本致恒误报 major 漂移；
+#      统一改为取首个版本号匹配（版本命令首行输出即组件自身版本）。
 up(){ gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//'; }
 DRIFTED=""; printf "%-12s %-14s %-14s\n" 组件 镜像内 上游最新
 chk(){ local name="$1" got="$2" want="$3"
   local gm=$(printf '%s' "$got" | grep -oE '^[0-9]+'); local gw=$(printf '%s' "$want" | grep -oE '^[0-9]+')
   printf "%-12s %-14s %-14s\n" "$name" "${got:-n/a}" "${want:-n/a}"
   [ -n "$gm" ] && [ -n "$gw" ] && [ "$gm" != "$gw" ] && DRIFTED="$DRIFTED $name($got→$want)"; }
-chk dsh      "$(inver 'dsh --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+[^ ]*"')" "$(npm view @deepseek-ai/dsh dist-tags.latest 2>/dev/null)"
-chk magpie   "$(inver 'magpie --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+[^ ]*"')" "$(up yetone/magpie)"
+chk dsh      "$(inver 'dsh --version 2>/dev/null')" "$(npm view @deepseek-ai/dsh dist-tags.latest 2>/dev/null)"
+# P1：magpie / tailscale 自 v14 起拆为独立容器，devbox 镜像内无此二进制，比对恒 n/a 属噪声——移出清单
 chk bun      "$(inver 'bun --version')" "$(up oven-sh/bun)"
 chk ttyd     "$(inver 'ttyd --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up tsl0922/ttyd)"
 chk lazygit  "$(inver 'lazygit --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up jesseduffield/lazygit)"
 chk dust     "$(inver 'dust --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up bootandy/dust)"
-chk filebrowser "$(inver 'filebrowser version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up filebrowser/filebrowser)"
-chk tailscale "$(inver 'tailscale --version 2>/dev/null | head -1 | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up tailscale/tailscale)"
+chk filebrowser "$(inver 'filebrowser version 2>/dev/null')" "$(up filebrowser/filebrowser)"
 docker rm -f "$C" >/dev/null 2>&1
 if [ -n "$DRIFTED" ]; then
   echo "[deps-drift] 检测到 major 漂移：$DRIFTED"
