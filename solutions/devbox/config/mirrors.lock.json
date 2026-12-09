@@ -17,10 +17,10 @@
  },
  "devbox_self": {
   "upstream": "repo build (solutions/devbox Dockerfile)",
-  "built_tag": "20261209-1548",
-  "digest": "sha256:ef71eb8649f562b2b6a9cfb1cfd9f62b84000ab6f703053ddfae6874847a806b",
-  "ci_run": "48255156634",
-  "built_at": "2026-12-09T07:48:00+00:00",
-  "note": "digest 锁定部署事实源=本地 deploy-state.yaml（不入库）；此台账供审计"
+  "built_tag": "20261209-2027",
+  "digest": "sha256:46471aa0f901852755ad70e8606b268e82359c6a5fb6f8cd0ddc3c684285aee5",
+  "ci_run": "48301667209",
+  "built_at": "2026-12-09T12:27:00+00:00",
+  "note": "v6.5 陷阱修复固化为镜像；digest 锁定部署事实源=本地 deploy-state.yaml（不入库）"
  }
 }
