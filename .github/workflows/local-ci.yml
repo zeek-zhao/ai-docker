@@ -58,6 +58,11 @@ jobs:
 
       - name: config.yaml 渲染自检（detect-env.sh）
         run: |
+          # deploy-state.yaml 属本地事实源（严禁提交）；CI 用 fixture 验证渲染逻辑
+          if [ ! -f solutions/devbox/deploy-state.yaml ]; then
+            cp solutions/devbox/deploy-state.ci-fixture.yaml solutions/devbox/deploy-state.yaml
+            echo "[ci] 注入 deploy-state.ci-fixture.yaml 作为渲染输入"
+          fi
           cd develop/devbox/local
           bash scripts/detect-env.sh
           test -f .env
