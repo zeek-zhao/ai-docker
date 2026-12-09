@@ -36,6 +36,15 @@ elif [ -n "${PUBLIC_HOST:-}" ]; then
   A_BASE="${SCHEME}://${PUBLIC_HOST}"
 fi
 # 卡 2 · TS IPv4（只取 100. 开头行）
+# P2：deploy-up.sh v18 起 PUBLIC_URL 恒被推导为 LAN 地址（https://<LAN_IP>:<WEB_PORT>），
+#     下方 A_BASE 因此恒非空，卡 4「Workbuddy 发布域名」误以 LAN IP 渲染。
+#     卡 4 仅在真实发布域名时渲染：显式 PUBLIC_HOST，或 PUBLIC_URL ≠ LAN 基址且 host 非裸 IP。
+A_PUB=0
+case "${PUBLIC_HOST:-}" in ?*) A_PUB=1 ;; esac
+if [ "$A_PUB" = 0 ] && [ -n "${A_BASE:-}" ]; then
+  _ahost="$(printf '%s' "$A_BASE" | sed -E 's|^[a-z]+://||; s|[:/].*||')"
+  case "$_ahost" in *[!.0-9]*) A_PUB=1 ;; esac   # 含字母/连字符 → 视为域名
+fi
 B_HOST=""
 for f in "$RUN_DIR/dsh/ts-hosts" "$PERSIST/ts-hosts.cache"; do
   [ -s "$f" ] || continue
@@ -132,8 +141,8 @@ mkdir -p "$CFG_DIR"
   [ -n "$C_BASE" ] && _emit_card "主机局域网 (LAN)" "$C_BASE"
   [ -n "$B_BASE" ] && _emit_card "Tailscale IPv4" "$B_BASE"
   [ -n "$D_BASE" ] && _emit_card "Tailscale 域名 (HTTPS)" "$D_BASE"
-  # 卡 4 · 分享域名（https + sharecode 直达）；无 A 类 host（如 local profile）时省略
-  [ -n "$A_BASE" ] && _emit_card "Workbuddy 发布域名" "" "share"
+  # 卡 4 · 分享域名（https + sharecode 直达）；仅真实发布域名渲染（见上方 P2 判定）
+  [ "$A_PUB" = 1 ] && _emit_card "Workbuddy 发布域名" "" "share"
 } > "$OUT"
 chmod 644 "$OUT" 2>/dev/null || true
 echo "[gen-homepage] 已生成 $OUT（4 张链路卡 × 服务入口；凭据动态注入，未打印任何值）"

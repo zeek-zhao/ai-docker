@@ -98,8 +98,12 @@ SSO_PEERS_FILE=/run/devbox/dsh/trusted-hosts.txt SSO_PORT="${WEB_PORT:-8000}" LI
 log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h, SSO 同步开)"
 
 # 5.3 ttyd Web 终端（以 dev 身份，禁 root 会话，PLAN §6.1）
+# ttyd 修正：zsh -li（login+interactive 提示符立即渲染）+ -w 工作目录 + 前端体验参数；
+# 原写法 zsh -l 仅 login 非 interactive，登录链加载完成前黑屏需敲键。
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
-  /usr/local/bin/ttyd -b /term -p 7681 -W zsh -l &
+  /usr/local/bin/ttyd -b /term -p 7681 -W -m 8 -T xterm-256color \
+  -t fontSize=14 -t scrollback=5000 -t cursorBlink=true -t disableLeaveAlert=true \
+  -w "/home/$DEV_USER" zsh -li &
 log "ttyd 已启动 (127.0.0.1:7681, /term)"
 
 # v13 §5.4.2：磁盘水位检查——<2GB 告警、<512MB 时跳过档案播种等重操作并记录

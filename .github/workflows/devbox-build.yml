@@ -211,20 +211,29 @@ jobs:
         run: |
           DIGEST="${{ steps.layered.outputs.digest }}"
           docker buildx imagetools inspect "ghcr.io/zeek-zhao/devbox@$DIGEST" --raw > /tmp/manifest.json
+          # R37：顶层 index 无 layers 字段，原实现对 index 求和恒 0.0MB/0 层；先取 linux/amd64 子 digest，二次 inspect 真实 manifest
+          AMD64_DIGEST="$(python3 -c '
+          import json
+          m = json.load(open("/tmp/manifest.json"))
+          if "manifests" in m:
+              amd = next(x for x in m["manifests"] if x.get("platform", {}).get("architecture") == "amd64")
+              print(amd["digest"])
+          ')"
+          if [ -n "$AMD64_DIGEST" ]; then
+            echo "[size-gate] 多架构 index，取 amd64 manifest $AMD64_DIGEST 复核"
+            docker buildx imagetools inspect "ghcr.io/zeek-zhao/devbox@$AMD64_DIGEST" --raw > /tmp/manifest.json
+          fi
           IMAGE_MAX_MB="$IMAGE_MAX_MB" python3 - <<'PY'
           import json, os
           m = json.load(open('/tmp/manifest.json'))
-          if 'manifests' in m:
-              print('[size-gate] 多架构 index，取 linux/amd64 manifest 复核')
-              amd = next(x for x in m['manifests'] if x.get('platform', {}).get('architecture') == 'amd64')
-              m_digest = amd['digest']
-          else:
-              m_digest = None
           layers = m.get('layers', [])
           total = sum(l['size'] for l in layers) + m.get('config', {}).get('size', 0)
           print(f"[size-gate] 压缩体积 {total/1024/1024:.1f} MB / 层数 {len(layers)}（阈值 {os.environ['IMAGE_MAX_MB']} MB）")
           if total > int(os.environ['IMAGE_MAX_MB']) * 1024 * 1024:
               print(f"[size-gate][FAIL] 超阈值——镜像膨胀需人工评估（调整 repo Variables.IMAGE_MAX_MB 或瘦身）")
+              raise SystemExit(1)
+          if not layers:
+              print("[size-gate][FAIL] 未取到真实 manifest layers（复核 R37 修复）")
               raise SystemExit(1)
           PY
 
