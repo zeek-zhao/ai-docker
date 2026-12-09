@@ -1,0 +1,76 @@
+# layers.yaml —— devbox 三层镜像定义（IMG-LAYER-001，代码外）
+# 维护人：zeek.zhao · 2026-12-08T17:30:00+08:00
+# 注意：本文件不入库；所有路径相对 /home/jenkins/zeek_work/layered-image-build/
+version: 1
+
+source_repo: /home/jenkins/zeek_work/ai-docker
+source_dockerfile: solutions/devbox/Dockerfile
+
+base:
+  dockerfile: dockerfiles/Dockerfile.base
+  from_stages: [xray-src, base, devtools, toolchain-build, config, vim-fast, services, homepage-src]
+  # 影响 base 哈希的 ARG（默认值固定，变化即重建）
+  args:
+    BASE_IMAGE: "ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b"
+    XRAY_IMAGE: "ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab"
+    DSH_NODE_VERSION: "lts"        # 仅用于 dsh-build 阶段，base 不含 dsh
+    APT_MIRROR: "mirrors.aliyun.com"
+    TIMEZONE: "Asia/Shanghai"
+    DEFAULT_LANG: "zh_CN.UTF-8"
+    NVM_VERSION: "auto"
+    GO_VERSION: "auto"
+    BUN_VERSION: "auto"
+    GH_PROXY: ""
+    NPM_REGISTRY: "https://registry.npmmirror.com"
+  copy_entries:                   # base 层构建上下文中仍被 COPY 的源
+    - solutions/devbox/config/caddy/authgate/   # toolchain-build 内 go build auth-gate
+    - context/ca/                  # 构建期注入的私有 CA（存在则计入）
+
+config:
+  dockerfile: dockerfiles/Dockerfile.config
+  from_tag: base                   # 构建时固定为 base-<hash>，不用别名
+  copy_entries:                   # 全部为只读 COPY 源（相对 source_repo）
+    - solutions/devbox/config/gitconfig
+    - solutions/devbox/config/vpn/Caddyfile
+    - solutions/devbox/config/homepage/
+    - solutions/devbox/config/dsh/settings.yaml
+    - solutions/devbox/config/dsh/cordis.yml
+    - solutions/devbox/config/dsh/cordis.patch.yml
+    - solutions/devbox/config/manifest.yaml
+    - solutions/devbox/config/values.default.yaml
+    - solutions/devbox/config/devbox/
+    - solutions/devbox/config/templates/
+    - solutions/devbox/config/profiles/
+    - solutions/devbox/config/tmux/
+    - solutions/devbox/config/zsh/
+    - solutions/devbox/tools/
+    - solutions/devbox/entrypoint.sh
+    - solutions/devbox/entrypoint.d/
+    - solutions/devbox/docker-compose.yml
+    - solutions/devbox/tests/
+    - solutions/devbox/scripts/render-config/bin/render-config
+    # 注：原 credentials.json.tpl 权威源（develop/devbox/workbuddy/...）目录已不存在于工作区，
+    # 镜像内副本由 config/templates/ 整目录覆盖（build.sh 双副本校验在 config 层 COPY 后随源缺失自动降级 WARN）。
+
+dsh:
+  dockerfile: dockerfiles/Dockerfile.dsh
+  from_tag: config                 # 构建时固定为 config-<hash>
+  copy_entries:                   # 动态生成产物 + 手工维护的插件源快照
+    - config/plugin-sources.snapshot.yaml
+    - solutions/devbox/tools/build/plugin-version-match.sh
+    - solutions/devbox/tools/build/gen-dsh-plugin-list.sh
+    - solutions/devbox/config/dsh/cordis.yml
+    - solutions/devbox/config/dsh/cordis.patch.yml
+  version_probe:
+    package: "@deepseek-ai/dsh"
+    range: "latest"                # 可改为固定版本；变更计入哈希
+    retries: 3
+    npm_registry: "https://registry.npmmirror.com"
+  plugin_probe:
+    generator: solutions/devbox/tools/build/gen-dsh-plugin-list.sh
+    matcher: solutions/devbox/tools/build/plugin-version-match.sh
+    strict: 1                      # 关键插件无兼容版本则中止
+  outputs:                         # dsh 层产物（COPY 进最终镜像对应路径）
+    - /out/skel-dsh/ -> /etc/skel/.dsh/profiles/desktop/
+    - /out/dsh-global/ -> /opt/dsh-global/
+    - /out/dsh-version.env -> /opt/devbox/dsh-version.env

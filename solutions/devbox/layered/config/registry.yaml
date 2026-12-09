@@ -1,0 +1,27 @@
+# registry.yaml —— GHCR 仓库与标签规则（IMG-LAYER-001）
+registry: ghcr.io
+namespace: "zeek-zhao"
+image: devbox
+full: ghcr.io/zeek-zhao/devbox
+
+# 凭据：只从环境变量读取，禁止写入本文件
+auth_env: GH_TOKEN
+
+aliases:
+  base: "devbox:base"
+  config: "devbox:config"
+  dsh: "devbox:dsh"
+  dsh_version_pattern: "devbox:dsh-v{version}"
+  dsh_version_plugin_pattern: "devbox:dsh-v{version}-{plugin_hash12}"
+
+tag_patterns:
+  base: "devbox:base-{hash12}"
+  config: "devbox:config-{hash12}"
+  dsh: "devbox:dsh-v{version}-{plugin_hash12}-{config_hash8}"
+
+retention:
+  base_versions: 5
+  config_versions: 5
+  dsh_versions: 10
+  keep_aliases: true
+  delete_old_tags: false           # 默认不删除；需清理时改 true 并审计

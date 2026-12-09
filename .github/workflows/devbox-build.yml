@@ -91,7 +91,7 @@ jobs:
   build-and-push:
     runs-on: ubuntu-latest
     outputs:
-      digest: ${{ steps.push.outputs.digest }}
+      digest: ${{ steps.layered.outputs.digest }}   # IMG-LAYER-001：dsh 层（最终镜像）digest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -102,6 +102,28 @@ jobs:
       # 空目录 + .gitkeep 使 Dockerfile 的 COPY .buildctx/ca/ 等效 no-op。
       - name: Prepare build context (CA placeholder)
         run: mkdir -p solutions/devbox/.buildctx/ca && touch solutions/devbox/.buildctx/ca/.gitkeep
+
+      # IMG-LAYER-001（D5）：私有 CA / subscription.js 经 GitHub Secrets 注入分层构建上下文，
+      # 仅存在于 runner 临时目录，不写入镜像、不入库；未配置时等效公网标准环境（no-op）。
+      - name: Inject private CA / subscription (Secrets → layered build context)
+        env:
+          DEVBOX_CA_CRT: ${{ secrets.DEVBOX_CA_CRT }}
+          DEVBOX_SUBSCRIPTION_JS: ${{ secrets.DEVBOX_SUBSCRIPTION_JS }}
+        run: |
+          mkdir -p solutions/devbox/layered/context/ca
+          if [ -n "$DEVBOX_CA_CRT" ]; then
+            printf '%s\n' "$DEVBOX_CA_CRT" | sed 's/\r$//' | awk 'BEGIN{n=0} /BEGIN CERTIFICATE/{n++} n>0{print > ("solutions/devbox/layered/context/ca/extra-" sprintf("%02d", n) ".crt")}'
+            ls -la solutions/devbox/layered/context/ca/
+            echo "私有 CA 已注入（$(ls solutions/devbox/layered/context/ca/*.crt | wc -l) 个证书）"
+          else
+            echo "未配置 DEVBOX_CA_CRT（公网标准环境，CA no-op）"
+          fi
+          if [ -n "$DEVBOX_SUBSCRIPTION_JS" ]; then
+            printf '%s\n' "$DEVBOX_SUBSCRIPTION_JS" > solutions/devbox/layered/context/subscription.js
+            echo "subscription.js 已注入构建上下文（不 COPY 进镜像）"
+          else
+            echo "未配置 DEVBOX_SUBSCRIPTION_JS"
+          fi
 
       # bin/render-config 被 .gitignore 排除（本地 build.sh 会先编译），CI checkout 后不存在，
       # 但 Dockerfile final 段 COPY 它 —— 必须先编译，否则 buildx 报 "not found" 构建失败。
@@ -123,64 +145,71 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # TD-022/T3：关闭更新时，从当前 ghcr latest 镜像内读取实际版本并逐项固定（只重建不升级）；
-      # 任一版本读取失败 → 按计划回退为跳过构建（不静默升级）
-      - name: Resolve pinned versions (AUTO_UPDATE_DEPS=0)
-        if: env.AUTO_UPDATE_DEPS != '1'
-        id: pin
-        run: |
-          docker pull ghcr.io/zeek-zhao/devbox:latest
-          V="$(docker run --rm --entrypoint sh ghcr.io/zeek-zhao/devbox:latest -lc '
-            echo NVM_VERSION=$(ls /opt/nvm/versions/node 2>/dev/null | head -1)
-            echo GO_VERSION=$(go version 2>/dev/null | grep -oE "go[0-9.]+" | head -1)
-            echo BUN_VERSION=v$(bun --version 2>/dev/null)
-            echo TTYD_VERSION=$(ttyd --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-            echo LAZYGIT_VERSION=$(lazygit --version 2>/dev/null | grep -oE "v?[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-            echo DUST_VERSION=v$(dust --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-            echo FILEBROWSER_VERSION=v$(filebrowser version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-            echo TAILSCALE_VERSION=$(tailscale version 2>/dev/null | head -1)
-            echo MAGPIE_VERSION=v$(magpie version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
-          ' 2>/dev/null || true)"
-          echo "$V"
-          if [ "$(printf '%s\n' "$V" | grep -c '=$')" -gt 0 ] || [ -z "$V" ]; then
-            echo "::error::AUTO_UPDATE_DEPS=0 但镜像内版本探测失败——按计划回退为跳过构建"; exit 1
-          fi
-          {
-            echo "args<<EOF"
-            printf '%s\n' "$V"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+      # TD-022/T3 的 pin 机制由 IMG-LAYER-001 取代：版本/ARG 由 layered/config/layers.yaml 固化（D3），
+      # dsh/插件版本由 resolve-dsh.sh 每次解析（STRICT=1）；AUTO_UPDATE_DEPS=0 不再需要镜像内探测。
+      # ── IMG-LAYER-001：分层构建（替代原单 Dockerfile 构建） ──
+      # base → config → dsh（dsh 层 = 最终运行镜像），内容寻址标签 + 浮动别名；
+      # FROM 上层固定哈希标签；远程已存在同哈希镜像则跳过该层（§6 缓存判定）。
+      # scripts 内部：resolve-dsh（STRICT=1 默认）→ 逐层 build → verify → push → 别名。
+      - name: Layered build — resolve dsh/plugins
+        working-directory: solutions/devbox/layered
+        env:
+          SRC_REPO: ${{ github.workspace }}
+          NPM_REGISTRY: https://registry.npmmirror.com
+        run: bash scripts/resolve-dsh.sh
 
-      - name: Build and push
-        id: push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: solutions/devbox
-          file: solutions/devbox/Dockerfile
-          target: final
-          push: true
-          # M15/D38：GitHub API 探测走 GHA token（绕开 runner 匿名限流），auto 版本全部取最新
-          secrets: |
-            gh_token=${{ secrets.GITHUB_TOKEN }}
-          tags: |
-            ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}
-            ghcr.io/zeek-zhao/devbox:latest
-          # I8：注入 commit sha 供镜像 OCI revision label 追溯；pin args 保持原条件逻辑
-          build-args: |
-            IMAGE_REVISION=${{ github.sha }}
-            ${{ env.AUTO_UPDATE_DEPS != '1' && steps.pin.outputs.args || '' }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          # v10 IMG6：启用 provenance + SBOM attestation（随镜像推送到 GHCR，cosign/gh 可查）
-          provenance: mode=max
-          sbom: true
+      - name: Layered build — base
+        working-directory: solutions/devbox/layered
+        env:
+          SRC_REPO: ${{ github.workspace }}
+          REG_FULL: ghcr.io/zeek-zhao
+          IMAGE: devbox
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: '0'
+        run: bash scripts/build-layer.sh base
+
+      - name: Layered build — config
+        working-directory: solutions/devbox/layered
+        env:
+          SRC_REPO: ${{ github.workspace }}
+          REG_FULL: ghcr.io/zeek-zhao
+          IMAGE: devbox
+          FORCE: '0'
+        run: bash scripts/build-layer.sh config
+
+      - name: Layered build — dsh (final image)
+        id: layered
+        working-directory: solutions/devbox/layered
+        env:
+          SRC_REPO: ${{ github.workspace }}
+          REG_FULL: ghcr.io/zeek-zhao
+          IMAGE: devbox
+          IMAGE_REVISION: ${{ github.sha }}
+          FORCE: '0'
+        run: |
+          bash scripts/build-layer.sh dsh
+          # 由 state 组装 dsh 内容寻址标签
+          V="$(jq -r .dsh_version state/layers.json)"; P="$(jq -r .plugin_hash state/layers.json | cut -c1-12)"; C="$(jq -r .config_hash state/layers.json | cut -c1-8)"
+          TAG="ghcr.io/zeek-zhao/devbox:dsh-v${V}-${P}-${C}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          # 兼容别名：时间戳 + latest（D1：dsh 层即最终运行镜像）
+          docker pull -q "${TAG}"
+          docker tag "${TAG}" "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
+          docker tag "${TAG}" "ghcr.io/zeek-zhao/devbox:latest"
+          docker push "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
+          docker push "ghcr.io/zeek-zhao/devbox:latest"
+          DIGEST="$(docker image inspect "${TAG}" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "dsh 层标签 ${TAG} digest ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+      # I8 追溯：保留 outputs.digest 供下游 scan/smoke/e2e 按 digest 拉取（与原单镜像流程一致）
 
       # v10 IMG5：体积/层数门禁——超阈值即失败（阈值走仓库 Variables.IMAGE_MAX_MB，默认 4096 MB）
       - name: Image size & layer gate (IMG5)
         env:
           IMAGE_MAX_MB: ${{ vars.IMAGE_MAX_MB || '4096' }}
         run: |
-          DIGEST="${{ steps.push.outputs.digest }}"
+          DIGEST="${{ steps.layered.outputs.digest }}"
           docker buildx imagetools inspect "ghcr.io/zeek-zhao/devbox@$DIGEST" --raw > /tmp/manifest.json
           IMAGE_MAX_MB="$IMAGE_MAX_MB" python3 - <<'PY'
           import json, os
@@ -203,7 +232,7 @@ jobs:
       - name: Generate & upload SBOM artifact (IMG6)
         uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master(2026-12 pinned)
         with:
-          image-ref: ghcr.io/zeek-zhao/devbox@${{ steps.push.outputs.digest }}
+          image-ref: ghcr.io/zeek-zhao/devbox@${{ steps.layered.outputs.digest }}
           format: cyclonedx
           output: /tmp/devbox-sbom.json
           scanners: vuln
@@ -268,7 +297,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-and-push
     # 分支 push 只产出镜像；漏洞门禁限 main，避免分支被环境差异/扫描抖动卡死
-    if: github.ref == 'refs/heads/main'
+    if: needs.build-and-push.result == 'success'
     steps:
       - name: Checkout (取 .trivyignore 豁免清单)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -286,7 +315,7 @@ jobs:
   scan-report:
     runs-on: ubuntu-latest
     needs: build-and-push
-    if: github.ref == 'refs/heads/main'
+    if: needs.build-and-push.result == 'success'
     steps:
       - name: Trivy report (all severities, non-blocking)
         uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master(2026-12 pinned)
@@ -324,7 +353,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-and-push
     # 分支 push 只产出镜像；含 install.bats 的环境相关门禁限 main
-    if: github.ref == 'refs/heads/main'
+    if: needs.build-and-push.result == 'success'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Pull built image (by digest)
@@ -403,7 +432,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-and-push, smoke-test]
     # 浏览器 E2E 环境强相关，限 main；分支 push 不阻断 build-and-push
-    if: github.ref == 'refs/heads/main'
+    if: needs.build-and-push.result == 'success'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Pull built image (by digest)
