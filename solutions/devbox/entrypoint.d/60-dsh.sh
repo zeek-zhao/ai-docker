@@ -88,6 +88,12 @@ start_dsh() {
         chown "$DEV_USER:$DEV_USER" "$_dst" 2>/dev/null || true
         chmod 600 "$_dst" 2>/dev/null || true
         log "R38 skel 补种：$_dst"
+      elif [ ! -f "$_sf" ] && [ ! -e "$_dst" ] && [ -f "$_dst.imported" ]; then
+        # v6.5 兜底：镜像无 skel 种子时从 web 导入副本还原（no-clobber，不动 .imported）
+        cp -a "$_dst.imported" "$_dst"
+        chown "$DEV_USER:$DEV_USER" "$_dst" 2>/dev/null || true
+        chmod 600 "$_dst" 2>/dev/null || true
+        log "R38 兜底补种（imported→yaml）：$_dst"
       fi
     done
     # v13 §5.3：精确定位——用 nvm which node 推导同版本 bin 目录，避免 ls|head -1 选中无 dsh 的版本
@@ -156,12 +162,17 @@ start_dsh() {
       #   唯一运行期写入方（wired 后经 /data/.dsh 共享 bind 直写本文件）；启动强制同步会
       #   把 UI 下发的模型/设置打回仓库旧值（2026-12-08 实证）。仓库版只作首次种子，
       #   结构性变更（MCP insert/插件开关）需要强推时删除档案内 patch 重启即可。
-      if [ -d "$_wp" ] && [ -f "${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml" ] && [ ! -f "$_wp/cordis.patch.yml" ]; then
-        _patch_src="${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml"
-        cp "$_patch_src" "$_wp/cordis.patch.yml" 2>/dev/null || true
-        chown "$DEV_USER:$DEV_USER" "$_wp/cordis.patch.yml" 2>/dev/null || true
-        chmod 664 "$_wp/cordis.patch.yml" 2>/dev/null || true
-        log "RF-007 播种：cordis.patch.yml 缺失，已从仓库种子初始化（此后归 magpie UI 管理或手动删除重建）"
+      # v6.5 修复（set -e 陷阱）：原写法为行首 && 条件链，档案 patch 已存在时整链返回
+      #   非零，在 `set -euo pipefail` 下直接杀死启动（2026-12-09 19:4x crash-loop 实证）。
+      #   改为显式 if，不再让“条件不成立”变成致命错误。
+      if [ -d "$_wp" ]; then
+        if [ -f "${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml" ] && [ ! -f "$_wp/cordis.patch.yml" ]; then
+          _patch_src="${WB_CONFIG_DIR:-/run/wb-config}/dsh/cordis.patch.yml"
+          cp "$_patch_src" "$_wp/cordis.patch.yml" 2>/dev/null || true
+          chown "$DEV_USER:$DEV_USER" "$_wp/cordis.patch.yml" 2>/dev/null || true
+          chmod 664 "$_wp/cordis.patch.yml" 2>/dev/null || true
+          log "RF-007 播种：cordis.patch.yml 缺失，已从仓库种子初始化（此后归 magpie UI 管理或手动删除重建）"
+        fi
       fi
       # M15：对外地址解析链（用户报告 url.txt 落 127.0.0.1）——
       # DSH_PUBLIC_URL 显式 > PUBLIC_URL（.env 集中配置，含宿主地址）> 容器 IP 探测 > 127.0.0.1 兜底；
@@ -170,7 +181,13 @@ start_dsh() {
         DSH_PUBLIC_URL="${PUBLIC_URL%/}/dsh/"
       fi
       if [ -z "${DSH_PUBLIC_URL:-}" ] && [ "$ENABLE_TAILSCALE" = "1" ] && [ -s "$RUN_DIR/dsh/ts-hosts" ]; then
-        _dhost="$(grep -v '^100\.' "$RUN_DIR/dsh/ts-hosts" 2>/dev/null | head -1)"; [ -z "$_dhost" ] && _dhost="$(head -1 "$RUN_DIR/dsh/ts-hosts")"
+        # v6.5 修复（pipefail 陷阱）：ts-hosts 全为 100. 行时 grep -v 无输出退出码 1，
+        #   pipefail 使整管道返回 1，赋值语句非零 → set -e 杀死启动（xtrace 实证）。加 || true 兜底。
+        _dhost="$(grep -v '^100\.' "$RUN_DIR/dsh/ts-hosts" 2>/dev/null | head -1 || true)"
+        # v6.5 修复（set -e 陷阱）：原 `[ -z "$_dhost" ] && _dhost=...` 行首短路链在
+        #   _dhost 非空（ts-hosts 含非 100. 的 MagicDNS FQDN）时返回 1，set -e 直接退出
+        #   （2026-12-09 20:1x crash-loop xtrace 实证）。改显式 if。
+        if [ -z "$_dhost" ]; then _dhost="$(head -1 "$RUN_DIR/dsh/ts-hosts")"; fi
         DSH_PUBLIC_URL="${SCHEME}://${_dhost}:${WEB_PORT:-8000}/dsh/"
         log "DSH_PUBLIC_URL 采用 Tailscale 探测地址：$DSH_PUBLIC_URL"
       fi

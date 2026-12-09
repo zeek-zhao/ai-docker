@@ -56,7 +56,24 @@ while read -r k b; do [ -n "${k:-}" ] && V[$k]="$(echo "$b" | base64 -d 2>/dev/n
 #   （修复：SERVICES.md 末行无换行时 sed 方案会把下一个键粘到末行，v6.4 实测踩坑）
 indent4(){ awk '{printf "    %s\n", $0}'; }
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=backup-lib.sh
+source "$SCRIPT_DIR/backup-lib.sh"   # v6.5：通用函数库（缩进/路由解析/推送）
+
 umask 077
+# v6.5：站点清单（tsipv 为主，tsipv4 作补充）——解析 Caddyfile 全部 handle 路由×上游端口，
+#   对 ts 域名（https，MagicDNS）与 ts ipv4（http://IP:8080）各生成完整 URL 列表
+CADDYFILE="$ROOT/solutions/devbox/config/vpn/Caddyfile"
+TS_DOMAIN="${V[TS_HOST]:-}"; TS_IPV4="${V[TS_IP]:-}"
+ROUTES="$(backup_collect_routes "$CADDYFILE")"
+SITES_IPV=""; SITES_IPV4=""; SITES_MAP=""
+while read -r path port; do
+  [ -n "$path" ] || continue
+  name="${path#/}"; [ -n "$name" ] || name="root"
+  SITES_MAP+="    \"${path}\": { upstream: \"127.0.0.1:${port}\" }"$'\n'
+  if [ -n "$TS_DOMAIN" ]; then SITES_IPV+="      - \"https://${TS_DOMAIN}${path}\"   # → ${port}"$'\n'; fi
+  if [ -n "$TS_IPV4" ];   then SITES_IPV4+="      - \"http://${TS_IPV4}:8080${path}\"   # → ${port}"$'\n'; fi
+done <<< "$ROUTES"
 {
   cat <<YAML
 # =============================================================================
@@ -84,9 +101,17 @@ YAML
   echo "  gh_token: \"${V[GH_TOKEN]:-}\""
   echo "  tailscale: { hostname: \"${V[TS_HOST]:-}\", api_key: \"${V[TS_API]:-}\", auth_key: \"${V[TS_AUTH]:-}\" }"
   echo "runtime_links:"
-  echo "  ts_domain: \"https://${V[TS_DOMAIN]:-}\""
+  echo "  ts_domain: \"https://${V[TS_HOST]:-}\""
   echo "  ts_ipv4: \"http://${V[TS_IP]:-}:8080\""
   echo "  dsh_login_url: \"${V[DSH_URL]:-}\""
+  # v6.5：tsipv/tsipv4 站点逐条备份（原缺失项）
+  echo "sites:"
+  echo "  tsipv:"
+  printf '%s' "$SITES_IPV"
+  echo "  tsipv4:"
+  printf '%s' "$SITES_IPV4"
+  echo "  upstreams:"
+  printf '%s' "$SITES_MAP"
   if [ -f "$DEPLOY_STATE" ]; then
     echo "deploy_state: |"
     indent4 < "$DEPLOY_STATE"
@@ -97,19 +122,11 @@ echo "[backup] 已生成 $OUT（单文件制 v6.4，host=$HOST_NAME）"
 
 if [ "$PUSH" = "1" ]; then
   BK="${BACKUP_REPO:-$(dirname "$ROOT")/backup}"
-  [ -d "$BK/.git" ] || { echo "错误：备份仓不存在：$BK" >&2; exit 1; }
-  mkdir -p "$BK/devbox-local"
-  cp "$OUT" "$BK/devbox-local/$HOST_NAME.yaml"
   # v6.4：清理旧双文件制产物（信息已并入单文件）
   git -C "$BK" rm -q --cached devbox-local/values.local.yaml devbox-local/deploy-state.yaml 2>/dev/null || true
   rm -f "$BK/devbox-local/values.local.yaml" "$BK/devbox-local/deploy-state.yaml"
-  cd "$BK"
-  if [ -f "$SECRETS" ]; then
-    git remote set-url origin "https://x-access-token:$(cat "$SECRETS")@github.com/zeek-zhao/backup.git"
-  fi
-  git add "devbox-local/$HOST_NAME.yaml"
-  git -c user.name=zeek.zhao -c user.email=zeek.zhao@foxmail.com \
-    commit -m "backup: $HOST_NAME 单文件全量备份（v6.4 五节制）$(date +%F-%H%M)" >/dev/null || echo "[backup] 无变化"
-  git push 2>&1 | tail -1
-  echo "[backup] 已推送 backup 私有仓 devbox-local/$HOST_NAME.yaml"
+  # v6.5：统一推送走 backup-lib.backup_push_file
+  backup_push_file "$BK" "devbox-local" "$HOST_NAME.yaml" "$OUT" "$SECRETS" \
+    "backup: $HOST_NAME 单文件全量备份（v6.5 六节+sites）$(date +%F-%H%M)" \
+    && echo "[backup] 已推送 backup 私有仓 devbox-local/$HOST_NAME.yaml"
 fi

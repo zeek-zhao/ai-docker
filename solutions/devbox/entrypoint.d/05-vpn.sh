@@ -32,7 +32,7 @@ if [ "$ENABLE_VPN" = "1" ] && [ -x /usr/local/bin/xray ]; then
     # 环境变量最终覆盖（未设置则完全以渲染结果为准）
     # v8 R1：从渲染结果取 id 作为显式值交给凭证库；workbuddy 缺则自动生成+持久化，
     # local 询问/随机；已持久化则复用（幂等，重启不变）。再以凭证库最终值覆盖 config.json。
-    _rendered_uuid="$(grep -o '"id": *"[^"]*"' "$XRAY_CFG" | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+    _rendered_uuid="$(grep -o '"id": *"[^"]*"' "$XRAY_CFG" | head -1 | sed 's/.*"\([^"]*\)"$/\1/' || true)"
     case "$_rendered_uuid" in
       ''|'<VLESS_UUID>'|'00000000-0000-0000-0000-000000000000') _rendered_uuid="" ;;
     esac
@@ -46,7 +46,7 @@ if [ "$ENABLE_VPN" = "1" ] && [ -x /usr/local/bin/xray ]; then
     if /usr/local/bin/xray run -config "$XRAY_CFG" -test >/dev/null 2>&1; then
       /usr/local/bin/xray run -config "$XRAY_CFG" >>"$RUN_DIR/xray/xray.log" 2>&1 &
       echo $! > "$RUN_DIR/xray/xray.pid"
-      UUID_NOW="$(grep -o '"id": *"[^"]*"' "$XRAY_CFG" | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
+      UUID_NOW="$(grep -o '"id": *"[^"]*"' "$XRAY_CFG" | head -1 | sed 's/.*"\([^"]*\)"$/\1/' || true)"
       cat > "$RUN_DIR/xray/status.json" <<EOF
 {"enabled":true,"running":true,"port":${VLESS_PORT},"wsPort":${VLESS_WS_PORT},"path":"/vless","uuid":"${UUID_NOW}","protocol":"VLESS-WS / VLESS-XHTTP"}
 EOF

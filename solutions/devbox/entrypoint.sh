@@ -8,6 +8,9 @@
 # TLS 模式（T22.2，需求方拍板默认 1）：https 自签 → secure context → tmux 拖选 OSC52 直进浏览器剪贴板
 SCHEME=$([ "${ENABLE_TLS:-1}" = "1" ] && echo https || echo http)
 set -euo pipefail
+# v6.5 诊断：set -e 下失败命令静默退出（2026-12-09 crash-loop 排障实证），ERR trap 落一条
+# 明确的失败位置日志（文件:行:命令），不改变任何控制流，生产保留无害。
+trap 'log "启动失败（ERR trap）：文件=${BASH_SOURCE[1]:-$0} 行=${BASH_LINENO[0]} 命令=${BASH_COMMAND} 退出码=$?"' ERR
 
 DEV_USER="${DEV_USER:-dev}"
 HOST_UID="${HOST_UID:-1000}"
