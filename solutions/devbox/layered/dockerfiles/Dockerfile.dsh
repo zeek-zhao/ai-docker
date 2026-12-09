@@ -9,6 +9,8 @@
 # =============================================================================
 
 # dsh-build 用 Node LTS（与 base 层 nvm LTS 同为 v26.x，ABI 一致可直接 COPY）
+# CONFIG_LAYER_TAG 必须在首个 FROM 之前声明（全局作用域），否则末段 FROM 取到空值
+ARG CONFIG_LAYER_TAG=config
 ARG DSH_NODE_VERSION=lts
 FROM node:${DSH_NODE_VERSION}-bookworm-slim AS dsh-build
 
@@ -72,9 +74,8 @@ RUN mkdir -p /out/dsh-global/node_modules /out/dsh-global/bin \
  && rm -rf /out/dsh-prefix
 
 # -----------------------------------------------------------------------------
-# 最终镜像：FROM config 层固定标签
+# 最终镜像：FROM config 层固定标签（ARG 已上移至全局作用域）
 # -----------------------------------------------------------------------------
-ARG CONFIG_LAYER_TAG=config
 FROM ${CONFIG_LAYER_TAG}
 
 ARG IMAGE_REVISION=unknown
