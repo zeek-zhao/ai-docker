@@ -207,7 +207,7 @@ if (globalThis.__tickets?.[first]) await globalThis.__tickets[first].ctx.close()
       });
       if (!lr.ok) return { status: lr.status, head: "login-failed" };
       const jwt = await lr.text();
-      const r = await fetch("/file-share/api/raw/data/AGENTS.md", {
+      const r = await fetch("/file-share/api/files/data/AGENTS.md", {
         headers: { "X-Auth": jwt.replace(/"/g, "") },
       });
       return { status: r.status, head: (await r.text()).slice(0, 40) };
@@ -217,13 +217,16 @@ if (globalThis.__tickets?.[first]) await globalThis.__tickets[first].ctx.close()
     await ctxB.close();
   } catch (e) { rec(E, "B12", "file-share api/raw", false, String(e).slice(0, 80)); }
   try {
-    // B13 终端栈：ttyd 子命令为 tmux new-session -A -s main zsh -l；tmux 会话 main 在线
-    const ps = execSync("ps -ef | grep -E 'tmux new-session -A -s main' | grep -v grep | head -1 || true").toString().trim();
-    const sess = execSync("tmux list-sessions 2>/dev/null | cut -d: -f1 | tr '\\n' ' ' || true").toString().trim();
-    rec(E, "B13", "终端 tmux+zsh（main 会话在线）",
-      ps.includes("tmux new-session -A -s main") && sess.split(" ").includes("main"),
-      `ps=${ps ? "ok" : "none"} sessions=${sess || "none"}`);
-  } catch (e) { rec(E, "B13", "终端 tmux+zsh", false, String(e).slice(0, 80)); }
+    // B13 终端栈：ttyd 子命令 tmux new-session -A -s main zsh -l；ttyd 按连接懒拉起 tmux，
+    //   故自建临时会话验证 tmux+zsh 栈可用
+    const ps = execSync("ps -ef | grep -E 'tmux new-session -A -s main zsh -l' | grep -v grep | head -1 || true").toString().trim();
+    execSync("runuser -u dev -- tmux new-session -d -s e2echeck 'exec zsh -l' || true");
+    const sess = execSync("runuser -u dev -- tmux list-sessions 2>/dev/null | cut -d: -f1 | tr '\n' ' ' || true").toString().trim();
+    execSync("runuser -u dev -- tmux kill-session -t e2echeck 2>/dev/null || true");
+    rec(E, "B13", "终端 ttyd→tmux new-session -A -s main zsh -l 且 tmux 栈可用",
+      ps.includes("tmux new-session -A -s main zsh -l") && sess.includes("e2echeck"),
+      `ps=${ps ? "ok" : "none"} tmpsession=${sess.includes("e2echeck") ? "ok" : "none"}`);
+  } catch (e) { rec(E, "B13", "终端栈", false, String(e).slice(0, 80)); }
   try {
     // B14 skel 终端配置：dev 家目录有 .zshrc（tmux 提示）与 .tmux.conf.local（OSC52）
     const z = (() => { try { return readFileSync("/home/dev/.zshrc", "utf8"); } catch { return ""; } })();
