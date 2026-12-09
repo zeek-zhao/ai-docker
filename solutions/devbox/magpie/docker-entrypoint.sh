@@ -134,6 +134,15 @@ _lib_glue() {
     fi
   fi
   if [ "$_chg" = "1" ]; then echo "[magpie][glue] library 指令/技能已桥接到 DSH 工作区与技能目录"; fi
+  # v6.4 §agents：settings.yaml 被 dsh web 首启导入改名为 .imported 后，magpie Agents 页
+  #   扫描 HOME/.dsh 读 settings.yaml 判定安装态 → agent 行消失（2026-12-09 实测）。
+  #   从 .imported 还原副本（不动 .imported，避免与 web 导入互搏），幂等 no-clobber。
+  if [ ! -f /data/.dsh/settings.yaml ] && [ -f /data/.dsh/settings.yaml.imported ]; then
+    cp -a /data/.dsh/settings.yaml.imported /data/.dsh/settings.yaml
+    chown 1000:1000 /data/.dsh/settings.yaml 2>/dev/null || true
+    chmod 600 /data/.dsh/settings.yaml 2>/dev/null || true
+    echo "[magpie][glue] settings.yaml 已从 .imported 还原（Agents 页识别恢复）"
+  fi
 }
 _lib_glue
 ( while :; do sleep 30; _lib_glue; done ) &

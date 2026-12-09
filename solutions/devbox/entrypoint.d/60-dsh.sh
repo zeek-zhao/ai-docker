@@ -320,7 +320,7 @@ start_dsh() {
             _cur="$(stat -c '%U:%a' "$_pp" 2>/dev/null || true)"
             if [ "$_cur" != "$DEV_USER:664" ]; then _perm_repair "$_pp" "$DEV_USER:$DEV_USER" 664; _fix=1; fi
           done
-          for _sf in settings.yaml .credentials.yaml; do
+          for _sf in settings.yaml .credentials.yaml settings.yaml.imported; do
             _sp="/home/$DEV_USER/.dsh/$_sf"
             [ -f "$_sp" ] || continue
             _cur="$(stat -c '%U:%a' "$_sp" 2>/dev/null || true)"

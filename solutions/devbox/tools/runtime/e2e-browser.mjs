@@ -193,6 +193,45 @@ if (globalThis.__tickets?.[first]) await globalThis.__tickets[first].ctx.close()
     else if (set !== "missing" && set !== "600:dev") bad.push(`settings.yaml=${set}`);
     rec(E, "B11", "权限守卫（patch664/凭据600 全 dev）", bad.length === 0, bad.join(" ") || "all-dev");
   } catch (e) { rec(E, "B11", "权限守卫", false, String(e).slice(0, 80)); }
+  // v6.4 B12–B14：filebrowser raw 下载 / 终端 tmux+zsh / skel 终端配置
+  try {
+    // B12 file-share 内容直读：/file-share/api/raw/<path> 必须 200 且非 202 Accepted 空壳
+    //   （v2.63.23 回归：raw 恒 202 → 预览空白；钉版 v2.32.0 后应恢复正常）
+    const ctxB = await freshCtx();
+    const pb = await ctxB.newPage();
+    await login(pb, `https://${E}:${PORT}`);
+    const raw = await pb.evaluate(async (pw) => {
+      const lr = await fetch("/file-share/api/login", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "dev", password: pw }),
+      });
+      if (!lr.ok) return { status: lr.status, head: "login-failed" };
+      const jwt = await lr.text();
+      const r = await fetch("/file-share/api/raw/data/AGENTS.md", {
+        headers: { "X-Auth": jwt.replace(/"/g, "") },
+      });
+      return { status: r.status, head: (await r.text()).slice(0, 40) };
+    }, PASS);
+    rec(E, "B12", "file-share api/raw 内容直读", raw.status === 200 && !raw.head.startsWith("202"),
+      `status=${raw.status} head=${raw.head.slice(0, 20)}`);
+    await ctxB.close();
+  } catch (e) { rec(E, "B12", "file-share api/raw", false, String(e).slice(0, 80)); }
+  try {
+    // B13 终端栈：ttyd 子命令为 tmux new-session -A -s main zsh -l；tmux 会话 main 在线
+    const ps = execSync("ps -ef | grep -E 'tmux new-session -A -s main' | grep -v grep | head -1 || true").toString().trim();
+    const sess = execSync("tmux list-sessions 2>/dev/null | cut -d: -f1 | tr '\\n' ' ' || true").toString().trim();
+    rec(E, "B13", "终端 tmux+zsh（main 会话在线）",
+      ps.includes("tmux new-session -A -s main") && sess.split(" ").includes("main"),
+      `ps=${ps ? "ok" : "none"} sessions=${sess || "none"}`);
+  } catch (e) { rec(E, "B13", "终端 tmux+zsh", false, String(e).slice(0, 80)); }
+  try {
+    // B14 skel 终端配置：dev 家目录有 .zshrc（tmux 提示）与 .tmux.conf.local（OSC52）
+    const z = (() => { try { return readFileSync("/home/dev/.zshrc", "utf8"); } catch { return ""; } })();
+    const t = (() => { try { return readFileSync("/home/dev/.tmux.conf.local", "utf8"); } catch { return ""; } })();
+    rec(E, "B14", "skel 终端配置（zshrc+tmux OSC52）",
+      z.includes("tmux 已启用") && t.includes("set-clipboard on"),
+      `zshrc=${z.length}B tmux_local=${t.length}B`);
+  } catch (e) { rec(E, "B14", "skel 终端配置", false, String(e).slice(0, 80)); }
 }
 
 await browser.close();

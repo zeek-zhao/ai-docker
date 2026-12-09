@@ -26,6 +26,29 @@ fi
 #   复用（宿主 UID 变更重建容器等场景）会跳过，导致 bind 挂载的 ~/.dsh 缺
 #   settings.yaml（RF-007 基准矩阵要求 600；e2e B11/bats RF-PERM2 因此 FAIL/skip）。
 #   -n 不覆盖已有文件，UI/守卫管理的既有内容不受影响。
+# v6.4 §term：skel 终端配置（幂等 no-clobber，缺则生成，不覆盖用户自定义）
+#   .zshrc：简洁提示符 + tmux 用法提示；.tmux.conf.local：gpakosz 配置的用户覆盖层，
+#   开 OSC52（ttyd 1.7.7 支持）使 tmux copy-mode 复制直达系统剪贴板。
+_zshrc="/etc/skel/.zshrc"
+if [ ! -f "$_zshrc" ]; then
+  cat > "$_zshrc" <<'ZRC'
+# devbox 默认 zsh 配置（可自由修改，镜像不会覆盖已有文件）
+autoload -Uz vcs_info compinit && compinit
+zstyle ':vcs_info:git:*' formats ' %F{cyan}%b%f'
+setopt PROMPT_SUBST SHARE_HISTORY HIST_IGNORE_DUPS
+HISTSIZE=10000; HISTFILE="$HOME/.zsh_history"
+PROMPT='%F{green}%n@devbox%f %F{blue}%~%f${vcs_info_msg_0_} %# '
+# tmux 提示：会话由 ttyd 自动 attach（main）；断开=Ctrl-b d，滚动/复制=Ctrl-b [ 进入 copy-mode
+# 复制到系统剪贴板：copy-mode 内选中后按 y（OSC52，经 ttyd 透传）；粘贴=Ctrl-b ]
+[ -t 1 ] && print -P "%F{yellow}[devbox]%f tmux 已启用：Ctrl-b d 分离 · Ctrl-b [ 复制模式 · y 复制到剪贴板"
+ZRC
+  chmod 644 "$_zshrc"
+fi
+_tmux_local="/etc/skel/.tmux.conf.local"
+if [ ! -f "$_tmux_local" ]; then
+  printf '# devbox 用户 tmux 覆盖层（gpakosz/.tmux 约定）\nset -g set-clipboard on\nset -g history-limit 5000\n' > "$_tmux_local"
+  chmod 644 "$_tmux_local"
+fi
 cp -an /etc/skel/. "/home/$DEV_USER/" 2>/dev/null || true
 # v19 R38 补充：~/.dsh 实际是符号链接（→ data/.dsh，v17 P0 迁移），GNU cp -an 对
 #   「目录符号链接」按非目录文件拒绝（cannot overwrite non-directory）——对 .dsh 内
@@ -112,10 +135,12 @@ log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h, SSO
 # ttyd 修正：-w 工作目录 + 字号/回滚/光标/去关页弹窗参数（2026-12-09 EXEC-HANDOFF-R36R37）。
 # 注意必须用 `zsh -l` 而非 `zsh -li`：实测（新旧镜像一致）ttyd 1.7.7 在本宿主派生 interactive
 # 子进程（显式 -i）时段错误退出；`zsh -l` 挂 pty 后自动为 interactive，提示符正常渲染。
+# v6.4：子命令包一层 tmux（attach-or-create，断线重连恢复会话）+ skel .zshrc/.tmux.conf.local
+#   提供 OSC52 剪贴板（set-clipboard on）与 tmux 用法提示；剪贴板链路 = ttyd -W + https 安全上下文。
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" \
   /usr/local/bin/ttyd -b /term -p 7681 -W -m 8 -T xterm-256color \
   -t fontSize=14 -t scrollback=5000 -t cursorBlink=true -t disableLeaveAlert=true \
-  -w "/home/$DEV_USER" zsh -l &
+  -w "/home/$DEV_USER" tmux new-session -A -s main zsh -l &
 log "ttyd 已启动 (127.0.0.1:7681, /term)"
 
 # v13 §5.4.2：磁盘水位检查——<2GB 告警、<512MB 时跳过档案播种等重操作并记录

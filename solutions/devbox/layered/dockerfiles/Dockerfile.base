@@ -299,7 +299,7 @@ ARG GH_PROXY=""
 ARG TTYD_VERSION=auto
 ARG LAZYGIT_VERSION=auto
 ARG DUST_VERSION=auto
-ARG FILEBROWSER_VERSION=auto
+ARG FILEBROWSER_VERSION=v2.32.0
 ARG CADDY_DOWNLOAD_URL="https://caddyserver.com/api/download?os=linux&arch=amd64"
 
 RUN set -eux; mkdir -p /out /opt
@@ -314,7 +314,9 @@ RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false 
     TTYD_V="${TTYD_VERSION}";  [ "${TTYD_V}" = "auto" ]  && { TTYD_V="$(gh_latest tsl0922/ttyd)" || TTYD_V=""; }; [ -z "${TTYD_V}" ] && TTYD_V="1.7.7"; \
     LG_V="${LAZYGIT_VERSION}"; [ "${LG_V}" = "auto" ]   && { LG_V="$(gh_latest jesseduffield/lazygit)" || LG_V=""; }; [ -z "${LG_V}" ] && LG_V="v0.66.3"; \
     DUST_V="${DUST_VERSION}";  [ "${DUST_V}" = "auto" ] && { DUST_V="$(gh_latest bootandy/dust)" || DUST_V=""; }; [ -z "${DUST_V}" ] && DUST_V="v1.2.8"; \
-    FB_V="${FILEBROWSER_VERSION}"; [ "${FB_V}" = "auto" ] && { FB_V="$(gh_latest filebrowser/filebrowser)" || FB_V=""; }; [ -z "${FB_V}" ] && FB_V="v2.63.23"; \
+    # v6.4：钉版 v2.32.0 —— v2.63.23 的 /api/raw 恒返 202 Accepted 文本（预览空白，2026-12-09 实测），
+    #   /api/download?algo=raw 正常；不再 auto 追 latest，升级须过 e2e B12 raw 冒烟。 \
+    FB_V="${FILEBROWSER_VERSION}"; [ -z "${FB_V}" ] && FB_V="v2.32.0"; \
     printf 'TTYD_V=%s\nLG_V=%s\nDUST_V=%s\nFB_V=%s\n' "${TTYD_V}" "${LG_V}" "${DUST_V}" "${FB_V}" > /out/versions.env; \
     cat /out/versions.env
 
