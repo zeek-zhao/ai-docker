@@ -12,7 +12,7 @@ on:
   schedule:
     - cron: "20 2 * * *"
   push:
-    branches: [refactor/ts-magpie-arch]
+    branches: [main]
     paths:
       - ".github/workflows/mirror-sync.yml"
       - "solutions/devbox/magpie/**"
