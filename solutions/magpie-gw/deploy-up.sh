@@ -57,4 +57,10 @@ if ! docker ps --format '{{.Names}}' | grep -qx 'magpie-gw-ts'; then
   fi
 fi
 
-exec docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --env-file "$ENVF" "${@:-up -d}"
+# ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
+docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --env-file "$ENVF" "${@:-up -d}"
+
+# serve 模式首启自动种 key；若数据卷早于密钥生成（如首启失败后重排），显式补种（幂等）。
+sleep 3
+docker exec "${COMPOSE_PROJECT:-magpie-gw}" magpie gateway-key add deploy-seed --key \
+  "$(grep '^MAGPIE_GATEWAY_KEY=' "$ENVF" | cut -d= -f2-)" >/dev/null 2>&1 || true
