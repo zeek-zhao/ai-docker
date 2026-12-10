@@ -8,9 +8,11 @@ LAYER="${1:?usage: verify.sh <layer> <tag>}"
 TAG="${2:?usage: verify.sh <layer> <tag>}"
 assert() { # assert <描述> <容器内命令>
   local d="$1" c="$2"
-  # --entrypoint 覆盖上游 entrypoint ENTRYPOINT（探针命令不被入口吞掉）
-  docker run --rm --entrypoint --entrypoint /bin/bash "${TAG}" -lc "${c}" >/dev/null 2>&1 \
-    || { echo "[verify][${LAYER}] ✗ ${d}"; exit 1; }
+  # --entrypoint 覆盖上游 entrypoint ENTRYPOINT；-c 非 login（不加载上游 profile PATH，与 dvbox-ssh verify 一致）
+  if ! docker run --rm --entrypoint --entrypoint /bin/bash "${TAG}" -c "${c}" >/dev/null 2>&1; then
+    echo "[verify][${LAYER}] ✗ ${d}"
+    exit 1
+  fi
   echo "[verify][${LAYER}] ✓ ${d}"
 }
 assert "tailscale 可执行"        'command -v tailscale && tailscale version'
