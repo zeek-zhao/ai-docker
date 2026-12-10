@@ -158,7 +158,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          TAG="$(jq -r .app.tag solutions/devbox/layered/state/layers.json)"
+          TAG="$(jq -r .app_tag solutions/devbox/layered/state/layers.json)"   # state 为扁平键
           echo "内容 tag: ${TAG}"
           # 服务端别名（imagetools create）：不做 docker pull（GHCR 对 GITHUB_TOKEN 的包 pull 可能 insufficient_scope）
           DIGEST="${{ steps.layered.outputs.digest }}"
