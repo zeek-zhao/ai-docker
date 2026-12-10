@@ -146,7 +146,7 @@ jobs:
           IMAGE_REVISION: ${{ github.sha }}
         run: |
           bash solutions/devbox/scripts/build.sh
-          TAG="$(jq -r .app.tag solutions/devbox/layered/state/layers.json)"
+          TAG="$(jq -r .app_tag solutions/devbox/layered/state/layers.json)"   # state 为扁平键（app_tag=完整内容引用）
           DIGEST="sha256:$(docker buildx imagetools inspect "${TAG}" --raw | sha256sum | cut -d' ' -f1)"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           echo "app 内容 tag ${TAG} digest ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
