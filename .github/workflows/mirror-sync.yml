@@ -6,7 +6,7 @@
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
 # =============================================================================
-name: mirror-sync
+name: 解决方案 · 上游镜像 mirror 同步
 
 on:
   schedule:

@@ -47,6 +47,16 @@ access:
   scheme: https-only                        # 全部入口仅 HTTPS
   cert: caddy-internal-ca                   # 自签（Caddy internal CA），首次访问浏览器信任一次
 
+# ── 服务链接（v5 批示④：完整可点击 URL，直接复制粘贴使用）───────────────────
+services:
+  panel_ts_domain: "https://${TS_NAME}/?k=$(v web_key)"
+  panel_ts_ipv4:   "https://${TS_IP}/?k=$(v web_key)"
+  panel_lan:       "https://${HOST_IP}:8000/?k=$(v web_key)"
+  gateway_v1:      "https://${TS_IP}/v1（OpenAI 兼容；Authorization: Bearer $(v gateway_key_usage)）"
+  mcp_hub:         "https://${TS_IP}/mcp/magpie/hub（Bearer $(v gateway_key_usage)；可加 ?tools=on-demand）"
+  help_page:       "https://${TS_IP}/help"
+  pi_cli:          "pi -p --provider magpie --model our-free-model/kilo-auto/free '...'"
+
 # ── 端口表 ─────────────────────────────────────────────────────────────────
 ports:
   https_lan: 8000        # 宿主发布（全接口）→ Caddy → 面板/网关/MCP

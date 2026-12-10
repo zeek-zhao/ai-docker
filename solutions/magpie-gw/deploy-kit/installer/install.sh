@@ -15,9 +15,9 @@ KIT=/kit; WORK=${WORK_DIR:-/work}
 [ -d "$KIT" ] || KIT="$(dirname "$0")/.."
 mkdir -p "$WORK"
 
-ask(){ # ask <提示> <默认值> → 输出结果
-  local p="$1" d="${2:-}" a
-  read -r -p "$p${d:+ [$d]}: " a; echo "${a:-$d}"
+ask(){ # ask <提示> <默认值> → 输出结果（v5 批示⑥：非交互安全——stdin 关闭时取默认值，不中断）
+  local p="$1" d="${2:-}" a=""
+  read -r -p "$p${d:+ [$d]}: " a || a="$d"; echo "${a:-$d}"
 }
 genkey(){ local pfx="$1"; echo "${pfx}-$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"; }
 
@@ -114,11 +114,15 @@ if [ -n "$TSIP" ]; then
   sed -i -e "s|ts_ipv4: \"\"|ts_ipv4: \"${TSIP}\"|" -e "s|node_name: ${TS_HOSTNAME}|node_name: ${THOST}|" "$WORK/deploy/deploy-state.yaml"
   echo "TS IPv4: ${TSIP}  节点名: ${THOST}（已回填；tailnet 重名会自动加 -N 后缀）"
 fi
-echo "==== 部署完成 ===="
-# 2026-12-10 批示③：输出拼接好的完整可点击面板 URL（key 直接拼在 URL 上，免手动拼接）
-[ -n "$TSIP" ] && echo "面板入口（点击即登录）：https://${TSIP}/?k=${WEB_KEY}"
-[ -n "$TSIP" ] && echo "面板入口（域名）：   https://${THOST}/?k=${WEB_KEY}"
-echo "局域网入口：         https://${LAN_IP}:8000/?k=${WEB_KEY}（自签证书需信任一次）"
-echo "网关调用：Bearer <gateway_key_usage> → https://${TSIP:-<TS_IP>}/v1"
+echo "==== 部署完成（2026-12-10 v5 批示③：三份完整可点击 URL） ===="
+# 面板入口 ×3（key 已拼接，点击即登录）
+[ -n "$TSIP" ] && echo "[1] 面板·Tailscale 域名： https://${THOST}/?k=${WEB_KEY}"
+[ -n "$TSIP" ] && echo "[2] 面板·Tailscale IPv4： https://${TSIP}/?k=${WEB_KEY}"
+echo     "[3] 面板·出口 IP：        https://${LAN_IP}:8000/?k=${WEB_KEY}（自签证书需信任一次）"
+# 网关 / MCP / 帮助页（主口径：Tailscale IPv4；域名与出口 IP 同路径替换即可）
+GW_BASE="https://${TSIP:-<TS_IP>}"
+echo "网关 /v1：   ${GW_BASE}/v1（Bearer <gateway_key_usage>；OpenAI 兼容）"
+echo "MCP hub：   ${GW_BASE}/mcp/magpie/hub（Bearer 同网关 Key）"
+echo "帮助页：    ${GW_BASE}/help"
 echo "模型测试：tools/test-models.sh [URL]；MCP 测试：tools/test-mcp.sh [URL]"
 echo "备份推送：tools/make-backup.sh → ${BACKUP_REPO}/${BACKUP_DIR_IN_REPO}/"

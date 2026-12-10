@@ -3,7 +3,7 @@
 # 跑 tests/ 离线用例（SKIP_LIVE=1）：compose 校验 / 渲染器单测 / 配置完整性。
 # 真实链路用例（live.bats）仅在部署宿主机执行（tests/run-tests.sh，出 tests/out/ 报告）。
 # =============================================================================
-name: magpie-gw-tests
+name: 解决方案 · magpie-gw 测试与镜像
 
 on:
   push:
@@ -63,3 +63,68 @@ jobs:
           tags: |
             ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
             ghcr.io/zeek-zhao/magpie-gw-deploy-kit:${{ github.run_number }}
+
+  # 2026-12-10 v5 批示②：编译并上传 magpie 自研镜像（官方 + 插件烘焙）
+  # tag：ghcr/zeek-zhao/magpie:{stable,<ver>,<ver>-<UTC 日期到分>}（stable 恒指最新稳定版）
+  build-magpie-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 安装 crane
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+      - name: 解析上游稳定版 digest（stable 通道，与 mirror-sync 同口径）
+        id: upstream
+        run: |
+          set -euo pipefail
+          VER="$(curl -fsSL --retry 4 https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          [ -n "${VER}" ] || { echo "无法解析官方 stable 版本号"; exit 1; }
+          if ! DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}" 2>/dev/null)"; then
+            echo "ghcr 无 ${VER} tag，回落镜像最高 semver tag"
+            TOKEN="$(curl -fsSL "https://ghcr.io/token?scope=repository:yetone/magpie:pull" | grep -oE '"token":"[^"]+"' | cut -d'"' -f4)"
+            VER="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://ghcr.io/v2/yetone/magpie/tags/list" \
+              | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+"' | tr -d '"' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+            [ -n "${VER}" ] || { echo "ghcr 无任何 semver tag"; exit 1; }
+            DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}")"
+          fi
+          {
+            echo "ref=ghcr.io/yetone/magpie@${DIGEST}"
+            echo "version=${VER}"
+          } >> "$GITHUB_OUTPUT"
+      - name: 构建自研 Magpie 镜像（magpie-gw 方案 Dockerfile）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/magpie/Dockerfile
+          build-args: |
+            UPSTREAM_IMAGE=${{ steps.upstream.outputs.ref }}
+            MAGPIE_VER=${{ steps.upstream.outputs.version }}
+          tags: magpie:ci
+          load: true
+      - name: 推送 ghcr tag（stable + 版本号 + 版本-日期到分）
+        run: |
+          set -euo pipefail
+          OWNER_LOWER=zeek-zhao
+          MP_TAG="${{ steps.upstream.outputs.version }}-$(date -u '+%Y%m%d-%H%M')"
+          MP_VER="${{ steps.upstream.outputs.version }}"
+          for T in "stable" "${MP_VER}" "${MP_TAG}"; do
+            docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${T}"
+            docker push "ghcr.io/${OWNER_LOWER}/magpie:${T}"
+          done
+          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}")"
+          {
+            echo "### magpie 自研镜像（解决方案 magpie-gw）"
+            echo "- tags: stable / ${MP_VER} / ${MP_TAG}"
+            echo "- digest: ${DIGEST}"
+          } >> "$GITHUB_STEP_SUMMARY"

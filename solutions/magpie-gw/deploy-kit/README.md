@@ -14,4 +14,4 @@ docker run -it --rm -e HOST_WORK=<宿主目标目录绝对路径> \
 2. **生成配置**：目标目录写出 `deploy-state.yaml`（真实）+ `deploy-state.yaml.example`（样例，占位符化）；
 3. **启动服务**：compose 拉起 → 回填 TS IPv4 → 打印访问地址。
 
-产物目录即完整部署目录（deploy.sh、deploy/、docker-compose.yml、caddy/）。
+产物目录即完整部署目录（deploy/、docker-compose.yml、caddy/、tools/）。
