@@ -30,11 +30,12 @@ ARG PIP_INDEX_URL_FALLBACK=https://mirrors.aliyun.com/pypi/simple/
 # DL-009：pip 失败必须显式失败；加重试（2 镜像 × 2 次）
 RUN set -eux; _ok=0; \
     for idx in "${PIP_INDEX_URL}" "${PIP_INDEX_URL_FALLBACK}"; do \
-      for i in 1 2; do \
+      for i in 1 2 3; do \
         pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" \
+          --timeout 120 --retries 10 \
           -i "${idx}" \
           ruff mypy isort pylint flake8 autopep8 black pytest \
-          pre-commit yamllint shellcheck-py && _ok=1 && break 2 || sleep 10; \
+          pre-commit yamllint shellcheck-py && _ok=1 && break 2 || sleep 20; \
       done; \
     done; [ "$_ok" = "1" ] || { echo "[devtools][FATAL] pip install 均失败"; exit 1; }; \
     test -d "${PY_PREFIX}" && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
