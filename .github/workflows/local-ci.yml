@@ -32,7 +32,7 @@ jobs:
           fail=0
           while IFS= read -r -d '' f; do
             bash -n "$f" || { echo "FAIL: $f"; fail=1; }
-          done < <(find solutions/devbox/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
+          done < <(find solutions/devbox/tools develop/devbox/local solutions/magpie-gw -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
           exit $fail
 
       - name: yaml 语法检查（非 compose 文件）
@@ -80,6 +80,12 @@ jobs:
             --project-directory ../../../solutions/devbox \
             --env-file .env config >/dev/null \
             && echo "compose config OK"
+
+      - name: magpie-gw compose 配置校验
+        run: |
+          docker compose -p ci-check-gw \
+            -f solutions/magpie-gw/docker-compose.yml config >/dev/null \
+            && echo "magpie-gw compose config OK"
 
   build:
     name: 镜像构建并推送 GHCR（target=final）

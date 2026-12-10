@@ -84,6 +84,13 @@ ln -sf "$MAGPIE_HOME/bin/dsh" /usr/local/bin/dsh 2>/dev/null || true
 
 cd "$HOME"
 
+# magpie-gw（v1.0）：MAGPIE_REDACT=1 → settings redact on（幂等；未设则不动，devbox 共用本入口不受影响）
+if [ "${MAGPIE_REDACT:-}" = "1" ]; then
+  "$MAGPIE_BIN" settings set redact on >/dev/null 2>&1 \
+    && echo "[magpie] redact=on（内置默认脱敏规则）" \
+    || echo "[magpie][WARN] redact 开启失败（settings 不可用时跳过）" >&2
+fi
+
 # RF-007 桥接：magpie 的 library sync 对 dsh 只下发供应商+模型（profiles/*/cordis.patch.yml），
 #   指令与技能不下发（DSH 无原生 instructions 配置项）。桥接为 glue 循环（30s 幂等）：
 #   ① library/instructions.md → DSH 工作区 PROJECT.md 托管块（MemSearch 读工作区规则文件）
