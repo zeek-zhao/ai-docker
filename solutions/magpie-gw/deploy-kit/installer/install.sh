@@ -70,6 +70,7 @@ backup:
   dir: "${BACKUP_DIR_IN_REPO}"
 images:
   magpie_image: "ghcr.io/zeek-zhao/magpie:${MAGPIE_VER}"
+  caddy_image: "${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}"
 YEOF
 [ -n "$PROXY" ] && printf '  http_proxy: "%s"\n  https_proxy: "%s"\n' "$PROXY" "$PROXY" >> "$WORK/deploy-state.yaml"
 
