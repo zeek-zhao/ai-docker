@@ -172,7 +172,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: refactor/ts-magpie-arch}
+        with: {ref: main}
 
       - name: 更新 mirrors.lock.json 并回写
         run: |
