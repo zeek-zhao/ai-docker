@@ -160,15 +160,14 @@ jobs:
           set -e
           TAG="$(jq -r .app.tag solutions/devbox/layered/state/layers.json)"
           echo "内容 tag: ${TAG}"
-          docker pull -q "${TAG}"
-          docker tag "${TAG}" "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
-          docker tag "${TAG}" "ghcr.io/zeek-zhao/devbox:latest"
-          docker push -q "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
-          docker push -q "ghcr.io/zeek-zhao/devbox:latest"
+          # 服务端别名（imagetools create）：不做 docker pull（GHCR 对 GITHUB_TOKEN 的包 pull 可能 insufficient_scope）
+          DIGEST="${{ steps.layered.outputs.digest }}"
+          test -n "${DIGEST}" || { echo "digest 为空"; exit 1; }
+          docker buildx imagetools create -t "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}" "${TAG}@${DIGEST}"
+          docker buildx imagetools create -t "ghcr.io/zeek-zhao/devbox:latest" "${TAG}@${DIGEST}"
           echo "devbox=${TAG}" >> "$GITHUB_OUTPUT"
-          DIGEST="$(docker image inspect "${TAG}" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-          echo "dsh 层标签 ${TAG} digest ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+          echo "app 内容标签 ${TAG} digest ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
 
       # I8 追溯：保留 outputs.digest 供下游 scan/smoke/e2e 按 digest 拉取（与原单镜像流程一致）
 
