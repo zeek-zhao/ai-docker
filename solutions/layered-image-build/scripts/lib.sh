@@ -132,8 +132,7 @@ upstream_from_value() { # upstream_from_value <层> → FROM 引用（外部摘�
   fi
   fl="$(layered_from_layer "${layer}")"
   [ -n "${fl}" ] || return 0
-  tag="$(layered_content_tag "${fl}")"
-  printf '%s:%s\n' "${IMAGE_FULL}" "${tag}"
+  printf '%s\n' "$(layered_content_tag "${fl}")"   # 完整引用（含 REG_FULL/image 前缀）
 }
 
 # resolve_entry <entry> → 绝对路径（三种前缀，见文件头约定）

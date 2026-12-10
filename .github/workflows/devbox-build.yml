@@ -6,6 +6,10 @@ name: devbox-build
 on:
   push:
     branches: [main]
+    paths:
+      - "solutions/devbox/**"
+      - "solutions/layered-image-build/**"
+      - ".github/workflows/devbox-build.yml"
   workflow_dispatch:
     inputs:
       auto_update_deps:
@@ -35,6 +39,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: 引擎单测（layered-image-build）
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null
+          bats solutions/layered-image-build/tests/engine.bats
       - name: Run TS offline tests (HN1~HN8 + TC1~TC10)
         run: bash solutions/devbox/tests/ts/run-ts-tests.sh --offline
 
@@ -103,35 +111,19 @@ jobs:
       - name: Prepare build context (CA placeholder)
         run: mkdir -p solutions/devbox/.buildctx/ca && touch solutions/devbox/.buildctx/ca/.gitkeep
 
-      # IMG-LAYER-001（D5）：私有 CA / subscription.js 经 GitHub Secrets 注入分层构建上下文，
+      # IMG-LAYER-002：私有 CA 经 GitHub Secrets 注入分层构建上下文，
       # 仅存在于 runner 临时目录，不写入镜像、不入库；未配置时等效公网标准环境（no-op）。
-      - name: Inject private CA / subscription (Secrets → layered build context)
+      - name: Inject private CA (Secrets → layered build context)
         env:
           DEVBOX_CA_CRT: ${{ secrets.DEVBOX_CA_CRT }}
-          DEVBOX_SUBSCRIPTION_JS: ${{ secrets.DEVBOX_SUBSCRIPTION_JS }}
         run: |
           mkdir -p solutions/devbox/layered/context/ca
           if [ -n "$DEVBOX_CA_CRT" ]; then
             printf '%s\n' "$DEVBOX_CA_CRT" | sed 's/\r$//' | awk 'BEGIN{n=0} /BEGIN CERTIFICATE/{n++} n>0{print > ("solutions/devbox/layered/context/ca/extra-" sprintf("%02d", n) ".crt")}'
-            ls -la solutions/devbox/layered/context/ca/
             echo "私有 CA 已注入（$(ls solutions/devbox/layered/context/ca/*.crt | wc -l) 个证书）"
           else
             echo "未配置 DEVBOX_CA_CRT（公网标准环境，CA no-op）"
           fi
-          if [ -n "$DEVBOX_SUBSCRIPTION_JS" ]; then
-            printf '%s\n' "$DEVBOX_SUBSCRIPTION_JS" > solutions/devbox/layered/context/subscription.js
-            echo "subscription.js 已注入构建上下文（不 COPY 进镜像）"
-          else
-            echo "未配置 DEVBOX_SUBSCRIPTION_JS"
-          fi
-
-      # bin/render-config 被 .gitignore 排除（本地 build.sh 会先编译），CI checkout 后不存在，
-      # 但 Dockerfile final 段 COPY 它 —— 必须先编译，否则 buildx 报 "not found" 构建失败。
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
-        with:
-          go-version: '1.21'
-      - name: Build render-config binary (gitignored, needed by Dockerfile COPY)
-        run: bash solutions/devbox/scripts/build-render.sh
 
       - name: Generate timestamp tag (Asia/Shanghai)
         id: ts
@@ -145,59 +137,35 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # TD-022/T3 的 pin 机制由 IMG-LAYER-001 取代：版本/ARG 由 layered/config/layers.yaml 固化（D3），
-      # dsh/插件版本由 resolve-dsh.sh 每次解析（STRICT=1）；AUTO_UPDATE_DEPS=0 不再需要镜像内探测。
-      # ── IMG-LAYER-001：分层构建（替代原单 Dockerfile 构建） ──
-      # base → config → dsh（dsh 层 = 最终运行镜像），内容寻址标签 + 浮动别名；
-      # FROM 上层固定哈希标签；远程已存在同哈希镜像则跳过该层（§6 缓存判定）。
-      # scripts 内部：resolve-dsh（STRICT=1 默认）→ 逐层 build → verify → push → 别名。
-      - name: Layered build — resolve dsh/plugins
-        working-directory: solutions/devbox/layered
-        env:
-          SRC_REPO: ${{ github.workspace }}
-          NPM_REGISTRY: https://registry.npmmirror.com
-        run: bash scripts/resolve-dsh.sh
-
-      - name: Layered build — base
-        working-directory: solutions/devbox/layered
-        env:
-          SRC_REPO: ${{ github.workspace }}
-          REG_FULL: ghcr.io/zeek-zhao
-          IMAGE: devbox
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          FORCE: '0'
-        run: bash scripts/build-layer.sh base
-
-      - name: Layered build — config
-        working-directory: solutions/devbox/layered
-        env:
-          SRC_REPO: ${{ github.workspace }}
-          REG_FULL: ghcr.io/zeek-zhao
-          IMAGE: devbox
-          FORCE: '0'
-        run: bash scripts/build-layer.sh config
-
-      - name: Layered build — dsh (final image)
+      # ── IMG-LAYER-002：共享分层引擎构建（单层 app = dvbox-ssh:ssh + DSH/配置差量） ──
+      # 引擎自动：解析 from_external digest → 哈希寻址 tag → SKIP 判定 → build → verify 门禁 → push → 别名
+      - name: Layered build — app (shared engine)
         id: layered
-        working-directory: solutions/devbox/layered
         env:
-          SRC_REPO: ${{ github.workspace }}
-          REG_FULL: ghcr.io/zeek-zhao
-          IMAGE: devbox
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_REVISION: ${{ github.sha }}
-          FORCE: '0'
         run: |
-          bash scripts/build-layer.sh dsh
-          # 由 state 组装 dsh 内容寻址标签
-          V="$(jq -r .dsh_version state/layers.json)"; P="$(jq -r .plugin_hash state/layers.json | cut -c1-12)"; C="$(jq -r .config_hash state/layers.json | cut -c1-8)"
-          TAG="ghcr.io/zeek-zhao/devbox:dsh-v${V}-${P}-${C}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          # 兼容别名：时间戳 + latest（D1：dsh 层即最终运行镜像）
+          bash solutions/devbox/scripts/build.sh
+          TAG="$(jq -r .app.tag solutions/devbox/layered/state/layers.json)"
+          DIGEST="sha256:$(docker buildx imagetools inspect "${TAG}" --raw | sha256sum | cut -d' ' -f1)"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "app 内容 tag ${TAG} digest ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+      # 兼容别名：时间戳 + latest（部署链 deploy-state/mirrors.lock 按内容 tag 或 latest 引用）
+      - name: Push rolling aliases (timestamp + latest)
+        id: alias
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="$(jq -r .app.tag solutions/devbox/layered/state/layers.json)"
+          echo "内容 tag: ${TAG}"
           docker pull -q "${TAG}"
           docker tag "${TAG}" "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
           docker tag "${TAG}" "ghcr.io/zeek-zhao/devbox:latest"
-          docker push "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
-          docker push "ghcr.io/zeek-zhao/devbox:latest"
+          docker push -q "ghcr.io/zeek-zhao/devbox:${{ steps.ts.outputs.tag }}"
+          docker push -q "ghcr.io/zeek-zhao/devbox:latest"
+          echo "devbox=${TAG}" >> "$GITHUB_OUTPUT"
           DIGEST="$(docker image inspect "${TAG}" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           echo "dsh 层标签 ${TAG} digest ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
