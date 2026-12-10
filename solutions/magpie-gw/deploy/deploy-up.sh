@@ -67,7 +67,8 @@ done
 CF=caddy/Caddyfile
 if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   LAN_IP="$(state_get2 lan_ip meta)"
-  docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" --env-file "$ENVF" up -d magpie-ts >/dev/null 2>&1
+  CF_ABS="$(cd .. && pwd)/docker-compose.yml"
+  docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" up -d magpie-ts >/dev/null 2>&1
   for i in 1 2 3 4 5 6 7 8 9 10; do
     TIP="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1)"
     [ -n "$TIP" ] && break; sleep 3
@@ -95,7 +96,8 @@ fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
 cd ..   # compose 文件在方案目录根
-docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" --env-file "$ENVF" "${@:-up -d}"
+CF_ABS="$(pwd)/docker-compose.yml"
+docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "${@:-up -d}"
 sleep 3
 # 陈旧 service.lock 会让 our-free-model standalone 拒绝按需拉起（2026-12-10 实测根因）：
 # 容器重建后锁内 pid 已不属于 standalone 进程，须清除让其重新拉起
