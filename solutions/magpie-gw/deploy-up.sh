@@ -33,7 +33,7 @@ lines = [
     f"MAGPIE_REDACT={g('magpie','redact', d='1')}",
     f"DEBUG_LAN_PORTS={g('meta','debug_lan_ports', d='0')}",
 ]
-for k in ("TS_IMAGE", "MAGPIE_IMAGE", "NPM_REGISTRY", "HTTP_PROXY", "HTTPS_PROXY"):
+for k in ("TS_IMAGE", "MAGPIE_IMAGE", "CADDY_IMAGE", "NPM_REGISTRY", "HTTP_PROXY", "HTTPS_PROXY"):
     v = g("images", k.lower(), d=None) or g(k.lower(), k.lower(), d=None)
     if v:
         lines.append(f"{k}={v}")

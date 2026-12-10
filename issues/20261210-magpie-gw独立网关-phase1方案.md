@@ -82,3 +82,20 @@
 ### 待确认问题
 1. R4 选型:「派」是否指 pi(badlogic/pi-mono)?若是,以 pi CLI 直连网关 + MCP 测试;若指其他工具请指名。
 2. R1 证书:TS IPv4 无域名无法公共 CA 签发,拟用 Caddy internal CA(自签,浏览器需信任一次)或仅 TS 域名走公共 CA;IP 走自签。是否接受?
+
+## §9 R1/R2/R5/R6 落地记录（2026-12-10）
+
+**实施**：compose 新增第三容器 `caddy`（network_mode: service:magpie-ts，与网关同 netns，上游 127.0.0.1:3430/3425）；宿主经 magpie-ts 服务发布 80/443(+udp)；`caddy/Caddyfile`：
+- `:80` → R2 提示页（账号/Key 位置、三地址、用法）
+- `:443` → 仅 HTTPS：`/v1/*` 反代网关、`/help` R6 说明页（MCP/模型配置）、其余反代面板
+- 证书：`tls internal`（Caddy 自签 CA，卷 caddy-data 持久化）；站点显式声明三地址：宿主 IP、100.91.201.123、magpie-ts
+- deploy-up.sh 增加 CADDY_IMAGE 渲染；deploy-state.yaml.example 增加 images.caddy_image
+
+**实测**（R5 三地址）：
+| 地址 | 结果 |
+|---|---|
+| https://100.91.201.123（TS IPv4） | ✅ 面板 401(需 key)/help 200/v1 网关通（宿主与独立容器 peer 双验证） |
+| https://magpie-ts（TS 域名） | ✅ 同上（tailnet 内 MagicDNS） |
+| https://10.22.67.213（宿主 IP） | ⚠️ 本机回环可达（openssl 全链路 200）；**外部 peer 超时 —— 宿主防火墙未放行入站 443/tcp+udp** |
+
+**遗留（需运维/宿主权限）**：放行宿主入站 443 TCP+UDP（防火墙在会话权限之外）；放行后三地址即齐。

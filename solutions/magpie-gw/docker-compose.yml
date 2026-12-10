@@ -2,9 +2,9 @@
 # docker-compose.yml —— magpie-gw 纯网关最小部署（feat/magpie-gw · v1.0 · 2026-12-10）
 # 文档：issues/20261210-magpie-gw独立网关-phase1方案.md
 #
-# 形态：仅 2 容器。devbox-ts 持有 Tailscale（节点名固定 magpie-ts）并作为网络栈持有者；
-#       magpie 以 network_mode: "service:devbox-ts" 共享 netns，gateway(:3425)+web(:3430)
-#       在 TS 网内经 TS_IP 直达（tailnet 自带 WireGuard 加密，不再套 https 反代）。
+# 形态：仅 3 容器。magpie-ts 持有 Tailscale（节点名固定 magpie-ts）并作为网络栈持有者；
+#       magpie 与 caddy 以 network_mode: "service:magpie-ts" 共享 netns；
+#       gateway(:3425)+web(:3430) 经 Caddy HTTPS 强制入口（R1/R5：宿主 80/443，80 仅提示页）。
 # 与 devbox 方案共用：镜像（tailscale/magpie nightly 构建通道）、magpie glue 入口（./magpie/）。
 # 端口发布：默认不发布宿主端口（纯 TS 口径）；本机调试置 DEBUG_LAN_PORTS=1 时发布
 #       127.0.0.1:3430（面板）与 127.0.0.1:3425（网关），均仅回环。
@@ -29,6 +29,12 @@ services:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
       - TS_EXTRA_ARGS=--accept-dns=false
+    # R1/R5：宿主发布 80/443（HTTPS 强制入口；80 仅提示页）。仅 TLS 反代入口，
+    # 面板/网关原始端口（3430/3425）仍不直接发布。
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
     volumes:
       - magpie-gw-ts-state:/var/lib/tailscale    # 独立身份卷：与 devbox 项目互不干扰（多 TS docker 共存）
     healthcheck:
@@ -74,7 +80,23 @@ services:
       retries: 3
       start_period: 30s
 
+  # ── Caddy HTTPS 强制入口（R1/R2/R5/R6 · 见 caddy/Caddyfile）────────────────
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2}
+    network_mode: "service:magpie-ts"            # 与 magpie 同 netns → 上游 127.0.0.1:3430/3425
+    container_name: ${COMPOSE_PROJECT:-magpie-gw}-caddy
+    restart: unless-stopped
+    depends_on:
+      magpie-ts:
+        condition: service_started
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
 volumes:
   magpie-gw-ts-state: {}   # TS 节点身份（项目独立 → 多 TS docker 互不冲突）
   magpie-gw-data: {}
   magpie-gw-config: {}
+  caddy-data: {}           # Caddy internal CA 证书与状态（重建保留，浏览器信任不失效）
+  caddy-config: {}

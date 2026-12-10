@@ -24,6 +24,7 @@ magpie:
 images:
   ts_image: ""                    # 留空 = ghcr.io/zeek-zhao/tailscale:latest
   magpie_image: ""                # 留空 = ghcr.io/zeek-zhao/magpie:stable
+  caddy_image: ""                 # 留空 = caddy:2（R3 落地后切换私有 mirror）
   npm_registry: ""                # 可选 npm 镜像
   http_proxy: ""                  # 可选代理
   https_proxy: ""
