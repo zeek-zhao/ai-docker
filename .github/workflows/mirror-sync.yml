@@ -18,6 +18,7 @@ on:
       - "solutions/devbox/magpie/**"
       - "solutions/devbox/config/magpie/**"
       - "solutions/devbox/tools/build/**"
+      - "solutions/magpie-gw/**"
   workflow_dispatch:
     inputs:
       skip_magpie:
@@ -76,6 +77,37 @@ jobs:
             echo "### tailscale 同步完成"
             echo "- 上游: tailscale/tailscale:stable"
             echo "- 副本: ghcr.io/${OWNER_LOWER}/tailscale:${TS_TAG} + latest"
+            echo "- digest: ${DIGEST}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sync-caddy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 crane
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: crane copy（多架构保留）+ digest
+        run: |
+          set -euo pipefail
+          TAG="2-$(date -u '+%Y%m%d-%H%M')"
+          crane copy caddy:2 "ghcr.io/${OWNER_LOWER}/caddy:${TAG}"
+          crane copy caddy:2 "ghcr.io/${OWNER_LOWER}/caddy:2"
+          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/caddy:2")"
+          {
+            echo "### caddy 同步完成"
+            echo "- 上游: caddy:2"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/caddy:${TAG} + 2"
             echo "- digest: ${DIGEST}"
           } >> "$GITHUB_STEP_SUMMARY"
 

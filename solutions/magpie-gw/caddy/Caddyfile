@@ -1,49 +1,62 @@
 # =============================================================================
-# Caddyfile —— magpie-gw HTTPS 强制入口（R1/R2/R5/R6 · 2026-12-10）
+# Caddyfile —— magpie-gw HTTPS 强制入口（R1/R2/R5/R6 · 2026-12-10 端口口径更新）
 # 形态：caddy 容器 network_mode: service:magpie-ts（与 magpie 同 netns，
 #       上游即 127.0.0.1:3430 面板 / 127.0.0.1:3425 网关）。
-# 证书：TS IPv4 与宿主机 IP 无域名 → 统一 Caddy internal CA 自签（浏览器需信任一次）；
-#       ts.net MagicDNS 域名如可解析，后续可切换公共 CA（TODO R1-b）。
-# 端口：80 仅提示页（R2），443 业务（仅 HTTPS，R5）；宿主发布见 docker-compose.yml。
+# 端口口径（用户批示）：本地访问 = http://127.0.0.1:8000（宿主仅回环发布 8000）；
+#       外部访问 = 一律走 TS：https://100.91.201.123 / https://magpie-ts（netns :443）。
+#       宿主 80/443 不再对外发布（防火墙不放行 443；80 提示页保留 netns 内仅 TS 可见）。
+# 证书：TS IPv4 无域名 → Caddy internal CA 自签（浏览器需信任一次）。
 # =============================================================================
 {
 	auto_https disable_redirects
 	admin off
 }
 
-# ── HTTP :80 —— 提示页（R2）：告知账号/Key 位置与服务用法 ──────────────────
+# ── 本地入口 :8000（仅回环，宿主发布 127.0.0.1:8000）——免 TLS 明文，本机调试用 ──
+:8000 {
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:3425
+	}
+	handle /help {
+		redir https://100.91.201.123/help permanent
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3430
+	}
+}
+
+# ── HTTP :80 —— 提示页（R2）：TS 网内可见 ──────────────────────────────────
 :80 {
 	respond <<HTML
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><title>magpie-gw 服务说明</title>
 <style>body{font-family:system-ui;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7}
 code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
 <h1>magpie-gw 网关服务</h1>
-<p>本服务仅通过 <b>HTTPS</b> 提供（请使用 https:// 访问本机 443 端口；HTTP 80 端口仅显示本提示页）。</p>
-<h2>1. 可用地址（仅 HTTPS）</h2>
+<h2>1. 可用地址</h2>
 <ul>
-<li>宿主机 IP：<code>https://&lt;宿主机IP&gt;</code></li>
+<li>宿主机本地（仅本机）：<code>http://127.0.0.1:8000</code>（免 TLS，调试用）</li>
 <li>Tailscale IPv4：<code>https://100.91.201.123</code></li>
 <li>Tailscale 域名：<code>https://magpie-ts</code>（tailnet 内）</li>
 </ul>
-<p>证书为自签（internal CA），首次访问请在浏览器中信任。</p>
+<p>TS 地址证书为自签（internal CA），首次访问请在浏览器中信任。</p>
 <h2>2. 账号与 Key 在哪里找</h2>
 <ul>
 <li>网页面板登录 Key：<code>deploy-state.yaml → magpie.web_key</code>（仅部署宿主机本地保存）</li>
 <li>网关调用 Key：<code>deploy-state.yaml → magpie.gateway_key</code></li>
+<li>Key 统一管理策略：仓库 docs/key-management.md</li>
 </ul>
 <h2>3. 如何使用</h2>
 <ul>
-<li>面板（供应商/模型/插件管理）：HTTPS 地址根路径 <code>/</code>，登录用 web_key</li>
-<li>OpenAI 兼容接口：<code>https://&lt;地址&gt;/v1</code>，Bearer 用 gateway_key</li>
-<li>MCP / 模型接入说明：HTTPS 访问 <code>/help</code></li>
+<li>面板：地址根路径 <code>/</code>，登录用 web_key</li>
+<li>OpenAI 兼容接口：<code>&lt;地址&gt;/v1</code>，Bearer 用 gateway_key</li>
+<li>MCP / 模型接入说明：访问 <code>/help</code></li>
 </ul>
 </body></html>
 HTML 200
 }
 
-# ── HTTPS :443 —— 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
-# R5 三地址逐一显式声明（internal CA 按名称自动签发）；新增地址请同步此行。
-https://10.22.67.213, https://100.91.201.123, https://magpie-ts {
+# ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
+https://100.91.201.123, https://magpie-ts {
 	tls internal
 	# OpenAI 兼容网关（模型调用）
 	handle /v1/* {
@@ -57,20 +70,22 @@ https://10.22.67.213, https://100.91.201.123, https://magpie-ts {
 code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:6px;overflow:auto}</style>
 </head><body>
 <h1>magpie-gw 使用说明（HTTPS）</h1>
+<h2>0. 地址口径</h2>
+<ul><li>宿主机本地（仅本机，免 TLS）：<code>http://127.0.0.1:8000</code></li>
+<li>外部一律走 TS：<code>https://100.91.201.123</code> / <code>https://magpie-ts</code></li></ul>
 <h2>1. 模型配置（OpenAI 兼容）</h2>
-<pre>base_url: https://&lt;本机地址&gt;/v1
+<pre>base_url: https://100.91.201.123/v1   （本机可用 http://127.0.0.1:8000/v1）
 api_key:  &lt;gateway_key —— deploy-state.yaml → magpie.gateway_key&gt;
 model:    our-free-model/&lt;模型id&gt;   （可用模型清单见面板 → 供应商 → our-free-model）</pre>
 <h2>2. MCP 配置</h2>
 <p>面板 <code>/</code> → 设置 → MCP：添加 MCP 服务地址与凭据；网关侧调用与模型一致，走 <code>/v1</code>。</p>
 <h2>3. Key 说明</h2>
 <ul>
-<li>网页登录：web_key（面板 <code>/?k=…</code> 或登录框输入）</li>
+<li>网页登录：web_key（面板登录框输入）</li>
 <li>网关调用：gateway_key（Bearer）</li>
 <li>模型/供应商 Key：面板 → 供应商 中录入（仅本地）</li>
+<li>统一管理策略（命名/测试正式区分/轮换）：仓库 <code>docs/key-management.md</code></li>
 </ul>
-<h2>4. 测试与正式</h2>
-<p>测试 Key 以 <code>test-</code> 前缀命名，正式 Key 以 <code>prod-</code> 前缀命名；轮换流程见仓库 README §Key 管理。</p>
 <p><a href="/">← 打开控制台面板</a></p>
 </body></html>
 HTML 200

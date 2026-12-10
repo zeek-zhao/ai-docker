@@ -99,3 +99,37 @@
 | https://10.22.67.213（宿主 IP） | ⚠️ 本机回环可达（openssl 全链路 200）；**外部 peer 超时 —— 宿主防火墙未放行入站 443/tcp+udp** |
 
 **遗留（需运维/宿主权限）**：放行宿主入站 443 TCP+UDP（防火墙在会话权限之外）；放行后三地址即齐。
+
+## §10 端口口径调整 + 剩余需求落地（2026-12-10，R3/R4/R7/R8 · 全部完成）
+
+### 端口口径（用户批示）
+- 宿主防火墙不放行 443 → **本地入口 = http://127.0.0.1:8000**（compose 仅发布 `127.0.0.1:8000:8000`，免 TLS，Caddy `:8000` 站点）
+- **外部一律走 TS**：`https://100.91.201.123` / `https://magpie-ts`（netns :443 由 Caddy 监听，TS 网内直达，宿主 80/443 不再发布）
+- 实测：8000 面板 401(需 key)、`/v1/models` 200；TS 双地址 panel 401 / help 200 不变 ✅
+
+### R3 镜像策略
+- mirror-sync.yml 新增 `sync-caddy` job：`caddy:2 → ghcr.io/zeek-zhao/caddy:{2,2-<日期时分>}`；push paths 增加 `solutions/magpie-gw/**`
+- compose `CADDY_IMAGE` 默认改为 GHCR mirror；本地已先行 `docker push` 补齐 `ghcr/zeek-zhao/caddy:2`（digest c28da56a…）供部署使用
+
+### R4 pi 命令行测试工具
+- `pi-coding-agent` 0.73.1（badlogic/pi-mono）装于 magpie-gw 容器（npm -g，需 root；容器重建后需重装，配置 `/config/home/.pi/agent/` 持久于卷）
+- `~/.pi/agent/models.json` 自定义 provider `magpie`：baseUrl `http://127.0.0.1:3425/v1` + gateway_key，内置 3 个可用模型
+- 实测：`pi -p --provider magpie --model our-free-model/kilo-auto/free "reply OK"` → ✅ 返回 OK（MCP 深测待扩展：pi 生态有 MCP 扩展可后续 `pi install`）
+- ⚠️ 教训：npm 包 `@mariozechner/pi` 是无关包(bin=pi-pods)，正确包名 `@mariozechner/pi-coding-agent`
+
+### R7 插件「测试模型」按钮
+- 决策：gateway 模式无 GUI，按钮不可用 → **CLI 等价实现** `solutions/magpie-gw/tools/test-models.sh`：列 `/v1/models` 全部 our-free-model 并逐个 max_tokens=8 探测
+- 实测：10/23 可用（与 §7 一致；8 个额度耗尽待恢复、1 地区限制、2 无响应、2 属其他通道）；误判教训：响应含 reasoning_content 时 content 在 200 字符截断之后 → 改判据 `finish_reason`
+
+### R8 Key 统一管理
+- `docs/key-management.md`：五类 Key 分类/存放/入库红线、test-/prod- 前缀与轮换周期、gateway_key 轮换四步流程、泄露处置、访问口径
+- `/help` 与 ：80 提示页均链接该文档
+
+### 验收汇总
+| 项 | 结果 |
+|---|---|
+| 本地 http://127.0.0.1:8000 | ✅（仅回环） |
+| TS https://100.91.201.123、https://magpie-ts | ✅ |
+| 宿主 443 外部 | ❌ 防火墙不放行 → 按批示不再需要 |
+| test-models.sh | ✅ 10/23 |
+| pi → 网关 → 模型 | ✅ |

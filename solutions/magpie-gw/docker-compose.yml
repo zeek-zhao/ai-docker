@@ -29,12 +29,10 @@ services:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
       - TS_EXTRA_ARGS=--accept-dns=false
-    # R1/R5：宿主发布 80/443（HTTPS 强制入口；80 仅提示页）。仅 TLS 反代入口，
-    # 面板/网关原始端口（3430/3425）仍不直接发布。
+    # 端口口径（2026-12-10 用户批示）：宿主防火墙不放行 443 → 本地入口仅挂 8000（仅回环）；
+    # 外部访问一律走 TS（netns 内 443 由 Caddy 监听，TS 网内直达，无需宿主发布）。
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "127.0.0.1:8000:8000"
     volumes:
       - magpie-gw-ts-state:/var/lib/tailscale    # 独立身份卷：与 devbox 项目互不干扰（多 TS docker 共存）
     healthcheck:
@@ -82,7 +80,7 @@ services:
 
   # ── Caddy HTTPS 强制入口（R1/R2/R5/R6 · 见 caddy/Caddyfile）────────────────
   caddy:
-    image: ${CADDY_IMAGE:-caddy:2}
+    image: ${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}
     network_mode: "service:magpie-ts"            # 与 magpie 同 netns → 上游 127.0.0.1:3430/3425
     container_name: ${COMPOSE_PROJECT:-magpie-gw}-caddy
     restart: unless-stopped
