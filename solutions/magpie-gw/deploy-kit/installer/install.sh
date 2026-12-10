@@ -63,6 +63,7 @@ magpie:
   gateway_key_dev: "${GK_DEV}"
   web_key: "${WEB_KEY}"
   redact: "1"
+  console: "2"
   providers: ""
 backup:
   repo: "${BACKUP_REPO}"
