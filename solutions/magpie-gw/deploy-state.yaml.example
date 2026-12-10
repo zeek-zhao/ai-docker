@@ -1,0 +1,36 @@
+# =============================================================================
+# deploy-state.yaml.example —— magpie-gw 本机部署事实源模板（仅本地，严禁入库真实值）
+# 用法：cp deploy-state.yaml.example deploy-state.yaml && 填写后 ./deploy-up.sh up -d
+# 备份：填写后由 backup-deploy-values.sh 通道推私有备份仓（推送前占位符化检查）
+# =============================================================================
+
+meta:
+  host: <宿主机短名>              # 仅标识用
+  debug_lan_ports: "0"            # 1 = 本机回环发布 3425/3430（调试用；纯 TS 口径保持 0）
+  updated: "2026-12-10"
+
+tailscale:
+  node_name: magpie-ts            # 固定值；deploy-up.sh 硬校验
+  authkey: "tskey-auth-xxxx"      # TS 预授权密钥（可复用型 ephemeral 建议）；敏感
+  # 首启后实测地址记录（deploy 后用 docker exec magpie-gw-ts tailscale ip -4 回填）：
+  ts_ipv4: ""                     # 如 100.x.y.z —— 远端 DSH 接入即用此地址
+
+magpie:
+  gateway_key: ""                 # 网关调用密钥（≥16 字符）；远端 DSH 的 MAGPIE_GATEWAY_KEY 同此值
+  web_key: ""                     # 面板登录 key（≥16 字符；https://<TS_IP>:3430/?k=…）
+  redact: "1"                     # 默认启用脱敏（内置默认规则，不改规则集）
+  providers: ""                   # 上游供应商种子，如 zhipu=sk-xxx,deepseek=sk-yyy（仅本地）
+
+images:
+  ts_image: ""                    # 留空 = ghcr.io/zeek-zhao/tailscale:latest
+  magpie_image: ""                # 留空 = ghcr.io/zeek-zhao/magpie:stable
+  npm_registry: ""                # 可选 npm 镜像
+  http_proxy: ""                  # 可选代理
+  https_proxy: ""
+
+# ── 远端 DSH 接入（README 同款，照抄改两处）──────────────────────────────────
+# providers:
+#   magpie:
+#     displayName: Magpie 网关
+#     apiKeyEnv: MAGPIE_GATEWAY_KEY      # 远端 env 注入 gateway_key
+#     baseURL: http://<ts_ipv4>:3425/v1  # 回填 ts_ipv4 后即用

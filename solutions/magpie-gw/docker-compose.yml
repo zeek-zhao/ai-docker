@@ -1,0 +1,80 @@
+# =============================================================================
+# docker-compose.yml —— magpie-gw 纯网关最小部署（feat/magpie-gw · v1.0 · 2026-12-10）
+# 文档：issues/20261210-magpie-gw独立网关-phase1方案.md
+#
+# 形态：仅 2 容器。devbox-ts 持有 Tailscale（节点名固定 magpie-ts）并作为网络栈持有者；
+#       magpie 以 network_mode: "service:devbox-ts" 共享 netns，gateway(:3425)+web(:3430)
+#       在 TS 网内经 TS_IP 直达（tailnet 自带 WireGuard 加密，不再套 https 反代）。
+# 与 devbox 方案共用：镜像（tailscale/magpie nightly 构建通道）、magpie glue 入口（./magpie/）。
+# 端口发布：默认不发布宿主端口（纯 TS 口径）；本机调试置 DEBUG_LAN_PORTS=1 时发布
+#       127.0.0.1:3430（面板）与 127.0.0.1:3425（网关），均仅回环。
+# 用法：./deploy-up.sh up -d   （deploy-state.yaml → env 渲染；见 deploy-up.sh）
+# =============================================================================
+name: ${COMPOSE_PROJECT:-magpie-gw}
+
+services:
+  # ── Tailscale（节点名固定 magpie-ts；身份持久卷，重建不变）─────────────────
+  magpie-ts:
+    image: ${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}
+    container_name: ${COMPOSE_PROJECT:-magpie-gw}-ts
+    hostname: magpie-ts                          # 用户批示：节点名固定 magpie-ts（全局唯一，勿与其他 TS 容器重名）
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - TS_HOSTNAME=magpie-ts
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_EXTRA_ARGS=--accept-dns=false
+    volumes:
+      - magpie-gw-ts-state:/var/lib/tailscale    # 独立身份卷：与 devbox 项目互不干扰（多 TS docker 共存）
+    healthcheck:
+      test: ["CMD-SHELL", "tailscale status --peers=false >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ── Magpie 纯网关（gateway:3425 + web 面板:3430，TS 网内直达）───────────────
+  magpie:
+    image: ${MAGPIE_IMAGE:-ghcr.io/zeek-zhao/magpie:stable}
+    network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
+    container_name: ${COMPOSE_PROJECT:-magpie-gw}
+    user: "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"
+    restart: unless-stopped
+    depends_on:
+      magpie-ts:
+        condition: service_started
+    entrypoint: ["sh", "/opt/magpie-glue/docker-entrypoint.sh"]
+    environment:
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"            # 面板登录 key（16+ 字符；deploy-state 提供）
+      MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}"    # 种入 caller-keys（serve 模式自动注册）
+      MAGPIE_PROVIDERS: "${MAGPIE_PROVIDERS:-}"        # 上游供应商种子 zhipu=sk-…（仅本地）
+      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
+      MAGPIE_TRUST_PROXY: "1"
+      MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8"    # 纯 TS 口径：只放行 tailnet(100.64/10 CGNAT)与回环
+      NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      MAGPIE_REDACT: "${MAGPIE_REDACT:-1}"             # 默认启用脱敏（内置默认规则；批示不改规则集）
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "127.0.0.1,localhost,.local,100.64.0.0/10"
+      TZ: "${TZ:-Asia/Shanghai}"
+      LANG: zh_CN.UTF-8
+    volumes:
+      - magpie-gw-data:/data                     # HOME=MAGPIE_HOME=/data：state+插件+caller-keys
+      - magpie-gw-config:/config
+      - ./magpie:/opt/magpie-glue:ro             # 与 devbox 共用的 glue 入口（serve --web 模式）
+    healthcheck:
+      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  magpie-gw-ts-state: {}   # TS 节点身份（项目独立 → 多 TS docker 互不冲突）
+  magpie-gw-data: {}
+  magpie-gw-config: {}
