@@ -3,7 +3,7 @@
 # 形态：caddy 容器 network_mode: service:magpie-ts（与 magpie 同 netns，
 #       上游即 127.0.0.1:3430 面板 / 127.0.0.1:3425 网关）。
 # 端口口径（二次批示 2026-12-10）：本机 http://127.0.0.1:8000；局域网共享 https://{{LAN_IP}}:8000；
-#       外部访问 = 一律走 TS：https://100.91.201.123 / https://magpie-ts（netns :443）。
+#       外部访问 = 一律走 TS：https://{{TS_IPV4}} / https://{{TS_HOST}}（netns :443）。
 #       宿主 80/443 不再对外发布（防火墙不放行 443；80 提示页保留 netns 内仅 TS 可见）。
 # 证书：TS IPv4 无域名 → Caddy internal CA 自签（浏览器需信任一次）。
 # =============================================================================
@@ -35,6 +35,7 @@ https://{{LAN_IP}}:8000 {
 
 # ── HTTP :80 —— 提示页（R2）：TS 网内可见 ──────────────────────────────────
 :80 {
+	header Content-Type "text/html; charset=utf-8"
 	respond <<HTML
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><title>magpie-gw 服务说明</title>
 <style>body{font-family:system-ui;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7}
@@ -43,8 +44,8 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
 <h2>1. 可用地址</h2>
 <ul>
 <li>局域网共享（主）：：<code>https://{{LAN_IP}}:8000</code>（自签证书，首次需信任）</li>
-<li>Tailscale IPv4：<code>https://100.91.201.123</code></li>
-<li>Tailscale 域名：<code>https://magpie-ts</code>（tailnet 内）</li>
+<li>Tailscale IPv4：<code>https://{{TS_IPV4}}</code></li>
+<li>Tailscale 域名：<code>https://{{TS_HOST}}</code>（tailnet 内）</li>
 </ul>
 <p>TS 地址证书为自签（internal CA），首次访问请在浏览器中信任。</p>
 <h2>2. 账号与 Key 在哪里找</h2>
@@ -64,7 +65,8 @@ HTML 200
 }
 
 # ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
-https://100.91.201.123, https://magpie-ts {
+https://{{TS_IPV4}}, https://{{TS_HOST}} {
+	header /help Content-Type "text/html; charset=utf-8"
 	tls internal
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
 	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
@@ -86,7 +88,7 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4
 <h1>magpie-gw 使用说明（HTTPS）</h1>
 <h2>0. 地址口径</h2>
 <ul><li>局域网共享：<code>https://{{LAN_IP}}:8000</code>（自签证书，首次需信任）</li>
-<li>外部一律走 TS（主访问口径）：<code>https://100.91.201.123</code> / <code>https://magpie-ts</code></li></ul>
+<li>外部一律走 TS（主访问口径）：<code>https://{{TS_IPV4}}</code> / <code>https://{{TS_HOST}}</code></li></ul>
 <h2>1. 模型配置（OpenAI 兼容）</h2>
 <pre>base_url: https://{{TS_IPV4}}/v1   （LAN 同口径 https://{{LAN_IP}}:8000/v1）
 api_key:  &lt;gateway_key —— deploy-state.yaml → magpie.gateway_key&gt;
