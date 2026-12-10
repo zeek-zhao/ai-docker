@@ -66,7 +66,7 @@ done
 #   首次部署 ts 未起时先单独拉起 ts 取 IP，再渲染并整体 up
 CF="../caddy/Caddyfile"   # 脚本自身 cd 到 deploy/；Caddyfile 在方案根 caddy/（相对须带 ..，实测缺陷⑪）
 if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
-  LAN_IP="$(state_get2 lan_ip meta)"
+  LAN_IP="$(strip_q "$(state_get2 lan_ip meta)")"
   CF_ABS="$(cd .. && pwd)/docker-compose.yml"
   docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" up -d magpie-ts >/dev/null 2>&1
   for i in 1 2 3 4 5 6 7 8 9 10; do

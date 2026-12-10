@@ -100,7 +100,7 @@ for t in make-backup.sh test-models.sh test-mcp.sh; do
 done
 chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
 # 镜像内以 root 写文件，宿主机普通用户须可读写（实测缺陷②）
-umask 000 -R a+rwX "$WORK" 2>/dev/null || true
+chmod -R a+rwX "$WORK" 2>/dev/null || chmod -R 777 "$WORK" || true   # 宿主普通用户须可读写（实测缺陷②；busybox 兜底 777）
 cd "$WORK"
 echo "==== 配置完成，启动服务 ===="
 # kit 内 /work ↔ 宿主目录路径不同：相对 bind（./magpie、./caddy）必须按宿主真实路径解析，
