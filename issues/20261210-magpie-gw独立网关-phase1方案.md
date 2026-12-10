@@ -154,3 +154,13 @@
 | ⑥ CI | `.github/workflows/magpie-gw-tests.yml`（离线 BATS，SKIP_LIVE=1）；run 48518494784 success |
 | 排障1 | 容器重建后 `/data/our-free-model/service.lock` 陈旧 pid 阻塞 standalone 按需拉起 → deploy-up.sh 启动后幂等清除（pid 非 standalone 进程才删） |
 | 排障2 | magpie 网关本体对 /v1 不强制鉴权（任意/无 Bearer 均放行，容器内直连 3425 实测）→ Caddy 入口强制 `Bearer gateway_key`（错误/缺失 401，实测生效）；netns 内直连 3425 不经 Caddy，仅容器内可达，风险可控 |
+
+## 10.10 v3 批示落地记录（2026-12-10 晚，commit b49fb57）
+| 项 | 结论 |
+|---|---|
+| ① 稳定版 | magpie-gw 已用 stable；mirror-sync 每夜抓最新稳定 release → 推 `<ver>` + `<ver>-<日期>` + `stable`（stable 恒指最新）；清理 job 仅保留最近 3 个版本化 tag（GHCR API，权限不足告警）；deploy.sh upgrade 滚动升级 + 健康检查 + 回滚提示（数据卷/TS 身份卷保留，中断约 10-20s） |
+| ② 三把网关 Key | gateway_key_deploy/usage/dev（deploy-/usage-/dev- 前缀）；Caddy 入口正则任一命中放行；实测三 Key 200、错误/缺失 401 |
+| ③ 地址与路由 | 移除 https://127.0.0.1:8000 站点；/mcp/* → 3425（强制鉴权，405=hub 对 GET 的正常响应）；/me、/?view=plugin-usage 走面板；主口径 TS IPv4；排障：Caddyfile header_regexp 必须双引号 + not 前缀（单引号会拆词、漏 not 会反向放行） |
+| ④ 备份 | make-backup.sh 直推 zeek-zhao/backup → magpie-gw/<主机短名>-<YYYYMMDD-HHmm>.yaml（RSZ-ED-SVR146-20261210-1834.yaml 实测）；PAT 在 ~/.config/magpie-gw/backup.token（仅本地） |
+| ⑤ deploy-kit | deploy-kit/{Dockerfile,installer/install.sh,README}；交互配置→真实+样例配置→compose 拉起→回填 TS IP；镜像 ghcr/zeek-zhao/magpie-gw-deploy-kit:20261210 已推（宿主用法见 README）；CI 加构建 job |
+| 测试 | 17/17 绿（report-20261210-184137.txt） |
