@@ -16,17 +16,17 @@
 	fallback_sni 10.22.67.213
 }
 
-# ── 入口 :8000（二次批示）：本机 http://127.0.0.1:8000（免 TLS）；
-#    局域网共享 https://10.22.67.213:8000（internal CA 自签；Caddy 同端口不能混 http/https，本机入口同为 https）──
-https://127.0.0.1:8000, https://10.22.67.213:8000 {
+# ── 入口 :8000（LAN 共享；v3 移除 127.0.0.1:8000 站点，本机统一走 LAN 口径）──
+https://10.22.67.213:8000 {
 	tls internal
+	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle /v1/* {
-		@badv1 not header Authorization "Bearer {$CADDY_GATEWAY_KEY}"
-		respond @badv1 401
+		respond @lankey 401
 		reverse_proxy 127.0.0.1:3425
 	}
-	handle /help {
-		redir https://100.91.201.123/help permanent
+	handle /mcp/* {
+		respond @lankey 401
+		reverse_proxy 127.0.0.1:3425
 	}
 	handle {
 		reverse_proxy 127.0.0.1:3430
@@ -42,7 +42,7 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
 <h1>magpie-gw 网关服务</h1>
 <h2>1. 可用地址</h2>
 <ul>
-<li>宿主机本地（仅本机）：<code>https://127.0.0.1:8000</code>（自签证书，首次需信任）</li>
+<li>局域网共享（主）：：<code>https://10.22.67.213:8000</code>（自签证书，首次需信任）</li>
 <li>Tailscale IPv4：<code>https://100.91.201.123</code></li>
 <li>Tailscale 域名：<code>https://magpie-ts</code>（tailnet 内）</li>
 </ul>
@@ -67,9 +67,13 @@ HTML 200
 https://100.91.201.123, https://magpie-ts {
 	tls internal
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
+	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle /v1/* {
-		@badv1 not header Authorization "Bearer {$CADDY_GATEWAY_KEY}"
-		respond @badv1 401
+		respond @tskey 401
+		reverse_proxy 127.0.0.1:3425
+	}
+	handle /mcp/* {
+		respond @tskey 401
 		reverse_proxy 127.0.0.1:3425
 	}
 	# MCP / 模型配置使用说明（R6）
@@ -81,14 +85,16 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4
 </head><body>
 <h1>magpie-gw 使用说明（HTTPS）</h1>
 <h2>0. 地址口径</h2>
-<ul><li>宿主机本地（仅本机，自签证书）：<code>https://127.0.0.1:8000</code></li>
-<li>外部一律走 TS：<code>https://100.91.201.123</code> / <code>https://magpie-ts</code></li></ul>
+<ul><li>局域网共享：<code>https://10.22.67.213:8000</code>（自签证书，首次需信任）</li>
+<li>外部一律走 TS（主访问口径）：<code>https://100.91.201.123</code> / <code>https://magpie-ts</code></li></ul>
 <h2>1. 模型配置（OpenAI 兼容）</h2>
-<pre>base_url: https://100.91.201.123/v1   （本机同口径 https://127.0.0.1:8000/v1）
+<pre>base_url: https://100.91.201.123/v1   （LAN 同口径 https://10.22.67.213:8000/v1）
 api_key:  &lt;gateway_key —— deploy-state.yaml → magpie.gateway_key&gt;
 model:    our-free-model/&lt;模型id&gt;   （可用模型清单见面板 → 供应商 → our-free-model）</pre>
 <h2>2. MCP 配置</h2>
-<p>面板 <code>/</code> → 设置 → MCP：添加 MCP 服务地址与凭据；网关侧调用与模型一致，走 <code>/v1</code>。</p>
+<p>面板 <code>/</code> → 设置 → MCP：添加 MCP 服务地址与凭据；MCP 网关端点（需 gateway_key）：<code>&lt;地址&gt;/mcp/magpie/hub</code>（可加 <code>?tools=on-demand</code>）；模型走 <code>/v1</code>。</p>
+<h2>2b. 常用直达</h2>
+<ul><li>个人页：<code>&lt;地址&gt;/me</code></li><li>插件用量：<code>&lt;地址&gt;/?view=plugin-usage</code></li><li>MCP hub：<code>&lt;地址&gt;/mcp/magpie/hub</code></li></ul>
 <h2>3. Key 说明</h2>
 <ul>
 <li>网页登录：web_key（面板登录框输入）</li>

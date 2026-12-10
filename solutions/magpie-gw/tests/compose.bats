@@ -32,7 +32,7 @@ setup() {
   [ -f "$f" ]
   grep -q 'node_name: magpie-ts' "$f"
   grep -q 'authkey:' "$f"
-  grep -q 'gateway_key:' "$f"
+  for k in gateway_key_deploy gateway_key_usage gateway_key_dev; do grep -q "$k:" "$f" || return 1; done
   grep -q 'web_key:' "$f"
   grep -q 'ts_ipv4:' "$f"
 }

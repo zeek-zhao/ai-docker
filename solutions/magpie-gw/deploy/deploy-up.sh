@@ -36,7 +36,12 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
 {
   echo "TS_NODE_NAME=$(strip_q "$(state_get2 node_name tailscale)")"
   echo "TS_AUTHKEY=$(strip_q "$(state_get2 authkey tailscale)")"
-  echo "MAGPIE_GATEWAY_KEY=$(strip_q "$(state_get2 gateway_key magpie)")"
+  # 三把网关 Key（v3 · 2026-12-10 批示）：deploy=部署测试 usage=正常使用 dev=开发
+  GK_D="$(strip_q "$(state_get2 gateway_key_deploy magpie)")"
+  GK_U="$(strip_q "$(state_get2 gateway_key_usage magpie)")"
+  GK_V="$(strip_q "$(state_get2 gateway_key_dev magpie)")"
+  echo "MAGPIE_GATEWAY_KEY=${GK_U}"          # 主 Key（magpie 网关/远端 DSH 种入）
+  echo "CADDY_GATEWAY_KEYS=${GK_D}|${GK_U}|${GK_V}"   # Caddy 入口任一命中即放行
   echo "MAGPIE_WEB_KEY=$(strip_q "$(state_get2 web_key magpie)")"
   echo "MAGPIE_PROVIDERS=$(strip_q "$(state_get2 providers magpie)")"
   echo "MAGPIE_REDACT=$(strip_q "$(state_get2 redact magpie)")"
@@ -49,7 +54,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
 # ── 硬校验 ─────────────────────────────────────────────────────────────────
 NODE="$(grep '^TS_NODE_NAME=' "$ENVF" | cut -d= -f2-)"
 [ "$NODE" = "magpie-ts" ] || { echo "[FATAL] TS 节点名必须为 magpie-ts（当前：$NODE）" >&2; exit 1; }
-for K in TS_AUTHKEY MAGPIE_GATEWAY_KEY MAGPIE_WEB_KEY; do
+for K in TS_AUTHKEY MAGPIE_GATEWAY_KEY MAGPIE_WEB_KEY CADDY_GATEWAY_KEYS; do
   V="$(grep "^$K=" "$ENVF" | cut -d= -f2-)"
   [ -n "$V" ] || { echo "[FATAL] $K 为空（deploy/deploy-state.yaml 必填）" >&2; exit 1; }
 done

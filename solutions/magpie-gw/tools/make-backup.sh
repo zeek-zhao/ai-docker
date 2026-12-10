@@ -1,59 +1,89 @@
 #!/usr/bin/env bash
 # =============================================================================
-# make-backup.sh —— 生成访问信息全量备份 deploy/backup-<日期>.yaml（M4 · 2026-12-10）
-# 内容：域名/IP/端口/网段/各 Key/证书提示/用法示例 —— 使用服务所需全部信息
-# 该文件含真实凭据：仅本地保存（.gitignore），是需求方了解如何访问服务的主入口
+# make-backup.sh —— 访问信息全量备份（v3 · 2026-12-10 批示）
+# 变更：不再落本地长期保存；生成后直接推送到备份仓库
+#       https://github.com/zeek-zhao/backup → magpie-gw/<主机短名>-<YYYYMMDD-HHmm>.yaml
+# 内容：域名/IP/端口/网段/三把网关 Key/web_key/TS authkey/用法示例
+# 仅临时写 /tmp 中转，推送成功后删除（本地不留痕）
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
 STATE=deploy/deploy-state.yaml
 [ -f "$STATE" ] || { echo "缺少 $STATE" >&2; exit 1; }
 v(){ grep -E "^[[:space:]]*$1:" "$STATE" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
-OUT="deploy/backup-$(date +%Y%m%d).yaml"
+BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"
+BACKUP_BRANCH="${BACKUP_BRANCH:-main}"
+BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
+GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"   # PAT（repo 权限），仅本地
+[ -f "$GH_TOKEN_FILE" ] || { echo "缺少备份仓 PAT：$GH_TOKEN_FILE（仅本地保存，不入库）" >&2; exit 1; }
+TOKEN="$(cat "$GH_TOKEN_FILE")"
+
+HOST_S="$(hostname -s)"
+STAMP="$(date +%Y%m%d-%H%M)"
+OUT="/tmp/magpie-gw-backup-${HOST_S}-${STAMP}.yaml"
+trap 'rm -f "$OUT"' EXIT
+
 HOST_IP=10.22.67.213; TS_IP=$(v ts_ipv4); [ -n "$TS_IP" ] || TS_IP=100.91.201.123
 cat > "$OUT" <<EOF
 # =============================================================================
-# magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，由 tools/make-backup.sh 维护）
-# 用途：本文件即「如何访问 magpie-gw 服务」的唯一完整说明；含真实凭据，仅本地保存
+# magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，由 tools/make-backup.sh 推送）
+# 用途：本文件即「如何访问 magpie-gw 服务」的唯一完整说明；含真实凭据，备份仓须私有
 # =============================================================================
 meta:
-  host: $(v host)
+  host: ${HOST_S}
   generated: "$(date '+%F')"
 
-# ── 访问地址（三选一）───────────────────────────────────────────────────────
+# ── 访问地址（主访问口径：TS IPv4）────────────────────────────────────────
 access:
-  lan:      https://${HOST_IP}:8000        # 本机/局域网（出网口 eno1，网段 10.22.67.0/24；自签证书，浏览器首次需信任）
-  ts_ipv4:  https://${TS_IP}               # Tailscale IPv4
+  ts_ipv4:  https://${TS_IP}               # Tailscale IPv4（主）
   ts_name:  https://magpie-ts              # Tailscale 域名（tailnet 内 MagicDNS）
-  local:    https://127.0.0.1:8000         # 仅部署宿主机本机
-  scheme: https-only                        # 全部入口仅 HTTPS（8000 站点亦为 https）
+  lan:      https://${HOST_IP}:8000        # 局域网共享（网段 10.22.67.0/24；自签证书，浏览器首次需信任）
+  scheme: https-only                        # 全部入口仅 HTTPS
   cert: caddy-internal-ca                   # 自签（Caddy internal CA），首次访问浏览器信任一次
 
 # ── 端口表 ─────────────────────────────────────────────────────────────────
 ports:
-  https_lan: 8000        # 宿主发布（全接口）→ Caddy → 面板/网关
+  https_lan: 8000        # 宿主发布（全接口）→ Caddy → 面板/网关/MCP
   https_ts: 443          # TS netns 内 Caddy 直听，无需宿主发布
-  gateway_raw: 3425      # OpenAI 兼容网关原始端口（仅 netns 内）
+  gateway_raw: 3425      # OpenAI 兼容网关 / MCP 端点原始端口（仅 netns 内）
   panel_raw: 3430        # 面板原始端口（仅 netns 内）
 
-# ── 凭据 ───────────────────────────────────────────────────────────────────
+# ── 凭据（三把网关 Key 场景分离：deploy=部署测试 usage=正常使用 dev=开发）──
 credentials:
-  web_key: "$(v web_key)"            # 面板登录（浏览器访问任一地址后输入）
-  gateway_key: "$(v gateway_key)"    # 模型调用 Bearer（/v1 接口）
+  web_key: "$(v web_key)"                  # 面板登录（浏览器访问任一地址后输入）
+  gateway_key_deploy: "$(v gateway_key_deploy)"
+  gateway_key_usage: "$(v gateway_key_usage)"   # 主 Key（远端 DSH MAGPIE_GATEWAY_KEY 同此值）
+  gateway_key_dev: "$(v gateway_key_dev)"
   mcp_key: 见面板-设置-MCP            # MCP 凭据在面板录入管理（无独立静态 Key）
   providers: 见面板-供应商            # 模型供应商 Key（如 zhipu sk-…）面板录入
 tailscale:
   node_name: magpie-ts
-  authkey: tskey-auth-kyTEAZLfwG11CNTRL-3o9HJTGvYxCrbLnTXvj5xCgjEk5aMzbD
   ts_ipv4: ${TS_IP}
 
 # ── 快速用法 ───────────────────────────────────────────────────────────────
 usage:
-  panel: "浏览器打开任一 access 地址 → 输入 web_key"
-  models_list: "curl -sk -H 'Authorization: Bearer <gateway_key>' ${TS_IP:+https://${TS_IP}}/v1/models"
-  chat: "curl -sk -X POST https://${HOST_IP}:8000/v1/chat/completions -H 'Authorization: Bearer <gateway_key>' -H 'Content-Type: application/json' -d '{\"model\":\"our-free-model/kilo-auto/free\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}'"
+  panel: "浏览器打开任一 access 地址 → 输入 web_key；个人页 /me；插件用量 /?view=plugin-usage"
+  mcp_hub: "https://${TS_IP}/mcp/magpie/hub（可加 ?tools=on-demand；Bearer 用任一网关 Key）"
+  models_list: "curl -sk -H 'Authorization: Bearer <gateway_key>' https://${TS_IP}/v1/models"
+  chat: "curl -sk -X POST https://${TS_IP}/v1/chat/completions -H 'Authorization: Bearer <gateway_key>' -H 'Content-Type: application/json' -d '{\"model\":\"our-free-model/kilo-auto/free\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}'"
   pi_cli: "pi -p --provider magpie --model our-free-model/kilo-auto/free '...'（provider 配置见容器 ~/.pi/agent/models.json）"
   docs: 仓库 solutions/magpie-gw/docs/{access-and-keys,mcp-and-models,key-management}.md
 EOF
 chmod 600 "$OUT"
-echo "已生成 $OUT"
+
+# ── 推送备份仓（Contents API，PUT = 幂等覆盖同名文件）───────────────────────
+REPO_JSON="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/${BACKUP_REPO}")"
+BRANCH_SHA="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/${BACKUP_REPO}/branches/${BACKUP_BRANCH}" | python3 -c "import json,sys;print(json.load(sys.stdin)['commit']['sha'])")"
+B64="$(base64 -w0 "$OUT")"
+BLOB="$(curl -fsSL -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d "{\"content\":\"${B64}\",\"encoding\":\"base64\"}" "https://api.github.com/repos/${BACKUP_REPO}/git/blobs" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
+CUR_SHA="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/${BACKUP_REPO}/contents/${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml?ref=${BACKUP_BRANCH}" 2>/dev/null | grep -oE '"sha": *"[0-9a-f]{40}"' | head -1 | cut -d'"' -f4 || true)"
+TREE="$(curl -fsSL -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d "{\"base_tree\":\"${BRANCH_SHA}\",\"tree\":[{\"path\":\"${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"${BLOB}\"}]}" \
+  "https://api.github.com/repos/${BACKUP_REPO}/git/trees" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
+COMMIT="$(curl -fsSL -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d "{\"message\":\"backup(magpie-gw): ${HOST_S} ${STAMP}\",\"tree\":\"${TREE}\",\"parents\":[\"${BRANCH_SHA}\"]}" \
+  "https://api.github.com/repos/${BACKUP_REPO}/git/commits" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
+curl -fsSL -X PATCH -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d "{\"sha\":\"${COMMIT}\"}" "https://api.github.com/repos/${BACKUP_REPO}/git/refs/heads/${BACKUP_BRANCH}" >/dev/null
+echo "已推送备份：${BACKUP_REPO} → ${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml（branch ${BACKUP_BRANCH}）"

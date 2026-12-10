@@ -42,3 +42,24 @@ jobs:
         with:
           name: magpie-gw-ci-report
           path: solutions/magpie-gw/tests/out/ci-report.txt
+
+  deploy-kit-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/deploy-kit/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
+            ghcr.io/zeek-zhao/magpie-gw-deploy-kit:${{ github.run_number }}

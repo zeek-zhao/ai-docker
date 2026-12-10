@@ -171,25 +171,74 @@ jobs:
           tags: magpie:ci
           load: true
 
-      - name: 推送 ghcr tag（版本-日期到分 + stable）
+      - name: 推送 ghcr tag（版本号 + 版本-日期到分 + stable，stable 恒指最新）
         id: push
         run: |
           set -euo pipefail
           MP_TAG="${{ steps.upstream.outputs.version }}-$(date -u '+%Y%m%d-%H%M')"
+          MP_VER="${{ steps.upstream.outputs.version }}"
           echo "tag=${MP_TAG}" >> "$GITHUB_OUTPUT"
           docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
+          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}"
           docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:stable"
           docker push "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
+          docker push "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}"
           docker push "ghcr.io/${OWNER_LOWER}/magpie:stable"
-          DIGEST="$(docker buildx imagetools inspect "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}" | grep -oE 'sha256:[0-9a-f]{64}' | head -1 || crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}" 2>/dev/null || true)"
+          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}")"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           {
             echo "### magpie 自研镜像完成"
             echo "- 基座: ${{ steps.upstream.outputs.ref }}（版本 ${{ steps.upstream.outputs.version }}）"
             echo "- 插件: config/magpie/plugin-sources.yaml 最新兼容版（strict）"
-            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG} + stable（v15 弃 latest 滚动）"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_VER} + ${MP_TAG} + stable（stable 恒指最新稳定版）"
             echo "- digest: ${DIGEST}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # 版本化 tag 只保留最近 3 个（批示 2026-12-10：stable 恒指最新 + 仅留 3 个）
+      - name: 清理旧版本 tag（保留最近 3 个）
+        continue-on-error: true   # GHCR 包删除权限可能受限，失败只告警
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          tok, owner = os.environ["GH_TOKEN"], os.environ["OWNER"]
+          def req(url, method="GET"):
+              r = urllib.request.Request(url, method=method, headers={
+                  "Authorization": f"Bearer {tok}", "User-Agent": "mirror-sync"})
+              return urllib.request.urlopen(r).read()
+          versions = []
+          for api in (f"https://api.github.com/orgs/{owner}/packages/container/magpie/versions",
+                      f"https://api.github.com/users/{owner}/packages/container/magpie/versions"):
+              try:
+                  for page in range(1, 11):
+                      rows = json.loads(req(f"{api}?per_page=100&page={page}"))
+                      if not rows: break
+                      versions += rows
+                  break
+              except Exception:
+                  continue
+          rows = []
+          for v in versions:
+              tags = [t for t in v.get("metadata", {}).get("container", {}).get("tags", [])
+                      if re.match(r"^\d+\.\d+\.\d+(-\d{8}-\d{4})?$", t)]
+              if tags:
+                  m = re.match(r"(\d+)\.(\d+)\.(\d+)", tags[0]).groups()
+                  rows.append((tuple(int(x) for x in m), tags[0], v["id"]))
+          rows.sort(reverse=True)
+          for _, tag, vid in rows[3:]:
+              print("删除旧版本包", tag, vid)
+              for api in (f"https://api.github.com/orgs/{owner}/packages/container/magpie/versions/{vid}",
+                          f"https://api.github.com/users/{owner}/packages/container/magpie/versions/{vid}"):
+                  try:
+                      req(api, method="DELETE"); break
+                  except Exception:
+                      continue
+              else:
+                  print("::warning::删除版本", vid, "失败（权限），需手工清理")
+          PY
 
       - name: smoke（启动即验证入口脚本）
         run: |
