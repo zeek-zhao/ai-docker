@@ -183,3 +183,12 @@
 另两个运维注意点：tailnet 重名自动加 -N 后缀（magpie-ts-214 实际注册为 magpie-ts-1），须回填真实主机名；fresh data 卷被 1000 以外 uid 首挂会 root 属主 → magpie(1000) mkdir /data/plugins Permission denied，`docker run --rm -v vol:/data alpine chown -R 1000:1000` 修复。
 
 **213 现状**（/home/jenkins/magpie-gw-deploy，kit 流程+手工修复后）：三容器 healthy；LAN https://10.22.67.213:8000（wrong key 401 / usage key 200）；TS https://100.125.140.8（=https://magpie-ts-1，wrong 401 / auth 200 / help 200）。注意：原 TS 节点 magpie-ts(100.91.201.123) 身份卷在排障中被删，旧地址失效，新口径见上。
+
+## 10.12 v4 六点批示落地 + /v1/models 空根因修复（2026-12-10 深夜）
+**六点批示（m13265）落地**：①文档示例通用化（213→110.242.68.66，TS 占位）②backup 仓集成（gh token 四级解析 env→deploy/backup.env→~/.config/magpie-gw/backup.token→交互；容器预装 gh+git 身份 zeek.zhao）③完成输出拼接好的完整面板 URL `https://<TSIP>/?k=<web_key>` ④tools/test-models.sh / test-mcp.sh（可自填 URL，默认 TS IPv4）⑤docs/upgrade-strategy.md（stable/版本 tag/留3版/仅重建 magpie 容器/回滚）⑥备份仓 magpie-gw 目录清空重推 ✅。
+
+**/v1/models 空根因与修复（commit 195c9e8 + 710b6f3）**：
+- 现象：一键部署后 gateway 0 models。旧机制 MAGPIE_CONSOLE_AUTO=1 由 glue 预启动 managed-runner → runner 持锁，宿主（magpie serve）判定「内置服务正由另一个 Magpie 进程运行」，面板/CLI 均无法打开控制台，discovery 恒 0。
+- 修复：AUTO=1 语义改为「仅写 plugin options（port 18900/consolePort 18990/dataDir /data/ofm-console），托管服务由宿主懒启动」（AUTO=2 保留 glue 自启仅调试）；Caddy 增 `/console/* → 127.0.0.1:18990` 反代（两个站点），控制台一次性链接把 `http://127.0.0.1:18990/#login=…` 前缀替换为 `https://<TSIP>/console/#login=…` 即可。
+- 实测：面板供应商页启用 Our Free Model → 宿主懒启动托管服务 → **/v1/models 23 models**；`kilo-auto/free` 真实出话 "OK"（其余匿名通道 quota 报错为上游行为）；/console/ 401（待 token，正常）。
+- ghcr 推送：本地 PAT 无 write:packages → 由 CI deploy-kit-image 完成（run 48558957679 双绿，tags latest/<run_number>）。
