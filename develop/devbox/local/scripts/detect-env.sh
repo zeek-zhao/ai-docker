@@ -26,7 +26,8 @@ def g(*p, d=""):
     c = st
     for k in p:
         c = c.get(k, {}) if isinstance(c, dict) else {}
-    v = c if c is not None else d
+    # 修复：缺节/空节曾回传 {}，被 f-string 渲染成字面量 "{}" 污染 .env（CI compose config 实锤）
+    v = c if c else d
     return "" if v is None else str(v)
 def b(*p, d="0"):
     return "1" if g(*p, d=d) in ("1", "true", "True") else "0"
