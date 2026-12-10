@@ -32,3 +32,25 @@
 ## 5. 风险
 - TS 节点名冲突:deploy-up 启动校验 tailscale status 实测比对,不符拒绝启动。
 - 3425 明文 http:仅限 tailnet 内;如需公网暴露必须再评估 mtls/https(magpie 原生支持,本期不做)。
+
+## 6. 实施记录（2026-12-10，v1.1）
+
+| 里程碑 | 结论 | 证据 |
+|---|---|---|
+| M0 | 完成 | orphan 分支 feat/magpie-gw（66dc7cb），迁入 workflows + solutions/devbox + AGENTS.md |
+| M1 | 完成 | solutions/magpie-gw/ 四件套（compose/deploy-up/state 模板/glue 拷贝），TS_NODE_NAME 硬校验（611d519） |
+| M1.5 | 完成 | magpie-ts 上线 100.91.201.123（devbox-ts peers 可见）；网关 key 401/200 双向验证；补种机制实测必要（70af2de）；卷属主 1000:1000 修复（复用 devbox redeploy 经验） |
+| M2 | 完成 | tests/gateway.sh T1–T10 全绿（本机）；tests/MANUAL.md M1–M7；local-ci 扩展 magpie-gw 校验 |
+| M2.5 | 完成 | backup 私有仓 magpie-gw/146-gw.yaml + index.yaml 已推送并经 GitHub API 核实；发现并记录 backup-deploy-values.sh 首推 bug（README §5） |
+| M3 | 部分完成 | 浏览器实测 M1 面板登录 / M2 插件安装 PASS；M6 脱敏态 on 确认；M3/M4/M5/M7 待用户上游账号操作 |
+| CI | validate 全绿 | run 48477584028（detect-env `{}` 污染修复后）；build job continue-on-error 监控 |
+
+### 6.1 实测修正记录
+1. serve 模式自动种 key 在「数据卷早于密钥」场景不生效 → deploy-up.sh 启动后显式补种（幂等）。
+2. MAGPIE_REDACT env 未被 magpie 原生消费 → glue 接线 `magpie settings set redact on`（幂等，devbox 共用入口不受影响）。
+3. detect-env.sh 缺节回传 `{}` 被渲染成字面量污染 .env → g() 空值回落默认 + fixture 补 mounts（顺带修复 devbox local-ci 既有红）。
+4. 命名卷属主 root → 1000:1000（首启 mkdir Permission denied），与 devbox v6.5 经验一致。
+
+### 6.2 待办（依赖用户操作）
+- M3 上游账号 OAuth（面板→供应商→选账号登录）→ 解锁 M4 真实模型调用与 M6 端到端脱敏抽查。
+- M5 MCP 工具调用、M7 远端 DSH 接入（另一台服务器按 README §2 配置）。
