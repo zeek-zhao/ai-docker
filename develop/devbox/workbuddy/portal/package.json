@@ -1,0 +1,9 @@
+{
+  "name": "wb-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WorkBuddy public portal: nav page + transparent reverse proxy to AI DevBox",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "magpie-memory": {
+    "key": "3408e004c333dd89",
+    "title": "Magpie Memory",
+    "says": "Memory shared by every agent the user works with. Search it before asking the user something they may have said before; save what they ask to be remembered, and preferences, rules and corrections they state; forget what they say no longer holds.",
+    "tools": [
+      {
+        "name": "memory_search",
+        "description": "Searches what is remembered from earlier conversations with the user, in any agent: their preferences, rules, facts about them and their projects, how things are done. Search before asking the user so…"
+      },
+      {
+        "name": "memory_save",
+        "description": "Remembers one thing for later conversations, in every agent: what the user asks you to remember, a preference or rule they state, a correction they make, a fact about them or the project that will sti…"
+      },
+      {
+        "name": "memory_forget",
+        "description": "Sets a memory aside when the user says it is wrong or no longer holds. It is kept for the user to look at, but no longer searched or given to agents."
+      },
+      {
+        "name": "memory_context",
+        "description": "Says who the memory server takes you for: the agent \"only for you\" is kept for, the project \"this project\" means, how each was found, and where a search looks. Check it before saving or moving memorie…"
+      }
+    ]
+  }
+}

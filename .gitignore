@@ -1,0 +1,65 @@
+# =============================================================
+# ai-docker · 多方案仓库版本控制边界
+# 本仓库承载多个独立问题方案（每方案一个 solutions/<id>/ 目录），
+# 因此 out/、local/ 采用任意深度匹配；临时脚本区 local/ 与运行
+# 产物区 out/ 在每个方案目录内都存在且均不入库（见 AGENTS.md §2/§3）。
+# =============================================================
+
+# 运行产物区：inventory / plan 存档等，本地保留，不入库（任意深度）
+**/out/**
+!**/out/.gitkeep
+
+# 临时脚本区：仅本地，严禁提交；命名 local/YYYYMMDD-<主题>.<ext>，
+# 有效期默认 7 天，到期必须删除（见 AGENTS.md §3.2）
+**/local/**
+!**/local/.gitkeep
+# develop/devbox/local 是正式交付的"本地部署外壳"（非临时脚本区），需入库
+!develop/devbox/local/
+!develop/devbox/local/**
+
+# 根级临时区
+/tmp/
+
+# Agent 会话本地状态（记忆/缓存），非仓库内容
+.memsearch/
+
+# Python 运行痕迹
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+
+# 日志
+*.log
+
+# 密钥与凭证：任何 token / key / 私钥严禁入库
+*.key
+*.pem
+.env
+.env.*
+# 集中配置模板入库（M15）；真实 .env 凭证仍严禁入库
+!.env.example
+# W3：安装器非交互配置文件（含口令）不入库；示例模板 install.env.example 入库
+#     （v10 D2：示例随安装器归位 solutions/devbox/install/install.env.example）
+install.env
+!install.env.example
+
+# =============================================================
+# develop/devbox/workbuddy · 配置渲染体系（2026-12）
+# =============================================================
+# values.yaml 为唯一事实源但含明文凭证：禁止入库（示例见 solutions/devbox/config/values.example.yaml）
+solutions/devbox/config/values.yaml
+# 方案 E：运行时生成凭证汇总（600），含明文，禁止入库
+solutions/devbox/config/values.generated.yaml
+# 门户凭证由 values.yaml 渲染生成，不再手工维护入库
+develop/devbox/workbuddy/portal/credentials.json
+develop/devbox/workbuddy/portal/credentials.json.bak.*
+# 渲染器构建产物
+solutions/devbox/scripts/render-config/bin/
+
+# 本地临时调试 Dockerfile：严禁进入发布链路，仅本地验证用
+develop/devbox/workbuddy/Dockerfile.debug
+
+# DL-009：凭证备份只在本地与 backup 私有仓，严禁入库
+develop/devbox/local/backup/
+develop/devbox/local/.ts-node-name

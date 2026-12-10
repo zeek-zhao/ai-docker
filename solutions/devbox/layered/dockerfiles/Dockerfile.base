@@ -1,0 +1,430 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# Dockerfile.base —— devbox 分层构建 · base 层（IMG-LAYER-001）
+# 版本：v1.0 · 2026-12-09 · 维护人：zeek.zhao
+# 抽取自 ai-docker/solutions/devbox/Dockerfile（644 行，只读源，不修改）。
+# 归入本层 stage：xray-src / base(系统) / devtools / toolchain-build /
+#                 config(交互环境) / vim-fast / services / homepage-src / merge
+# 不含：dsh-build、仓库文件 COPY（归 config 层）、ENTRYPOINT（归 dsh 层）。
+# ARG 默认值 = layers.yaml base.args（锁定当前构建实际值，变更即触发重建）。
+# 私有 CA 经构建上下文 .buildctx/ca/ 注入（CI 用 Secrets 写入，不落盘）。
+# =============================================================================
+
+# 固定 digest（TD-012/T17.2 / v10 IMG3；升级需显式更新 layers.yaml）
+ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+ARG XRAY_IMAGE=ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
+
+# -----------------------------------------------------------------------------
+# Stage -1: xray-src —— 从官方 distroless 镜像提取静态二进制（仅取 bin）
+# -----------------------------------------------------------------------------
+FROM ${XRAY_IMAGE} AS xray-src
+
+# -----------------------------------------------------------------------------
+# Stage 0: base —— 系统基座：国内源 / UTF-8 / 时区 / 系统工具 / C&C++ 工具链 / Git 预设
+# -----------------------------------------------------------------------------
+FROM ${BASE_IMAGE} AS system-base
+
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG TIMEZONE=Asia/Shanghai
+ARG DEFAULT_LANG=zh_CN.UTF-8
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=${DEFAULT_LANG} \
+    TZ=${TIMEZONE}
+
+# 1) apt 国内源（Ubuntu 24.04 使用 deb822 sources；兼容旧格式兜底）
+#    bootstrap 阶段用 http：基础镜像尚无 ca-certificates，https 源无法握手；装包后再切 https（见 2.5）
+RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i "s|http://archive.ubuntu.com|http://${APT_MIRROR}|g; s|http://security.ubuntu.com|http://${APT_MIRROR}|g; s|http://cn.archive.ubuntu.com|http://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+      sed -i "s|http://archive.ubuntu.com|http://${APT_MIRROR}|g; s|http://security.ubuntu.com|http://${APT_MIRROR}|g" /etc/apt/sources.list; \
+    fi
+
+# 2) 系统软件包（按类别分块；A 精简档；单 RUN 安装 + 末尾清理避免多层膨胀）
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      # ── 类别 A1 · 系统基础 / 语言环境 ──
+      locales tzdata ca-certificates curl wget sudo \
+      gnupg dpkg-dev software-properties-common lsb-release bc nano \
+      # ── 类别 A2 · 网络 / 终端 / SSH ──
+      openssh-server openssh-client procps iproute2 \
+      net-tools iputils-ping sshpass \
+      # ── 类别 A3 · 文件 / 归档 / 文本 ──
+      vim less tree unzip zip file xxd xz-utils rsync gawk \
+      # ── 类别 A4 · Shell / 会话 / 监控 ──
+      zsh tmux screen bash-completion htop \
+      atop iotop iftop nload \
+      # ── 类别 A5 · C/C++ 工具链（clang 编译器拉 LLVM ~167MB，A 档剔除，仅留 clang-format） ──
+      build-essential gcc g++ make cmake ninja-build gdb pkg-config \
+      clang-format autoconf automake libtool patchelf flex bison \
+      # ── 类别 A6 · 开发库 ──
+      libssl-dev libcurl4-openssl-dev zlib1g-dev libbz2-dev \
+      libsqlite3-dev libxml2-dev libyaml-dev \
+      # ── 类别 A7 · 现代 CLI（现代替代，体积极小） ──
+      ripgrep fzf fontconfig silversearcher-ag fd-find bat ncdu btop \
+      httpie tldr git-delta shfmt \
+      # ── 类别 A8 · 版本控制 / 加解密 / 网络诊断 ──
+      git age openssl jq socat nmap autossh expect \
+      # ── 类别 A9 · 数据库客户端（不装服务端；mysql 客户端拉 core 60MB，A 档剔除） ──
+      postgresql-client redis-tools \
+      # ── 类别 A10 · Python 运行时（数据科学栈按 A 档排除，用 venv 按需装） ──
+      python3 python3-pip python3-dev python3-venv \
+ && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
+ && ln -sf /usr/bin/batcat /usr/local/bin/bat \
+ && locale-gen zh_CN.UTF-8 en_US.UTF-8 \
+ && update-locale LANG=${DEFAULT_LANG} \
+ && ln -fs /usr/share/zoneinfo/${TIMEZONE} /etc/localtime \
+ && dpkg-reconfigure -f noninteractive tzdata \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb \
+    /usr/share/man/* /usr/share/info/* \
+    /usr/share/doc/*/changelog.Debian.gz /usr/share/doc/*/changelog.gz \
+    /root/.cache /tmp/*
+
+# 2.5) 企业网私有 CA 注入 + apt 源升级 https
+#      CI 构建前将 CA 写入构建上下文 .buildctx/ca/（本地构建可置空目录等效 no-op）；
+#      下游 config/dsh 层经 FROM 本层镜像继承信任库，GitHub/镜像站 HTTPS 全通。
+COPY .buildctx/ca/ /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates \
+ && if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i "s|http://${APT_MIRROR}|https://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+      sed -i "s|http://${APT_MIRROR}|https://${APT_MIRROR}|g" /etc/apt/sources.list; \
+    fi
+
+# 3) Git 全局预设：config/gitconfig 由 config 层 COPY 到 /etc/gitconfig
+#    （源文件属仓库文件，按 IMG-LAYER-001 §3 归 config 层）
+
+# -----------------------------------------------------------------------------
+# Stage 0.5: devtools —— Python lint/test 工具集（A 精简档）
+# -----------------------------------------------------------------------------
+FROM system-base AS devtools
+ARG PY_PREFIX=/opt/pytools
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_INDEX_URL_FALLBACK=https://mirrors.aliyun.com/pypi/simple/
+# DL-009：pip 失败必须显式失败；双镜像回落 × 2 次重试
+RUN set -eux; _ok=0; \
+    for idx in "${PIP_INDEX_URL}" "${PIP_INDEX_URL_FALLBACK}"; do \
+      for i in 1 2; do \
+        pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" \
+          -i "${idx}" \
+          ruff mypy isort pylint flake8 autopep8 black pytest \
+          pre-commit yamllint shellcheck-py && _ok=1 && break 2 || sleep 10; \
+      done; \
+    done; [ "$_ok" = "1" ] || { echo "[devtools][FATAL] pip install 均失败"; exit 1; }; \
+    test -d "${PY_PREFIX}" && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
+
+# -----------------------------------------------------------------------------
+# Stage 1: toolchain-build —— 语言工具链下载/编译（成品入 merge，编译工具链不入）
+# -----------------------------------------------------------------------------
+FROM system-base AS toolchain-build
+
+ARG GH_PROXY=""
+ARG NVM_REPO="https://github.com/nvm-sh/nvm.git"
+ARG NVM_VERSION=auto
+ARG NVM_NODEJS_ORG_MIRROR=https://npmmirror.com/mirrors/node
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG GO_VERSION=auto
+ARG GO_PROXY=https://goproxy.cn,direct
+ARG BUN_VERSION=auto
+
+ENV NVM_DIR=/opt/nvm \
+    NVM_NODEJS_ORG_MIRROR=${NVM_NODEJS_ORG_MIRROR} \
+    GOBIN=/out/gobin \
+    GOPATH=/out/gopath
+
+# ── 类别 B1 · Node/NVM + 前端全局工具（auto=解析最新稳定 tag） ──
+RUN mkdir -p "${NVM_DIR}" \
+ && if [ "${NVM_VERSION}" = "auto" ]; then \
+      NVMTAG=""; for _i in 1 2 3 4 5; do NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)" && [ -n "$NVMTAG" ] && break; sleep $((_i*5)); done; [ -n "$NVMTAG" ] || NVMTAG="v22.14.0"; \
+    else NVMTAG="${NVM_VERSION}"; fi \
+ && echo "[nvm] version=${NVMTAG}" \
+ && git clone --depth 1 --branch "${NVMTAG}" "${GH_PROXY}${NVM_REPO}" "${NVM_DIR}" \
+ && . "${NVM_DIR}/nvm.sh" \
+ && export NVM_NODEJS_ORG_MIRROR="https://cdn.npmmirror.com/binaries/node" \
+ && nvm install --lts \
+ && nvm alias default 'lts/*' \
+ && npm config set registry "${NPM_REGISTRY}" \
+ && { for _t in 1 2 3; do npm install -g --fetch-retries=4 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 pnpm yarn typescript tsx eslint prettier vite bats && break || { [ "$_t" = 3 ] && exit 1; sleep 10; }; done; } \
+ && pnpm config set registry "${NPM_REGISTRY}" --global \
+ && npm cache clean --force \
+ && pnpm store prune \
+ && { yarn cache clean --global 2>/dev/null || true; \
+      rm -rf "${NVM_DIR}/.cache" /root/.cache/node/corepack /root/.cache/corepack /root/.yarn/cache \
+             /tmp/nvm.* /tmp/node-v* 2>/dev/null || true; }
+
+# ── 类别 B2 · Go 工具链（auto=从 go.dev 解析最新稳定版） ──
+RUN set -eux; \
+    if [ "${GO_VERSION}" = "auto" ]; then \
+      GO_VERSION="$(curl -fsSL 'https://go.dev/dl/?mode=json' | grep -o '"version": *"go[0-9.]*"' | head -1 | grep -o 'go[0-9.]*' | sed 's/^go//')"; \
+    fi; \
+    curl -fsSL -o /tmp/go.tgz "https://mirrors.aliyun.com/golang/go${GO_VERSION}.linux-amd64.tar.gz" \
+ && tar -C /usr/local -xzf /tmp/go.tgz \
+ && rm -f /tmp/go.tgz \
+ && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+ && ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
+
+# ── 类别 B3 · Go 通用工具链（GOBIN=/out/gobin） ──
+RUN go env -w GOPROXY="${GO_PROXY}" \
+ && go install golang.org/x/tools/cmd/goimports@latest \
+ && go install golang.org/x/tools/gopls@latest \
+ && go install honnef.co/go/tools/cmd/staticcheck@latest \
+ && go install github.com/go-delve/delve/cmd/dlv@latest \
+ && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest \
+ && go install github.com/gokcehan/lf@latest \
+ && rm -rf /out/gopath/pkg /root/.cache/go-build /tmp/go-build*
+
+# ── 类别 4) auth-gate 会话鉴权微服务（源码属仓库文件，构建上下文由 build-layer.sh 摆放） ──
+COPY config/caddy/authgate/ /src/authgate/
+RUN cd /src/authgate \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/auth-gate . \
+ && rm -rf /src/authgate
+
+# ── 类别 5) Bun（auto=release 最新） ──
+RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
+    if [ "${BUN_VERSION}" = "auto" ]; then \
+      if [ -r /run/secrets/gh_token ]; then \
+        BUNV="$(curl -fsSL -H "Authorization: Bearer $(cat /run/secrets/gh_token)" https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"; \
+      else \
+        BUNV="$(curl -fsSL https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"; \
+      fi; \
+    else BUNV="bun-${BUN_VERSION}"; fi \
+ && echo "[bun] tag=${BUNV}" \
+ && curl -fsSL -o /tmp/bun.zip \
+      "${GH_PROXY}https://github.com/oven-sh/bun/releases/download/${BUNV}/bun-linux-x64.zip" \
+ && cd /tmp && unzip -q bun.zip && mv bun-linux-x64/bun /usr/local/bin/bun \
+ && chmod +x /usr/local/bin/bun && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 \
+ && bun --version
+
+# -----------------------------------------------------------------------------
+# Stage 2: interactive-config —— 交互环境：Oh My Zsh / tmux / LazyVim（重编译低频内容）
+# -----------------------------------------------------------------------------
+FROM system-base AS interactive-config
+
+ARG GH_PROXY=""
+ARG OMZ_REPO="https://github.com/ohmyzsh/ohmyzsh.git"
+ARG ZSH_AUTOSUGGESTIONS_REPO="https://github.com/zsh-users/zsh-autosuggestions.git"
+ARG ZSH_SYNTAX_HIGHLIGHTING_REPO="https://github.com/zsh-users/zsh-syntax-highlighting.git"
+ARG OH_MY_TMUX_REPO="https://github.com/gpakosz/.tmux.git"
+ARG LAZYVIM_STARTER_REPO="https://github.com/LazyVim/starter.git"
+ARG LAZYVIM_STARTER_BRANCH=main
+
+# ── 类别 C1 · Oh My Zsh（系统级）+ 插件（D19：主题 ys） ──
+RUN git clone --depth 1 "${GH_PROXY}${OMZ_REPO}" /usr/share/oh-my-zsh \
+ && git clone --depth 1 "${GH_PROXY}${ZSH_AUTOSUGGESTIONS_REPO}" /usr/share/oh-my-zsh/custom/plugins/zsh-autosuggestions \
+ && git clone --depth 1 "${GH_PROXY}${ZSH_SYNTAX_HIGHLIGHTING_REPO}" /usr/share/oh-my-zsh/custom/plugins/zsh-syntax-highlighting \
+ && rm -rf /usr/share/oh-my-zsh/.git /usr/share/oh-my-zsh/custom/plugins/*/.git
+
+# ── 类别 C2 · zsh/tmux 用户骨架（仓库的 zshrc/.tmux.conf.local 等 skel 覆盖归 config 层） ──
+RUN mkdir -p /usr/share/doc/fzf/examples /etc/skel/.tmux/plugins \
+ && curl -fsSL "https://raw.githubusercontent.com/junegunn/fzf/0.44.1/shell/key-bindings.zsh" -o /usr/share/doc/fzf/examples/key-bindings.zsh \
+ && curl -fsSL "https://raw.githubusercontent.com/junegunn/fzf/0.44.1/shell/completion.zsh" -o /usr/share/doc/fzf/examples/completion.zsh \
+ && git clone --depth 1 "${GH_PROXY}${OH_MY_TMUX_REPO}" /tmp/oh-my-tmux \
+ && cp /tmp/oh-my-tmux/.tmux.conf /etc/skel/.tmux.conf \
+ && cp /tmp/oh-my-tmux/.tmux.conf.local /etc/skel/.tmux.conf.local \
+ && rm -rf /tmp/oh-my-tmux \
+ && git clone --depth 1 "${GH_PROXY}https://github.com/tmux-plugins/tpm.git" /etc/skel/.tmux/plugins/tpm \
+ && git clone --depth 1 "${GH_PROXY}https://github.com/tmux-plugins/tmux-resurrect.git" /etc/skel/.tmux/plugins/tmux-resurrect \
+ && git clone --depth 1 "${GH_PROXY}https://github.com/tmux-plugins/tmux-continuum.git" /etc/skel/.tmux/plugins/tmux-continuum \
+ && rm -rf /etc/skel/.tmux/plugins/*/.git
+
+# ── 类别 C4 · LazyVim 骨架 ──
+RUN git clone --depth 1 --branch "${LAZYVIM_STARTER_BRANCH}" "${GH_PROXY}${LAZYVIM_STARTER_REPO}" /tmp/lazyvim \
+ && rm -rf /etc/skel/.config/nvim \
+ && mkdir -p /etc/skel/.config \
+ && cp -r /tmp/lazyvim /etc/skel/.config/nvim \
+ && rm -rf /etc/skel/.config/nvim/.git /etc/skel/.config/nvim/.github \
+ && rm -rf /tmp/lazyvim
+
+# ── 类别 C5 · tmux 插件项写入 .tmux.conf.local 尾部 ──
+RUN printf '\n# devbox: 会话保存/恢复插件\nset -g @plugin "tmux-plugins/tmux-resurrect"\nset -g @plugin "tmux-plugins/tmux-continuum"\nset -g @continuum-restore "on"\n' >> /etc/skel/.tmux.conf.local
+
+# -----------------------------------------------------------------------------
+# Stage 2b: vim-fast —— vim 编译版 + vim-fast 配置 + 中文文档
+# -----------------------------------------------------------------------------
+FROM system-base AS vim-fast
+
+ARG GH_PROXY=""
+ARG VIM_DOC_URL="https://gitee.com/mirrorvim/vim-fast/releases/download/v1.0.2/doc.tar.gz"
+ARG VIM_NAME=zeek.zhao
+ARG VIM_EMAIL="zeek.zhao/zeek.zhao@devops.com"
+
+# ── 类别 D1 · vim-fast 编译依赖 ──
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-dev libncurses5-dev libncursesw5-dev wget ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# ── 类别 D2 · vim-fast 配置落位（vimrc-no-plug → 身份化；gitee raw 直下 + 重试） ──
+ARG VIM_FAST_RAW="https://gitee.com/mirrorvim/vim-fast/raw/master/vimrc-no-plug"
+RUN set -eux; _ok=0; \
+    for i in 1 2 3 4; do \
+      curl -fsSL --retry 2 -o /root/.vimrc "${VIM_FAST_RAW}" && _ok=1 && break || sleep $((i*5)); \
+    done; [ "$_ok" = "1" ] || { echo "[vim-fast][FATAL] vimrc-no-plug 下载 4 次均失败"; exit 1; }; \
+    sed -i "s/chenxuan[^5]/${VIM_NAME}'/g" /root/.vimrc \
+ && sed -i "s/ chenxuan/ ${VIM_NAME}/g" /root/.vimrc \
+ && VIM_ADDR="$(echo "${VIM_EMAIL}" | awk -F/ '{print $NF}')" \
+ && sed -i "s|^iab ;e .*|iab ;e ${VIM_ADDR}|" /root/.vimrc
+
+# ── 类别 D3 · 编译安装 vim（huge + multibyte + python3 dynamic） ──
+ARG VIM_SRC_URL="https://codeload.github.com/vim/vim/tar.gz/refs/tags/v9.1.1000"
+RUN curl -fsSL -o /tmp/vim-src.tar.gz "${VIM_SRC_URL}" \
+ && mkdir -p /tmp/vim-src \
+ && tar -xzf /tmp/vim-src.tar.gz -C /tmp/vim-src --strip-components=1 \
+ && rm -f /tmp/vim-src.tar.gz \
+ && cd /tmp/vim-src \
+ && ./configure --with-features=huge --enable-multibyte \
+      --enable-python3interp=dynamic \
+      --enable-gui=auto --enable-cscope --enable-largefile --enable-fail-if-missing \
+      --prefix=/usr \
+ && make -j"$(nproc)" \
+ && rm -f /usr/bin/ex /usr/bin/view /usr/bin/rview /usr/bin/rvim /usr/bin/vimdiff \
+         /usr/bin/evim /usr/bin/gview /usr/bin/gvim /usr/bin/gex \
+ && make install \
+ && rm -rf /tmp/vim-src \
+ && vim --version | head -2
+
+# ── 类别 D4 · 中文帮助文档（非必需增强，失败不阻塞） ──
+RUN mkdir -p /root/.vim \
+ && ( curl -fsSL --max-time 60 -o /tmp/vim-doc.tar.gz "${VIM_DOC_URL}" \
+      && tar -C /tmp -xzf /tmp/vim-doc.tar.gz \
+      && mv /tmp/vimcdoc/doc /root/.vim/doc \
+      && echo "[vim-doc] 中文帮助已安装" \
+      || echo "[vim-doc] 下载不可用，跳过（不影响 vim 功能）" ) \
+ && rm -rf /tmp/vim-doc.tar.gz /tmp/vimcdoc
+
+# -----------------------------------------------------------------------------
+# Stage 3: services —— 服务二进制：ttyd / filebrowser / Caddy / yq / hadolint / repo
+# -----------------------------------------------------------------------------
+FROM system-base AS services
+
+ARG GH_PROXY=""
+ARG TTYD_VERSION=auto
+ARG LAZYGIT_VERSION=auto
+ARG DUST_VERSION=auto
+ARG FILEBROWSER_VERSION=v2.32.0
+ARG CADDY_DOWNLOAD_URL="https://caddyserver.com/api/download?os=linux&arch=amd64"
+
+RUN set -eux; mkdir -p /out /opt
+
+# ── 类别 E0 · 版本探测（auto 汇总到 /out/versions.env；失败回退稳定版） ──
+RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
+    if [ -r /run/secrets/gh_token ]; then \
+      gh_latest() { curl -fsSL -H "Authorization: Bearer $(cat /run/secrets/gh_token)" "https://api.github.com/repos/$1/releases/latest" | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4; }; \
+    else \
+      gh_latest() { curl -fsSL "https://api.github.com/repos/$1/releases/latest" | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4; }; \
+    fi; \
+    TTYD_V="${TTYD_VERSION}";  [ "${TTYD_V}" = "auto" ]  && { TTYD_V="$(gh_latest tsl0922/ttyd)" || TTYD_V=""; }; [ -z "${TTYD_V}" ] && TTYD_V="1.7.7"; \
+    LG_V="${LAZYGIT_VERSION}"; [ "${LG_V}" = "auto" ]   && { LG_V="$(gh_latest jesseduffield/lazygit)" || LG_V=""; }; [ -z "${LG_V}" ] && LG_V="v0.66.3"; \
+    DUST_V="${DUST_VERSION}";  [ "${DUST_V}" = "auto" ] && { DUST_V="$(gh_latest bootandy/dust)" || DUST_V=""; }; [ -z "${DUST_V}" ] && DUST_V="v1.2.8"; \
+    # v6.4：钉版 v2.32.0 —— v2.63.23 的 /api/raw 恒返 202 Accepted 文本（预览空白，2026-12-09 实测），
+    #   /api/download?algo=raw 正常；不再 auto 追 latest，升级须过 e2e B12 raw 冒烟。 \
+    FB_V="${FILEBROWSER_VERSION}"; [ -z "${FB_V}" ] && FB_V="v2.32.0"; \
+    printf 'TTYD_V=%s\nLG_V=%s\nDUST_V=%s\nFB_V=%s\n' "${TTYD_V}" "${LG_V}" "${DUST_V}" "${FB_V}" > /out/versions.env; \
+    cat /out/versions.env
+
+# ── 类别 E1 · 增强 CLI：lazygit + dust ──
+RUN . /out/versions.env \
+ && curl -fsSL "${GH_PROXY}https://github.com/jesseduffield/lazygit/releases/download/${LG_V}/lazygit_${LG_V#v}_Linux_x86_64.tar.gz" \
+      | tar -xz -C /out lazygit \
+ && curl -fsSL "${GH_PROXY}https://github.com/bootandy/dust/releases/download/${DUST_V}/dust-${DUST_V}-x86_64-unknown-linux-gnu.tar.gz" \
+      | tar -xz -C /out --strip-components=1 dust-${DUST_V}-x86_64-unknown-linux-gnu/dust \
+ && chmod +x /out/lazygit /out/dust
+
+# ── 类别 E2 · ttyd Web 终端 ──
+RUN . /out/versions.env \
+ && curl -fsSL -o /out/ttyd \
+      "${GH_PROXY}https://github.com/tsl0922/ttyd/releases/download/${TTYD_V}/ttyd.x86_64" \
+ && chmod +x /out/ttyd
+
+# ── 类别 E3 · filebrowser ──
+RUN . /out/versions.env \
+ && curl -fsSL -o /tmp/fb.tar.gz \
+      "${GH_PROXY}https://github.com/filebrowser/filebrowser/releases/download/${FB_V}/linux-amd64-filebrowser.tar.gz" \
+ && tar -C /out -xzf /tmp/fb.tar.gz filebrowser && rm -f /tmp/fb.tar.gz
+
+# ── 类别 E4 · Caddy（官方在线构建） ──
+RUN set -eux; _ok=0; \
+    for i in 1 2 3 4; do \
+      curl --http1.1 -fsSL -o /out/caddy "${CADDY_DOWNLOAD_URL}" && _ok=1 && break || rm -f /out/caddy && sleep $((i*5)); \
+    done; [ "$_ok" = "1" ] || { echo "[caddy][FATAL] 下载 4 次均失败"; exit 1; }; chmod +x /out/caddy
+
+# ── 类别 E8 · 开发辅助工具（yq / hadolint / repo launcher） ──
+RUN curl -fsSL -o /out/yq \
+      "${GH_PROXY}https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64" \
+ && curl -fsSL -o /out/hadolint \
+      "${GH_PROXY}https://github.com/hadolint/hadolint/releases/latest/download/hadolint-Linux-x86_64" \
+ && curl -fsSL -o /out/repo \
+      "https://storage.googleapis.com/git-repo-downloads/repo" \
+ && chmod +x /out/yq /out/hadolint /out/repo \
+ && /out/yq --version \
+ && /out/hadolint --version \
+ && head -1 /out/repo | grep -q python
+
+# ── 类别 X1 · Xray 静态二进制（多阶段 COPY，零编译依赖；经 services /out 进入 merge） ──
+COPY --from=xray-src /usr/local/bin/xray /out/xray
+
+# -----------------------------------------------------------------------------
+# Stage 3b: homepage-src —— HomePage 成品直取官方镜像
+# -----------------------------------------------------------------------------
+FROM ghcr.io/gethomepage/homepage:latest AS homepage-src
+
+# -----------------------------------------------------------------------------
+# Stage merge —— 合并 base 层成品（= 源 final 段减去 dsh/仓库文件部分）
+#   仓库文件 COPY（gitconfig/Caddyfile/tools/tests/entrypoint 等）归 config 层。
+# -----------------------------------------------------------------------------
+FROM system-base AS merge
+
+ARG DEFAULT_LANG=zh_CN.UTF-8
+ENV LANG=${DEFAULT_LANG} \
+    TZ=Asia/Shanghai \
+    NVM_DIR=/opt/nvm \
+    GOPATH=/home/dev/go \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
+    PATH="/opt/pytools/local/bin:${PATH}" \
+    PYTHONPATH="/opt/pytools/local/lib/python3.12/dist-packages"
+
+# ── F1 · 语言工具链成品 ──
+COPY --from=toolchain-build /opt/nvm /opt/nvm
+COPY --from=toolchain-build /usr/local/go /usr/local/go
+COPY --from=toolchain-build /out/gobin/ /usr/local/bin/
+COPY --from=toolchain-build /out/auth-gate /usr/local/bin/auth-gate
+COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
+
+# ── F1b · Python lint/test 工具 ──
+COPY --from=devtools /opt/pytools/ /opt/pytools/
+# F1c · go 软链（对齐源 Dockerfile:527-528）
+RUN ln -sf /usr/local/go/bin/go /usr/local/bin/go \
+ && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+
+# ── F2 · 交互环境成品 ──
+COPY --from=interactive-config /usr/share/oh-my-zsh /usr/share/oh-my-zsh
+COPY --from=interactive-config /etc/skel/ /etc/skel/
+COPY --from=interactive-config /usr/share/doc/fzf/examples/ /usr/share/doc/fzf/examples/
+# F2b · vim-fast 成品（对齐源 Dockerfile:540-541：skel 配置；二进制=base apt /usr/bin/vim）
+COPY --from=vim-fast /root/.vimrc /etc/skel/.vimrc
+COPY --from=vim-fast /root/.vim/ /etc/skel/.vim/
+
+# ── F3 · 服务成品（ttyd / filebrowser / Caddy / yq / hadolint / repo / xray） ──
+COPY --from=services /out/ /usr/local/bin/
+COPY --from=homepage-src /app/ /opt/homepage/
+
+# ── F5 · 浏览器自动化依赖（Chrome 官方 deb，失败回落 playwright chromium-headless-shell） ──
+RUN . "${NVM_DIR}/nvm.sh" && nvm use default >/dev/null \
+ && npx -y playwright@1.49.1 install-deps chromium-headless-shell \
+ && { curl -fSL --retry 2 --connect-timeout 10 -m 240 \
+        https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+      && apt-get install -y /tmp/chrome.deb && rm -f /tmp/chrome.deb; } \
+ || { curl -fSL --retry 2 --connect-timeout 10 -m 240 \
+        https://cdn.npmmirror.com/binaries/chrome-for-testing/141.0.7390.54/linux64/chrome-headless-shell-linux64.zip -o /tmp/chs.zip \
+      && mkdir -p /opt/chrome-headless \
+      && python3 -m zipfile -e /tmp/chs.zip /opt/chrome-headless/ && rm -f /tmp/chs.zip \
+      && chmod +x /opt/chrome-headless/chrome-headless-shell-linux64/chrome-headless-shell \
+      && ln -sf /opt/chrome-headless/chrome-headless-shell-linux64/chrome-headless-shell /usr/bin/chromium; } \
+ && npm cache clean --force >/dev/null 2>&1 || true \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
+
+# ── 交付态 apt 索引最新；末尾缓存清理（W8-3/W8-4） ──
+RUN apt-get update && apt-get clean && rm -rf /var/cache/apt/archives/*.deb \
+ && rm -rf /root/.cache/node-gyp /home/dev/.cache/node-gyp 2>/dev/null || true \
+ && npm cache clean --force >/dev/null 2>&1 || true \
+ && pip3 cache purge >/dev/null 2>&1 || true \
+ && mkdir -p /opt/devbox /run/devbox

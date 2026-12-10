@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>安全登录 · AI DevBox 运维中心</title>
+<style>
+  :root{--bg:#0a0e17;--card:rgba(255,255,255,.045);--border:rgba(255,255,255,.1);
+    --text:#e8edf5;--muted:#8b97ab;--accent:#5b8cff;--accent2:#34d399}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;display:grid;place-items:center;
+    position:relative;overflow:hidden;-webkit-font-smoothing:antialiased}
+  body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur(130px);z-index:-1;pointer-events:none}
+  body::before{width:560px;height:560px;top:-200px;left:-140px;background:rgba(91,140,255,.18)}
+  body::after{width:480px;height:480px;bottom:-180px;right:-120px;background:rgba(52,211,153,.12)}
+  .grid{position:fixed;inset:0;z-index:-2;
+    background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);
+    background-size:46px 46px;mask-image:radial-gradient(circle at 50% 40%,black,transparent 75%);-webkit-mask-image:radial-gradient(circle at 50% 40%,black,transparent 75%)}
+  .card{width:min(420px,92vw);background:var(--card);border:1px solid var(--border);border-radius:22px;
+    padding:38px 36px 32px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+    box-shadow:0 30px 80px -30px rgba(0,0,0,.8)}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+  .logo{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;
+    background:linear-gradient(135deg,rgba(91,140,255,.22),rgba(52,211,153,.18));
+    border:1px solid rgba(91,140,255,.3);color:#9fc0ff}
+  .logo svg{width:24px;height:24px}
+  .brand h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:13px;line-height:1.6;margin:10px 0 26px}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:12px;color:#9fb0cc;margin-bottom:8px;letter-spacing:.02em}
+  .input-wrap{position:relative}
+  .input-wrap svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:#5f6c80}
+  input[type=text],input[type=password]{width:100%;padding:13px 42px 13px 42px;border-radius:11px;
+    background:rgba(0,0,0,.28);border:1px solid var(--border);color:var(--text);font-size:14px;outline:none;
+    transition:border-color .2s,box-shadow .2s}
+  input:focus{border-color:rgba(91,140,255,.55);box-shadow:0 0 0 3px rgba(91,140,255,.12)}
+  .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:30px;height:30px;
+    display:grid;place-items:center;border:none;background:transparent;cursor:pointer;border-radius:8px;color:#5f6c80}
+  .eye:hover{color:#9fb0cc;background:rgba(255,255,255,.06)}
+  .eye svg{width:17px;height:17px}
+  .lock{display:none;margin-top:14px;padding:10px 13px;border-radius:9px;font-size:12.5px;line-height:1.5;
+    background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.3);color:#fcd34d}
+  .lock.show{display:block}
+  .btn{width:100%;padding:13px;border:none;border-radius:11px;font-size:14px;font-weight:650;cursor:pointer;
+    background:linear-gradient(100deg,#5b8cff,#7c5cff);color:#fff;transition:transform .15s,filter .2s;margin-top:6px}
+  .btn:hover{filter:brightness(1.08)} .btn:active{transform:scale(.99)}
+  .err{display:none;margin-top:14px;padding:10px 13px;border-radius:9px;font-size:12.5px;line-height:1.5;
+    background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.28);color:#fca5a5}
+  .err.show{display:block}
+  .foot{margin-top:22px;padding-top:18px;border-top:1px solid rgba(255,255,255,.06);
+    color:#4e5a6d;font-size:11.5px;line-height:1.6;display:flex;align-items:center;gap:7px}
+  .foot svg{width:13px;height:13px;flex:none}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.3);
+    border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+  <form class="card" id="form" method="post" action="/login">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16.5" r="1.3"/></svg></div>
+      <h1>运维中心 · 安全登录</h1>
+    </div>
+    <p class="sub">请输入访问凭证以进入运维导航中心。登录后即可访问容器监控、文件浏览器、Shell 终端与 VPN 等全部服务。<br>公网分享 / Tailscale 内网 / 局域网三个入口使用<b>同一套凭证</b>，会话按入口各自独立（切换入口需再登录一次）。</p>
+    <input type="hidden" name="next" value="__NEXT__">
+    <input type="hidden" name="csrf" value="__CSRF__">
+    <div class="field">
+      <label for="u">账号</label>
+      <div class="input-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        <input type="text" id="u" name="username" autocomplete="username" placeholder="用户名" required autofocus>
+      </div>
+    </div>
+    <div class="field">
+      <label for="p">密码</label>
+      <div class="input-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        <input type="password" id="p" name="password" autocomplete="current-password" placeholder="访问密码" required>
+        <button type="button" class="eye" id="eye" aria-label="显示/隐藏密码" title="显示/隐藏密码">
+          <svg id="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg id="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        </button>
+      </div>
+    </div>
+    <button class="btn" type="submit" id="btn">登 录</button>
+    <div class="err" id="err"></div>
+    <div class="lock" id="lock"></div>
+    <div class="foot">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span>受保护访问 · 凭证由管理员统一管理与更新</span>
+    </div>
+  </form>
+<script>
+  var params = new URLSearchParams(location.search);
+  var err = params.get('err');
+  if (err === 'lock') {
+    var wait = parseInt(params.get('wait') || '0', 10) || 300;
+    var mins = Math.max(1, Math.ceil(wait / 60));
+    var l = document.getElementById('lock');
+    l.textContent = '尝试次数过多，账号已临时锁定，请约 ' + mins + ' 分钟后再试（期间重试会刷新锁定）。';
+    l.classList.add('show');
+  } else if (err) {
+    var e = document.getElementById('err'); e.textContent = '账号或密码错误，请重试。'; e.classList.add('show');
+  }
+  // 密码可见切换：type=password ↔ text，眼睛图标同步
+  (function () {
+    var p = document.getElementById('p'), eye = document.getElementById('eye');
+    var on = document.getElementById('eye-on'), off = document.getElementById('eye-off');
+    eye.addEventListener('click', function () {
+      var show = p.type === 'password';
+      p.type = show ? 'text' : 'password';
+      on.style.display = show ? 'none' : '';
+      off.style.display = show ? '' : 'none';
+      p.focus();
+    });
+  })();
+  document.getElementById('form').addEventListener('submit', function(){
+    var b=document.getElementById('btn'); b.disabled=true; b.innerHTML='<span class="spin"></span> 正在验证…';
+  });
+</script>
+</body>
+</html>

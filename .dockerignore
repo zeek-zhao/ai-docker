@@ -1,0 +1,17 @@
+# v12-7：仓库根最小 .dockerignore——防未来有人从仓库根 build 时上下文膨胀
+#（当前构建上下文是 solutions/devbox，其内另有专用 .dockerignore）。
+# 根目录不承载 Dockerfile；本文件只做保险，排除大头即可。
+.git/
+.github/
+develop/
+local/
+portal/
+solutions/devbox/out/
+solutions/devbox/data/
+solutions/devbox/run/
+**/node_modules/
+**/__pycache__/
+**/*.log
+*.md
+!README.md
+!solutions/devbox/README.md

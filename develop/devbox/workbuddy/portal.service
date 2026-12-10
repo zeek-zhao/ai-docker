@@ -1,0 +1,23 @@
+[Unit]
+Description=WorkBuddy Public Portal (wb-portal)
+# 可移植：文档路径随检出目录，安装时用 install-portal-service.sh 自动改写（见 scripts/）。
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 路径可移植（I2）：WorkingDirectory / ExecStart 使用部署根占位符，
+# 安装时由 scripts/install-portal-service.sh 依据自身检出目录 sed 替换为绝对路径。
+# start-portal.sh 内部用 BASH_SOURCE 推导 portal 目录，故 WorkingDirectory 仅作兜底。
+WorkingDirectory=[PLACEHOLDER_DEVBOX_ROOT]
+Environment=PORT=3000
+# PUBLIC_HOST 等对外参数按部署环境配置（建议写入 portal/.env，start-portal.sh 自动加载）
+ExecStart=/bin/bash [PLACEHOLDER_DEVBOX_ROOT]/scripts/start-portal.sh
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,35 @@
+# =============================================================================
+# compose.workbuddy.yml —— WorkBuddy 部署专用叠加文件（W1 挂载收敛 / N2 N3 N8）
+# 分支：deploy/workbuddy
+#
+# 用法（叠加在通用模板之上）：
+#   docker compose -f solutions/devbox/docker-compose.yml \
+#                  -f develop/devbox/workbuddy/compose.workbuddy.yml up -d
+#   需要额外挂 /workspace 时再叠加 compose.workspace.yml（见该文件说明）。
+#
+# 设计约束（W1）：
+#   · 宿主根挂载已从通用 solutions/devbox/docker-compose.yml 移除，绝不在此恢复。
+#   · 浏览目录必须由 WB_HOST_BROWSE_DIR 显式指定为具体目录，禁止 /（N3：缺失即报错，不再静默用 $HOME）。
+#   · /workspace 挂载可选且已拆到 compose.workspace.yml：空值绝不生成挂载行（N2：原 ${VAR:-} 展开成
+#     - :/workspace:rw 会触发 invalid volume specification，导致 workbuddy 起不来）。
+#   · 仅含 workbuddy 需要的叠加项；通用安装（不带本文件）Mounts 不含宿主根。
+#   · 不重复声明 name（N8）：项目名由 base compose 的 name: devbox 提供。
+# =============================================================================
+
+services:
+  devbox:
+    # W1：workbuddy 侧叠加环境变量（通模板已有键在此显式化，便于 profile 覆盖）
+    environment:
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"   # W3-4：留空则容器随机持久化
+      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
+      ENABLE_VPN: "${ENABLE_VPN:-1}"
+      VLESS_PORT: "${VLESS_PORT:-10000}"
+      # v8 R1/H1：不再内联固定 UUID（旧值进入 Git 历史视为泄露）。留空由 values.yaml 渲染值
+      # 或容器内凭证库按场景生成+持久化（重启沿用）。需要固定时显式传 VLESS_UUID 或填 values.yaml。
+      VLESS_UUID: "${VLESS_UUID:-}"
+      DEVBOX_PROFILE: "${DEVBOX_PROFILE:-workbuddy}"
+    volumes:
+      # N3：强制显式指定浏览目录（具体目录，严禁 /）；缺失立即报错并提示，不再静默回落 $HOME
+      #     （systemd/容器内 $HOME 可能为空，旧写法 ${WB_HOST_BROWSE_DIR:-$HOME} 会展开成空值挂载而报错）。
+      - ${WB_HOST_BROWSE_DIR:?必须显式指定 WB_HOST_BROWSE_DIR 为具体浏览目录（禁止 /）}:/home/dev/workbuddy:ro
+      # N2：/workspace 可选挂载已拆出到 compose.workspace.yml；本文件绝不生成空值卷。
