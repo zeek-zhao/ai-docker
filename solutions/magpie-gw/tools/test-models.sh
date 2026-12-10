@@ -17,16 +17,16 @@ GW_URL="${1:-${GW_URL:-}}"
 [ -n "$GW_URL" ] && [ "$GW_URL" != "https://" ] || { echo "用法：$0 <URL>（如 https://<TS_IP> 或 https://<LAN_IP>:8000）"; exit 1; }
 GW_KEY="${GW_KEY:-$(sv gateway_key_usage)}"; [ -n "$GW_KEY" ] || { echo "缺 GW_KEY（state magpie.gateway_key_usage 或环境变量）"; exit 1; }
 echo "目标：$GW_URL（Key：${GW_KEY:0:8}…）"
-CURL="curl -sk --noproxy * --max-time 200"
+curlw(){ curl -sk --noproxy '*' --max-time 200 "$@"; }
 
-models=$($CURL -H "Authorization: Bearer $GW_KEY" "$GW_URL/v1/models" \
+models=$(curlw -H "Authorization: Bearer $GW_KEY" "$GW_URL/v1/models" \
   | grep -oE '"id": *"[^"]+"' | cut -d'"' -f4 | grep '^our-free-model/' | sort) || { echo "无法获取模型列表"; exit 1; }
 [ -n "$models" ] || { echo "模型列表为空（网关未同步目录？稍候 15 分钟探针自动刷新）"; exit 1; }
 
 ok=0; total=0
 while IFS= read -r m; do
   total=$((total+1))
-  r=$($CURL -X POST "$GW_URL/v1/chat/completions" \
+  r=$(curlw -X POST "$GW_URL/v1/chat/completions" \
       -H "Authorization: Bearer $GW_KEY" -H "Content-Type: application/json" \
       -d "{\"model\":\"$m\",\"messages\":[{\"role\":\"user\",\"content\":\"reply with exactly OK\"}],\"max_tokens\":8}" \
       )
