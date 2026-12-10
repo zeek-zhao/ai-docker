@@ -15,7 +15,7 @@ RUN set -eux; \
       curl -fsSL --retry 2 --connect-timeout 20 -o /tmp/ts.tgz "$url" && break || \
       { [ "$i" = 4 ] && exit 1 || sleep $((i * 5)); }; \
     done; \
-    tar -xzf /tmp/ts.tgz -C /tmp; \
+    tar -xzf /tmp/ts.tgz -C /tmp; ls /tmp/tailscale_${TAILSCALE_VERSION}_amd64/; \
     install -m 0755 "/tmp/tailscale_${TAILSCALE_VERSION}_amd64/tailscale" /usr/local/bin/tailscale; \
     install -m 0755 "/tmp/tailscale_${TAILSCALE_VERSION}_amd64/tailscaled" /usr/local/bin/tailscaled; \
     rm -rf /tmp/ts.tgz "/tmp/tailscale_${TAILSCALE_VERSION}_amd64"; \
