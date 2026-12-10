@@ -7,6 +7,7 @@
 #   应用差量：DSH CLI/插件骨架（dsh-build 独立阶段）+ devbox 入口扩展/配置/测试覆盖
 # =============================================================================
 ARG SSH_IMAGE_REF
+ARG DSH_NODE_VERSION   # 全局 ARG（dsh-build 阶段 FROM 引用；值经 layers.yaml args 注入）
 FROM ${SSH_IMAGE_REF}
 
 # ── dsh-build：DSH CLI 全局 + 插件骨架（应用域自包含） ──
