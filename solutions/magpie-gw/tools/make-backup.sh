@@ -11,19 +11,25 @@ cd "$(dirname "$0")/.."
 STATE=deploy/deploy-state.yaml
 [ -f "$STATE" ] || { echo "缺少 $STATE" >&2; exit 1; }
 v(){ grep -E "^[[:space:]]*$1:" "$STATE" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
-BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"
-BACKUP_BRANCH="${BACKUP_BRANCH:-main}"
-BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
+BACKUP_REPO="${BACKUP_REPO:-$(v repo 2>/dev/null || true)}"; BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"
+BACKUP_BRANCH="${BACKUP_BRANCH:-$(v branch 2>/dev/null || true)}"; BACKUP_BRANCH="${BACKUP_BRANCH:-main}"
+BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-$(v dir 2>/dev/null || true)}"; BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
 GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"   # PAT（repo 权限），仅本地
-[ -f "$GH_TOKEN_FILE" ] || { echo "缺少备份仓 PAT：$GH_TOKEN_FILE（仅本地保存，不入库）" >&2; exit 1; }
-TOKEN="$(cat "$GH_TOKEN_FILE")"
+# token 解析顺序（2026-12-10 批示②）：环境变量 GH_TOKEN/GITHUB_TOKEN → 部署 state deploy/backup.env → token 文件 → 交互输入
+if [ -n "${GH_TOKEN:-}" ]; then TOKEN="$GH_TOKEN";
+elif [ -n "${GITHUB_TOKEN:-}" ]; then TOKEN="$GITHUB_TOKEN";
+elif [ -f "$(dirname "$0")/../deploy/backup.env" ]; then TOKEN="$(grep -E '^GH_TOKEN=' "$(dirname "$0")/../deploy/backup.env" | cut -d= -f2-)";
+elif [ -f "$GH_TOKEN_FILE" ]; then TOKEN="$(cat "$GH_TOKEN_FILE")";
+else read -r -p "备份仓 gh token（PAT·repo 权限）: " TOKEN; fi
+[ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/backup.env / $GH_TOKEN_FILE）" >&2; exit 1; }
 
 HOST_S="$(hostname -s)"
 STAMP="$(date +%Y%m%d-%H%M)"
 OUT="/tmp/magpie-gw-backup-${HOST_S}-${STAMP}.yaml"
 trap 'rm -f "$OUT"' EXIT
 
-HOST_IP=10.22.67.213; TS_IP=$(v ts_ipv4); [ -n "$TS_IP" ] || TS_IP=100.91.201.123
+HOST_IP="$(v lan_ip 2>/dev/null || true)"; [ -n "$HOST_IP" ] || HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+TS_IP=$(v ts_ipv4); TS_NAME=$(v node_name); [ -n "$TS_NAME" ] || TS_NAME=magpie-ts
 cat > "$OUT" <<EOF
 # =============================================================================
 # magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，由 tools/make-backup.sh 推送）
@@ -36,7 +42,7 @@ meta:
 # ── 访问地址（主访问口径：TS IPv4）────────────────────────────────────────
 access:
   ts_ipv4:  https://${TS_IP}               # Tailscale IPv4（主）
-  ts_name:  https://magpie-ts              # Tailscale 域名（tailnet 内 MagicDNS）
+  ts_name:  https://${TS_NAME}             # Tailscale 域名（tailnet 内 MagicDNS）
   lan:      https://${HOST_IP}:8000        # 局域网共享（网段 10.22.67.0/24；自签证书，浏览器首次需信任）
   scheme: https-only                        # 全部入口仅 HTTPS
   cert: caddy-internal-ca                   # 自签（Caddy internal CA），首次访问浏览器信任一次
@@ -57,11 +63,12 @@ credentials:
   mcp_key: 见面板-设置-MCP            # MCP 凭据在面板录入管理（无独立静态 Key）
   providers: 见面板-供应商            # 模型供应商 Key（如 zhipu sk-…）面板录入
 tailscale:
-  node_name: magpie-ts
+  node_name: ${TS_NAME}
   ts_ipv4: ${TS_IP}
 
 # ── 快速用法 ───────────────────────────────────────────────────────────────
 usage:
+  panel_full: "https://${TS_IP}/?k=$(v web_key)（完整可点击面板 URL，key 已拼接）"
   panel: "浏览器打开任一 access 地址 → 输入 web_key；个人页 /me；插件用量 /?view=plugin-usage"
   mcp_hub: "https://${TS_IP}/mcp/magpie/hub（可加 ?tools=on-demand；Bearer 用任一网关 Key）"
   models_list: "curl -sk -H 'Authorization: Bearer <gateway_key>' https://${TS_IP}/v1/models"

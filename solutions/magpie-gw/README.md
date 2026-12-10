@@ -36,8 +36,8 @@ cp deploy/deploy-state.yaml.example deploy/deploy-state.yaml   # 填 authkey/web
 
 | 地址 | 场景 |
 |---|---|
-| `https://10.22.67.213:8000` | 本机 / 局域网（10.22.67.0/24） |
-| `https://100.91.201.123`、`https://magpie-ts` | Tailscale 网内 |
+| `https://110.242.68.66:8000` | 本机 / 局域网（10.22.67.0/24） |
+| `https://<TS的IPv4>`、`https://<TS域名>` | Tailscale 网内 |
 
 三类 Key：web_key（面板登录）/ gateway_key（`/v1` Bearer）/ MCP 凭据（面板设置录入）。
 全部访问信息（域名/IP/端口/网段/各 Key/用法示例）以 `deploy/backup-<日期>.yaml` 为完整速查。
@@ -49,7 +49,7 @@ providers:
   magpie:
     displayName: Magpie 网关
     apiKeyEnv: MAGPIE_GATEWAY_KEY            # = deploy/deploy-state.yaml magpie.gateway_key
-    baseURL: https://100.91.201.123/v1       # 或局域网 https://10.22.67.213:8000/v1
+    baseURL: https://<TS的IPv4>/v1       # 或局域网 https://110.242.68.66:8000/v1
 ```
 
 CLI 测试工具（容器内）：`pi -p --provider magpie --model our-free-model/kilo-auto/free '...'`。

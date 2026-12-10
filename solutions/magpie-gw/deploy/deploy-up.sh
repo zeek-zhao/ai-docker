@@ -49,6 +49,8 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   for k in ts_image magpie_image caddy_image npm_registry http_proxy https_proxy; do
     v=$(strip_q "$(state_get2 "$k" images)"); [ -n "$v" ] && echo "$(echo "$k" | tr '[:lower:]' '[:upper:]')=$v"
   done
+  # 备份仓 token（2026-12-10 批示②：注入 magpie 容器，gh CLI 直接可用）
+  [ -f backup.env ] && grep -E '^GH_TOKEN=' backup.env >> "$ENVF" || true
 } > "$ENVF"
 
 # ── 硬校验 ─────────────────────────────────────────────────────────────────
@@ -74,6 +76,20 @@ if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)"
   sed -i -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF"
   echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST}"
+fi
+
+# ── magpie 运行时镜像：叠加 gh CLI + git（2026-12-10 批示②）─────────────────
+# 上游 magpie 镜像不含 gh；本地构建 magpie-gw-magpie-gh:local = magpie_image + gh + git
+# + 系统级 git 身份（zeek.zhao / zeek.zhao/zeek.zhao@foxmail.com）。已存在则跳过（升级重建见 docs/upgrade-strategy.md）。
+if ! docker image inspect magpie-gw-magpie-gh:local >/dev/null 2>&1; then
+  MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2-)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
+  printf 'FROM %s\nUSER root\nRUN if command -v apk >/dev/null 2>&1; then apk add --no-cache gh git || true; \
+elif command -v apt-get >/dev/null 2>&1; then (apt-get update -qq && apt-get install -y -qq gh git) || \
+(curl -fsSL https://github.com/cli/cli/releases/latest/download/gh_$(uname -m | sed s/x86_64/amd64/)_linux.tar.gz | tar xz -C /tmp && install /tmp/gh_*/bin/gh /usr/local/bin/gh && apt-get install -y -qq git || true); fi \
+&& git config --system user.name zeek.zhao && git config --system user.email zeek.zhao/zeek.zhao@foxmail.com || true\n' "$MIMG" \
+    | docker build -t magpie-gw-magpie-gh:local - >/dev/null 2>&1 \
+    && echo "[build] magpie-gw-magpie-gh:local（gh + git 已预装，git 身份 zeek.zhao）" \
+    || echo "[WARN] gh 预装失败（容器内 gh/git 可能不可用）"
 fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────

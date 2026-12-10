@@ -45,7 +45,7 @@ services:
 
   # ── Magpie 纯网关（gateway:3425 + web 面板:3430，TS 网内直达）───────────────
   magpie:
-    image: ${MAGPIE_IMAGE:-ghcr.io/zeek-zhao/magpie:stable}
+    image: ${MAGPIE_RUNTIME_IMAGE:-magpie-gw-magpie-gh:local}   # magpie_image + gh CLI + git 身份（deploy-up.sh 构建）
     network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
     container_name: ${COMPOSE_PROJECT:-magpie-gw}
     user: "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"
@@ -63,6 +63,7 @@ services:
       MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8,10.22.67.0/24"    # 纯 TS 口径：只放行 tailnet(100.64/10 CGNAT)与回环
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
       MAGPIE_REDACT: "${MAGPIE_REDACT:-1}"             # 默认启用脱敏（内置默认规则；批示不改规则集）
+      GH_TOKEN: "${GH_TOKEN:-}"                        # 备份仓 PAT（deploy/backup.env；gh CLI 直接可用）
       HTTP_PROXY: "${HTTP_PROXY:-}"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       NO_PROXY: "127.0.0.1,localhost,.local,100.64.0.0/10"

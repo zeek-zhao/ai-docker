@@ -8,13 +8,13 @@
 ### 2.1 通用 OpenAI 兼容客户端
 | 配置项 | 值 |
 |---|---|
-| base_url | `https://10.22.67.213:8000/v1`（本机/LAN）或 `https://100.91.201.123/v1`、`https://magpie-ts/v1`（TS） |
+| base_url | `https://110.242.68.66:8000/v1`（本机/LAN）或 `https://<TS的IPv4>/v1`、`https://<TS域名>/v1`（TS） |
 | api_key | gateway_key（`deploy/deploy-state.yaml → magpie.gateway_key`） |
 | 模型 id | 网关 `/v1/models` 返回为准；our-free-model 通道须用规范 id `our-free-model/<原id>`（别名仅显示用） |
 
 ```bash
-curl -sk https://10.22.67.213:8000/v1/models -H "Authorization: Bearer $GWKEY"
-curl -sk https://10.22.67.213:8000/v1/chat/completions -X POST \
+curl -sk https://110.242.68.66:8000/v1/models -H "Authorization: Bearer $GWKEY"
+curl -sk https://110.242.68.66:8000/v1/chat/completions -X POST \
   -H "Authorization: Bearer $GWKEY" -H "Content-Type: application/json" \
   -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"reply OK"}],"max_tokens":8}'
 ```

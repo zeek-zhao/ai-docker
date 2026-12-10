@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-# install.sh —— magpie-gw 交互式一键部署（v3 · 2026-12-10 批示）
-# 流程：动态交互配置 → 生成 deploy-state.yaml（真实）与 deploy-state.yaml.example（样例）→ 启动服务
+# install.sh —— magpie-gw 交互式一键部署（v4 · 2026-12-10 批示）
+# 变更：
+#   - 支持环境变量预置实现非交互部署（TS_AUTHKEY/WEB_KEY/GK_DEPLOY/GK_USAGE/
+#     GK_DEV/LAN_IP/TS_HOSTNAME/MAGPIE_VER/PROXY/BACKUP_TOKEN 均可外部注入）
+#   - 备份仓集成：默认 zeek-zhao/backup → magpie-gw/；
+#     gh token 解析顺序：环境变量 GH_TOKEN → GITHUB_TOKEN → 已有 token 文件 → 交互输入；
+#     写入 deploy/backup.env（chmod 600，仅本地），并注入 magpie 容器 GH_TOKEN
+#   - 部署完成输出「拼接好的完整可点击面板 URL」（key 直接拼在 URL 上）
 # 运行环境：magpie-gw-deploy-kit 镜像内（挂载 docker.sock 与目标目录 /work）
 # =============================================================================
 set -euo pipefail
@@ -16,16 +22,28 @@ ask(){ # ask <提示> <默认值> → 输出结果
 genkey(){ local pfx="$1"; echo "${pfx}-$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"; }
 
 echo "==== magpie-gw 交互式部署 ===="
-TS_AUTHKEY=$(ask "Tailscale 预授权密钥 authkey" "")
+TS_AUTHKEY="${TS_AUTHKEY:-$(ask "Tailscale 预授权密钥 authkey" "")}"
 [ -n "$TS_AUTHKEY" ] || { echo "[FATAL] authkey 必填" >&2; exit 1; }
-WEB_KEY=$(ask "面板登录 web_key（回车=自动生成）" "$(genkey web)")
-GK_DEPLOY=$(ask "网关 Key·部署测试（回车=自动生成 deploy-）" "$(genkey deploy)")
-GK_USAGE=$(ask "网关 Key·正常使用主 Key（回车=自动生成 usage-）" "$(genkey usage)")
-GK_DEV=$(ask "网关 Key·开发（回车=自动生成 dev-）" "$(genkey dev)")
-LAN_IP=$(ask "局域网入口 IP（LAN :8000 发布地址）" "$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | head -1 | cut -d' ' -f2)")
-TS_HOSTNAME=$(ask "Tailscale 节点名" "magpie-ts")
-MAGPIE_VER=$(ask "magpie 镜像 tag（stable=最新稳定版）" "stable")
-PROXY=$(ask "HTTP 代理（可选，回车跳过）" "")
+WEB_KEY="${WEB_KEY:-$(ask "面板登录 web_key（回车=自动生成）" "$(genkey web)")}"
+GK_DEPLOY="${GK_DEPLOY:-$(ask "网关 Key·部署测试（回车=自动生成 deploy-）" "$(genkey deploy)")}"
+GK_USAGE="${GK_USAGE:-$(ask "网关 Key·正常使用主 Key（回车=自动生成 usage-）" "$(genkey usage)")}"
+GK_DEV="${GK_DEV:-$(ask "网关 Key·开发（回车=自动生成 dev-）" "$(genkey dev)")}"
+LAN_IP="${LAN_IP:-$(ask "局域网入口 IP（LAN :8000 发布地址）" "$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | head -1 | cut -d' ' -f2)")}"
+TS_HOSTNAME="${TS_HOSTNAME:-$(ask "Tailscale 节点名" "magpie-ts")}"
+MAGPIE_VER="${MAGPIE_VER:-$(ask "magpie 镜像 tag（stable=最新稳定版）" "stable")}"
+PROXY="${PROXY:-$(ask "HTTP 代理（可选，回车跳过）" "")}"
+
+# ── 备份仓（2026-12-10 批示：token env → 已有文件 → 交互输入）────────────────
+BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"
+BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
+TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"
+if [ -n "${GH_TOKEN:-}" ]; then BACKUP_TOKEN="$GH_TOKEN";
+elif [ -n "${GITHUB_TOKEN:-}" ]; then BACKUP_TOKEN="$GITHUB_TOKEN";
+elif [ -f "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ]; then BACKUP_TOKEN="$(cat "$TOKEN_FILE")";
+else BACKUP_TOKEN="${BACKUP_TOKEN:-$(ask "备份仓 gh token（PAT·repo 权限，仅本地保存）" "")}"; fi
+[ -n "$BACKUP_TOKEN" ] || echo "[WARN] 未提供备份仓 token：make-backup.sh 推送时会再询问"
+mkdir -p "$(dirname "$TOKEN_FILE")" 2>/dev/null || true
+[ -n "$BACKUP_TOKEN" ] && printf '%s' "$BACKUP_TOKEN" > "$TOKEN_FILE" && chmod 600 "$TOKEN_FILE" || true
 
 # ── 生成真实 deploy-state.yaml ──
 STAMP="$(date '+%F')"
@@ -46,10 +64,19 @@ magpie:
   web_key: "${WEB_KEY}"
   redact: "1"
   providers: ""
+backup:
+  repo: "${BACKUP_REPO}"
+  branch: main
+  dir: "${BACKUP_DIR_IN_REPO}"
 images:
   magpie_image: "ghcr.io/zeek-zhao/magpie:${MAGPIE_VER}"
 YEOF
 [ -n "$PROXY" ] && printf '  http_proxy: "%s"\n  https_proxy: "%s"\n' "$PROXY" "$PROXY" >> "$WORK/deploy-state.yaml"
+
+# ── 备份 token 文件（compose env_file；仅本地，不入库）───────────────────────
+mkdir -p "$WORK/deploy"
+printf 'GH_TOKEN=%s\n' "$BACKUP_TOKEN" > "$WORK/deploy/backup.env"
+chmod 600 "$WORK/deploy/backup.env" 2>/dev/null || true
 
 # ── 生成样例配置（占位符化）──
 sed -e "s|authkey: .*|authkey: \"tskey-auth-xxxx\"|" \
@@ -68,8 +95,10 @@ cp "$KIT/deploy/deploy-up.sh" "$WORK/deploy/"
 cp "$KIT/docker-compose.yml" "$WORK/"
 cp "$KIT/caddy/Caddyfile" "$WORK/caddy/"
 cp -r "$KIT/magpie" "$WORK/magpie" 2>/dev/null || true   # glue 入口，缺失则容器起不来（实测缺陷⑦）
-cp "$KIT/tools/make-backup.sh" "$WORK/tools/" 2>/dev/null || true
-chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/make-backup.sh" 2>/dev/null || true
+for t in make-backup.sh test-models.sh test-mcp.sh; do
+  cp "$KIT/tools/$t" "$WORK/tools/" 2>/dev/null || true
+done
+chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
 # 镜像内以 root 写文件，宿主机普通用户须可读写（实测缺陷②）
 umask 000 -R a+rwX "$WORK" 2>/dev/null || true
 cd "$WORK"
@@ -83,5 +112,10 @@ if [ -n "$TSIP" ]; then
   echo "TS IPv4: ${TSIP}  节点名: ${THOST}（已回填；tailnet 重名会自动加 -N 后缀）"
 fi
 echo "==== 部署完成 ===="
-echo "访问：https://${THOST} / https://${TSIP:-<TS_IP>} / https://${LAN_IP}:8000（自签证书需信任一次）"
-echo "面板登录：web_key（见 $WORK/deploy/deploy-state.yaml）；备份：tools/make-backup.sh 直推备份仓"
+# 2026-12-10 批示③：输出拼接好的完整可点击面板 URL（key 直接拼在 URL 上，免手动拼接）
+[ -n "$TSIP" ] && echo "面板入口（点击即登录）：https://${TSIP}/?k=${WEB_KEY}"
+[ -n "$TSIP" ] && echo "面板入口（域名）：   https://${THOST}/?k=${WEB_KEY}"
+echo "局域网入口：         https://${LAN_IP}:8000/?k=${WEB_KEY}（自签证书需信任一次）"
+echo "网关调用：Bearer <gateway_key_usage> → https://${TSIP:-<TS_IP>}/v1"
+echo "模型测试：tools/test-models.sh [URL]；MCP 测试：tools/test-mcp.sh [URL]"
+echo "备份推送：tools/make-backup.sh → ${BACKUP_REPO}/${BACKUP_DIR_IN_REPO}/"

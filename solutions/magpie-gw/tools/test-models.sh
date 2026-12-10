@@ -3,13 +3,20 @@
 # test-models.sh —— 网关可用模型逐个探测（R7 的 CLI 等价实现）
 # 背景：gateway 模式无 GUI，插件「测试模型」按钮不可用；本脚本提供同能力：
 #       列出 our-free-model 通道全部 free 模型并逐个发 1 条 max_tokens=8 测试消息。
-# 用法：GW_URL=https://100.91.201.123 GW_KEY=<gateway_key> ./test-models.sh
-#       （本机亦可 GW_URL=http://127.0.0.1:8000；自签证书自动 -k 跳过）
+# 用法：./test-models.sh [URL]（或 GW_URL=… GW_KEY=… 环境变量）
+#   URL 可自行填入：TS IPv4 / TS 域名 / 本地出网 IP（含 :8000 端口可选，默认 443）
+#   缺省顺序：位置参数 → GW_URL → deploy/deploy-state.yaml 的 ts_ipv4（主口径）
 # 退出码：0 至少一个模型可用；1 全部不可用/参数缺失。
 # =============================================================================
 set -uo pipefail
-GW_URL="${GW_URL:-https://100.91.201.123}"
-GW_KEY="${GW_KEY:?need GW_KEY (deploy-state.yaml → magpie.gateway_key)}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+STATE="$SCRIPT_DIR/../deploy/deploy-state.yaml"
+sv(){ [ -f "$STATE" ] && grep -E "^[[:space:]]*$1:" "$STATE" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
+GW_URL="${1:-${GW_URL:-}}"
+[ -n "$GW_URL" ] || GW_URL="https://$(sv ts_ipv4)"
+[ -n "$GW_URL" ] && [ "$GW_URL" != "https://" ] || { echo "用法：$0 <URL>（如 https://<TS_IP> 或 https://<LAN_IP>:8000）"; exit 1; }
+GW_KEY="${GW_KEY:-$(sv gateway_key_usage)}"; [ -n "$GW_KEY" ] || { echo "缺 GW_KEY（state magpie.gateway_key_usage 或环境变量）"; exit 1; }
+echo "目标：$GW_URL（Key：${GW_KEY:0:8}…）"
 CURL="curl -sk --noproxy * --max-time 200"
 
 models=$($CURL -H "Authorization: Bearer $GW_KEY" "$GW_URL/v1/models" \

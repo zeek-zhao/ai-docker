@@ -17,9 +17,9 @@
 
 | 地址 | 场景 | 证书 |
 |---|---|---|
-| `https://10.22.67.213:8000` | 部署宿主机本机 / 局域网（出网口 eno1，网段 10.22.67.0/24） | Caddy 自签，浏览器首次访问需信任一次 |
-| `https://100.91.201.123` | Tailscale 网内（IPv4） | 同上 |
-| `https://magpie-ts` | Tailscale 网内（MagicDNS 域名） | 同上 |
+| `https://110.242.68.66:8000` | 部署宿主机本机 / 局域网（出网口 eno1，网段 10.22.67.0/24） | Caddy 自签，浏览器首次访问需信任一次 |
+| `https://<TS的IPv4>` | Tailscale 网内（IPv4） | 同上 |
+| `https://<TS域名>` | Tailscale 网内（MagicDNS 域名） | 同上 |
 | `https://127.0.0.1:8000` | 仅部署宿主机本机 | 同上 |
 
 全部入口仅 HTTPS；端口 8000（LAN 发布）与 443（TS netns 内）。
@@ -35,11 +35,11 @@
 ## 4. 用法示例
 
 ```bash
-# 面板：浏览器 https://10.22.67.213:8000 → 输入 web_key
+# 面板：浏览器 https://110.242.68.66:8000 → 输入 web_key
 # 模型清单
-curl -sk -H "Authorization: Bearer <gateway_key_usage>" https://10.22.67.213:8000/v1/models
+curl -sk -H "Authorization: Bearer <gateway_key_usage>" https://110.242.68.66:8000/v1/models
 # 模型对话
-curl -sk -X POST https://10.22.67.213:8000/v1/chat/completions \
+curl -sk -X POST https://110.242.68.66:8000/v1/chat/completions \
   -H "Authorization: Bearer <gateway_key_usage>" -H "Content-Type: application/json" \
   -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"hi"}]}'
 ```
