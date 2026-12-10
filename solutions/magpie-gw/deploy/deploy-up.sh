@@ -44,6 +44,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   echo "CADDY_GATEWAY_KEYS=${GK_D}|${GK_U}|${GK_V}"   # Caddy 入口任一命中即放行
   echo "MAGPIE_WEB_KEY=$(strip_q "$(state_get2 web_key magpie)")"
   echo "MAGPIE_PROVIDERS=$(strip_q "$(state_get2 providers magpie)")"
+  echo "MAGPIE_CONSOLE_AUTO=$(strip_q "$(state_get2 console magpie 2>/dev/null || echo 1)")"
   echo "MAGPIE_REDACT=$(strip_q "$(state_get2 redact magpie)")"
   echo "DEBUG_LAN_PORTS=$(strip_q "$(state_get2 debug_lan_ports meta)")"
   for k in ts_image magpie_image caddy_image npm_registry http_proxy https_proxy; do
