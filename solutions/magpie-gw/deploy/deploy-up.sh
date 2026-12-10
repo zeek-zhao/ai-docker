@@ -97,6 +97,15 @@ fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
 cd ..   # compose 文件在方案目录根
+# 2026-12-10 214 实测：镜像内无 /data 时，命名卷首次创建默认 root 属主 → 容器内 mkdir /data/plugins 被拒、循环重启
+# 首启前确保卷存在并把属主改为容器运行用户（MAGPIE_UID/GID）
+for VOLV in magpie-gw-data magpie-gw-config; do
+  VGOL="${COMPOSE_PROJECT:-magpie-gw}_${VOLV}"
+  docker volume inspect "$VGOL" >/dev/null 2>&1 || docker volume create "$VGOL" >/dev/null
+  docker run --rm -v "$VGOL:/d" "${INIT_IMAGE:-alpine:3.20}" \
+    sh -c "chown -R '${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}' /d 2>/dev/null || chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d" || \
+    echo "[WARN] 卷属主初始化失败（${VGOL}），若容器因 Permission denied 重启请手工 chown" >&2
+done
 CF_ABS="$(pwd)/docker-compose.yml"
 docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "${@:-up -d}"
 sleep 3
