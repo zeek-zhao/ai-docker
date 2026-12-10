@@ -142,3 +142,15 @@
 - **根因与修复**：裸 IP 访问时客户端不发 SNI（RFC 6066），Caddy :8000 无默认证书 → 握手 `internal error`（宿主本机 curl 亦失败、openssl s_client 带 SNI 伪通过，极具迷惑性）；全局加 `default_sni 10.22.67.213` + `fallback_sni` 后修复。
 - **Windows 真机验证**：`https://10.22.67.213:8000/` → 面板 401（需 web_key）；`/v1/models`（带 gateway_key）→ 200 ✅。TS 双地址不受影响（443 仍 200）。
 - 地址口径终版：本机/局域网 `https://10.22.67.213:8000`（自签，浏览器信任一次）；外部 TS `https://100.91.201.123`、`https://magpie-ts`。
+
+## 10.9 方案 v2 结构化落地记录（2026-12-10 第二批，commit 51f0948）
+| 项 | 结论 |
+|---|---|
+| ① 目录梳理 | 部署内容统一 `solutions/magpie-gw/deploy/`（渲染器纯 bash `state_get2`，去 python 依赖）；方案根级 `deploy.sh`（up/down/status/test/backup） |
+| ② 部署目录 | `deploy/deploy-up.sh` + `deploy/deploy-state.yaml.example`；真实 state 入 deploy/（gitignored） |
+| ③ BATS | `tests/{compose,render,live}.bats` + `run-tests.sh` 报告；真机 13/13 绿（tests/out/report-20261210-174804.txt） |
+| ④ 备份 | `tools/make-backup.sh` → `deploy/backup-<日期>.yaml`（地址/端口/网段/各 Key/用法示例） |
+| ⑤ 文档 | `docs/access-and-keys.md`、`docs/mcp-and-models.md`；README 重写；/help 与 :80 提示页同步 |
+| ⑥ CI | `.github/workflows/magpie-gw-tests.yml`（离线 BATS，SKIP_LIVE=1）；run 48518494784 success |
+| 排障1 | 容器重建后 `/data/our-free-model/service.lock` 陈旧 pid 阻塞 standalone 按需拉起 → deploy-up.sh 启动后幂等清除（pid 非 standalone 进程才删） |
+| 排障2 | magpie 网关本体对 /v1 不强制鉴权（任意/无 Bearer 均放行，容器内直连 3425 实测）→ Caddy 入口强制 `Bearer gateway_key`（错误/缺失 401，实测生效）；netns 内直连 3425 不经 Caddy，仅容器内可达，风险可控 |
