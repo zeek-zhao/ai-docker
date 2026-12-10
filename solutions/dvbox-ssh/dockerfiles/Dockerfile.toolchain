@@ -1,0 +1,154 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# Dockerfile.toolchain —— dvbox-ssh 分层 · toolchain 层（IMG-LAYER-002）
+# 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
+# FROM core 层固定内容寻址标签（build-layer.sh 经 CORE_REF 注入，禁浮动别名）。
+# 内容：Python lint/test 工具集（devtools）+ 语言工具链（nvm/Node、Go、Bun）
+#       + auth-gate 编译 + xray 静态二进制提取（原 Dockerfile.base 的
+#       devtools / toolchain-build / xray-src 三阶段及 final 的 F1/F1b/F4 部分）。
+# 交互与服务面见 Dockerfile.base；业务配置见 Dockerfile（ssh 层）。
+# =============================================================================
+ARG CORE_REF=dvbox-ssh-core:latest
+# v10 IMG3：xray 镜像锁 digest（同 BASE_IMAGE 口径，同 commit 两次构建内容一致）。
+ARG XRAY_IMAGE=ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
+
+# -----------------------------------------------------------------------------
+# Stage: xray-src —— 从官方 distroless 镜像提取静态二进制（仅取 bin）
+# -----------------------------------------------------------------------------
+FROM ${XRAY_IMAGE} AS xray-src
+
+# -----------------------------------------------------------------------------
+# Stage: devtools —— Python lint/test 工具集（A 精简档，避开数据科学栈大件）
+#   装到独立 prefix（/opt/pytools）避免污染系统路径；toolchain 阶段 COPY 合并，
+#   运行时以 PATH/PYTHONPATH 激活（见 Dockerfile.base 的 ENV 块）。
+# -----------------------------------------------------------------------------
+FROM ${CORE_REF} AS devtools
+ARG PY_PREFIX=/opt/pytools
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+# 支持双镜像回落：主镜像 + 备用（网络波动时按序重试）
+ARG PIP_INDEX_URL_FALLBACK=https://mirrors.aliyun.com/pypi/simple/
+# DL-009：pip 失败必须显式失败；加重试（2 镜像 × 2 次）
+RUN set -eux; _ok=0; \
+    for idx in "${PIP_INDEX_URL}" "${PIP_INDEX_URL_FALLBACK}"; do \
+      for i in 1 2; do \
+        pip3 install --no-cache-dir --break-system-packages --prefix="${PY_PREFIX}" \
+          -i "${idx}" \
+          ruff mypy isort pylint flake8 autopep8 black pytest \
+          pre-commit yamllint shellcheck-py && _ok=1 && break 2 || sleep 10; \
+      done; \
+    done; [ "$_ok" = "1" ] || { echo "[devtools][FATAL] pip install 均失败"; exit 1; }; \
+    test -d "${PY_PREFIX}" && rm -rf /root/.cache/pip /tmp/pip-* 2>/dev/null || true
+
+# -----------------------------------------------------------------------------
+# Stage: toolchain-build —— 语言工具链下载/编译（成品入 toolchain，编译工具链不入）
+# -----------------------------------------------------------------------------
+FROM ${CORE_REF} AS toolchain-build
+
+ARG GH_PROXY=""
+ARG NVM_REPO="https://github.com/nvm-sh/nvm.git"
+# M15/D38：auto = 构建时解析最新稳定 tag（git ls-remote，无 API 限流）；也可显式钉版本（如 v0.40.3）
+ARG NVM_VERSION=auto
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG GO_VERSION=auto
+ARG GO_PROXY=https://goproxy.cn,direct
+
+ENV NVM_DIR=/opt/nvm \
+    GOBIN=/out/gobin \
+    GOPATH=/out/gopath
+
+# ── 类别 B1 · Node/NVM + 前端全局工具（PLAN §4.2；auto=解析最新稳定 tag） ──
+RUN mkdir -p "${NVM_DIR}" \
+ && if [ "${NVM_VERSION}" = "auto" ]; then \
+      NVMTAG=""; for _i in 1 2 3 4 5; do NVMTAG="$(git ls-remote --tags --refs "${GH_PROXY}https://github.com/nvm-sh/nvm.git" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)" && [ -n "$NVMTAG" ] && break; sleep $((_i*5)); done; [ -n "$NVMTAG" ] || NVMTAG="v22.14.0"; \
+    else NVMTAG="${NVM_VERSION}"; fi \
+ && echo "[nvm] version=${NVMTAG}" \
+ && git clone --depth 1 --branch "${NVMTAG}" "${GH_PROXY}${NVM_REPO}" "${NVM_DIR}" \
+ && . "${NVM_DIR}/nvm.sh" \
+ && export NVM_NODEJS_ORG_MIRROR="https://cdn.npmmirror.com/binaries/node" \
+ && nvm install --lts \
+ && nvm alias default 'lts/*' \
+ && npm config set registry "${NPM_REGISTRY}" \
+ && { for _t in 1 2 3; do npm install -g --fetch-retries=4 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 pnpm yarn typescript tsx eslint prettier vite bats && break || { [ "$_t" = 3 ] && exit 1; sleep 10; }; done; } \
+ && pnpm config set registry "${NPM_REGISTRY}" --global \
+ && echo "[toolchain] DV Box base（SP-DVBOX-004：无 DSH/Magpie）" \
+ && npm cache clean --force \
+ && pnpm store prune \
+ && { yarn cache clean --global 2>/dev/null || true; \
+      rm -rf "${NVM_DIR}/.cache" /root/.cache/node/corepack /root/.cache/corepack /root/.yarn/cache \
+             /tmp/nvm.* /tmp/node-v* 2>/dev/null || true; }
+
+# ── 类别 B2 · Go 工具链（auto=从 go.dev 解析最新稳定版；PLAN §4.3） ──
+RUN set -eux; \
+    if [ "${GO_VERSION}" = "auto" ]; then \
+      GO_VERSION="$(curl -fsSL 'https://go.dev/dl/?mode=json' | grep -o '"version": *"go[0-9.]*"' | head -1 | grep -o 'go[0-9.]*' | sed 's/^go//')"; \
+    fi; \
+    curl -fsSL -o /tmp/go.tgz "https://mirrors.aliyun.com/golang/go${GO_VERSION}.linux-amd64.tar.gz" \
+ && tar -C /usr/local -xzf /tmp/go.tgz \
+ && rm -f /tmp/go.tgz \
+ && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+ && ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats
+
+# ── 类别 B3 · Go 通用工具链（GOBIN=/out/gobin，成品拷入 toolchain 的 /usr/local/bin） ──
+RUN go env -w GOPROXY="${GO_PROXY}" \
+ && go install golang.org/x/tools/cmd/goimports@latest \
+ && go install golang.org/x/tools/gopls@latest \
+ && go install honnef.co/go/tools/cmd/staticcheck@latest \
+ && go install github.com/go-delve/delve/cmd/dlv@latest \
+ && go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest \
+ && go install github.com/gokcehan/lf@latest \
+ && rm -rf /out/gopath/pkg /root/.cache/go-build /tmp/go-build*
+
+# 4) auth-gate 会话鉴权微服务（R4 方案，源码在 config/caddy/authgate；构建上下文由引擎按
+#    layers.yaml toolchain.copy_entries 组装）
+COPY config/caddy/authgate/ /src/authgate/
+RUN cd /src/authgate \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/auth-gate . \
+ && rm -rf /src/authgate
+
+# 5) Bun（dev 通用工具链；mcp-servers 随 Magpie 退役，bun 本体保留）
+#    v4.1：tag 解析与下载均带重试（213 出海链路对 github release 偶发 403/reset，实测 exit 22）
+ARG BUN_VERSION=auto
+RUN --mount=type=secret,id=gh_token,target=/run/secrets/gh_token,required=false set -eux; \
+    if [ "${BUN_VERSION}" = "auto" ]; then \
+      BUNV=""; \
+      for _i in 1 2 3 4; do \
+        if [ -r /run/secrets/gh_token ]; then \
+          BUNV="$(curl -fsSL --retry 3 --retry-delay 5 -H "Authorization: Bearer $(cat /run/secrets/gh_token)" https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)" || BUNV=""; \
+        else \
+          BUNV="$(curl -fsSL --retry 3 --retry-delay 5 https://api.github.com/repos/oven-sh/bun/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)" || BUNV=""; \
+        fi; \
+        [ -n "$BUNV" ] && break; sleep $((_i*5)); \
+      done; \
+      [ -n "$BUNV" ] || BUNV="bun-v1.3.10"; \
+    else BUNV="bun-${BUN_VERSION}"; fi \
+ && echo "[bun] tag=${BUNV}" \
+ && _ok=0; \
+    for _i in 1 2 3 4; do \
+      curl -fsSL --retry 3 --retry-delay 5 -o /tmp/bun.zip \
+        "${GH_PROXY}https://github.com/oven-sh/bun/releases/download/${BUNV}/bun-linux-x64.zip" && _ok=1 && break || rm -f /tmp/bun.zip && sleep $((_i*5)); \
+    done; \
+    [ "$_ok" = "1" ] || { echo "[bun][FATAL] 下载 4 次均失败 tag=${BUNV}"; exit 1; } \
+ && cd /tmp && unzip -q bun.zip && mv bun-linux-x64/bun /usr/local/bin/bun \
+ && chmod +x /usr/local/bin/bun && rm -rf /tmp/bun.zip /tmp/bun-linux-x64 \
+ && bun --version
+
+# -----------------------------------------------------------------------------
+# Stage: toolchain —— 合并成品（原 final 的 F1/F1b 语言工具链与 F4 的 xray 部分）
+# -----------------------------------------------------------------------------
+FROM ${CORE_REF} AS toolchain
+
+# ── Python lint/test 工具（来自 devtools 阶段，隔离 prefix；运行时 ENV 见 Dockerfile.base） ──
+COPY --from=devtools /opt/pytools/ /opt/pytools/
+# ── 语言工具链成品（Node/NVM 全局包随 NVM 目录进入；Go 工具链本体保留供日常开发） ──
+COPY --from=toolchain-build /opt/nvm /opt/nvm
+COPY --from=toolchain-build /usr/local/go /usr/local/go
+COPY --from=toolchain-build /out/gobin/ /usr/local/bin/
+COPY --from=toolchain-build /out/auth-gate /usr/local/bin/auth-gate
+COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
+# ── VPN 核心二进制（xray；配置/脚本见 ssh 配置层） ──
+COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
+RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats \
+ && chmod +x /usr/local/bin/* 2>/dev/null || true \
+ && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
+ && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+ && chmod 0755 /usr/local/bin/xray /usr/local/bin/auth-gate

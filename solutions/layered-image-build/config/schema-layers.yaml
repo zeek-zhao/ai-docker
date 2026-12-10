@@ -1,0 +1,38 @@
+# =============================================================================
+# schema-layers.yaml —— layers.yaml v2 结构规范（IMG-LAYER-002）
+# 本文件是文档化的模板+说明，不是可执行配置；各方案实例见
+# solutions/<方案ID>/layered/config/layers.yaml。
+# =============================================================================
+version: 2            # 清单格式版本（引擎按 v2 解析）
+
+solution: <方案ID>    # 必填，= solutions/<方案ID>/
+image: <镜像名>       # 必填，唯一 GHCR 镜像名；各层以 tag 变体区分：<层名>-<hash12>
+chain: [layer-a, layer-b, layer-c]   # 必填，构建顺序（上游在前）；内联流式列表
+
+# ---- 层段（每个 chain 成员一段；段名=层名=tag 变体名=滚动别名）----
+layer-a:
+  dockerfile: dockerfiles/Dockerfile.a   # 必填，方案目录相对
+  # from_layer: layer-a0                 # 可选，上游层名（其内容 tag 注入 from_arg）
+  # from_arg: CORE_REF                   # 与 from_layer 配套；顶层 Dockerfile 必须有同名 ARG 默认值
+  args:                # 参与内容哈希并逐项 --build-arg 传给 build；键序即哈希序
+    SOME_ARG: "value"
+  copy_entries:        # 参与哈希 + 组装构建上下文；路径前缀规则：
+    # solutions/<sol>/… → 仓根解析，上下文内剥 solutions/<sol>/ 前缀
+    # context/… | state/… → 方案 layered/ 解析；context/ 下 *.crt 另注入
+    #   <ctx>/.buildctx/ca/（企业 CA 口径），context|state 条目本身不进上下文根
+    # 其余 → 方案目录解析，上下文内按原路径摆放
+    - config/xxx
+    - context/ca/
+
+layer-b:
+  dockerfile: dockerfiles/Dockerfile.b
+  from_layer: layer-a
+  from_arg: A_REF
+  args: {}
+  copy_entries: []
+
+# ---- 引擎约定（不在清单内）----
+# 内容标签: ghcr.io/<owner>/<image>:<层名>-<hash12>；滚动别名: :<层名>
+# SKIP: 远程 manifest inspect 内容标签命中即跳过构建（FORCE=1 可越过）
+# state: solutions/<sol>/layered/state/{layers.json,history.log}（gitignored）
+# 命令: bash solutions/layered-image-build/scripts/{hash,build-layer,verify,pull-layer,rollback,tag-retention}.sh <方案ID> [...]

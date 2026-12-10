@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# =============================================================================
+# build-layer.sh —— 分层构建主循环（清单驱动 · IMG-LAYER-002）
+# 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
+# 用法: build-layer.sh <方案ID> <层名|all>
+# 口径：①按 chain 顺序逐层；②哈希 → 远程内容标签命中即 SKIP（校准别名）；
+#       ③未命中则组装上下文（copy_entries + 私有 CA 注入）→ docker build
+#         （上游层内容 tag 经 from_arg 注入，禁浮动别名）→ verify → push 内容标签
+#       ④内容标签 push 成功后才推滚动别名（原子性）。
+# 环境变量：FORCE=1 强制重建；REG_FULL 覆盖仓库目标；GH_TOKEN 供 --secret。
+# =============================================================================
+set -euo pipefail
+ENGINE_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "${ENGINE_SCRIPTS}/lib.sh"
+
+SOL="${1:?usage: build-layer.sh <solution-id> <layer|all>}"
+LAYER="${2:-all}"
+layered_init "${SOL}"
+[ -s "${STATE}" ] || echo '{}' > "${STATE}"
+
+remote_skip() { # $1=内容标签
+  if [ "${FORCE}" != "1" ] && layered_remote_has "$1"; then
+    echo "[build-layer] 远程已存在同内容镜像，跳过构建：$1"
+    docker pull -q "$1" >/dev/null 2>&1 || true
+    layered_log "${LAYER_CUR}" "SKIP remote-exists $1"
+    return 0
+  fi
+  return 1
+}
+
+assemble_ctx() { # assemble_ctx <层> <ctx目录> —— copy_entries 进上下文 + CA 注入
+  local layer="$1" ctx="$2" e p dest
+  mkdir -p "${ctx}"
+  layered_inject_ca "${ctx}"
+  while IFS= read -r e; do
+    [ -n "${e}" ] || continue
+    case "${e}" in context/*|state/*) continue ;; esac   # 哈希专用材料，不进上下文根
+    p="$(layered_resolve_entry "${e}")"
+    [ -e "${p}" ] || { echo "[build-layer][FATAL] copy_entries 不存在: ${e} -> ${p}" >&2; exit 1; }
+    dest="${ctx}/$(layered_ctx_dest "${e}")"
+    mkdir -p "$(dirname "${dest}")"
+    cp -a "${p}" "${dest}"
+  done < <(layered_copy_entries "${layer}")
+}
+
+build_one() {
+  local layer="$1" h tag dockerfile from_layer from_arg
+  LAYER_CUR="${layer}"
+  h="$(bash "${ENGINE_SCRIPTS}/hash.sh" "${SOL}" "${layer}")"
+  h="${h#"${layer}"-}"
+  layered_state_set "${layer}_hash" "${h}"
+  tag="$(layered_content_tag "${layer}")"
+  dockerfile="$(layered_dockerfile "${layer}")"
+  [ -f "${SOL_DIR}/${dockerfile}" ] || { echo "[build-layer][FATAL] Dockerfile 不存在: ${dockerfile}" >&2; exit 1; }
+  echo "[build-layer][${layer}] tag=${tag}"
+
+  if remote_skip "${tag}"; then :; else
+    ctx="$(mktemp -d /tmp/layered-ctx-${SOL}-${layer}.XXXXXX)"
+    trap 'rm -rf "${ctx}"' EXIT
+    assemble_ctx "${layer}" "${ctx}"
+    from_layer="$(layered_from_layer "${layer}")"
+    from_arg="$(layered_from_arg "${layer}")"
+    bargs=( -f "${SOL_DIR}/${dockerfile}" -t "${tag}" )
+    while IFS= read -r kv; do
+      [ -n "${kv}" ] || continue
+      k="${kv%%:*}"; v="$(layered_arg_value "${layer}" "${k}")"
+      bargs+=( --build-arg "${k}=${v}" )
+    done < <(layered_arg_keys "${layer}" | sed 's/:.*$//')
+    if [ -n "${from_layer}" ] || [ -n "$(layered_from_external "${layer}")" ]; then
+      [ -n "${from_arg}" ] || { echo "[build-layer][FATAL] ${layer}: from_layer/from_external 需配 from_arg" >&2; exit 1; }
+      bargs+=( --build-arg "${from_arg}=$(upstream_from_value "${layer}")" )
+    fi
+    if [ -n "${GH_TOKEN:-}" ]; then bargs+=( --secret id=gh_token,env=GH_TOKEN ); fi
+    echo "[build-layer][${layer}] 构建（上下文 ${ctx}）"
+    DOCKER_BUILDKIT=1 docker build "${bargs[@]}" "${ctx}"
+    rm -rf "${ctx}"; trap - EXIT
+    if [ -f "${LAYERED_DIR}/verify.sh" ]; then
+      echo "[build-layer][${layer}] 构建完成，verify…"
+      bash "${LAYERED_DIR}/verify.sh" "${layer}" "${tag}"
+    fi
+    docker push "${tag}"
+    layered_log "${layer}" "BUILD+PUSH OK ${tag}"
+  fi
+
+  # 滚动别名（内容标签已就绪才推）
+  docker pull -q "${tag}" >/dev/null 2>&1 || true
+  docker tag "${tag}" "${IMAGE_FULL}:${layer}"
+  docker push "${IMAGE_FULL}:${layer}"
+  layered_log "${layer}" "ALIAS OK"
+}
+
+if [ "${LAYER}" = "all" ]; then
+  while IFS= read -r l; do build_one "${l}"; done < <(layered_chain)
+else
+  known=0
+  while IFS= read -r l; do [ "${l}" = "${LAYER}" ] && known=1; done < <(layered_chain)
+  [ "${known}" = "1" ] || { echo "[build-layer][FATAL] 层 ${LAYER} 不在 chain 中" >&2; exit 1; }
+  build_one "${LAYER}"
+fi
+echo "[build-layer] 完成"

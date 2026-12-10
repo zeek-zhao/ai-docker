@@ -1,47 +1,78 @@
-# layers.yaml —— dvbox-ssh 双层镜像定义（v4 · SP-DVBOX-004 / IMG-LAYER-001）
-# 维护人：zeek.zhao · 2026-12-10
-# 层级：base（软件层，变更即全量重建）→ ssh（配置层，FROM base 内容寻址标签）
-version: 1
+# =============================================================================
+# layers.yaml —— dvbox-ssh 四层镜像定义（v2 · IMG-LAYER-002，schema 见
+# solutions/layered-image-build/config/schema-layers.yaml）
+# 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
+# 单一 GHCR 镜像名 dvbox-ssh，层以 tag 变体区分：
+#   core-<hash>（apt 基座）→ toolchain-<hash>（语言工具链）→ base-<hash>（交互与服务面）
+#   → ssh-<hash>（业务配置/入口，部署面）；滚动别名 :core/:toolchain/:base/:ssh。
+# 构建引擎：solutions/layered-image-build/scripts/（hash/build-layer/verify/pull/rollback/retention）
+# =============================================================================
+version: 2
 
-source_repo: .  # 仓根相对（本仓即 ai-docker 多方案仓；脚本由 layered/scripts 上溯推导）
-source_dockerfile: solutions/dvbox-ssh/dockerfiles/Dockerfile
+solution: dvbox-ssh
+image: dvbox-ssh
+chain: [core, toolchain, base, ssh]
 
-base:
-  dockerfile: dockerfiles/Dockerfile.base
-  from_stages: [xray-src, base, devtools, toolchain-build, config, vim-fast, services, homepage-src]
-  args:                            # 影响 base 哈希的 ARG（默认值固定，变化即重建）
+core:                              # 系统基座（类别 A + 私有 CA；变更最低频）
+  dockerfile: dockerfiles/Dockerfile.core
+  args:
     BASE_IMAGE: "ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b"
-    XRAY_IMAGE: "ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab"
     APT_MIRROR: "mirrors.aliyun.com"
     TIMEZONE: "Asia/Shanghai"
     DEFAULT_LANG: "zh_CN.UTF-8"
+  copy_entries:
+    - context/ca/                  # 企业私有 CA（存在则计入；*.crt 注入 .buildctx/ca/）
+
+toolchain:                         # 语言工具链（devtools/toolchain-build/xray 提取）
+  dockerfile: dockerfiles/Dockerfile.toolchain
+  from_layer: core
+  from_arg: CORE_REF
+  args:
+    XRAY_IMAGE: "ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab"
+    PIP_INDEX_URL: "https://mirrors.aliyun.com/pypi/simple/"
+    PIP_INDEX_URL_FALLBACK: "https://mirrors.aliyun.com/pypi/simple/"
     NVM_VERSION: "auto"
     GO_VERSION: "auto"
     BUN_VERSION: "auto"
     GH_PROXY: ""
     NPM_REGISTRY: "https://registry.npmmirror.com"
-  copy_entries:                    # base 构建上下文中仍被 COPY 的源
-    - solutions/dvbox-ssh/config/caddy/authgate/   # toolchain-build 内 go build auth-gate
-    - context/ca/                  # 构建期注入的私有 CA（存在则计入）
+  copy_entries:
+    - config/caddy/authgate/       # toolchain 内 go build auth-gate
 
-ssh:                               # 配置层（层名 ssh；FROM base-<hash>）
+base:                              # 交互与服务面（omz/vim-fast/services/homepage/chrome）
+  dockerfile: dockerfiles/Dockerfile.base
+  from_layer: toolchain
+  from_arg: TOOLCHAIN_REF
+  args:
+    GH_PROXY: ""
+    TTYD_VERSION: "auto"
+    LAZYGIT_VERSION: "auto"
+    DUST_VERSION: "auto"
+    FILEBROWSER_VERSION: "v2.32.0"
+    CADDY_DOWNLOAD_URL: "https://caddyserver.com/api/download?os=linux&arch=amd64"
+  copy_entries:
+    - config/zsh/zshrc             # config 阶段 COPY /etc/skel/.zshrc
+
+ssh:                               # 业务配置/入口（部署面；FROM base 内容寻址标签）
   dockerfile: dockerfiles/Dockerfile
-  from_tag: base
-  copy_entries:                    # 全部为只读 COPY 源（相对 source_repo）
-    - solutions/dvbox-ssh/config/gitconfig
-    - solutions/dvbox-ssh/config/vpn/              # Caddyfile + xray-config.json.tpl（Dockerfile L22/L25）
-    - solutions/dvbox-ssh/config/homepage/
-    - solutions/dvbox-ssh/config/manifest.yaml
-    - solutions/dvbox-ssh/config/values.default.yaml
-    - solutions/dvbox-ssh/config/values.example.yaml
-    - solutions/dvbox-ssh/config/devbox/
-    - solutions/dvbox-ssh/config/templates/
-    - solutions/dvbox-ssh/config/profiles/
-    - solutions/dvbox-ssh/config/tmux/
-    - solutions/dvbox-ssh/config/zsh/
-    - solutions/dvbox-ssh/tools/
-    - solutions/dvbox-ssh/entrypoint.sh
-    - solutions/dvbox-ssh/entrypoint.d/
-    - solutions/dvbox-ssh/docker-compose.yml
-    - solutions/dvbox-ssh/tests/
-    - solutions/dvbox-ssh/scripts/render-config/bin/render-config
+  from_layer: base
+  from_arg: BASE_LAYER_TAG
+  args: {}
+  copy_entries:                    # 全部为只读 COPY 源（方案目录相对）
+    - config/gitconfig
+    - config/vpn/                  # Caddyfile + xray-config.json.tpl
+    - config/homepage/
+    - config/manifest.yaml
+    - config/values.default.yaml
+    - config/values.example.yaml
+    - config/devbox/
+    - config/templates/
+    - config/profiles/
+    - config/tmux/
+    - config/zsh/
+    - tools/
+    - entrypoint.sh
+    - entrypoint.d/
+    - docker-compose.yml
+    - tests/
+    - scripts/render-config/bin/render-config

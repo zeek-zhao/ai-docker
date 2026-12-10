@@ -3,9 +3,15 @@ name: dvbox-ssh-build
 on:
   push:
     branches: [main]
-    paths: ["solutions/dvbox-ssh/**", ".github/workflows/dvbox-ssh-build.yml"]
+    paths:
+      - "solutions/dvbox-ssh/**"
+      - "solutions/layered-image-build/**"
+      - ".github/workflows/dvbox-ssh-build.yml"
   pull_request:
-    paths: ["solutions/dvbox-ssh/**", ".github/workflows/dvbox-ssh-build.yml"]
+    paths:
+      - "solutions/dvbox-ssh/**"
+      - "solutions/layered-image-build/**"
+      - ".github/workflows/dvbox-ssh-build.yml"
   workflow_dispatch:
 
 concurrency:
@@ -28,7 +34,11 @@ jobs:
       - name: Shell 语法检查
         run: |
           set -e
-          find solutions/dvbox-ssh -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          find solutions/dvbox-ssh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
+      - name: 引擎单测（layered-image-build）
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null
+          bats solutions/layered-image-build/tests/engine.bats
       - name: BATS 用例解析（bats -c 全集）
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null
@@ -61,10 +71,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 编译 render-config
         run: bash solutions/dvbox-ssh/scripts/build-render.sh
-      - name: 构建 base + ssh（分层脚本，内容寻址 tag + GHCR 推送）
+      - name: 构建 core→toolchain→base→ssh（共享引擎，内容寻址 tag + GHCR 推送，命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          FORCE: "1"
-        run: bash solutions/dvbox-ssh/scripts/build.sh all
+        run: bash solutions/dvbox-ssh/scripts/build.sh
       - name: 谱系校验
-        run: bash solutions/dvbox-ssh/layered/scripts/verify.sh all
+        run: bash solutions/layered-image-build/scripts/verify.sh dvbox-ssh all

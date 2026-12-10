@@ -40,6 +40,9 @@ services:
       LAN_IP: "${LAN_IP:-}"                       # 宿主局域网 IP（首页卡 1 生成用；容器内不可见宿主网卡）
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
       ENABLE_VPN: "${ENABLE_VPN:-1}"              # xray vless（默认开；0 关）
+      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-0}"  # TS 检测钩子（dvbox-ts 栈部署时置 1）
+      TS_HOSTNAME: "${TS_HOSTNAME:-}"             # 检测回落：MagicDNS 主机名
+      MAGICDNS_SUFFIX: "${MAGICDNS_SUFFIX:-}"     # 检测回落：MagicDNS 后缀（tailnet 名）
       VLESS_PORT: "${VLESS_PORT:-10000}"
       VLESS_WS_PORT: "${VLESS_WS_PORT:-10001}"
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
