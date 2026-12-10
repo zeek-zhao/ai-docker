@@ -8,7 +8,8 @@ LAYER="${1:?usage: verify.sh <layer> <tag>}"
 TAG="${2:?usage: verify.sh <layer> <tag>}"
 assert() { # assert <描述> <容器内命令>
   local d="$1" c="$2"
-  docker run --rm --entrypoint --entrypoint /bin/bash "${TAG}" -lc "${c}"   # --entrypoint 覆盖上游 entrypoint 入口 >/dev/null 2>&1 \
+  # --entrypoint 覆盖上游 entrypoint ENTRYPOINT（探针命令不被入口吞掉）
+  docker run --rm --entrypoint --entrypoint /bin/bash "${TAG}" -lc "${c}" >/dev/null 2>&1 \
     || { echo "[verify][${LAYER}] ✗ ${d}"; exit 1; }
   echo "[verify][${LAYER}] ✓ ${d}"
 }
