@@ -20,6 +20,9 @@
 https://{{LAN_IP}}:8000 {
 	tls internal
 	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
+	handle /console/* {
+		reverse_proxy 127.0.0.1:18990
+	}
 	handle /v1/* {
 		respond @lankey 401
 		reverse_proxy 127.0.0.1:3425
@@ -70,6 +73,9 @@ https://{{TS_IPV4}}, https://{{TS_HOST}} {
 	tls internal
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
 	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
+	handle /console/* {
+		reverse_proxy 127.0.0.1:18990
+	}
 	handle /v1/* {
 		respond @tskey 401
 		reverse_proxy 127.0.0.1:3425

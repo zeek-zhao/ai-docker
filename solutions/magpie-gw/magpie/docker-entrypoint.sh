@@ -160,7 +160,10 @@ _lib_glue
 #   dataDir/port/consolePort 与 Caddyfile.gen 假设一致（18900/18990，R39 固定）；
 #   parentPid 指向本入口（exec 后即 magpie serve PID），magpie 退出运行器随之退出；
 #   stdin 经 FIFO 由 holder 保持打开（runner 读到首行 JSON 后以 stdin EOF/父进程死亡判停）。
-if [ "${MAGPIE_CONSOLE_AUTO:-0}" = "1" ]; then
+#   AUTO=1（默认）：只写 plugin options，托管服务由 magpie 宿主懒启动（锁归宿主，
+#     面板「启用模型 / 打开账号管理控制台」才能正常打开——glue 自启会占锁致宿主拒绝）。
+#   AUTO=2：旧行为，glue 预启动 runner（仅调试用）。
+if [ "${MAGPIE_CONSOLE_AUTO:-1}" = "2" ]; then
   _ofm_runner="$MAGPIE_HOME/plugins/node_modules/magpie-our-free-model/src/managed-runner.mjs"
   if [ -f "$_ofm_runner" ] && command -v node >/dev/null 2>&1; then
     _ofm_dir="$MAGPIE_HOME/ofm-console"; mkdir -p "$_ofm_dir"
