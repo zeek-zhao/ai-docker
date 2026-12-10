@@ -12,8 +12,8 @@
 	admin off
 	# 裸 IP 访问（如 https://{{LAN_IP}}:8000）客户端不发 SNI，
 	# 指定默认回落证书，否则握手报 internal error
-	default_sni 10.22.67.213
-	fallback_sni 10.22.67.213
+	default_sni {{LAN_IP}}
+	fallback_sni {{LAN_IP}}
 }
 
 # ── 入口 :8000（LAN 共享；v3 移除 127.0.0.1:8000 站点，本机统一走 LAN 口径）──
