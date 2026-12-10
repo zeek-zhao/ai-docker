@@ -63,3 +63,6 @@ develop/devbox/workbuddy/Dockerfile.debug
 # DL-009：凭证备份只在本地与 backup 私有仓，严禁入库
 develop/devbox/local/backup/
 develop/devbox/local/.ts-node-name
+
+# magpie-gw：本机部署事实源含 TS authkey 与网关密钥，严禁入库（模板 *.example 入库）
+solutions/*/deploy-state.yaml
