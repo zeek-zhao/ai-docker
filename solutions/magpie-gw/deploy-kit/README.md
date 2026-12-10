@@ -4,7 +4,7 @@
 
 ## 使用（宿主机）
 ```bash
-docker run -it --rm \
+docker run -it --rm -e HOST_WORK=<宿主目标目录绝对路径> \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v <目标目录>:/work \
   ghcr.io/zeek-zhao/magpie-gw-deploy-kit:<tag>

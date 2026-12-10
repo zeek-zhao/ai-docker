@@ -103,7 +103,10 @@ chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
 umask 000 -R a+rwX "$WORK" 2>/dev/null || true
 cd "$WORK"
 echo "==== 配置完成，启动服务 ===="
-./deploy/deploy-up.sh up -d
+# kit 内 /work ↔ 宿主目录路径不同：相对 bind（./magpie、./caddy）必须按宿主真实路径解析，
+# 否则 docker daemon 会在宿主根创建空的 /work/…（实测缺陷⑩：容器内 glue/Caddyfile 全空）
+MAGPIE_HOST_WORK="${HOST_WORK:-$WORK}" MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
+  ./deploy/deploy-up.sh up -d
 sleep 6
 TSIP=$(docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | head -1)
 THOST=$(docker exec magpie-gw-ts hostname 2>/dev/null || echo "${TS_HOSTNAME}")
