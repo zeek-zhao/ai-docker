@@ -1,0 +1,30 @@
+# =============================================================================
+# docker-compose.yml —— dvbox-ts sidecar 编排（SP-DVBOX-004 §6 · IMG-LAYER-002）
+#
+#   · dvbox-ts   —— Tailscale sidecar：与 dvbox-ssh 主容器共享网络栈
+#                  （network_mode 指向主容器名，跨 compose 项目引用）
+#   · 端口全部由 dvbox-ssh 栈发布；本容器不发布任何端口
+#   · serve：443 → 127.0.0.1:8000（共享 netns 内的 Caddy；证书由 Tailscale 自动管理）
+#
+# 用法：docker compose -p dvbox-ts --env-file .env up -d   （须在 dvbox-ssh 栈之后）
+# =============================================================================
+name: dvbox-ts
+
+services:
+  dvbox-ts:
+    image: ${TS_IMAGE:-dvbox-ts:latest}   # 内容寻址 tag 经 .env 注入（build.sh 产出）
+    container_name: ${TS_CONTAINER_NAME:-dvbox-ts}
+    restart: unless-stopped
+    network_mode: "container:${UPSTREAM_CONTAINER:-dvbox-ssh}"
+    environment:
+      TS_AUTHKEY: "${TS_AUTHKEY:?TS_AUTHKEY 必填（Tailscale auth key，本地 .env，不入库）}"
+      TS_NODE_NAME: "${TS_NODE_NAME:?TS_NODE_NAME 必填（节点名，首启生成后持久化）}"
+      TS_SERVE_CONFIG: /opt/devbox/ts/config/ts-serve.json
+      TS_STATE_DIR: "${TS_STATE_DIR:-/var/lib/tailscale}"
+      TS_EXTRA_ARGS: "${TS_EXTRA_ARGS:---accept-routes}"
+      TS_TAILSCALED_EXTRA: "${TS_TAILSCALED_EXTRA:-}"
+      TS_CLEANUP_ENABLE: "${TS_CLEANUP_ENABLE:-0}"
+      TS_CLEANUP_HOSTNAME: "${TS_CLEANUP_HOSTNAME:-}"
+
+volumes:
+  ts-state: {}   # tailscaled state 持久化（重建容器不掉登录）
