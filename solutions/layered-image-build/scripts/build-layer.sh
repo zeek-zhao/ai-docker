@@ -88,6 +88,15 @@ build_one() {
   docker tag "${tag}" "${IMAGE_FULL}:${layer}"
   docker push "${IMAGE_FULL}:${layer}"
   layered_log "${layer}" "ALIAS OK"
+
+  # 末层时间戳快照（精确到分；保留策略见 tag-retention.sh KEEP=3）
+  _last="$(layered_chain | tail -1)"
+  if [ "${layer}" = "${_last}" ]; then
+    _ts="$(date +%Y%m%d-%H%M)"
+    docker tag "${tag}" "${IMAGE_FULL}:${layer}-${_ts}"
+    docker push "${IMAGE_FULL}:${layer}-${_ts}"
+    layered_log "${layer}" "TIMESTAMP OK ${layer}-${_ts}"
+  fi
 }
 
 if [ "${LAYER}" = "all" ]; then

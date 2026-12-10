@@ -57,7 +57,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建 ts（共享引擎，FROM dvbox-ssh:ssh digest 固定；命中即 SKIP）
+      - name: 构建 ts（共享引擎，FROM devbox:ssh digest 固定；命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash solutions/dvbox-ts/scripts/build.sh

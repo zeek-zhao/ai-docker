@@ -1,6 +1,6 @@
 # =============================================================================
 # layers.yaml —— devbox 分层清单 v2（IMG-LAYER-002 · 共享引擎 layered-image-build）
-# 单层链：app = dvbox-ssh(ssh 内容层) + DSH/入口扩展/配置/测试差量（from_external digest 固定）
+# 单层链：app = devbox(ssh 内容层) + DSH/入口扩展/配置/测试差量（from_external digest 固定）
 # =============================================================================
 version: 2
 solution: devbox
@@ -9,7 +9,7 @@ chain: [app]
 
 app:
   dockerfile: dockerfiles/Dockerfile.app
-  from_external: dvbox-ssh:ssh    # 上游滚动别名 → 解析 digest 固定 FROM（升级随 dvbox-ssh 构建）
+  from_external: devbox:ssh        # 上游滚动别名 → 解析 digest 固定 FROM（升级随 dvbox-ssh 构建发布）
   from_arg: SSH_IMAGE_REF
   args:
     DSH_NODE_VERSION: lts

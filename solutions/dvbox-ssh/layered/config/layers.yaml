@@ -2,7 +2,7 @@
 # layers.yaml —— dvbox-ssh 四层镜像定义（v2 · IMG-LAYER-002，schema 见
 # solutions/layered-image-build/config/schema-layers.yaml）
 # 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
-# 单一 GHCR 镜像名 dvbox-ssh，层以 tag 变体区分：
+# 单一 GHCR 镜像名 devbox（复用既有 CI 关联包；dvbox-ssh 包名被软删除锁占用），层以 tag 变体区分：
 #   core-<hash>（apt 基座）→ toolchain-<hash>（语言工具链）→ base-<hash>（交互与服务面）
 #   → ssh-<hash>（业务配置/入口，部署面）；滚动别名 :core/:toolchain/:base/:ssh。
 # 构建引擎：solutions/layered-image-build/scripts/（hash/build-layer/verify/pull/rollback/retention）
@@ -10,7 +10,7 @@
 version: 2
 
 solution: dvbox-ssh
-image: dvbox-ssh
+image: devbox
 chain: [core, toolchain, base, ssh]
 
 core:                              # 系统基座（类别 A + 私有 CA；变更最低频）
