@@ -4,7 +4,7 @@
 # 口径：对每个输入按"相对路径+\0+文件内容"取 sha256，按路径排序后逐行喂入再取总 sha256。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC_REPO="${SRC_REPO:-/home/jenkins/zeek_work/dvbox}"
+SRC_REPO="${SRC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"  # 仓根由脚本位置推导（layered/scripts 上溯 4 级）
 LAYERS_YAML="${ROOT}/config/layers.yaml"
 LAYER="${1:?usage: hash.sh <base|ssh>}"
 
@@ -74,7 +74,7 @@ case "${LAYER}" in
     done < <(collect_entries base)
     ;;
   ssh)
-    cmds+=( "hash_one dockerfiles/Dockerfile ${ROOT}/dockerfiles/Dockerfile" )
+    cmds+=( "hash_one dockerfiles/Dockerfile ${SRC_REPO}/solutions/dvbox-ssh/dockerfiles/Dockerfile" )
     cmds+=( "printf '%s' \"\${BASE_LAYER_TAG:-unset}\" | sha256sum | awk '{print \$1\"  from-tag:base\"}'" )
     while IFS= read -r e; do
       if [ -d "${SRC_REPO}/${e}" ]; then

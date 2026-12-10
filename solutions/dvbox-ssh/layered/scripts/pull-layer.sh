@@ -3,7 +3,7 @@
 # 用法: pull-layer.sh <base|ssh>[:<hash|alias|完整标签>]   默认别名
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REG_FULL="${REG_FULL:-ghcr.io/zeekzhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
+REG_FULL="${REG_FULL:-ghcr.io/zeek-zhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
 IMAGE_FULL="${REG_FULL}/${IMAGE}"
 STATE="${ROOT}/state/layers.json"; HIST="${ROOT}/state/history.log"
 arg="${1:?usage: pull-layer.sh <layer>[:<hash|alias>]}"; layer="${arg%%:*}"; ref="${arg#*:}"

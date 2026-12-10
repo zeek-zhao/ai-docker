@@ -8,7 +8,7 @@ if [ "${1:-}" = "all" ]; then
   HERE="$(cd "$(dirname "$0")/.." && pwd)"
   STATE="${STATE:-${HERE}/state/layers.json}"
   [ -s "$STATE" ] || { echo "[verify][all] state 不存在：${STATE}"; exit 2; }
-  REG_FULL="${REG_FULL:-ghcr.io/zeekzhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
+  REG_FULL="${REG_FULL:-ghcr.io/zeek-zhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
   bh="$(jq -r .base_hash "$STATE")"; sh_="$(jq -r .ssh_hash "$STATE")"
   rc_all=0
   bash "$0" base "${REG_FULL}/${IMAGE}:base-${bh}" || rc_all=1

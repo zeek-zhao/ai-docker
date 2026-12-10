@@ -8,7 +8,7 @@
 | 项 | 值 |
 |---|---|
 | 宿主 | 10.22.67.213（内网，SSH 22，登录 jenkins） |
-| 仓路径 | `/home/jenkins/zeek_work/dvbox`（本仓）· 任务书 `/home/jenkins/zeek_work/DVBOX-SPLIT-PLAN-20261210.md` |
+| 仓路径 | `/home/jenkins/zeek_work/ai-docker-local_ts`（ai-docker 本仓，2026-12-10 迁入）· 任务书 `/home/jenkins/zeek_work/DVBOX-SPLIT-PLAN-20261210.md` |
 | 工作区 | `/home/jenkins/zeek_work`（跨仓操作见各仓 AGENTS.md） |
 | docker | 宿主原生 docker；compose v2；`docker compose -p <proj>` 项目隔离 |
 | bats | `/usr/bin/bats`（宿主可直接 `bats -c` 语法校验）；镜像内 bats 由 nvm node bin 提供 |
@@ -18,7 +18,7 @@
 
 ```bash
 # 构建（长跑用 setsid nohup 落日志，勿占前台；勿 pkill/pgrep -f 自匹配）
-cd /home/jenkins/zeek_work/dvbox/solutions/dvbox-ssh
+cd /home/jenkins/zeek_work/ai-docker-local_ts/solutions/dvbox-ssh
 setsid nohup bash scripts/build.sh > /tmp/build-dvboxssh-N.log 2>&1 &
 
 # 静态校验

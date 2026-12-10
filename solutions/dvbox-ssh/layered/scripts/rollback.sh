@@ -4,7 +4,7 @@
 # 前提：state/history.log 中存在上一成功记录；旧内容标签镜像仍在 registry（不删除）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REG_FULL="${REG_FULL:-ghcr.io/zeekzhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
+REG_FULL="${REG_FULL:-ghcr.io/zeek-zhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
 IMAGE_FULL="${REG_FULL}/${IMAGE}"
 HIST="${ROOT}/state/history.log"
 LAYER="${1:?usage: rollback.sh <base|ssh>}"

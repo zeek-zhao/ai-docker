@@ -3,7 +3,7 @@
 # 层级：base（软件层，变更即全量重建）→ ssh（配置层，FROM base 内容寻址标签）
 version: 1
 
-source_repo: /home/jenkins/zeek_work/dvbox
+source_repo: .  # 仓根相对（本仓即 ai-docker 多方案仓；脚本由 layered/scripts 上溯推导）
 source_dockerfile: solutions/dvbox-ssh/dockerfiles/Dockerfile
 
 base:

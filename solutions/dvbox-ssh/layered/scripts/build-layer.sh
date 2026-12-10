@@ -5,8 +5,8 @@
 #       成功 push 内容标签后再推别名；全部动作写 state/layers.json + state/history.log。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC_REPO="${SRC_REPO:-/home/jenkins/zeek_work/dvbox}"
-REG_FULL="${REG_FULL:-ghcr.io/zeekzhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
+SRC_REPO="${SRC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"  # 仓根由脚本位置推导（layered/scripts 上溯 4 级）
+REG_FULL="${REG_FULL:-ghcr.io/zeek-zhao}"; IMAGE="${IMAGE:-dvbox-ssh}"
 IMAGE_FULL="${REG_FULL}/${IMAGE}"
 FORCE="${FORCE:-0}"
 LAYER="${1:?usage: build-layer.sh <base|ssh>}"
