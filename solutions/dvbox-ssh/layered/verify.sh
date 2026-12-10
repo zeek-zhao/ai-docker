@@ -28,7 +28,7 @@ case "${LAYER}" in
     ;;
   toolchain)
     check "nvm 目录"           'test -d /opt/nvm'
-    check "node 可用"          '. /opt/nvm/nvm.sh && nvm version >/dev/null'
+    check "node 可用"          'test -x /usr/local/bin/node && node --version >/dev/null'
     check "go 链接"            'test -x /usr/local/bin/go && test -x /usr/local/bin/gofmt'
     check "bun 可执行"         'test -x /usr/local/bin/bun'
     check "bats 链接"          'test -x /usr/local/bin/bats'

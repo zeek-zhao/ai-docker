@@ -148,7 +148,8 @@ COPY --from=toolchain-build /out/auth-gate /usr/local/bin/auth-gate
 COPY --from=toolchain-build /usr/local/bin/bun /usr/local/bin/bun
 # ── VPN 核心二进制（xray；配置/脚本见 ssh 配置层） ──
 COPY --from=xray-src /usr/local/bin/xray /usr/local/bin/xray
-RUN ln -sf "$(ls /opt/nvm/versions/node/*/bin/bats | head -1)" /usr/local/bin/bats \
+RUN _nbin="$(ls -d /opt/nvm/versions/node/*/bin | head -1)" \
+ && for b in node npm npx pnpm pnpx bats; do [ -e "${_nbin}/${b}" ] && ln -sf "${_nbin}/${b}" /usr/local/bin/"${b}"; done \
  && chmod +x /usr/local/bin/* 2>/dev/null || true \
  && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
  && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
