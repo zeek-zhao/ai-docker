@@ -21,6 +21,8 @@
 https://127.0.0.1:8000, https://10.22.67.213:8000 {
 	tls internal
 	handle /v1/* {
+		@badv1 not header Authorization "Bearer {$CADDY_GATEWAY_KEY}"
+		respond @badv1 401
 		reverse_proxy 127.0.0.1:3425
 	}
 	handle /help {
@@ -40,7 +42,7 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
 <h1>magpie-gw 网关服务</h1>
 <h2>1. 可用地址</h2>
 <ul>
-<li>宿主机本地（仅本机）：<code>http://127.0.0.1:8000</code>（免 TLS，调试用）</li>
+<li>宿主机本地（仅本机）：<code>https://127.0.0.1:8000</code>（自签证书，首次需信任）</li>
 <li>Tailscale IPv4：<code>https://100.91.201.123</code></li>
 <li>Tailscale 域名：<code>https://magpie-ts</code>（tailnet 内）</li>
 </ul>
@@ -48,8 +50,8 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
 <h2>2. 账号与 Key 在哪里找</h2>
 <ul>
 <li>网页面板登录 Key：<code>deploy-state.yaml → magpie.web_key</code>（仅部署宿主机本地保存）</li>
-<li>网关调用 Key：<code>deploy-state.yaml → magpie.gateway_key</code></li>
-<li>Key 统一管理策略：仓库 docs/key-management.md</li>
+<li>网关调用 Key：<code>deploy/deploy-state.yaml → magpie.gateway_key</code>；全量访问信息备份：<code>deploy/backup-&lt;日期&gt;.yaml</code>（仅部署宿主机本地保存）</li>
+<li>Key 统一管理策略：仓库 docs/key-management.md；访问与 Key 用法：docs/access-and-keys.md；MCP 与模型配置：docs/mcp-and-models.md</li>
 </ul>
 <h2>3. 如何使用</h2>
 <ul>
@@ -64,8 +66,10 @@ HTML 200
 # ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
 https://100.91.201.123, https://magpie-ts {
 	tls internal
-	# OpenAI 兼容网关（模型调用）
+	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
 	handle /v1/* {
+		@badv1 not header Authorization "Bearer {$CADDY_GATEWAY_KEY}"
+		respond @badv1 401
 		reverse_proxy 127.0.0.1:3425
 	}
 	# MCP / 模型配置使用说明（R6）
@@ -77,10 +81,10 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4
 </head><body>
 <h1>magpie-gw 使用说明（HTTPS）</h1>
 <h2>0. 地址口径</h2>
-<ul><li>宿主机本地（仅本机，免 TLS）：<code>http://127.0.0.1:8000</code></li>
+<ul><li>宿主机本地（仅本机，自签证书）：<code>https://127.0.0.1:8000</code></li>
 <li>外部一律走 TS：<code>https://100.91.201.123</code> / <code>https://magpie-ts</code></li></ul>
 <h2>1. 模型配置（OpenAI 兼容）</h2>
-<pre>base_url: https://100.91.201.123/v1   （本机可用 http://127.0.0.1:8000/v1）
+<pre>base_url: https://100.91.201.123/v1   （本机同口径 https://127.0.0.1:8000/v1）
 api_key:  &lt;gateway_key —— deploy-state.yaml → magpie.gateway_key&gt;
 model:    our-free-model/&lt;模型id&gt;   （可用模型清单见面板 → 供应商 → our-free-model）</pre>
 <h2>2. MCP 配置</h2>
@@ -90,7 +94,7 @@ model:    our-free-model/&lt;模型id&gt;   （可用模型清单见面板 → �
 <li>网页登录：web_key（面板登录框输入）</li>
 <li>网关调用：gateway_key（Bearer）</li>
 <li>模型/供应商 Key：面板 → 供应商 中录入（仅本地）</li>
-<li>统一管理策略（命名/测试正式区分/轮换）：仓库 <code>docs/key-management.md</code></li>
+<li>统一管理策略（命名/测试正式区分/轮换）：仓库 <code>docs/key-management.md</code>；访问与 Key 用法：<code>docs/access-and-keys.md</code>；MCP 与模型配置使用：<code>docs/mcp-and-models.md</code></li>
 </ul>
 <p><a href="/">← 打开控制台面板</a></p>
 </body></html>

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# =============================================================================
+# deploy-up.sh —— magpie-gw 部署渲染器+启动器（v2 · 2026-12-10）
+# 职责：deploy-state.yaml（本地事实源）→ compose env 渲染（纯 bash，无 python3/PyYAML 依赖）
+#       → docker compose up（compose 文件在方案目录根：../docker-compose.yml）
+# 硬校验：TS 节点名必须 magpie-ts；TS_AUTHKEY/GATEWAY_KEY/WEB_KEY 非空
+# 用法：./deploy-up.sh [compose 参数...]（默认 up -d）；由根级 deploy.sh 调用，也可独立使用
+# =============================================================================
+set -euo pipefail
+cd "$(dirname "$0")"
+STATE=deploy-state.yaml
+[ -f "$STATE" ] || { echo "缺少 $STATE（复制 deploy-state.yaml.example 填写）" >&2; exit 1; }
+
+# ── yaml-lite 解析（仅支持本文件的二级缩进结构）─────────────────────────────
+# 用法: state_get2 <key> <section>；顶层键在首个段头前按无段处理
+state_get2() {
+  local key="$1" sec="${2:-}" cur="" val="" in_top=1
+  while IFS= read -r line; do
+    line="${line%%#*}"; line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    if [[ "$line" =~ ^([A-Za-z0-9_]+):[[:space:]]*$ ]]; then cur="${BASH_REMATCH[1]}"; in_top=0; continue; fi
+    if [[ "$line" =~ ^([A-Za-z0-9_]+):[[:space:]]*(.*)$ ]] && [ "$in_top" = 1 ]; then
+      [ -z "$sec" ] && [ "${BASH_REMATCH[1]}" = "$key" ] && { echo "${BASH_REMATCH[2]}"; return; }
+      continue
+    fi
+    if [[ "$line" =~ ^[[:space:]]+([A-Za-z0-9_]+):[[:space:]]*(.*)$ ]]; then
+      if [ -n "$sec" ] && [ "$cur" = "$sec" ] && [ "${BASH_REMATCH[1]}" = "$key" ]; then
+        echo "${BASH_REMATCH[2]}"; return
+      fi
+    fi
+  done < "$STATE"
+}
+strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; echo "$v"; }
+
+ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
+{
+  echo "TS_NODE_NAME=$(strip_q "$(state_get2 node_name tailscale)")"
+  echo "TS_AUTHKEY=$(strip_q "$(state_get2 authkey tailscale)")"
+  echo "MAGPIE_GATEWAY_KEY=$(strip_q "$(state_get2 gateway_key magpie)")"
+  echo "MAGPIE_WEB_KEY=$(strip_q "$(state_get2 web_key magpie)")"
+  echo "MAGPIE_PROVIDERS=$(strip_q "$(state_get2 providers magpie)")"
+  echo "MAGPIE_REDACT=$(strip_q "$(state_get2 redact magpie)")"
+  echo "DEBUG_LAN_PORTS=$(strip_q "$(state_get2 debug_lan_ports meta)")"
+  for k in ts_image magpie_image caddy_image npm_registry http_proxy https_proxy; do
+    v=$(strip_q "$(state_get2 "$k" images)"); [ -n "$v" ] && echo "$(echo "$k" | tr '[:lower:]' '[:upper:]')=$v"
+  done
+} > "$ENVF"
+
+# ── 硬校验 ─────────────────────────────────────────────────────────────────
+NODE="$(grep '^TS_NODE_NAME=' "$ENVF" | cut -d= -f2-)"
+[ "$NODE" = "magpie-ts" ] || { echo "[FATAL] TS 节点名必须为 magpie-ts（当前：$NODE）" >&2; exit 1; }
+for K in TS_AUTHKEY MAGPIE_GATEWAY_KEY MAGPIE_WEB_KEY; do
+  V="$(grep "^$K=" "$ENVF" | cut -d= -f2-)"
+  [ -n "$V" ] || { echo "[FATAL] $K 为空（deploy/deploy-state.yaml 必填）" >&2; exit 1; }
+done
+
+# ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
+cd ..   # compose 文件在方案目录根
+docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --env-file "$ENVF" "${@:-up -d}"
+sleep 3
+# 陈旧 service.lock 会让 our-free-model standalone 拒绝按需拉起（2026-12-10 实测根因）：
+# 容器重建后锁内 pid 已不属于 standalone 进程，须清除让其重新拉起
+docker exec "${COMPOSE_PROJECT:-magpie-gw}" sh -c '
+  L=/data/our-free-model/service.lock
+  if [ -f "$L" ]; then
+    P=$(sed -n "s/.*\"pid\":\([0-9]*\).*/\1/p" "$L" | head -1)
+    CMD=$(tr "\0" " " < "/proc/$P/cmdline" 2>/dev/null)
+    case "$CMD" in *standalone*) : ;; *) rm -f "$L" ;; esac
+  fi' >/dev/null 2>&1 || true
+docker exec "${COMPOSE_PROJECT:-magpie-gw}" magpie gateway-key add deploy-seed --key \
+  "$(grep '^MAGPIE_GATEWAY_KEY=' "$ENVF" | cut -d= -f2-)" >/dev/null 2>&1 || true

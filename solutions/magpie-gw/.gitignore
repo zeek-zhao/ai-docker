@@ -1,1 +1,4 @@
 deploy-state.yaml.bak*
+deploy/deploy-state.yaml
+deploy/backup-*.yaml
+deploy-state.yaml.bak*

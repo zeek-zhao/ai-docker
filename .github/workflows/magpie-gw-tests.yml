@@ -1,0 +1,44 @@
+# =============================================================================
+# magpie-gw-tests.yml —— magpie-gw 方案 CI（M6 · 2026-12-10）
+# 跑 tests/ 离线用例（SKIP_LIVE=1）：compose 校验 / 渲染器单测 / 配置完整性。
+# 真实链路用例（live.bats）仅在部署宿主机执行（tests/run-tests.sh，出 tests/out/ 报告）。
+# =============================================================================
+name: magpie-gw-tests
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths:
+      - 'solutions/magpie-gw/**'
+      - '.github/workflows/magpie-gw-tests.yml'
+  pull_request:
+    paths:
+      - 'solutions/magpie-gw/**'
+      - '.github/workflows/magpie-gw-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  bats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+
+      - name: 离线 BATS（SKIP_LIVE=1）
+        working-directory: solutions/magpie-gw
+        env:
+          SKIP_LIVE: '1'
+        run: |
+          mkdir -p tests/out
+          bats tests/compose.bats tests/render.bats | tee tests/out/ci-report.txt
+          grep -q '^ok' tests/out/ci-report.txt
+
+      - name: 上传测试报告
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: magpie-gw-ci-report
+          path: solutions/magpie-gw/tests/out/ci-report.txt

@@ -88,6 +88,8 @@ services:
     depends_on:
       magpie-ts:
         condition: service_started
+    environment:
+      CADDY_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}"   # /v1 入口鉴权（magpie 网关本体不强制 → Caddy 强制）
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
