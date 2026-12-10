@@ -2,7 +2,7 @@
 # Caddyfile —— magpie-gw HTTPS 强制入口（R1/R2/R5/R6 · 2026-12-10 端口口径更新）
 # 形态：caddy 容器 network_mode: service:magpie-ts（与 magpie 同 netns，
 #       上游即 127.0.0.1:3430 面板 / 127.0.0.1:3425 网关）。
-# 端口口径（用户批示）：本地访问 = http://127.0.0.1:8000（宿主仅回环发布 8000）；
+# 端口口径（二次批示 2026-12-10）：本机 http://127.0.0.1:8000；局域网共享 https://10.22.67.213:8000；
 #       外部访问 = 一律走 TS：https://100.91.201.123 / https://magpie-ts（netns :443）。
 #       宿主 80/443 不再对外发布（防火墙不放行 443；80 提示页保留 netns 内仅 TS 可见）。
 # 证书：TS IPv4 无域名 → Caddy internal CA 自签（浏览器需信任一次）。
@@ -10,10 +10,16 @@
 {
 	auto_https disable_redirects
 	admin off
+	# 裸 IP 访问（如 https://10.22.67.213:8000）客户端不发 SNI，
+	# 指定默认回落证书，否则握手报 internal error
+	default_sni 10.22.67.213
+	fallback_sni 10.22.67.213
 }
 
-# ── 本地入口 :8000（仅回环，宿主发布 127.0.0.1:8000）——免 TLS 明文，本机调试用 ──
-:8000 {
+# ── 入口 :8000（二次批示）：本机 http://127.0.0.1:8000（免 TLS）；
+#    局域网共享 https://10.22.67.213:8000（internal CA 自签；Caddy 同端口不能混 http/https，本机入口同为 https）──
+https://127.0.0.1:8000, https://10.22.67.213:8000 {
+	tls internal
 	handle /v1/* {
 		reverse_proxy 127.0.0.1:3425
 	}

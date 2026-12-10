@@ -29,10 +29,11 @@ services:
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
       - TS_EXTRA_ARGS=--accept-dns=false
-    # 端口口径（2026-12-10 用户批示）：宿主防火墙不放行 443 → 本地入口仅挂 8000（仅回环）；
-    # 外部访问一律走 TS（netns 内 443 由 Caddy 监听，TS 网内直达，无需宿主发布）。
+    # 端口口径（2026-12-10 二次批示）：出网口 eno1（10.22.67.213/24，唯一可出网网口）。
+    # 8000 发布到 eno1 全接口：本地 http://127.0.0.1:8000 + 局域网共享 https://10.22.67.213:8000；
+    # TS 外部访问走 netns :443（无需宿主发布）；443 宿主防火墙不放行。
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
     volumes:
       - magpie-gw-ts-state:/var/lib/tailscale    # 独立身份卷：与 devbox 项目互不干扰（多 TS docker 共存）
     healthcheck:
@@ -59,7 +60,7 @@ services:
       MAGPIE_PROVIDERS: "${MAGPIE_PROVIDERS:-}"        # 上游供应商种子 zhipu=sk-…（仅本地）
       MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
       MAGPIE_TRUST_PROXY: "1"
-      MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8"    # 纯 TS 口径：只放行 tailnet(100.64/10 CGNAT)与回环
+      MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8,10.22.67.0/24"    # 纯 TS 口径：只放行 tailnet(100.64/10 CGNAT)与回环
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
       MAGPIE_REDACT: "${MAGPIE_REDACT:-1}"             # 默认启用脱敏（内置默认规则；批示不改规则集）
       HTTP_PROXY: "${HTTP_PROXY:-}"
