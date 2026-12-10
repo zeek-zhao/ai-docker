@@ -51,6 +51,7 @@ build_one() {
   h="${h#"${layer}"-}"
   layered_state_set "${layer}_hash" "${h}"
   tag="$(layered_content_tag "${layer}")"
+  layered_state_set "${layer}_tag" "${tag}"   # SKIP/构建两条路径都要写 state（别名步骤读 .<layer>.tag）
   dockerfile="$(layered_dockerfile "${layer}")"
   [ -f "${SOL_DIR}/${dockerfile}" ] || { echo "[build-layer][FATAL] Dockerfile 不存在: ${dockerfile}" >&2; exit 1; }
   echo "[build-layer][${layer}] tag=${tag}"
