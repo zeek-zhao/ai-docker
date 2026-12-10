@@ -88,6 +88,7 @@ RUN set -eux; \
     cp -a /opt/dsh-global/node_modules/. "${NODE_ROOT}/lib/node_modules/"; \
     cp -a /opt/dsh-global/bin/. "${NODE_ROOT}/bin/"; \
     chmod +x "${NODE_ROOT}/bin"/dsh* 2>/dev/null || true; \
+    for _b in "${NODE_ROOT}"/bin/dsh*; do ln -sf "$_b" /usr/local/bin/"$(basename "$_b")"; done; \
     rm -rf /opt/dsh-global; \
     . /opt/devbox/dsh-version.env; \
     BASE="$(python3 -c 'import json;d=json.load(open("/opt/devbox/versions.json"));print(d.get("base_ref",""))')"; \
