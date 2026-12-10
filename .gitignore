@@ -63,3 +63,8 @@ develop/devbox/workbuddy/Dockerfile.debug
 # DL-009：凭证备份只在本地与 backup 私有仓，严禁入库
 develop/devbox/local/backup/
 develop/devbox/local/.ts-node-name
+
+# dvbox 方案（dvbox-ssh/dvbox-ts）本地状态，不入仓
+.buildctx/
+.build-state/
+solutions/*/layered/state/

@@ -1,0 +1,64 @@
+# =============================================================================
+# docker-compose.yml —— dvbox-ssh 单容器编排（v4 · SP-DVBOX-004）
+#
+#   · dvbox-ssh  —— 唯一容器：LAN 开发环境（sshd/ttyd/filebrowser×2/homepage/caddy/xray）
+#   · 镜像分层：dvbox-ssh-base（软件层，digest 锁定）→ dvbox-ssh（配置层，FROM base 哈希）
+#   · Tailscale/Magpie/DSH/console 不在本栈（分别归属 dvbox-ts / 外部栈 / 不部署）
+#
+# 用法：docker compose -p dvbox-ssh --env-file .env up -d
+# =============================================================================
+name: dvbox-ssh
+
+services:
+  dvbox-ssh:
+    image: ${SSH_IMAGE:-dvbox-ssh:latest}   # 配置层镜像；build.sh 产出内容寻址 tag 后经 .env 注入
+    container_name: ${DEVBOX_NAME:-dvbox-ssh}
+    restart: unless-stopped
+    # 系统只读视图（/sys-share 实时 bind）需 CAP_SYS_ADMIN；不可用时入口脚本回落 cp -a 快照
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    healthcheck:
+      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:${WEB_PORT:-8000}/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    environment:
+      HOST_UID: "${HOST_UID:-1000}"
+      HOST_GID: "${HOST_GID:-1000}"
+      DEV_USER: "${DEV_USER:-dev}"
+      DEV_PASSWORD: "${DEV_PASSWORD:-}"
+      ROOT_PASSWORD: "${ROOT_PASSWORD:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      WEB_PORT: "${WEB_PORT:-8000}"
+      SSH_PORT: "${SSH_PORT:-2222}"
+      TZ: "${TZ:-Asia/Shanghai}"
+      SCHEME: "${SCHEME:-http}"                   # 单容器 LAN 形态默认 http（TLS 随 dvbox-ts 栈）
+      LAN_IP: "${LAN_IP:-}"                       # 宿主局域网 IP（首页卡 1 生成用；容器内不可见宿主网卡）
+      WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
+      ENABLE_VPN: "${ENABLE_VPN:-1}"              # xray vless（默认开；0 关）
+      VLESS_PORT: "${VLESS_PORT:-10000}"
+      VLESS_WS_PORT: "${VLESS_WS_PORT:-10001}"
+      NPM_REGISTRY: "${NPM_REGISTRY:-}"
+      SOURCE_POLICY: "${SOURCE_POLICY:-}"
+      GH_PROXY_PREFIX: "${GH_PROXY_PREFIX:-}"
+      GH_PROXY: "${GH_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local}"
+      LANG: zh_CN.UTF-8
+    ports:
+      - "${WEB_PORT:-8000}:${WEB_PORT:-8000}"   # Caddy/门户统一入口
+      - "${SSH_PORT:-2222}:22"                  # sshd（宿主回环/局域网按需改绑定）
+    volumes:
+      - ./data:/home/dev/data
+      - ${MEDIA_DIR:-./data/media}:/home/dev/files/media   # 媒体目录入 filebrowser 根（/file-share 可见）
+      - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
+      # v6.5 起目录级挂载（单文件 bind 在 git 更新后因 inode 更换而陈旧；目录挂载内容常青）
+      - ./entrypoint.d:/usr/local/bin/entrypoint.d:ro
+      - ./tools/runtime:/usr/local/share/devbox/tools/runtime:ro
+      - ./tools/runtime/gen-services-md.sh:/usr/local/bin/gen-services-md.sh:ro   # root 密码回落读取持久化凭证
+      - ./config/vpn/Caddyfile:/opt/devbox/config/vpn/Caddyfile:ro   # 部署即生效

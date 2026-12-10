@@ -1,0 +1,47 @@
+# layers.yaml —— dvbox-ssh 双层镜像定义（v4 · SP-DVBOX-004 / IMG-LAYER-001）
+# 维护人：zeek.zhao · 2026-12-10
+# 层级：base（软件层，变更即全量重建）→ ssh（配置层，FROM base 内容寻址标签）
+version: 1
+
+source_repo: /home/jenkins/zeek_work/dvbox
+source_dockerfile: solutions/dvbox-ssh/dockerfiles/Dockerfile
+
+base:
+  dockerfile: dockerfiles/Dockerfile.base
+  from_stages: [xray-src, base, devtools, toolchain-build, config, vim-fast, services, homepage-src]
+  args:                            # 影响 base 哈希的 ARG（默认值固定，变化即重建）
+    BASE_IMAGE: "ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b"
+    XRAY_IMAGE: "ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab"
+    APT_MIRROR: "mirrors.aliyun.com"
+    TIMEZONE: "Asia/Shanghai"
+    DEFAULT_LANG: "zh_CN.UTF-8"
+    NVM_VERSION: "auto"
+    GO_VERSION: "auto"
+    BUN_VERSION: "auto"
+    GH_PROXY: ""
+    NPM_REGISTRY: "https://registry.npmmirror.com"
+  copy_entries:                    # base 构建上下文中仍被 COPY 的源
+    - solutions/dvbox-ssh/config/caddy/authgate/   # toolchain-build 内 go build auth-gate
+    - context/ca/                  # 构建期注入的私有 CA（存在则计入）
+
+ssh:                               # 配置层（层名 ssh；FROM base-<hash>）
+  dockerfile: dockerfiles/Dockerfile
+  from_tag: base
+  copy_entries:                    # 全部为只读 COPY 源（相对 source_repo）
+    - solutions/dvbox-ssh/config/gitconfig
+    - solutions/dvbox-ssh/config/vpn/              # Caddyfile + xray-config.json.tpl（Dockerfile L22/L25）
+    - solutions/dvbox-ssh/config/homepage/
+    - solutions/dvbox-ssh/config/manifest.yaml
+    - solutions/dvbox-ssh/config/values.default.yaml
+    - solutions/dvbox-ssh/config/values.example.yaml
+    - solutions/dvbox-ssh/config/devbox/
+    - solutions/dvbox-ssh/config/templates/
+    - solutions/dvbox-ssh/config/profiles/
+    - solutions/dvbox-ssh/config/tmux/
+    - solutions/dvbox-ssh/config/zsh/
+    - solutions/dvbox-ssh/tools/
+    - solutions/dvbox-ssh/entrypoint.sh
+    - solutions/dvbox-ssh/entrypoint.d/
+    - solutions/dvbox-ssh/docker-compose.yml
+    - solutions/dvbox-ssh/tests/
+    - solutions/dvbox-ssh/scripts/render-config/bin/render-config

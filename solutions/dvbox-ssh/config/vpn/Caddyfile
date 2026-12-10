@@ -1,0 +1,185 @@
+# =============================================================================
+# Caddyfile（workbuddy 增量覆盖版）—— devbox 单端口统一反代 + VPN
+# 基于 solutions/devbox/config/caddy/Caddyfile v1.0，新增 /vless/* 路由。
+# 文档编号：NT-001-wb · 代码归位：develop/devbox/workbuddy（分支 deploy/workbuddy） · 维护人：zeek.zhao
+# 路由：/_auth 登录 → forward_auth 统一会话 → / /term / /file-share / /dsh / /magpie
+#       /vless/*（免 web 会话鉴权，交 Xray UUID 校验）→ 127.0.0.1:10000
+# =============================================================================
+{
+	admin off
+}
+
+:{$WEB_PORT:8000} {   # v15：对外统一 8000（env 可覆盖；LAN/TS 同一端口面）
+	encode zstd gzip
+
+	route {
+		# 登录/登出页直连 auth-gate（免鉴权区）
+		@auth_free path /login /logout
+		handle @auth_free {
+			reverse_proxy 127.0.0.1:9090
+		}
+
+		# 登录/登出（兼容别名）
+		handle_path /_auth/* {
+			reverse_proxy 127.0.0.1:9090
+		}
+
+		# Magpie 网关 OpenAI 兼容 API 直通（免网页登录，认证交 magpie 自身）
+		handle /v1/* {
+			reverse_proxy 127.0.0.1:3425 {
+				header_up Host 127.0.0.1:3425
+			}
+		}
+
+		# ---------- VPN: VLESS-WS 入口（主，兼容所有客户端）----------
+		# 必须置于 forward_auth 之前：VPN 客户端（Clash Meta/v2rayN）无法携带 devbox 网页会话 cookie，
+		# 若被 forward_auth 拦截会 302 到 /login 返回 HTML，客户端握手失败。鉴权交给 Xray 的 UUID。
+		# WebSocket 被所有客户端原生支持，path 用 /vws 与 XHTTP 分流；sharecode 走 query 穿过发布网关。
+		handle /vws {
+			reverse_proxy 127.0.0.1:10001
+		}
+		handle /vws/* {
+			reverse_proxy 127.0.0.1:10001
+		}
+
+		# ---------- VPN: VLESS-XHTTP 入口（兼容回退）----------
+		# XHTTP 的 stream-up/stream-down 经本发布网关会超时，仅 auto/默认模式可用；保留给已导入的旧客户端。
+		handle /vless {
+			reverse_proxy 127.0.0.1:10000
+		}
+		handle /vless/* {
+			reverse_proxy 127.0.0.1:10000
+		}
+
+		# 统一登录态会话鉴权
+		forward_auth 127.0.0.1:9090 {
+			uri /verify
+		}
+
+		# /term → ttyd Web 终端
+		redir /term /term/ 308
+	redir /file-share /file-share/ 308
+	redir /sys-share /sys-share/ 308
+	handle /term/* {
+			reverse_proxy 127.0.0.1:7681
+		}
+
+		# /file-share → filebrowser（数据视图，读写）
+		handle /file-share/* {
+			reverse_proxy 127.0.0.1:8081
+		}
+
+		# /sys-share → filebrowser 系统视图（只读快照/只读 bind，容器根目录子集）
+		handle /sys-share/* {
+			reverse_proxy 127.0.0.1:8082
+		}
+
+		# /dsh → DSH Web
+		handle_path /dsh/* {
+			@dsh_disabled not file /run/devbox/dsh/enabled
+			respond @dsh_disabled "DSH 未启用（compose: ENABLE_DSH=1）" 503
+			reverse_proxy 127.0.0.1:3081 {
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
+				header_up Host 127.0.0.1:3081
+				header_up Origin http://127.0.0.1:3081
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
+			}
+		}
+
+		# /magpie → Magpie 面板
+		handle_path /magpie/* {
+			@magpie_disabled not file /run/devbox/magpie/enabled
+			respond @magpie_disabled "Magpie 未启用（compose: ENABLE_MAGPIE=1）" 503
+			reverse_proxy 127.0.0.1:3430 {
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
+				header_up Host {host}            # v15：上游头域与对外入口一致（{host}=入口地址:端口）
+				header_up Origin https://{host}  # v15：全站 https
+				header_up Referer https://{host}/magpie/
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
+				# FIX(magpie-redirect)：magpie web 用 ?k= 换 cookie 后返回 303 Location: /；
+				# handle_path 不回写前缀，浏览器被带回导航首页而非面板。此处把裸 / 重写为 /magpie/。
+				header_down Location ^/$ /magpie/
+			}
+		}
+
+		# magpie 面板 XHR 分流
+		@magpie_api {
+			path /api/*
+			header_regexp Referer "/magpie(/|$)"
+		}
+		handle @magpie_api {
+			reverse_proxy 127.0.0.1:3430 {
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
+				header_up Host {host}
+				header_up Origin https://{host}
+				header_up Referer https://{host}/magpie/
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
+			}
+		}
+
+		# ---------- v16（RF-005 M1）：Our Free Model 管理控制台 ----------
+		# 控制台服务只监听共享 netns 回环（18900=standalone 服务，18990=一次性 handoff，
+		# 端口经 `magpie plugin options magpie-our-free-model {"port":18900,"consolePort":18990}` 固定）。
+		# handoff 校验 Host 必须等于自身地址 → header_up 伪装为回环；303 Location 回环地址改写回 /console。
+		handle /console-open/* {
+			handle_path /console-open/* {
+				reverse_proxy 127.0.0.1:18990 {
+					header_up Host 127.0.0.1:18990
+					header_down Location "http://127.0.0.1:18900" "/console"
+				}
+			}
+		}
+		handle /console/* {
+			handle_path /console/* {
+				reverse_proxy 127.0.0.1:18900 {
+					header_up Host 127.0.0.1:18900
+					header_down Location "http://127.0.0.1:18900" "/console"
+					flush_interval -1
+				}
+			}
+		}
+		# ---------- v16（RF-005 M3）：跨入口会话同步（票换登，需已登录） ----------
+		handle /sso-sync {
+			reverse_proxy 127.0.0.1:9090
+		}
+		handle /sso-ticket {
+			reverse_proxy 127.0.0.1:9090
+		}
+
+		# 控制台 SPA 绝对路径资源（/assets/... 等带 /console Referer 的请求免前缀直通）
+		@console_assets header_regexp Referer "/console(/|$)"
+		handle @console_assets {
+			reverse_proxy 127.0.0.1:18900 {
+				header_up Host 127.0.0.1:18900
+			}
+		}
+
+		# / → HomePage 导航首页（兜底，必须置于 route 末位）
+		@dsh_xhr {
+			not path /term* /file-share* /sys-share* /v1/* /vless* /vws* /dsh/* /magpie* /console* /sso-sync* /sso-ticket* /_auth* /login /logout /api/*
+			header_regexp Referer "/dsh(/|$)"
+		}
+		handle @dsh_xhr {
+			reverse_proxy 127.0.0.1:3081 {
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
+				header_up Host 127.0.0.1:3081
+				header_up Origin http://127.0.0.1:3081
+				header_up Referer http://127.0.0.1:3081/dsh/
+				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
+			}
+		}
+		handle {
+			reverse_proxy 127.0.0.1:3000 {
+
+				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
+				header_up Host 127.0.0.1:3000
+			}
+		}
+
+		respond 404
+	}
+}
