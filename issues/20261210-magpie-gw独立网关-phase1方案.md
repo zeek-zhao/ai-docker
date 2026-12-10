@@ -228,3 +228,8 @@
 - 面板：TS 域名/IPv4（https://magpie-ts-1 或其 IPv4 /?k=web_key）+ LAN https://10.22.67.214:8000（自签需信任）
 - 网关 /v1、/mcp/magpie/hub、/help：TS 主口径，Bearer gateway_key_usage
 - 一键重装：kit 镜像 + installer 覆盖（/home/jenkins/kit-overrides/installer/）+ TS_AUTHKEY/BACKUP_TOKEN env
+
+### 12.6 CI build-magpie-image 红灯修复（2026-12-11）
+- 现象：run 48597294311 job build-magpie-image 失败，buildx 报 `/config/magpie/plugin-sources.yaml` 与 `/tools/build/plugin-version-match.sh` not found。
+- 根因：magpie/Dockerfile 的 COPY 以 solutions/magpie-gw 为构建上下文，但方案目录缺 tools/build/{gen-magpie-plugin-list,plugin-version-match}.sh 与 config/magpie/plugin-sources.yaml（v5 批示②新 job 首跑暴露）。
+- 修复：commit 817d3ed 从 devbox 方案复制同版本支持文件；重跑 run 48600893849 ✅ success。全 workflow 绿：deploy-kit-image / bats / build-magpie-image 均通过。
