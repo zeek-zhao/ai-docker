@@ -64,7 +64,7 @@ done
 # ── Caddyfile 占位符渲染（kit 一键部署：TS 身份动态，模板不得硬编码）────────────
 #   {{LAN_IP}}  ← state meta.lan_ip；{{TS_IPV4}}/{{TS_HOST}} ← tailscale 实际值
 #   首次部署 ts 未起时先单独拉起 ts 取 IP，再渲染并整体 up
-CF=caddy/Caddyfile
+CF="../caddy/Caddyfile"   # 脚本自身 cd 到 deploy/；Caddyfile 在方案根 caddy/（相对须带 ..，实测缺陷⑪）
 if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   LAN_IP="$(state_get2 lan_ip meta)"
   CF_ABS="$(cd .. && pwd)/docker-compose.yml"
