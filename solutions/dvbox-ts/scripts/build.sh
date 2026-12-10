@@ -16,4 +16,5 @@ for ca in /usr/local/share/ca-certificates/*.crt; do
   cp -f "${ca}" "${HERE}/layered/context/ca/" && echo "[build] 注入宿主机私有 CA: $(basename "${ca}")"
 done
 
-LAYER="${LAYER:-ts}" exec bash "${ENGINE}/build-layer.sh" dvbox-ts "${LAYER}"
+LAYER="${LAYER:-${1:-ts}}"
+exec bash "${ENGINE}/build-layer.sh" dvbox-ts "${LAYER}"
