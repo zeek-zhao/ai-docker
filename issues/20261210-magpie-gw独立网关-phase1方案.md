@@ -164,3 +164,5 @@
 | ④ 备份 | make-backup.sh 直推 zeek-zhao/backup → magpie-gw/<主机短名>-<YYYYMMDD-HHmm>.yaml（RSZ-ED-SVR146-20261210-1834.yaml 实测）；PAT 在 ~/.config/magpie-gw/backup.token（仅本地） |
 | ⑤ deploy-kit | deploy-kit/{Dockerfile,installer/install.sh,README}；交互配置→真实+样例配置→compose 拉起→回填 TS IP；镜像 ghcr/zeek-zhao/magpie-gw-deploy-kit:20261210 已推（宿主用法见 README）；CI 加构建 job |
 | 测试 | 17/17 绿（report-20261210-184137.txt） |
+
+| CI 收尾 | deploy-kit-image 首跑 403：包由 PAT 本地首推、未关联仓库，GITHUB_TOKEN 无权 → DELETE 该包后 workflow_dispatch 重跑（run 48529251870）bats+deploy-kit-image 双绿；现 tags=latest/<run_number>，README 改用 :latest |
