@@ -54,3 +54,14 @@
 ### 6.2 待办（依赖用户操作）
 - M3 上游账号 OAuth（面板→供应商→选账号登录）→ 解锁 M4 真实模型调用与 M6 端到端脱敏抽查。
 - M5 MCP 工具调用、M7 远端 DSH 接入（另一台服务器按 README §2 配置）。
+
+## §7 our-free-model 三步接入实测(2026-12-10)
+
+1. 测可用模型:插件探针同步目录(12 free + 大量付费);经网关 `/v1/models` 与逐模型 chat 探测(/tmp/gw-probe.log),共 24 个 free id。
+2. 添加可用模型:`magpie model name` 为 10 个可用模型起友好别名(free-*);`/v1/models` 随之 populated(23 条)。注意:别名仅显示用,路由必须用规范 id `our-free-model/<原id>`。
+3. 逐模型测试(网关 3425,gateway key,max_tokens=8 "reply OK"):
+   - ✅ 可用(10): kilo-auto/free, liquid/lfm-3-1.7b:free, meta/muse-ember-1.1:free, nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free(慢~3min), nvidia/nemotron-3.5-super-vl:free, openrouter/free, recursive/flint-v1.1:free, reflection/beam-contributor
+   - ❌ 上游免费额度耗尽(8): deepseek-v4.1-flash-free, iceman-free, nemotron-3.5-super-vl-free, big-pickle, flint-v1.1-free, hy4-flash-free, mimo-v2.6-flash-free, nemotron-3.5-lightning-free, seaglass-alpha-free, subq-savant-1.4-free(额度恢复后可复测)
+   - ❌ 地区限制:muse-ember-1.1-free(not available in your country)
+   - ❌ 无响应(2,180s 超时): google/gemma-4-31b-it:free, scaledown/toolcall:free
+   - 通道机制:控制台渠道登录(匿名 Zen/Kilo 免登录)已生效,端点可用;`*-free` 简名通道与 `vendor/...:free` 通道是不同账号池,额度独立。
