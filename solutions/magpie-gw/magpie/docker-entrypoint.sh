@@ -182,7 +182,8 @@ esac
 if [ "${MAGPIE_CONSOLE_AUTO:-1}" = "2" ]; then
   if [ -f "$_ofm_runner" ] && command -v node >/dev/null 2>&1; then
     _ofm_fifo=/tmp/ofm-console.fifo
-    rm -f "$_ofm_fifo"; mkfifo "$_ofm_fifo" || true
+    rm -f "$_ofm_fifo" "$_ofm_dir/service.lock"   # 容器重启后旧 lock 为陈旧 pid，runner 误判 busy（214 实测）
+    mkfifo "$_ofm_fifo" || true
     nohup sh -c 'exec sleep infinity > "$1"' sh "$_ofm_fifo" >/dev/null 2>&1 &
     nohup node "$_ofm_runner" < "$_ofm_fifo" > "$_ofm_dir/console-runner.log" 2>&1 &
     printf '{"dataDir":"%s","port":18900,"consolePort":18990,"consoleAccess":"local","autoInstallNode":false,"parentPid":%s}\n' \
