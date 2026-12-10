@@ -33,6 +33,7 @@ cat > "$WORK/deploy-state.yaml" <<YEOF
 meta:
   host: "$(hostname -s)"
   updated: "${STAMP}"
+  lan_ip: "${LAN_IP}"
 tailscale:
   node_name: ${TS_HOSTNAME}
   authkey: "${TS_AUTHKEY}"
@@ -59,17 +60,28 @@ sed -e "s|authkey: .*|authkey: \"tskey-auth-xxxx\"|" \
     "$WORK/deploy-state.yaml" > "$WORK/deploy-state.yaml.example"
 
 # ── 落位部署物料并启动 ──
+# state 必须落在 deploy/（deploy-up.sh 以 deploy/deploy-state.yaml 为事实源，2026-12-10 实测缺陷①）
 mkdir -p "$WORK/deploy" "$WORK/caddy" "$WORK/tools"
+mv "$WORK/deploy-state.yaml" "$WORK/deploy/deploy-state.yaml"
+mv "$WORK/deploy-state.yaml.example" "$WORK/deploy/deploy-state.yaml.example"
 cp "$KIT/deploy/deploy-up.sh" "$WORK/deploy/"
 cp "$KIT/docker-compose.yml" "$WORK/"
 cp "$KIT/caddy/Caddyfile" "$WORK/caddy/"
+cp -r "$KIT/magpie" "$WORK/magpie" 2>/dev/null || true   # glue 入口，缺失则容器起不来（实测缺陷⑦）
 cp "$KIT/tools/make-backup.sh" "$WORK/tools/" 2>/dev/null || true
 chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/make-backup.sh" 2>/dev/null || true
+# 镜像内以 root 写文件，宿主机普通用户须可读写（实测缺陷②）
+umask 000 -R a+rwX "$WORK" 2>/dev/null || true
 cd "$WORK"
 echo "==== 配置完成，启动服务 ===="
 ./deploy/deploy-up.sh up -d
 sleep 6
-docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | head -1 | { read TSIP; [ -n "$TSIP" ] && sed -i "s|ts_ipv4: \"\"|ts_ipv4: \"${TSIP}\"|" "$WORK/deploy-state.yaml" && echo "TS IPv4: ${TSIP}（已回填）"; } || true
+TSIP=$(docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | head -1)
+THOST=$(docker exec magpie-gw-ts hostname 2>/dev/null || echo "${TS_HOSTNAME}")
+if [ -n "$TSIP" ]; then
+  sed -i -e "s|ts_ipv4: \"\"|ts_ipv4: \"${TSIP}\"|" -e "s|node_name: ${TS_HOSTNAME}|node_name: ${THOST}|" "$WORK/deploy/deploy-state.yaml"
+  echo "TS IPv4: ${TSIP}  节点名: ${THOST}（已回填；tailnet 重名会自动加 -N 后缀）"
+fi
 echo "==== 部署完成 ===="
-echo "访问：https://${TS_HOSTNAME} / https://<TS_IP> / https://${LAN_IP}:8000（自签证书需信任一次）"
-echo "面板登录：web_key（见 $WORK/deploy-state.yaml）；备份：tools/make-backup.sh 直推备份仓"
+echo "访问：https://${THOST} / https://${TSIP:-<TS_IP>} / https://${LAN_IP}:8000（自签证书需信任一次）"
+echo "面板登录：web_key（见 $WORK/deploy/deploy-state.yaml）；备份：tools/make-backup.sh 直推备份仓"

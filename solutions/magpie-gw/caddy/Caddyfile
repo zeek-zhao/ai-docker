@@ -2,7 +2,7 @@
 # Caddyfile —— magpie-gw HTTPS 强制入口（R1/R2/R5/R6 · 2026-12-10 端口口径更新）
 # 形态：caddy 容器 network_mode: service:magpie-ts（与 magpie 同 netns，
 #       上游即 127.0.0.1:3430 面板 / 127.0.0.1:3425 网关）。
-# 端口口径（二次批示 2026-12-10）：本机 http://127.0.0.1:8000；局域网共享 https://10.22.67.213:8000；
+# 端口口径（二次批示 2026-12-10）：本机 http://127.0.0.1:8000；局域网共享 https://{{LAN_IP}}:8000；
 #       外部访问 = 一律走 TS：https://100.91.201.123 / https://magpie-ts（netns :443）。
 #       宿主 80/443 不再对外发布（防火墙不放行 443；80 提示页保留 netns 内仅 TS 可见）。
 # 证书：TS IPv4 无域名 → Caddy internal CA 自签（浏览器需信任一次）。
@@ -10,14 +10,14 @@
 {
 	auto_https disable_redirects
 	admin off
-	# 裸 IP 访问（如 https://10.22.67.213:8000）客户端不发 SNI，
+	# 裸 IP 访问（如 https://{{LAN_IP}}:8000）客户端不发 SNI，
 	# 指定默认回落证书，否则握手报 internal error
 	default_sni 10.22.67.213
 	fallback_sni 10.22.67.213
 }
 
 # ── 入口 :8000（LAN 共享；v3 移除 127.0.0.1:8000 站点，本机统一走 LAN 口径）──
-https://10.22.67.213:8000 {
+https://{{LAN_IP}}:8000 {
 	tls internal
 	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle /v1/* {
@@ -42,7 +42,7 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
 <h1>magpie-gw 网关服务</h1>
 <h2>1. 可用地址</h2>
 <ul>
-<li>局域网共享（主）：：<code>https://10.22.67.213:8000</code>（自签证书，首次需信任）</li>
+<li>局域网共享（主）：：<code>https://{{LAN_IP}}:8000</code>（自签证书，首次需信任）</li>
 <li>Tailscale IPv4：<code>https://100.91.201.123</code></li>
 <li>Tailscale 域名：<code>https://magpie-ts</code>（tailnet 内）</li>
 </ul>
@@ -85,10 +85,10 @@ code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4
 </head><body>
 <h1>magpie-gw 使用说明（HTTPS）</h1>
 <h2>0. 地址口径</h2>
-<ul><li>局域网共享：<code>https://10.22.67.213:8000</code>（自签证书，首次需信任）</li>
+<ul><li>局域网共享：<code>https://{{LAN_IP}}:8000</code>（自签证书，首次需信任）</li>
 <li>外部一律走 TS（主访问口径）：<code>https://100.91.201.123</code> / <code>https://magpie-ts</code></li></ul>
 <h2>1. 模型配置（OpenAI 兼容）</h2>
-<pre>base_url: https://100.91.201.123/v1   （LAN 同口径 https://10.22.67.213:8000/v1）
+<pre>base_url: https://{{TS_IPV4}}/v1   （LAN 同口径 https://{{LAN_IP}}:8000/v1）
 api_key:  &lt;gateway_key —— deploy-state.yaml → magpie.gateway_key&gt;
 model:    our-free-model/&lt;模型id&gt;   （可用模型清单见面板 → 供应商 → our-free-model）</pre>
 <h2>2. MCP 配置</h2>

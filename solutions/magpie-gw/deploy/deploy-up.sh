@@ -53,11 +53,28 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
 
 # ── 硬校验 ─────────────────────────────────────────────────────────────────
 NODE="$(grep '^TS_NODE_NAME=' "$ENVF" | cut -d= -f2-)"
-[ "$NODE" = "magpie-ts" ] || { echo "[FATAL] TS 节点名必须为 magpie-ts（当前：$NODE）" >&2; exit 1; }
+[[ "$NODE" == magpie-ts* ]] || { echo "[FATAL] TS 节点名须以 magpie-ts 开头（当前：$NODE）" >&2; exit 1; }
 for K in TS_AUTHKEY MAGPIE_GATEWAY_KEY MAGPIE_WEB_KEY CADDY_GATEWAY_KEYS; do
   V="$(grep "^$K=" "$ENVF" | cut -d= -f2-)"
   [ -n "$V" ] || { echo "[FATAL] $K 为空（deploy/deploy-state.yaml 必填）" >&2; exit 1; }
 done
+
+# ── Caddyfile 占位符渲染（kit 一键部署：TS 身份动态，模板不得硬编码）────────────
+#   {{LAN_IP}}  ← state meta.lan_ip；{{TS_IPV4}}/{{TS_HOST}} ← tailscale 实际值
+#   首次部署 ts 未起时先单独拉起 ts 取 IP，再渲染并整体 up
+CF=caddy/Caddyfile
+if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
+  LAN_IP="$(state_get2 lan_ip meta)"
+  docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --env-file "$ENVF" up -d magpie-ts >/dev/null 2>&1
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    TIP="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1)"
+    [ -n "$TIP" ] && break; sleep 3
+  done
+  [ -n "${TIP:-}" ] || { echo "[FATAL] tailscale 未就绪，无法渲染 {{TS_IPV4}}" >&2; exit 1; }
+  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)"
+  sed -i -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF"
+  echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST}"
+fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
 cd ..   # compose 文件在方案目录根

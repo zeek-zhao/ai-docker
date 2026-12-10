@@ -166,3 +166,20 @@
 | 测试 | 17/17 绿（report-20261210-184137.txt） |
 
 | CI 收尾 | deploy-kit-image 首跑 403：包由 PAT 本地首推、未关联仓库，GITHUB_TOKEN 无权 → DELETE 该包后 workflow_dispatch 重跑（run 48529251870）bats+deploy-kit-image 双绿；现 tags=latest/<run_number>，README 改用 :latest |
+
+## 10.11 deploy-kit 一键部署实测排障（2026-12-10 晚，目标机 214 未达，实际在 213 复测）
+**关键事实**：机器注册表「214-Jenkins」实际落到 .213（RSZ-ED-SVR146），/etc/hosts 无 .214 记录，214 不可达 → 一键部署改在 213 的独立目录 /home/jenkins/magpie-gw-deploy 用 kit 镜像实测。实测过程暴露 7 个缺陷并已修复：
+
+| # | 缺陷 | 修复 |
+|---|------|------|
+| ① | installer 把 state 写到 /work 根，deploy-up.sh 找 deploy/deploy-state.yaml | installer 改为写入 deploy/ |
+| ② | 容器 root 写文件 → 宿主普通用户不可改 | 落位后 chmod -R a+rwX |
+| ③ | 管道应答（非 tty）错位写入 state | 交互应在真实 tty；文档注明 |
+| ④ | deploy-up.sh 硬校验节点名 == magpie-ts | 改为前缀匹配 magpie-ts* |
+| ⑤ | installer 收集 LAN_IP 却未入 state/Caddyfile | state 增 meta.lan_ip，渲染器读取 |
+| ⑥ | Caddyfile 硬编码 213 的 LAN IP/TS IP/主机名 | 模板化 {{LAN_IP}}/{{TS_IPV4}}/{{TS_HOST}}，deploy-up.sh 渲染（先拉 ts 取真实 IP/主机名） |
+| ⑦ | compose 挂载 ./magpie 但 installer 未复制 glue → 容器循环崩溃 cannot open docker-entrypoint.sh | Dockerfile COPY magpie/，installer cp -r |
+
+另两个运维注意点：tailnet 重名自动加 -N 后缀（magpie-ts-214 实际注册为 magpie-ts-1），须回填真实主机名；fresh data 卷被 1000 以外 uid 首挂会 root 属主 → magpie(1000) mkdir /data/plugins Permission denied，`docker run --rm -v vol:/data alpine chown -R 1000:1000` 修复。
+
+**213 现状**（/home/jenkins/magpie-gw-deploy，kit 流程+手工修复后）：三容器 healthy；LAN https://10.22.67.213:8000（wrong key 401 / usage key 200）；TS https://100.125.140.8（=https://magpie-ts-1，wrong 401 / auth 200 / help 200）。注意：原 TS 节点 magpie-ts(100.91.201.123) 身份卷在排障中被删，旧地址失效，新口径见上。
