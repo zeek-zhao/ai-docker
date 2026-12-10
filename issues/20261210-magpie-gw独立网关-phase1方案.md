@@ -192,3 +192,39 @@
 - 修复：AUTO=1 语义改为「仅写 plugin options（port 18900/consolePort 18990/dataDir /data/ofm-console），托管服务由宿主懒启动」（AUTO=2 保留 glue 自启仅调试）；Caddy 增 `/console/* → 127.0.0.1:18990` 反代（两个站点），控制台一次性链接把 `http://127.0.0.1:18990/#login=…` 前缀替换为 `https://<TSIP>/console/#login=…` 即可。
 - 实测：面板供应商页启用 Our Free Model → 宿主懒启动托管服务 → **/v1/models 23 models**；`kilo-auto/free` 真实出话 "OK"（其余匿名通道 quota 报错为上游行为）；/console/ 401（待 token，正常）。
 - ghcr 推送：本地 PAT 无 write:packages → 由 CI deploy-kit-image 完成（run 48558957679 双绿，tags latest/<run_number>）。
+
+## §12 214 一键部署 + 七点批示落地 + 插件 upstream 缺陷修复（2026-12-11）
+
+### 12.1 七点批示（m13844）落地
+| # | 批示 | 落地 |
+|---|------|------|
+| ① | workflow 前缀「解决方案」 | 两个 workflow name 均改为「解决方案 · …」 |
+| ② | workflow 补 magpie 镜像构建上传 | CI 增 build-magpie job（ghcr/zeek-zhao/magpie:tag） |
+| ③ | 部署完成输出三份完整 URL | installer 输出 面板×3（TS 域名/TS IPv4/出口 IP，均拼 ?k=web_key 可点击） |
+| ④ | 备份配置含 MCP 等服务链接 | make-backup.sh services 段：面板/v1/mcp hub/help/控制台全链接 |
+| ⑤ | 只保留一键部署 | 删 deploy-kit 内本地部署内容；文档同步 |
+| ⑥ | TS token 与 gh token 环境变量传入 | TS_AUTHKEY / BACKUP_TOKEN（GH_TOKEN）env 注入，不再交互问；核对其余配置均自动生成或可交互回车默认，无其他必填 |
+| ⑦ | 214 部署 | jenkins/123456@10.22.67.214，目录 /home/jenkins/magpie-gw-deploy |
+
+### 12.2 214 部署过程实测缺陷与修复（v5 kit，均已入库）
+| # | 现象 | 根因 | 修复 |
+|---|------|------|------|
+| ① | kit 镜像跑旧 v4 逻辑 | ENTRYPOINT=/kit/installer/install.sh，覆盖挂载须挂此路径 | 文档 + docker run 命令修正 |
+| ② | caddy mirror 拉取 unauthorized | ghcr 私有包匿名不可拉 | CADDY_IMAGE=caddy:2 env 兜底 |
+| ③ | magpie 容器循环重启 Permission denied | fresh 命名卷 root 属主 | deploy-up.sh 增卷属主初始化（alpine chown 1000:1000） |
+| ④ | TLS 握手 internal error | Caddyfile default_sni 硬编码 .213 | 模板化 {{LAN_IP}} |
+| ⑤ | /v1/models 恒空 | glue v5 把 OFM options 写入包进 AUTO=2 条件 | AUTO>=1 均写 options |
+| ⑥ | runner「数据目录被占用」 | 容器重启后陈旧 service.lock | 预启动前 rm -f service.lock |
+| ⑦ | 模型列表有但未登录态 | fresh 卷无 OFM 登录 | 从 213 迁移 logins.json / our-free-model-owned.json / plugin-auth.json（chmod 600） |
+
+### 12.3 插件 upstream 缺陷（403/404）定位与修复（patch-ofm-plugin.sh，幂等）
+- **缺陷A（HTTP 403「内置服务管理请求失败」）**：vendor live-service.mjs `attachLiveService` 返回对象缺 `base` 字段；managed-runtime `attachedCommand` 以 `origin: state.base` 发请求 → header 变字符串 `"undefined"` → 服务端 management.mjs structuralRejection 判「非本机同源来源」→ 403。修复：返回对象补 `base,`。
+- **缺陷B（HTTP 404「模型不存在、没有可用账号」）**：`admit` 走 channels/rpc model.list/account.list，standalone 服务这两个 RPC 恒返回空 → admit 恒 false。修复：改用 attach 时缓存的 `session.routable`（含去 provider 前缀映射）判定。
+- 定位手段：给 vendor packages/standalone/management.mjs 403 分支注入请求头日志（/tmp/rejdbg.log）抓到插件实际请求 origin=undefined、auth=Bearer ofm-…。
+- 验证：`our-free-model/kilo-auto/free` 与 `meta/muse-ember-1.1:free` 经 https://10.22.67.214:8000/v1/chat/completions（usage key）均 200 出话。
+- 持久化：deploy-kit/installer/patch-ofm-plugin.sh（幂等、node --check 校验），install.sh 在 up -d 后自动执行并重启 magpie 容器。upstream 应上报 mu-zi-lee/magpie-our-free-model。
+
+### 12.4 214 最终口径
+- 面板：TS 域名/IPv4（https://magpie-ts-1 或其 IPv4 /?k=web_key）+ LAN https://10.22.67.214:8000（自签需信任）
+- 网关 /v1、/mcp/magpie/hub、/help：TS 主口径，Bearer gateway_key_usage
+- 一键重装：kit 镜像 + installer 覆盖（/home/jenkins/kit-overrides/installer/）+ TS_AUTHKEY/BACKUP_TOKEN env

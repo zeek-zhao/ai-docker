@@ -110,6 +110,12 @@ echo "==== 配置完成，启动服务 ===="
 MAGPIE_HOST_WORK="${HOST_WORK:-$WORK}" MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
   ./deploy/deploy-up.sh up -d
 sleep 6
+# our-free-model 插件 upstream 缺陷补丁（2026-12-11 214 实测：attach 模式 403/404）
+if docker exec magpie-gw true 2>/dev/null; then
+  /kit/installer/patch-ofm-plugin.sh magpie-gw && docker restart magpie-gw >/dev/null 2>&1 && echo "[patch] 容器已重启使补丁生效"
+else
+  echo "[patch] magpie-gw 容器未运行，跳过补丁"
+fi
 TSIP=$(docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | head -1)
 THOST=$(docker exec magpie-gw-ts hostname 2>/dev/null || echo "${TS_HOSTNAME}")
 if [ -n "$TSIP" ]; then
