@@ -163,14 +163,24 @@ _lib_glue
 #   AUTO=1（默认）：只写 plugin options，托管服务由 magpie 宿主懒启动（锁归宿主，
 #     面板「启用模型 / 打开账号管理控制台」才能正常打开——glue 自启会占锁致宿主拒绝）。
 #   AUTO=2：旧行为，glue 预启动 runner（仅调试用）。
-if [ "${MAGPIE_CONSOLE_AUTO:-1}" = "2" ]; then
-  _ofm_runner="$MAGPIE_HOME/plugins/node_modules/magpie-our-free-model/src/managed-runner.mjs"
+# v5 修复（2026-12-10 214 实测）：AUTO=1 分支此前被整体跳过导致 options 未写入、
+#   宿主懒启动无配置、/v1/models 恒空 —— options 写入须对 AUTO>=1 生效。
+_ofm_runner="$MAGPIE_HOME/plugins/node_modules/magpie-our-free-model/src/managed-runner.mjs"
+case "${MAGPIE_CONSOLE_AUTO:-1}" in
+1|2)
   if [ -f "$_ofm_runner" ] && command -v node >/dev/null 2>&1; then
     _ofm_dir="$MAGPIE_HOME/ofm-console"; mkdir -p "$_ofm_dir"
-    # 插件 options 与预启动同源（幂等）：UI 侧再点控制台时 attachOrBusy 挂到同一实例，不双启
+    # 插件 options 幂等写入：AUTO=1/2 同源（UI 侧再点控制台时 attachOrBusy 挂到同一实例，不双启）
     "$MAGPIE_BIN" plugin options magpie-our-free-model \
       "{\"managed\":{\"port\":18900,\"consolePort\":18990,\"consoleAccess\":\"local\",\"autoInstallNode\":false,\"dataDir\":\"$_ofm_dir\"}}" \
       >/dev/null 2>&1 || echo "[magpie][console][WARN] plugin options 写入失败（下次启动重试）" >&2
+    echo "[magpie][console] plugin options 已写入（18900/18990，dataDir=$_ofm_dir）"
+  else
+    echo "[magpie][console][WARN] our-free-model 插件或 node 缺失，控制台未预启动" >&2
+  fi
+esac
+if [ "${MAGPIE_CONSOLE_AUTO:-1}" = "2" ]; then
+  if [ -f "$_ofm_runner" ] && command -v node >/dev/null 2>&1; then
     _ofm_fifo=/tmp/ofm-console.fifo
     rm -f "$_ofm_fifo"; mkfifo "$_ofm_fifo" || true
     nohup sh -c 'exec sleep infinity > "$1"' sh "$_ofm_fifo" >/dev/null 2>&1 &
