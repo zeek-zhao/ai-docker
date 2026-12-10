@@ -65,3 +65,20 @@
    - ❌ 地区限制:muse-ember-1.1-free(not available in your country)
    - ❌ 无响应(2,180s 超时): google/gemma-4-31b-it:free, scaledown/toolcall:free
    - 通道机制:控制台渠道登录(匿名 Zen/Kilo 免登录)已生效,端点可用;`*-free` 简名通道与 `vendor/...:free` 通道是不同账号池,额度独立。
+
+## §8 需求追加 v2(2026-12-10,8 条,待落地)
+
+| # | 需求 | 落地要点 | 状态 |
+|---|---|---|---|
+| R1 | HTTPS 强制 | 引入 Caddy 反代(容器加第三服务 `caddy`),自动签发;仅暴露 443,80 仅作跳转/提示 | 待实施 |
+| R2 | HTTP 提示页 | HTTP 命中时返回说明页:账号/Key 在哪里找(deploy-state.yaml credentials 节)、服务用法、HTTPS 三地址 | 待实施 |
+| R3 | 镜像策略 | 各 solution 各自 workflow 构建镜像;基础镜像 mirror 化(GHCR 私有 mirror + 拉取加速) | 待实施 |
+| R4 | 命令行测试工具 | 引入 CLI 工具直连测试 MCP 与模型;候选:pi(派,badlogic/pi-mono)、mcp-cli;**待用户确认选型** | 待确认 |
+| R5 | 访问三地址(仅 HTTPS) | 同时提供:宿主机 IP、TS IPv4(100.91.201.123)、TS 域名(magpie-ts);一律 https:// | 待实施 |
+| R6 | HTTPS 首页说明 | 默认 HTTPS 页(或网关首页/静态说明页)提供 MCP 配置、模型配置使用说明 | 待实施 |
+| R7 | 供应商插件「测试模型」按钮 | 插件添加时提供测试按钮,点击列出可用模型并仅勾选可用项(our-free-model 探测逻辑复用,GUI 侧待评估) | 待实施 |
+| R8 | Key 统一管理策略 | 网页 Key / 网关 Key / 模型 Key / MCP Key 统一管理文档:命名、测试 vs 正式区分、轮换流程;随 deploy-state.yaml credentials 节持续更新 | 待实施 |
+
+### 待确认问题
+1. R4 选型:「派」是否指 pi(badlogic/pi-mono)?若是,以 pi CLI 直连网关 + MCP 测试;若指其他工具请指名。
+2. R1 证书:TS IPv4 无域名无法公共 CA 签发,拟用 Caddy internal CA(自签,浏览器需信任一次)或仅 TS 域名走公共 CA;IP 走自签。是否接受?
