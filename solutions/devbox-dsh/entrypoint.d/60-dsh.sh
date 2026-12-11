@@ -94,6 +94,17 @@ start_dsh() {
       chown "$DEV_USER:$DEV_USER" "$_dsh_shared/settings.yaml" 2>/dev/null || true
       log "v20 网关迁移：存量 settings.yaml baseURL → ${MAGPIE_GW_URL}/v1"
     fi
+    # v20 E4 D4：provider baseURL 存量迁移（cordis.patch.yml；settings.yaml 已被
+    #   dsh 0.2.2 改名 .imported，provider 实际注册在 patch 层——回环字面量 → gw）
+    if _is_gw_mode 2>/dev/null; then
+      for _pf in /home/dev/.dsh/profiles/*/cordis.patch.yml /etc/skel/.dsh/profiles/*/cordis.patch.yml; do
+        [ -f "$_pf" ] || continue
+        grep -q "http://127.0.0.1:3425/v1" "$_pf" 2>/dev/null || continue
+        sed -i "s|http://127.0.0.1:3425/v1|${MAGPIE_GW_URL%/}/v1|g" "$_pf"
+        chown "$DEV_USER:$DEV_USER" "$_pf" 2>/dev/null || true
+        log "v20 网关迁移：provider baseURL → ${MAGPIE_GW_URL}/v1 ($_pf)"
+      done
+    fi
     for _name in settings.yaml; do
       _sf="/etc/skel/.dsh/$_name"
       _dst="$_dsh_shared/$_name"

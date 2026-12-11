@@ -90,6 +90,7 @@ services:
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
       ENABLE_DSH: "${ENABLE_DSH:-1}"
       MAGPIE_GW_URL: "${MAGPIE_GW_URL:-http://127.0.0.1:3425}"     # v20 D2：DSH provider 网关 API 基址（kit values 渲染）
+      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-1}"        # Caddy /magpie 路由开关（45-gw 置 enabled 标记；SERVICES.md 文案）
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
       MAGPIE_GATEWAY_KEY: "${MAGPIE_GW_USAGE_KEY:-${MAGPIE_GATEWAY_KEY:-}}"   # v20 D2：网关 usage key（kit values）；旧变量名兜底
       MAGPIE_PANEL_BASE: "${MAGPIE_PANEL_BASE:-https://127.0.0.1:8000}"        # v20 D2：Caddy /magpie、/console 上游（kit values 渲染）

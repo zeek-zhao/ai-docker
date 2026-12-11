@@ -99,6 +99,9 @@ if gw_url:
     lines.append(f"MAGPIE_GW_URL={gw_url}")
 if gw_key:
     lines.append(f"MAGPIE_GW_USAGE_KEY={gw_key}")
+# v20 D2/E4：面板基址——gw 模式（非回环 url）= gw url；兼容模式 = 旧 caddy 同 netns 入口
+_loopback = ("", "http://127.0.0.1:3425", "http://localhost:3425")
+lines.append(f"MAGPIE_PANEL_BASE={gw_url if gw_url and gw_url not in _loopback else 'https://127.0.0.1:8000'}")
 
 open(sys.argv[2], 'w').write(
     f"# 由 detect-env.sh 于 {__import__('datetime').datetime.now().astimezone().isoformat(timespec='seconds')}"

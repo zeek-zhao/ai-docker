@@ -101,6 +101,9 @@ RUN set -eux; \
 # devbox-dsh 差量覆盖（基线已带：渲染源/服务面配置/tools 主体/entrypoint.sh 全序列）
 COPY config/dsh/settings.yaml /etc/skel/.dsh/settings.yaml
 COPY entrypoint.d/ /usr/local/bin/entrypoint.d/
+# v20 D2：基线 50-magpie.sh 已被 45-gw.sh 取代（函数名兼容基线调用点）——
+#   保留会按 source 顺序后加载覆盖 45-gw 定义（start_magpie/ensure_magpie_keys 指回内嵌路径）
+RUN rm -f /usr/local/bin/entrypoint.d/50-magpie.sh
 COPY docker-compose.yml /opt/devbox/compose.yaml
 COPY tests/ /usr/local/share/devbox/tests/
 COPY tools/build/plugin-version-match.sh tools/build/gen-dsh-plugin-list.sh /usr/local/share/devbox/tools/build/

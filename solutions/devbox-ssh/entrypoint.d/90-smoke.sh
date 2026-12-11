@@ -11,7 +11,7 @@
 
 _probe() { # _probe <端口:名称>
   local spec="$1" port="${1%%:*}" name="${1#*:}" code
-  code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 3 "${SCHEME:-http}://127.0.0.1:${port}/" 2>/dev/null || true)"
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:${port}/" 2>/dev/null || true)"   # 后端端口为明文 HTTP，SCHEME 只作用于入口
   if [ -n "${code}" ] && [ "${code}" != "000" ]; then
     log "[smoke] ✓ ${name}(${port}) -> HTTP ${code}"
   else
