@@ -39,6 +39,10 @@ gate(){ # gate <名称> <重试次数> <间隔秒> <命令...>
   for c in "${PROJECT}-magpie-gh" "${PROJECT}" "${PROJECT}-caddy" "${PROJECT}-ts" magpie-gw magpie-gw-caddy magpie-gw-ts; do
     docker logs --tail 15 "$c" 2>&1 | tail -15 >&2 || true
   done
+  # magpie-web 专项取证：门禁探针原样回放（带输出）+ magpie 时间戳日志（定位 bind 时刻）
+  echo "[deploy][gate][probe-replay] WEB_KEY=${WEB_KEY:0:4}***" >&2
+  docker exec "${PROJECT}-caddy" sh -c 'wget -q -S -O /dev/null "http://127.0.0.1:3430/?k=$1" 2>&1 | head -3' sh "${WEB_KEY}" >&2 || true
+  docker logs --tail 30 --timestamps magpie-gw 2>&1 | tail -30 >&2 || true
   echo "[deploy][gate][FATAL] ${name} 门禁未过（${tries} 次）" >&2; FAILED+=("${name}"); return 1
 }
 LAN_IP="$(grep -E '^LAN_IP=' "${WORK}/.env" | cut -d= -f2-)"
