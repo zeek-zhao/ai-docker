@@ -280,3 +280,8 @@ build-magpie-image job **降级为 build-magpie-verify**：只 build+load+冒烟
 1. `907cfe2`：上游 stable 版本解析加 `github.token` 认证（CI runner 匿名 API 限流导致 build-magpie-verify 失败；mirror-sync 同步加固）。
 2. `c1af652`：build-magpie-verify 的 upstream step 降级重写时 grep 正则引号损坏 → 自 mirror-sync 正确版整段移植（bash -n + YAML 双校验）。
 3. 合并后 CI run：bats / sync-check / deploy-kit-image / build-magpie-verify 全部 success ✅（commit c1af652）。
+
+### 14.7 合并后 mirror-sync 收尾（2026-12-11）
+- main 推送触发 mirror-sync：build-magpie（含指纹缓存移植版）✅、sync-tailscale ✅、update-lock ✅；仅 sync-caddy 403——ghcr caddy 包系此前本地 PAT 手工首建，未授权仓库 GITHUB_TOKEN。
+- 处置：删除 caddy 包（API 204）→ workflow_dispatch（skip magpie/tailscale）重跑 → sync-caddy success，包由 GITHUB_TOKEN 首建自动关联仓库（caddy:2 + caddy:2-20261211-0237），nightly 后续不再 403。
+- main 现状：631d44f（merge，作者 zeek.zhao）之上已有他人后续提交（e3dac35 devbox-dsh verify 探针修复，非本轮范围）。
