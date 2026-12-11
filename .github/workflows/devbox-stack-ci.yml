@@ -68,7 +68,9 @@ jobs:
           path: /tmp
       - name: 载入 kit 镜像
         run: docker load -i /tmp/stack-kit.tar
-      - name: bats S2–S5（config 渲染契约，kit 镜像内）
+      - name: 安装 bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+      - name: bats S2–S5（config 渲染契约 + kit 内工具链）
         run: bats --filter "^S[2-5]" solutions/devbox-stack/tests/config.bats
       - name: 上游基座就绪等待（magpie:stable）
         run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/magpie:stable" 1800

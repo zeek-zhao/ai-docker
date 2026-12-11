@@ -32,4 +32,7 @@ RUN set -eux; \
       git config --system user.name "${GIT_USER_NAME}"; \
       git config --system user.email "${GIT_USER_EMAIL}"; \
     fi
-# 回落官方入口（基座 magpie 副本自带 docker-entrypoint.sh / magpie 二进制，不覆盖）
+# 入口脚本显式烘焙（基座无关）：自研副本与官方上游均可用（官方上游无此脚本），
+# 保证 D7 入口契约 /usr/local/bin/docker-entrypoint.sh 恒成立
+COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
