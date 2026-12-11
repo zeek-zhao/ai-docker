@@ -34,6 +34,11 @@ gate(){ # gate <名称> <重试次数> <间隔秒> <命令...>
     if "$@" >/dev/null 2>&1; then echo "[deploy][gate] ${name} ✓（第 ${i} 次）"; return 0; fi
     sleep "${iv}"
   done
+  # 失败取证（CI 排查关键）：容器清单 + 各容器尾部日志一次落盘（2026-12-11 实锤引入）
+  docker compose -f "${WORK}/docker-compose.yml" --env-file "${WORK}/.env" -p "${PROJECT}" ps -a 2>&1 | tail -8 >&2 || true
+  for c in "${PROJECT}-magpie-gh" "${PROJECT}" "${PROJECT}-caddy" "${PROJECT}-ts"; do
+    docker logs --tail 15 "$c" 2>&1 | tail -15 >&2 || true
+  done
   echo "[deploy][gate][FATAL] ${name} 门禁未过（${tries} 次）" >&2; FAILED+=("${name}"); return 1
 }
 LAN_IP="$(grep -E '^LAN_IP=' "${WORK}/.env" | cut -d= -f2-)"

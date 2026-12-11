@@ -219,7 +219,9 @@ jobs:
           docker logs magpie-e2e 2>&1 | tail -5
           # keyed 面板健康口径（2026-12-11 实锤）：带 ?k= 正常应答 303 See Other（种 cookie 回 /），2xx/3xx 均健康
           case "${CODE:-000}" in 2??|3??) ;; *) echo "登录页 ${CODE:-000}"; docker rm -f magpie-e2e >/dev/null 2>&1 || true; docker volume rm -f magpie-e2e-data magpie-e2e-config >/dev/null 2>&1 || true; exit 1 ;; esac
-          curl -sfL "http://127.0.0.1:3430/?k=${KEY}" | grep -qi "<!doctype html\|<html" || { echo "登录页非 HTML"; exit 1; }
+          curl -sf -c /tmp/e2e-cj "http://127.0.0.1:3430/?k=${KEY}" -o /dev/null
+          # curl -L 不回放 303 的 Set-Cookie（2026-12-11 实锤：跟随 / 得 401）——两段式 cookie jar
+          curl -sf -b /tmp/e2e-cj "http://127.0.0.1:3430/" | grep -qi "<!doctype html\|<html" || { echo "登录页非 HTML"; exit 1; }
           [ "$(docker inspect -f '{{.State.Running}}' magpie-e2e)" = "true" ] || { echo "容器未运行"; exit 1; }
           MCODE=$(curl -s -o /tmp/models.json -w '%{http_code}' -H "Authorization: Bearer ${KEY}" "http://127.0.0.1:3430/v1/models" || true)
           if [ "${MCODE:-}" = "200" ]; then echo "[e2e] /v1/models 200（含上游路由）"; else echo "[e2e][SKIP] /v1/models=${MCODE:-n/a}（无上游 LLM key，聊天链路由部署宿主 live 用例覆盖，不判失败）"; fi
