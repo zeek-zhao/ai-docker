@@ -45,7 +45,7 @@ _scheme = 'https' if _tls else 'http'
 lines.append(f"SCHEME={_scheme}")
 lines.append(f"PUBLIC_URL={_scheme}://{g('meta','lan_ip', d='127.0.0.1')}:{g('ports','web', d='9999')}")
 img = g('images')
-if img.get('devbox'):    lines.append(f"DEVBOX_IMAGE={img['devbox']}")
+lines.append(f"DEVBOX_IMAGE={img.get('devbox') or 'ghcr.io/zeek-zhao/devbox-dsh:latest'}")   # v19：空值兜底默认 DSH 应用层
 if img.get('tailscale'): lines.append(f"TS_IMAGE={img['tailscale']}")
 if img.get('magpie'):    lines.append(f"MAGPIE_IMAGE={img['magpie']}")
 lock_path = sys.argv[2]
