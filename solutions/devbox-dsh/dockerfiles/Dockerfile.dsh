@@ -101,6 +101,9 @@ RUN set -eux; \
 # devbox-dsh 差量覆盖（基线已带：渲染源/服务面配置/tools 主体/entrypoint.sh 全序列）
 COPY config/dsh/settings.yaml /etc/skel/.dsh/settings.yaml
 COPY entrypoint.d/ /usr/local/bin/entrypoint.d/
+# v20 E4 D5：Caddyfile 部署源随 dsh 层走（gw 占位化版本；与 devbox-ssh 源同步维护）
+#   基层镜像未滚动时基线 Caddyfile 仍为回环硬编码——此处覆盖保证 gw 路由生效
+COPY config/vpn/Caddyfile /opt/devbox/config/vpn/Caddyfile
 # v20 D2：基线 50-magpie.sh 已被 45-gw.sh 取代（函数名兼容基线调用点）——
 #   保留会按 source 顺序后加载覆盖 45-gw 定义（start_magpie/ensure_magpie_keys 指回内嵌路径）
 RUN rm -f /usr/local/bin/entrypoint.d/50-magpie.sh

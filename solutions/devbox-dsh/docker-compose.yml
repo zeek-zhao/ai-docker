@@ -93,7 +93,9 @@ services:
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-1}"        # Caddy /magpie 路由开关（45-gw 置 enabled 标记；SERVICES.md 文案）
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
       MAGPIE_GATEWAY_KEY: "${MAGPIE_GW_USAGE_KEY:-${MAGPIE_GATEWAY_KEY:-}}"   # v20 D2：网关 usage key（kit values）；旧变量名兜底
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"   # v20 E4 D5：gw 面板 web key（/magpie/?k= 渲染用；kit values credentials.magpie_web_key）
       MAGPIE_PANEL_BASE: "${MAGPIE_PANEL_BASE:-https://127.0.0.1:8000}"        # v20 D2：Caddy /magpie、/console 上游（kit values 渲染）
+      MAGPIE_API_BASE: "${MAGPIE_API_BASE:-${MAGPIE_GW_URL:-http://127.0.0.1:3425}}"   # v20 E4 D5：Caddy /v1/* 网关上游（gw 模式=gw url；兼容模式回落回环 3425）
       ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
       SOURCE_POLICY: "${SOURCE_POLICY:-}"

@@ -20,6 +20,12 @@
 https://10.22.67.213:8000 {
 	tls internal
 	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
+	handle_path /magpie/* {
+		reverse_proxy 127.0.0.1:3430
+	}
+	handle /magpie {
+		redir /magpie/ 301
+	}
 	handle /console/* {
 		reverse_proxy 127.0.0.1:18990
 	}
@@ -73,6 +79,12 @@ https://100.127.230.24, https://magpie-ts {
 	tls internal
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
 	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
+	handle_path /magpie/* {
+		reverse_proxy 127.0.0.1:3430
+	}
+	handle /magpie {
+		redir /magpie/ 301
+	}
 	handle /console/* {
 		reverse_proxy 127.0.0.1:18990
 	}

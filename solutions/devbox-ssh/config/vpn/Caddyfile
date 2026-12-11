@@ -29,7 +29,11 @@
 		#   默认本地回环 = 共享 netns 内嵌 magpie 的旧形态）。网关 API 认证一律由
 		#   DSH 侧 apiKeyEnv（MAGPIE_GATEWAY_KEY=网关 usage key）携带，与入口无关。
 		handle /v1/* {
-			reverse_proxy {$MAGPIE_API_BASE:http://127.0.0.1:3425}
+			reverse_proxy {$MAGPIE_API_BASE:http://127.0.0.1:3425} {
+				transport http {
+					tls_insecure_skip_verify   # v20：gw 证书可能为 TS/LAN 自签，内网可信
+				}
+			}
 		}
 
 		# ---------- VPN: VLESS-WS 入口（主，兼容所有客户端）----------
@@ -97,11 +101,13 @@
 			respond @magpie_disabled "Magpie 未配置（kit values: magpie_gw.url）" 503
 			reverse_proxy {$MAGPIE_PANEL_BASE:https://127.0.0.1:8000} {
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
-				header_up Host {host}            # v15：上游头域与对外入口一致（{host}=入口地址:端口）
-				header_up Origin https://{host}  # v15：全站 https
-				header_up Referer https://{host}/magpie/
+				header_up Host {upstream_hostport}            # v15：上游头域与对外入口一致（{host}=入口地址:端口）
+				header_up Origin https://{upstream_hostport}  # v15：全站 https
+				header_up Referer https://{upstream_hostport}/magpie/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
-				tls_insecure_skip_verify   # v20：gw 证书可能为 TS/LAN 自签，内网可信
+				transport http {
+					tls_insecure_skip_verify   # v20：gw 证书可能为 TS/LAN 自签，内网可信
+				}
 				# FIX(magpie-redirect)：面板 ?k= 登录 303 Location: / 改写回 /magpie/ 前缀
 				header_down Location ^/$ /magpie/
 			}
@@ -115,11 +121,13 @@
 		handle @magpie_api {
 			reverse_proxy {$MAGPIE_PANEL_BASE:https://127.0.0.1:8000} {
 				lb_try_duration 2s   # v13 §5.4：上游未起时重试 2s 后返回 503（非 502）
-				header_up Host {host}
-				header_up Origin https://{host}
-				header_up Referer https://{host}/magpie/
+				header_up Host {upstream_hostport}
+				header_up Origin https://{upstream_hostport}
+				header_up Referer https://{upstream_hostport}/magpie/
 				flush_interval -1   # v11 C1/F2：SSE/流式输出禁缓冲
-				tls_insecure_skip_verify   # v20：同 /magpie 路由
+				transport http {
+					tls_insecure_skip_verify   # v20：同 /magpie 路由
+				}
 			}
 		}
 
@@ -131,15 +139,19 @@
 		#   {$MAGPIE_PANEL_BASE}，路径前缀原样透传，由 gw 门户同名路由承接）。
 		handle /console-open/* {
 			reverse_proxy {$MAGPIE_PANEL_BASE:https://127.0.0.1:8000} {
-				header_up Host {host}
-				tls_insecure_skip_verify
+				header_up Host {upstream_hostport}
+				transport http {
+					tls_insecure_skip_verify
+				}
 			}
 		}
 		handle /console/* {
 			reverse_proxy {$MAGPIE_PANEL_BASE:https://127.0.0.1:8000} {
-				header_up Host {host}
+				header_up Host {upstream_hostport}
 				flush_interval -1
-				tls_insecure_skip_verify
+				transport http {
+					tls_insecure_skip_verify
+				}
 			}
 		}
 		# ---------- v16（RF-005 M3）：跨入口会话同步（票换登，需已登录） ----------
@@ -154,8 +166,10 @@
 		@console_assets header_regexp Referer "/console(/|$)"
 		handle @console_assets {
 			reverse_proxy {$MAGPIE_PANEL_BASE:https://127.0.0.1:8000} {
-				header_up Host {host}
-				tls_insecure_skip_verify
+				header_up Host {upstream_hostport}
+				transport http {
+					tls_insecure_skip_verify
+				}
 			}
 		}
 
