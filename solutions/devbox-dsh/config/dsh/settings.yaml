@@ -1,0 +1,76 @@
+# DSH provider 配置（精简版 2026-12-05）：仅保留 magpie 网关供给链所需 provider 与默认模型。
+# 其余模型/配置可在 DSH 面板导入后重启 dsh web 补回，详见 docs/从零部署指南.md。
+llm-pi-ai:
+  providers:
+    magpie:
+      displayName: Magpie
+      apiKeyEnv: MAGPIE_GATEWAY_KEY
+      api: openai-completions
+      baseURL: http://127.0.0.1:3425/v1
+      models:
+      - id: our-free-model/deepseek-v4.1-flash-free
+        name: Deepseek V4 1 Flash Free · Our Free Model
+        contextWindow: 128000
+        maxTokens: 16384
+        input:
+        - text
+        - image
+        reasoningEfforts:
+          low: low
+          high: high
+      - id: our-free-model/big-pickle
+        name: Big Pickle · Our Free Model
+        contextWindow: 131072
+        maxTokens: 16384
+        input:
+        - text
+        - image
+        reasoningEfforts:
+          low: low
+          high: high
+      - id: our-free-model/mimo-v2.6-flash-free
+        name: MiMo V2.6 Flash · Our Free Model
+        contextWindow: 1048576
+        maxTokens: 16384
+        input:
+        - text
+        - image
+        reasoningEfforts:
+          low: low
+          high: high
+      streamIdleTimeoutMs: 600000
+    magpie-responses:
+      displayName: Magpie · Responses
+      apiKeyEnv: MAGPIE_GATEWAY_KEY
+      api: openai-responses
+      baseURL: http://127.0.0.1:3425/v1
+      models:
+      - id: our-free-model/deepseek-v4.1-flash-free
+        name: Deepseek V4 1 Flash Free · Our Free Model
+        contextWindow: 128000
+        maxTokens: 16384
+        input:
+        - text
+        - image
+        reasoningEfforts:
+          low: low
+          medium: medium
+          high: high
+          xhigh: xhigh
+        compat:
+          supportsStrictMode: true
+      - id: our-free-model/big-pickle
+        name: Big Pickle · Our Free Model
+        contextWindow: 131072
+        maxTokens: 16384
+        input:
+        - text
+        - image
+        reasoningEfforts:
+          low: low
+          medium: medium
+          high: high
+          xhigh: xhigh
+        compat:
+          supportsStrictMode: true
+      streamIdleTimeoutMs: 600000

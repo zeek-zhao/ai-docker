@@ -1,0 +1,19 @@
+# devbox-dsh —— DSH 应用层方案
+
+v19 RF devbox 拆分：`devbox` 旧方案退役，DSH 差量收敛到本目录；基座/服务面/部署编排面在 `solutions/dvbox-ssh`，Tailscale sidecar 在 `solutions/dvbox-ts`。
+
+**镜像依赖链（彼此只能有镜像依赖）**：
+
+```
+dvbox-ssh (core→toolchain→base→ssh)
+   └─ dvbox-ts   :FROM dvbox-ssh:ssh (digest 固定)
+   └─ devbox-dsh :FROM dvbox-ssh:ssh (digest 固定)
+```
+
+- 本目录只放 DSH 差量：`60-dsh/50-magpie/70-tailscale` 钩子真身（覆盖基线桩）、
+  `90-smoke` 全探测覆盖版、DSH 配置（cordis/patch/settings/plugin-sources）、
+  三容器 compose（覆盖基线单容器 compose，镜像自包含部署）、bats 全套、DSH 专属工具。
+- CI：`devbox-dsh-build.yml`（构建 + verify 门禁 + 滚动别名 + retention）。
+- 镜像：`ghcr.io/zeek-zhao/devbox-dsh:{dsh-<hash12>,latest,<yyyyMMdd-HHmm>}`。
+- 本地构建：`bash scripts/build.sh`（或 `LAYER=dsh bash scripts/build.sh`）。
+- 校验：`bash layered/verify.sh dsh <tag>`。
