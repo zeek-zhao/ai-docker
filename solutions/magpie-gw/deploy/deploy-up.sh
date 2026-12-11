@@ -88,7 +88,7 @@ fi
 # 已存在则跳过；升级重建见 docs/upgrade-strategy.md。
 if ! docker pull -q "ghcr.io/zeek-zhao/magpie-gw:gw" >/dev/null 2>&1; then
   echo "[image] registry 不可达 → 本地兜底构建 magpie-gw:local"
-  MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2-)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
+  MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2- || true)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
   GN="${GIT_USER_NAME:-zeek.zhao}"; GE="${GIT_USER_EMAIL:-zeek.zhao/zeek.zhao@foxmail.com}"
   printf 'FROM %s\nUSER root\nARG GN\nARG GE\nRUN set -eux; if command -v apk >/dev/null 2>&1; then apk add --no-cache git ca-certificates; else apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*; fi && git config --system user.name "${GN}" && git config --system user.email "${GE}"\n' "$MIMG" \
     | docker build --build-arg GN="${GN}" --build-arg GE="${GE}" -t magpie-gw:local - >/dev/null 2>&1 \

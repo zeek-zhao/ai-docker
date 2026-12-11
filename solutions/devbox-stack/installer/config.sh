@@ -52,6 +52,20 @@ MG="${WORK}/magpie-gw"; mkdir -p "${MG}"
 cp "${KIT}/solutions/magpie-gw/docker-compose.yml" "${MG}/"
 cp -r "${KIT}/solutions/magpie-gw/caddy" "${MG}/caddy"
 cp -r "${KIT}/solutions/magpie-gw/magpie" "${MG}/magpie"   # glue 入口（compose entrypoint 与 /opt/magpie-glue 挂载源）
+
+# ── Caddyfile 模板渲染（与 magpie-gw/deploy/deploy-up.sh 同源 sed；2026-12-11 E2 实锤：
+#    不渲染则 caddy 启动即崩——host 落在未渲染的 {{LAN_IP}} 上，automation policy 报错）──
+#    TS 两值 config 期通常未知（设备未登录）→ pending.ts.invalid 占位（合法主机名不崩），
+#    LAN 入口不受影响；TS 就绪后由 deploy-up.sh / 运行期重渲染回填。
+LAN_IP="$(vg LAN_IP '')"
+[ -n "${LAN_IP}" ] || { echo "[FATAL] values 缺 LAN_IP（caddy 站点主机必填）" >&2; exit 5; }
+TS_IPV4="$(vg TS_IPV4 '')"; TS_HOST="$(vg TS_HOST 'pending.ts.invalid')"
+sed -e "s|{{LAN_IP}}|${LAN_IP}|g" \
+    -e "s|{{TS_IPV4}}|${TS_IPV4:-pending.ts.invalid}|g" \
+    -e "s|{{TS_HOST}}|${TS_HOST}|g" \
+    "${MG}/caddy/Caddyfile" > "${MG}/caddy/Caddyfile.tmp" \
+  && mv "${MG}/caddy/Caddyfile.tmp" "${MG}/caddy/Caddyfile"
+echo "[config] Caddyfile 渲染：LAN=${LAN_IP} TS=${TS_IPV4:-pending}"
 if [ -n "${GATEWAY_DIGEST}" ]; then GATEWAY_REF="${GATEWAY_IMAGE%@*}@${GATEWAY_DIGEST}"; else GATEWAY_REF="${GATEWAY_IMAGE}"; fi
 
 # ── .env 渲染（compose --env-file 消费；密钥 600）───────────────────────────

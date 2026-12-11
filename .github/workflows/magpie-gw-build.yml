@@ -206,19 +206,19 @@ jobs:
             -v magpie-e2e-data:/data -v magpie-e2e-config:/config \
             -v "$PWD/solutions/magpie-gw/magpie:/opt/magpie-glue:ro" \
             -e MAGPIE_WEB_KEY="${KEY}" -e MAGPIE_HOME=/data -e MAGPIE_TRUST_PROXY=1 \
-            --entrypoint sh /opt/magpie-glue/docker-entrypoint.sh \
+            --entrypoint "sh /opt/magpie-glue/docker-entrypoint.sh" \
             magpie-gw:ci
           CODE=000
           for i in $(seq 1 60); do
             ST="$(docker inspect -f '{{.State.Status}}' magpie-e2e 2>/dev/null || echo gone)"
             [ "$ST" = "running" ] || { echo "::error::容器异常退出（$ST）"; docker logs magpie-e2e 2>&1 | tail -30; break; }
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1:3430/" || true); CODE="${CODE:-000}"
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1:3430/?k=${KEY}" || true); CODE="${CODE:-000}"
             [ "$CODE" = "200" ] && break
             sleep 2
           done
           docker logs magpie-e2e 2>&1 | tail -5
           [ "$CODE" = "200" ] || { echo "登录页 $CODE"; docker rm -f magpie-e2e >/dev/null 2>&1 || true; docker volume rm -f magpie-e2e-data magpie-e2e-config >/dev/null 2>&1 || true; exit 1; }
-          curl -sf "http://127.0.0.1:3430/" | grep -qi "<!doctype html\|<html" || { echo "登录页非 HTML"; exit 1; }
+          curl -sf "http://127.0.0.1:3430/?k=${KEY}" | grep -qi "<!doctype html\|<html" || { echo "登录页非 HTML"; exit 1; }
           [ "$(docker inspect -f '{{.State.Running}}' magpie-e2e)" = "true" ] || { echo "容器未运行"; exit 1; }
           MCODE=$(curl -s -o /tmp/models.json -w '%{http_code}' -H "Authorization: Bearer ${KEY}" "http://127.0.0.1:3430/v1/models" || true)
           if [ "${MCODE:-}" = "200" ]; then echo "[e2e] /v1/models 200（含上游路由）"; else echo "[e2e][SKIP] /v1/models=${MCODE:-n/a}（无上游 LLM key，聊天链路由部署宿主 live 用例覆盖，不判失败）"; fi

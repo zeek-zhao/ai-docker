@@ -17,13 +17,15 @@ CMD="${1:-deploy}"; [ "${CMD}" = "deploy" ] || { echo "[FATAL] 用法：kit depl
 [ "${WORK}" != "/stack/work" ] || { echo "[FATAL] deploy 需同路径挂载工作目录（-v <目录>:<目录> -w <目录>）；先运行 kit config 渲染配置" >&2; exit 3; }
 [ -f "${WORK}/.env" ] || { echo "[FATAL] 未找到 ${WORK}/.env——先运行阶段① config" >&2; exit 3; }
 STACK_PAGE_PORT="$(grep -E '^STACK_PAGE_PORT=' "${WORK}/.env" | cut -d= -f2 || echo 8090)"; STACK_PAGE_PORT="${STACK_PAGE_PORT:-8090}"
-MG="${WORK}/magpie-gw"; PROJECT=magpie-gw
+MG="${WORK}/magpie-gw"; PROJECT=magpie-gw   # 固定名：compose container_name 固定契约（整机唯一栈，E2 复现实锤改名会引发容器置换事故）
 
 # ── 拉起（上游镜像 digest 锚点缺失时 build-up 兜底逻辑已在方案 deploy-up.sh 内置）──
 echo "[deploy] compose -p ${PROJECT} up -d"
 docker compose -p "${PROJECT}" --env-file "${WORK}/.env" -f "${MG}/docker-compose.yml" up -d
 
 # ── 健康门禁（manifest.services[*].health 硬编码当前唯一服务；后续服务按 manifest 扩展）──
+# 口径（2026-12-11 实锤）：:8000 为 TLS 站点（https://{{LAN_IP}}:8000），纯 HTTP 探测得 400；
+#   https://127.0.0.1 探测 Host 不匹配站点得空 200。真探测 = 直连上游 3430 + 带 LAN_IP 主机名走全链。
 declare -a FAILED=()
 gate(){ # gate <名称> <重试次数> <间隔秒> <命令...>
   local name="$1" tries="$2" iv="$3"; shift 3
@@ -34,9 +36,16 @@ gate(){ # gate <名称> <重试次数> <间隔秒> <命令...>
   done
   echo "[deploy][gate][FATAL] ${name} 门禁未过（${tries} 次）" >&2; FAILED+=("${name}"); return 1
 }
-gate "magpie-gw/caddy:http" 30 4 docker exec "${PROJECT}-caddy" wget -qO- http://127.0.0.1:8000/
-gate "magpie-gw/容器健康" 30 4 docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-magpie-gh" 2>/dev/null || \
-gate "magpie-gw/容器运行"  5 2 docker inspect -f '{{.State.Status}}' "${PROJECT}-magpie-gh"
+LAN_IP="$(grep -E '^LAN_IP=' "${WORK}/.env" | cut -d= -f2-)"
+WEB_KEY="$(grep -E '^WEB_KEY=' "${WORK}/.env" | cut -d= -f2-)"
+# magpie 配置了 web key 后：无 k → 401；带 k → 303 See Other（种 cookie 后回 /）——
+# 探针带 ?k= 并以 2xx/3xx 任一为健康（2026-12-11 实锤）
+gate "magpie-gw/magpie-web" 30 4 docker exec "${PROJECT}-caddy" sh -c \
+  'wget -q -S -O /dev/null "http://127.0.0.1:3430/?k=$1" 2>&1 | grep -qE "HTTP/1.1 (2|3)[0-9][0-9]"' sh "${WEB_KEY}"
+gate "magpie-gw/caddy-tls"  30 4 docker exec "${PROJECT}-caddy" sh -c \
+  'wget -q --no-check-certificate -S -O /dev/null "https://$1:8000/?k=$2" 2>&1 | grep -qE "HTTP/1.1 (2|3)[0-9][0-9]"' sh "${LAN_IP:-127.0.0.1}" "${WEB_KEY}"
+gate "magpie-gw/容器健康" 30 4 docker inspect -f '{{.State.Health.Status}}' "${PROJECT}" 2>/dev/null || \
+gate "magpie-gw/容器运行"  5 2 docker inspect -f '{{.State.Status}}' "${PROJECT}"
 
 # ── TS IPv4/域名探测（Stack 页 URL 渲染；失败不阻塞，标注 pending）────────────
 TS_IPV4=""; TS_HOST=""
