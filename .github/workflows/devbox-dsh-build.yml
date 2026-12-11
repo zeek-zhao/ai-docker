@@ -1,0 +1,76 @@
+# =============================================================================
+# devbox-dsh-build —— DSH 应用层 CI（v19 RF devbox 拆分 · 一目录一工作流）
+#   镜像依赖链：devbox-dsh → dvbox-ssh:ssh（digest 固定 FROM；上游变化经 paths 自动重建）
+#   构建（共享引擎，命中即 SKIP）→ 谱系校验 → rolling 别名（ts-<UTC>快照+latest）→ retention
+# =============================================================================
+name: devbox-dsh-build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "solutions/devbox-dsh/**"
+      - "solutions/layered-image-build/**"
+      - ".github/workflows/devbox-dsh-build.yml"
+      - "solutions/dvbox-ssh/**"          # 上游基座变化 → 自动重建（镜像依赖通知）
+  pull_request:
+    paths:
+      - "solutions/devbox-dsh/**"
+      - "solutions/layered-image-build/**"
+      - ".github/workflows/devbox-dsh-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: devbox-dsh-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REG_FULL: ghcr.io/${{ github.repository_owner }}
+  IMAGE: devbox-dsh
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell 语法检查
+        run: |
+          set -e
+          find solutions/devbox-dsh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
+      - name: 引擎单测（layered-image-build）
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null
+          bats solutions/layered-image-build/tests/engine.bats
+      - name: compose config 校验（三容器编排）
+        run: |
+          cd solutions/devbox-dsh
+          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=dvbox-ts:ci MAGPIE_IMAGE=magpie:ci TS_AUTHKEY=dummy TS_NODE_NAME=dvbox-ci \
+          docker compose -f docker-compose.yml -p devbox-dsh config --quiet
+
+  build:
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 构建 dsh（共享引擎，FROM dvbox-ssh:ssh digest 固定；命中即 SKIP）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash solutions/devbox-dsh/scripts/build.sh
+      - name: 谱系校验
+        run: bash solutions/layered-image-build/scripts/verify.sh devbox-dsh all
+      - name: Tag retention（每 family 保留最新 3 个）
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          KEEP=3 APPLY=1 bash solutions/layered-image-build/scripts/tag-retention.sh devbox-dsh

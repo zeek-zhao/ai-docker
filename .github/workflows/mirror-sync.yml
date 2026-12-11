@@ -2,7 +2,7 @@
 # mirror-sync —— 上游镜像 nightly 同步/自研构建（RF v14 §3.3）
 #   · tailscale/tailscale:stable  → crane copy 多架构保留 → ghcr/zeek-zhao/tailscale:{latest,stable-<UTC日期到分>}（D7/D8）
 #   · ghcr.io/yetone/magpie 稳定版（stable release tag + 镜像 semver tag 兜底）→ 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{stable,<ver>-<日期到分>}（D6；v15 复核 2.5：弃 latest 滚动通道）
-#   · 结果写回 solutions/devbox/config/mirrors.lock.json（digest 锁定，D7）
+#   · 结果写回 solutions/dvbox-ssh/config/mirrors.lock.json（digest 锁定，D7）
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
 # =============================================================================
@@ -179,7 +179,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, datetime, os
-          p = "solutions/devbox/config/mirrors.lock.json"
+          p = "solutions/dvbox-ssh/config/mirrors.lock.json"
           try:
               lock = json.load(open(p))
           except Exception:
@@ -200,7 +200,7 @@ jobs:
           git config user.name "zeek.zhao"
           git config user.email "zeek.zhao@foxmail.com"
           for i in 1 2 3; do
-            git add solutions/devbox/config/mirrors.lock.json
+            git add solutions/dvbox-ssh/config/mirrors.lock.json
             git commit -m "chore(mirror): nightly 同步回写 locks（tailscale=${{ needs.sync-tailscale.outputs.tag || 'skip' }} magpie=${{ needs.build-magpie.outputs.tag || 'skip' }}）" && break || sleep 15
             git pull --rebase origin refactor/ts-magpie-arch || true
           done

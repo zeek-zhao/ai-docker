@@ -32,7 +32,7 @@ jobs:
           fail=0
           while IFS= read -r -d '' f; do
             bash -n "$f" || { echo "FAIL: $f"; fail=1; }
-          done < <(find solutions/devbox/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
+          done < <(find solutions/dvbox-ssh/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
           exit $fail
 
       - name: yaml 语法检查（非 compose 文件）
@@ -42,7 +42,7 @@ jobs:
           import sys, glob, yaml
           # compose 文件含 !override 等 Compose 特有 tag，由下方 compose config 步骤校验
           files = [f for f in (glob.glob('develop/devbox/local/**/*.y*ml', recursive=True)
-                               + glob.glob('solutions/devbox/config/**/*.y*ml', recursive=True))
+                               + glob.glob('solutions/dvbox-ssh/config/**/*.y*ml', recursive=True))
                    if 'compose' not in f.rsplit('/', 1)[-1]]
           bad = []
           for f in files:
@@ -75,7 +75,7 @@ jobs:
           cd develop/devbox/local
           bash scripts/detect-env.sh >/dev/null
           docker compose -p ci-check \
-            -f ../../../solutions/devbox/docker-compose.yml \
+            -f ../../../solutions/devbox-dsh/docker-compose.yml \
             -f compose.local.yml \
             --project-directory ../../../solutions/devbox \
             --env-file .env config >/dev/null \

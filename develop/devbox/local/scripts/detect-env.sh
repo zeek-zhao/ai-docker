@@ -11,7 +11,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
-CFG_FILE="${REPO_ROOT}/solutions/devbox/deploy-state.yaml"
+CFG_FILE="${REPO_ROOT}/solutions/dvbox-ssh/deploy-state.yaml"   # v19：配置面随 dvbox-ssh
 ENV_FILE="${HERE}/.env"
 
 [ -f "$CFG_FILE" ] || { echo "FATAL: 缺少唯一配置源 $CFG_FILE" >&2; exit 1; }
@@ -70,9 +70,13 @@ lines = [
 ]
 if g('images','devbox'):
     lines.append(f"DEVBOX_IMAGE={g('images','devbox')}")
+else:
+    lines.append("DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox-dsh:latest")   # v19：默认 DSH 应用层镜像
 
 # 镜像锁定：images.tailscale/magpie 显式值优先；留空按 mirrors.lock.json digest
-lock_path = os.path.join(os.path.dirname(sys.argv[1]), 'config', 'mirrors.lock.json')
+# v19：锁文件随 dvbox-ssh 方案根（脚本自定位，免受调用方传参影响）
+_repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), '..', '..', '..'))
+lock_path = os.path.join(_repo_root, 'solutions', 'dvbox-ssh', 'config', 'mirrors.lock.json')
 def lock(name):
     try:
         e = json.load(open(lock_path)).get(name) or {}
