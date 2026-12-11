@@ -268,7 +268,7 @@ jobs:
             ghcr.io/zeek-zhao/magpie-gw:gw-v${{ needs.build-gw.outputs.ver }}
       - name: GC（滚动保留 3；GC_PKG=magpie-gw）
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.REGISTRY_PAT }}
           GC_PKG: magpie-gw
           KEEP: '3'
         run: bash solutions/layered-image-build/scripts/gc-tags.sh

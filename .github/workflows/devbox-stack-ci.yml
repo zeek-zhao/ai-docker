@@ -143,7 +143,7 @@ jobs:
             ghcr.io/zeek-zhao/devbox-stack:kit
       - name: Tag GC（保留最新 3 个 kit-*）
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.REGISTRY_PAT }}
           GC_PKG: devbox-stack
           KEEP: '3'
         run: bash solutions/layered-image-build/scripts/gc-tags.sh

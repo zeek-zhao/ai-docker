@@ -80,6 +80,6 @@ jobs:
       # 保留策略：每个 family 仅保留最新 KEEP 个内容标签（滚动别名/时间戳快照豁免）
       - name: Tag retention（每 family 保留最新 3 个）
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REGISTRY_PAT }}
         run: |
           KEEP=3 APPLY=1 bash solutions/layered-image-build/scripts/tag-retention.sh devbox-ssh
