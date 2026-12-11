@@ -28,4 +28,6 @@ dsh:                               # DSH 应用层（FROM dvbox-ssh:ssh 内容�
     - tools/runtime/dsh-plugin-doctor.sh
     - tools/runtime/dshmarket-restore.sh
     - tools/runtime/e2e-browser.mjs
+    - tools/runtime/magpie-backup.sh  # Dockerfile.dsh:107 COPY 引用（magpie 卷备份/还原，DSH 容器内工具）
+    - tools/runtime/magpie-restore.sh
     - context/ca/                  # 企业私有 CA（存在则计入）
