@@ -111,11 +111,15 @@ layered_from_arg()   { layered_scalar "$1" from_arg; }
 layered_from_external() { layered_scalar "$1" from_external; }   # 如 dvbox-ssh:ssh
 layered_dockerfile() { layered_scalar "$1" dockerfile; }
 
-external_digest() { # external_digest <完整镜像引用> → sha256:…（raw manifest 内容摘要）
-  local d
-  d="$(docker buildx imagetools inspect "$1" --raw | sha256sum | awk '{print $1}')"
-  [ -n "${d}" ] || return 1
-  printf 'sha256:%s\n' "${d}"
+external_digest() { # external_digest <完整镜像引用> → sha256:…（raw manifest 内容摘要；5×20s 重试——上游 CI 并发刚推完 tag 可能短暂未同步）
+  local d i
+  for i in 1 2 3 4 5; do
+    d="$(docker buildx imagetools inspect "$1" --raw 2>/dev/null | sha256sum | awk '{print $1}')"
+    [ -n "${d}" ] && { printf 'sha256:%s\n' "${d}"; return 0; }
+    echo "[lib] 上游清单暂不可达（第 ${i}/5 次，20s 后重试）：$1" >&2
+    sleep 20
+  done
+  return 1
 }
 
 upstream_from_value() { # upstream_from_value <层> → FROM 引用（外部摘要固定 / 上游内容 tag 完整引用）

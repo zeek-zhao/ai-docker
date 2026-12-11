@@ -10,7 +10,7 @@
 version: 2
 
 solution: dvbox-ssh
-image: devbox
+image: dvbox-ssh   # v19：基座镜像独立仓库（原 devbox 仓随拆分退役）
 chain: [core, toolchain, base, ssh]
 
 core:                              # 系统基座（类别 A + 私有 CA；变更最低频）
