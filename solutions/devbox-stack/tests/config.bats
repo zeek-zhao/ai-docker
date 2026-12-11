@@ -44,7 +44,7 @@ EOF
   cat > "${VALUES_FILE}" <<'EOF'
 TS_AUTHKEY: tskey-auth-fake-test-only
 LAN_IP: 10.0.0.5
-WEB_KEY: web-test
+WEB_KEY: web-test-0123456789abcdef
 EOF
   run docker run --rm ${RUNAS} -v "${T}/work:/stack/work" -v "${T}:/stack/values:ro" \
     -e VALUES_FILE=/stack/values/values.yaml \
@@ -55,7 +55,7 @@ EOF
   [ -f "${T}/work/magpie-gw/docker-compose.yml" ]
   [ -d "${T}/work/magpie-gw/caddy" ]
   grep -q "^TS_AUTHKEY=tskey-auth-fake-test-only$" "${T}/work/.env"
-  grep -q "^WEB_KEY=web-test$" "${T}/work/.env"
+  grep -q "^WEB_KEY=web-test-0123456789abcdef$" "${T}/work/.env"
   grep -q '"status": "configured"' "${T}/work/config-summary.json"
 }
 
