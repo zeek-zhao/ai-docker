@@ -83,7 +83,8 @@ jobs:
         run: |
           mkdir -p /tmp/stack-e2e/values /tmp/stack-e2e/work
           printf 'TS_AUTHKEY: tskey-auth-fake-test-only\nLAN_IP: 127.0.0.1\nWEB_KEY: web-e2e\n' > /tmp/stack-e2e/values/values.yaml
-          docker run --rm --user "$(id -u):$(id -g)" -v /tmp/stack-e2e/work:/stack/work -v /tmp/stack-e2e/values:/stack/values:ro \
+          docker run --rm --user "$(id -u):$(id -g)" -v /tmp/stack-e2e/work:/tmp/stack-e2e/work -w /tmp/stack-e2e/work \
+            -v /tmp/stack-e2e/values:/stack/values:ro -e VALUES_FILE=/stack/values/values.yaml \
             devbox-stack:kit config
           test -f /tmp/stack-e2e/work/.env
           test "$(stat -c %a /tmp/stack-e2e/work/.env)" = "600"
@@ -91,8 +92,8 @@ jobs:
         run: |
           sed -i 's#^MAGPIE_RUNTIME_IMAGE=.*#MAGPIE_RUNTIME_IMAGE=magpie-gw:e2e#' /tmp/stack-e2e/work/.env
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            -e KIT_IMAGE=devbox-stack:kit \
-            -v /tmp/stack-e2e/work:/stack/work devbox-stack:kit deploy
+            -v /tmp/stack-e2e/work:/tmp/stack-e2e/work -w /tmp/stack-e2e/work \
+            -e KIT_IMAGE=devbox-stack:kit devbox-stack:kit deploy
       - name: e2e 探针（网关 + Stack 页）
         run: |
           code="$(docker exec magpie-gw-caddy wget -qO- http://127.0.0.1:8000/ | head -c1 | wc -l)"

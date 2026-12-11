@@ -204,12 +204,14 @@ jobs:
           KEY="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_')"
           docker run -d --name magpie-e2e -p 3430:3430 \
             -v magpie-e2e-data:/data -v magpie-e2e-config:/config \
-            -e MAGPIE_WEB_KEY="${KEY}" -e MAGPIE_TRUST_PROXY=1 magpie-gw:ci
+            -v "$PWD/solutions/magpie-gw/magpie:/opt/magpie-glue:ro" \
+            --entrypoint sh /opt/magpie-glue/docker-entrypoint.sh \
+            -e MAGPIE_WEB_KEY="${KEY}" -e MAGPIE_HOME=/data -e MAGPIE_TRUST_PROXY=1 magpie-gw:ci
           CODE=000
           for i in $(seq 1 60); do
             ST="$(docker inspect -f '{{.State.Status}}' magpie-e2e 2>/dev/null || echo gone)"
             [ "$ST" = "running" ] || { echo "::error::容器异常退出（$ST）"; docker logs magpie-e2e 2>&1 | tail -30; break; }
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1:3430/" || echo 000)
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1:3430/" || true); CODE="${CODE:-000}"
             [ "$CODE" = "200" ] && break
             sleep 2
           done

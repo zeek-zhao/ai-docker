@@ -9,7 +9,7 @@
 # 不拉镜像、不建容器（那是阶段② deploy.sh 的事）。
 # =============================================================================
 set -euo pipefail
-KIT=/kit; WORK=${WORK_DIR:-/stack/work}; VALUES=${VALUES_FILE:-/stack/values/values.yaml}
+KIT=/kit; WORK=${WORK_DIR:-$(pwd)}; VALUES=${VALUES_FILE:-/stack/values/values.yaml}
 [ -f "${KIT}/manifest.yaml" ] || { echo "[FATAL] kit 损坏：manifest.yaml 缺失" >&2; exit 1; }
 mkdir -p "${WORK}"
 CMD="${1:-config}"; [ "${CMD}" = "config" ] || { echo "[FATAL] 用法：kit config（阶段②请运行 deploy）" >&2; exit 2; }

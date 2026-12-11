@@ -3,14 +3,18 @@
 # deploy.sh —— devbox-stack 阶段②部署（v0.4 IMG-LAYER-002 · E2-A3）
 # 用法（阶段②，需挂载 docker.sock 与阶段①目标目录）：
 #   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-#     -v <目标目录>:/stack/work \
+#     -v <目标目录>:<目标目录> -w <目标目录> \
 #     ghcr.io/zeek-zhao/devbox-stack:kit deploy
+# ⚠ 路径同一性红线：compose 相对 bind 由 docker daemon 在宿主侧解析，容器内路径
+#   必须与宿主路径一致（同路径挂载），否则 Caddyfile 等文件 bind 会报
+#   "not a directory"（CI E2-A3 实锤）。config 阶段无此要求。
 # 流程：compose up -d → 逐服务健康门禁 → 渲染 Stack 页 → 起 :${STACK_PAGE_PORT} 静态展示容器
 # 红线：健康门禁未过 = 非零退出（Stack 页标注 degraded，不标 healthy）。
 # =============================================================================
 set -euo pipefail
-KIT=/kit; WORK=${WORK_DIR:-/stack/work}
+KIT=/kit; WORK=${WORK_DIR:-$(pwd)}
 CMD="${1:-deploy}"; [ "${CMD}" = "deploy" ] || { echo "[FATAL] 用法：kit deploy（阶段①请运行 config）" >&2; exit 2; }
+[ "${WORK}" != "/stack/work" ] || { echo "[FATAL] deploy 需同路径挂载工作目录（-v <目录>:<目录> -w <目录>）；先运行 kit config 渲染配置" >&2; exit 3; }
 [ -f "${WORK}/.env" ] || { echo "[FATAL] 未找到 ${WORK}/.env——先运行阶段① config" >&2; exit 3; }
 STACK_PAGE_PORT="$(grep -E '^STACK_PAGE_PORT=' "${WORK}/.env" | cut -d= -f2 || echo 8090)"; STACK_PAGE_PORT="${STACK_PAGE_PORT:-8090}"
 MG="${WORK}/magpie-gw"; PROJECT=magpie-gw
