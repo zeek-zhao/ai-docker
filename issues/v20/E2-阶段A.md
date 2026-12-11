@@ -22,3 +22,4 @@
 
 | 时间 | 内容 | 结果 |
 |---|---|---|
+| 2026-12-11 18:52 | E2-A2/A3/A5 完成：feat/devbox-dsh-app 全工作流首度全绿（9b61668：ssh/ts/dsh/stack-ci/gw 五绿）。A5 devbox-stack-ci 六连根因实锤修复——① runner apt bats 403（微软源）→npx；② npm 全局 EACCES exit 243→npx；③ gw e2e 入口单 token exec→CMD 覆盖形态；④ MAGPIE_WEB_KEY 链路断裂（.env 只写 WEB_KEY→magpie 自生成临时 key→401）→config.sh 补映射；⑤ magpie 最短 key 16 实锤→WEB_KEY 守卫+fixture 加长；⑥ Stack 页 /kit 内路径 docker.sock 宿主解析为空目录→资产经 ${WORK} 中转。另：busybox wget 跟随 303→/ 无 cookie 得 401（探针断言首轮 303）；curl -L 不回放 Set-Cookie（gw e2e 两段式 cookie jar）；镜像预建 /data 归主 1000:1000（全新命名卷 mkdir EACCES）。Merge→main 后 A6（213 只读抽查实栈）执行 | CI 全绿 ✓；待 merge |
