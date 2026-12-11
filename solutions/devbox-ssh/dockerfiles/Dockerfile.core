@@ -1,0 +1,82 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# Dockerfile.core —— devbox-ssh 分层 · core 层（IMG-LAYER-002）
+# 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
+# 内容：系统基座（apt 国内源 / UTF-8 / 时区 / 系统工具 / C&C++ 工具链 / 私有 CA）
+#       原 Dockerfile.base 的 base 阶段（类别 A 全量）原样拆出；语言工具链见
+#       Dockerfile.toolchain，交互与服务面见 Dockerfile.base，业务配置见 Dockerfile。
+# 边界：不含 nvm/go/bun/xray/ttyd 等（由上层注入）；不含任何仓库业务文件。
+# =============================================================================
+
+# 可按需换基础镜像源；digest 固定（TD-012/T17.2），升级需显式更新此哈希
+ARG BASE_IMAGE=ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+
+FROM ${BASE_IMAGE}
+
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG TIMEZONE=Asia/Shanghai
+ARG DEFAULT_LANG=zh_CN.UTF-8
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=${DEFAULT_LANG} \
+    TZ=${TIMEZONE}
+
+# 1) apt 国内源（Ubuntu 24.04 使用 deb822 sources；兼容旧格式兜底）
+#    bootstrap 阶段用 http：基础镜像尚无 ca-certificates，https 源无法握手；装包后再切 https（见 2.5）
+RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i "s|http://archive.ubuntu.com|http://${APT_MIRROR}|g; s|http://security.ubuntu.com|http://${APT_MIRROR}|g; s|http://cn.archive.ubuntu.com|http://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+      sed -i "s|http://archive.ubuntu.com|http://${APT_MIRROR}|g; s|http://security.ubuntu.com|http://${APT_MIRROR}|g" /etc/apt/sources.list; \
+    fi
+
+# 2) 系统软件包（按类别分块；参照 docker-sample/docker/ubuntu24.04 分类，A 精简档）
+#    单 RUN 安装 + 末尾清理 apt 缓存/lists，避免多层体积膨胀。
+#    注：ripgrep/age/fzf 经 apt 提供官方打包二进制，等效于 toolchain 下载成品（已在评审记录）。
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      # ── 类别 A1 · 系统基础 / 语言环境 ──
+      locales tzdata ca-certificates curl wget sudo \
+      gnupg dpkg-dev software-properties-common lsb-release bc nano \
+      # ── 类别 A2 · 网络 / 终端 / SSH ──
+      openssh-server openssh-client procps iproute2 \
+      net-tools iputils-ping sshpass \
+      # ── 类别 A3 · 文件 / 归档 / 文本 ──
+      vim less tree unzip zip file xxd xz-utils rsync gawk \
+      # ── 类别 A4 · Shell / 会话 / 监控 ──
+      zsh tmux screen bash-completion htop \
+      atop iotop iftop nload \
+      # ── 类别 A5 · C/C++ 工具链（clang 编译器拉 LLVM ~167MB，A 档剔除，仅留 clang-format） ──
+      build-essential gcc g++ make cmake ninja-build gdb pkg-config \
+      clang-format autoconf automake libtool patchelf flex bison \
+      # ── 类别 A6 · 开发库 ──
+      libssl-dev libcurl4-openssl-dev zlib1g-dev libbz2-dev \
+      libsqlite3-dev libxml2-dev libyaml-dev \
+      # ── 类别 A7 · 现代 CLI（现代替代，体积极小） ──
+      ripgrep fzf fontconfig silversearcher-ag fd-find bat ncdu btop \
+      httpie tldr git-delta shfmt \
+      # ── 类别 A8 · 版本控制 / 加解密 / 网络诊断 ──
+      git age openssl jq socat nmap autossh expect \
+      # ── 类别 A9 · 数据库客户端（不装服务端；mysql 客户端拉 core 60MB，A 档剔除） ──
+      postgresql-client redis-tools \
+      # ── 类别 A10 · Python 运行时（数据科学栈按 A 档排除，用 venv 按需装） ──
+      python3 python3-pip python3-dev python3-venv \
+ && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
+ && ln -sf /usr/bin/batcat /usr/local/bin/bat \
+ && locale-gen zh_CN.UTF-8 en_US.UTF-8 \
+ && update-locale LANG=${DEFAULT_LANG} \
+ && ln -fs /usr/share/zoneinfo/${TIMEZONE} /etc/localtime \
+ && dpkg-reconfigure -f noninteractive tzdata \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb \
+    /usr/share/man/* /usr/share/info/* \
+    /usr/share/doc/*/changelog.Debian.gz /usr/share/doc/*/changelog.gz \
+    /root/.cache /tmp/*
+
+# 2.5) 企业网私有 CA 注入 + apt 源升级 https（PLAN §12.5 换源指引配套；公网标准环境仅 .gitkeep，等效 no-op）
+#      构建引擎将 layered/context/ca/*.crt 注入构建上下文 .buildctx/ca/；上层阶段经
+#      FROM core 继承信任库，GitHub/镜像站 HTTPS 全通。
+COPY .buildctx/ca/ /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates \
+ && if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i "s|http://${APT_MIRROR}|https://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+      sed -i "s|http://${APT_MIRROR}|https://${APT_MIRROR}|g" /etc/apt/sources.list; \
+    fi

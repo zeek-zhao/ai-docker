@@ -2,16 +2,16 @@
 # =============================================================================
 # detect-env.sh —— local 部署配置渲染（v18 统一配置）
 # 文档编号：DL-001 · 版本：v3.0 · 2026-12-08 · 维护人：zeek.zhao
-# 变更（v18/v19）：配置双源收敛 —— 唯一配置事实源 = solutions/dvbox-ssh/deploy-state.yaml；
+# 变更（v18/v19）：配置双源收敛 —— 唯一配置事实源 = solutions/devbox-ssh/deploy-state.yaml；
 #   本脚本读取该 YAML → 渲染生成 .env（compose --env-file 契约不变）。
-#   旧 develop/devbox/local/config.yaml 已废弃删除（迁移说明见 solutions/devbox/README.md）。
+#   旧 develop/devbox/local/config.yaml 已废弃删除（迁移说明见 solutions/devbox-ssh/README.md）。
 # 用法：./scripts/detect-env.sh   （在 develop/devbox/local 下）
 # =============================================================================
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
-CFG_FILE="${REPO_ROOT}/solutions/dvbox-ssh/deploy-state.yaml"   # v19：配置面随 dvbox-ssh
+CFG_FILE="${REPO_ROOT}/solutions/devbox-ssh/deploy-state.yaml"   # v19：配置面随 devbox-ssh
 ENV_FILE="${HERE}/.env"
 
 [ -f "$CFG_FILE" ] || { echo "FATAL: 缺少唯一配置源 $CFG_FILE" >&2; exit 1; }
@@ -25,7 +25,10 @@ st = yaml.safe_load(open(sys.argv[1]))
 def g(*p, d=""):
     c = st
     for k in p:
-        c = c.get(k, {}) if isinstance(c, dict) else {}
+        if isinstance(c, dict) and k in c:
+            c = c[k]
+        else:
+            return str(d)
     v = c if c is not None else d
     return "" if v is None else str(v)
 def b(*p, d="0"):
@@ -74,9 +77,9 @@ else:
     lines.append("DEVBOX_IMAGE=ghcr.io/zeek-zhao/devbox-dsh:latest")   # v19：默认 DSH 应用层镜像
 
 # 镜像锁定：images.tailscale/magpie 显式值优先；留空按 mirrors.lock.json digest
-# v19：锁文件随 dvbox-ssh 方案根（脚本自定位，免受调用方传参影响）
+# v19：锁文件随 devbox-ssh 方案根（脚本自定位，免受调用方传参影响）
 _repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), '..', '..', '..'))
-lock_path = os.path.join(_repo_root, 'solutions', 'dvbox-ssh', 'config', 'mirrors.lock.json')
+lock_path = os.path.join(_repo_root, 'solutions', 'devbox-ssh', 'config', 'mirrors.lock.json')
 def lock(name):
     try:
         e = json.load(open(lock_path)).get(name) or {}

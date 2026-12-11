@@ -3,12 +3,12 @@
 # 分支：deploy/workbuddy
 #
 # 用法（叠加在通用模板之上）：
-#   docker compose -f solutions/devbox/docker-compose.yml \
+#   docker compose -f solutions/devbox-dsh/docker-compose.yml \
 #                  -f develop/devbox/workbuddy/compose.workbuddy.yml up -d
 #   需要额外挂 /workspace 时再叠加 compose.workspace.yml（见该文件说明）。
 #
 # 设计约束（W1）：
-#   · 宿主根挂载已从通用 solutions/devbox/docker-compose.yml 移除，绝不在此恢复。
+#   · 宿主根挂载已从通用 solutions/devbox-dsh/docker-compose.yml 移除，绝不在此恢复。
 #   · 浏览目录必须由 WB_HOST_BROWSE_DIR 显式指定为具体目录，禁止 /（N3：缺失即报错，不再静默用 $HOME）。
 #   · /workspace 挂载可选且已拆到 compose.workspace.yml：空值绝不生成挂载行（N2：原 ${VAR:-} 展开成
 #     - :/workspace:rw 会触发 invalid volume specification，导致 workbuddy 起不来）。

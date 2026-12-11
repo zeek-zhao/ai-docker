@@ -3,7 +3,7 @@
 # hash.sh —— 分层内容哈希（清单驱动 · IMG-LAYER-002）
 # 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
 # 用法: hash.sh <方案ID> <层名>    输出: "<layer>-<hash12>"
-# 口径（与 dvbox v1 等价，泛化为清单驱动）：
+# 口径（与 devbox v1 等价，泛化为清单驱动）：
 #   输入 = ①层 Dockerfile 内容 ②args 段整体摘要 ③上游层当前内容 tag（from_layer）
 #          ④copy_entries 逐项（文件/目录树，相对路径+内容）
 #   对每项输出 "sha256  <display>"，按 display 排序后取整体 sha256 前 12 位。

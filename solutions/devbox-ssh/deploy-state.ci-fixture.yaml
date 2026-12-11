@@ -1,0 +1,42 @@
+# CI 静态校验专用最小 fixture（detect-env.sh 渲染自检）——deploy-state.yaml 本身仅本地、严禁提交，
+# CI 环境由 local-ci.yml 在渲染自检前拷贝本文件为 deploy-state.yaml。
+# v2.0（2026-12-11）：对齐 v19 配置源 schema（meta/ports/images/tailscale/services/mounts），
+#   旧 deploy-state 键位已失效（渲染出 {} 占位导致 compose 校验失败）。
+# 凭证字段一律留空；挂载指向 /tmp；镜像留空走默认/digest 锁。
+meta:
+  host: ci-runner
+  lan_ip: 127.0.0.1
+  updated: "2026-12-11"
+ports:
+  web: 9999
+  ssh: "127.0.0.1:2222"
+images:
+  devbox: ""
+  tailscale: ""
+  magpie: ""
+tailscale:
+  node_name: "devbox-ci-fixture-a1b2c3"
+  authkey: ""
+  magicdns_suffix: "tail-ci.invalid"
+  api_key: ""
+credentials:
+  dev_password: ""
+  root_password: ""
+  magpie_web_key: ""
+  magpie_gateway_key: ""
+magpie:
+  providers: ""
+services:
+  portal: "1"
+  portal_auth: "0"
+  dsh: "1"
+  magpie: "1"
+  tailscale: "1"
+  tls: "1"
+  file-share: "1"
+  terminal: "1"
+  console: "1"
+  vpn: "0"
+mounts:
+  workspace_dir: /tmp/ci-workspace
+  host_browse_dir: /tmp

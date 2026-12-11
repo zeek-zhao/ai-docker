@@ -2,7 +2,7 @@
 # mirror-sync —— 上游镜像 nightly 同步/自研构建（RF v14 §3.3）
 #   · tailscale/tailscale:stable  → crane copy 多架构保留 → ghcr/zeek-zhao/tailscale:{latest,stable-<UTC日期到分>}（D7/D8）
 #   · ghcr.io/yetone/magpie 稳定版（stable release tag + 镜像 semver tag 兜底）→ 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{stable,<ver>-<日期到分>}（D6；v15 复核 2.5：弃 latest 滚动通道）
-#   · 结果写回 solutions/dvbox-ssh/config/mirrors.lock.json（digest 锁定，D7）
+#   · 结果写回 solutions/devbox-ssh/config/mirrors.lock.json（digest 锁定，D7）
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
 # =============================================================================
@@ -15,9 +15,9 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/mirror-sync.yml"
-      - "solutions/devbox/magpie/**"
-      - "solutions/devbox/config/magpie/**"
-      - "solutions/devbox/tools/build/**"
+      - "solutions/magpie-gw/magpie/**"
+      - "solutions/magpie-gw/config/magpie/**"
+      - "solutions/magpie-gw/tools/build/**"
       - "solutions/magpie-gw/**"
   workflow_dispatch:
     inputs:
@@ -135,10 +135,10 @@ jobs:
         id: fingerprint
         run: |
           set -euo pipefail
-          FP="$(cat solutions/devbox/config/magpie/plugin-sources.yaml \
-                solutions/devbox/tools/build/gen-magpie-plugin-list.sh \
-                solutions/devbox/tools/build/plugin-version-match.sh \
-                solutions/devbox/magpie/Dockerfile \
+          FP="$(cat solutions/magpie-gw/config/magpie/plugin-sources.yaml \
+                solutions/magpie-gw/tools/build/gen-magpie-plugin-list.sh \
+                solutions/magpie-gw/tools/build/plugin-version-match.sh \
+                solutions/magpie-gw/magpie/Dockerfile \
                 | sha256sum | cut -d' ' -f1)"
           FP="${FP}-${{ steps.upstream.outputs.version }}"
           echo "fp=${FP}" >> "$GITHUB_OUTPUT"
@@ -156,8 +156,8 @@ jobs:
         if: steps.fingerprint.outputs.skip != 'true'
         uses: docker/build-push-action@v6
         with:
-          context: solutions/devbox
-          file: solutions/devbox/magpie/Dockerfile
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/magpie/Dockerfile
           build-args: |
             UPSTREAM_IMAGE=${{ steps.upstream.outputs.ref }}
             MAGPIE_VER=${{ steps.upstream.outputs.version }}
@@ -238,7 +238,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, datetime, os
-          p = "solutions/dvbox-ssh/config/mirrors.lock.json"
+          p = "solutions/devbox-ssh/config/mirrors.lock.json"
           try:
               lock = json.load(open(p))
           except Exception:
@@ -259,7 +259,7 @@ jobs:
           git config user.name "zeek.zhao"
           git config user.email "zeek.zhao@foxmail.com"
           for i in 1 2 3; do
-            git add solutions/dvbox-ssh/config/mirrors.lock.json
+            git add solutions/devbox-ssh/config/mirrors.lock.json
             git commit -m "chore(mirror): nightly 同步回写 locks（tailscale=${{ needs.sync-tailscale.outputs.tag || 'skip' }} magpie=${{ needs.build-magpie.outputs.tag || 'skip' }}）" && break || sleep 15
             git pull --rebase origin refactor/ts-magpie-arch || true
           done

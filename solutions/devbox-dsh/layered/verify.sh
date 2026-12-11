@@ -8,7 +8,7 @@ LAYER="${1:?usage: verify.sh <layer> <tag>}"
 TAG="${2:?usage: verify.sh <layer> <tag>}"
 assert() { # assert <描述> <容器内命令>
   local d="$1" c="$2"
-  # --entrypoint 覆盖上游 entrypoint ENTRYPOINT；-c 非 login（不加载上游 profile PATH，与 dvbox-ssh verify 一致）
+  # --entrypoint 覆盖上游 entrypoint ENTRYPOINT；-c 非 login（不加载上游 profile PATH，与 devbox-ssh verify 一致）
   if ! docker run --rm --entrypoint /bin/bash "${TAG}" -c "${c}" >/dev/null 2>&1; then
     echo "[verify][${LAYER}] ✗ ${d}"
     exit 1
@@ -19,7 +19,7 @@ assert "DSH CLI 可执行"          'command -v dsh && dsh --version'
 assert "DSH 版本记录"            'test -f /opt/devbox/dsh-version.env && test -f /opt/devbox/versions.json'
 assert "DSH 插件骨架"            'test -d /etc/skel/.dsh/profiles/desktop && grep -q storeDir /etc/skel/.dsh/profiles/desktop/pnpm-workspace.yaml'
 assert "钩子真身覆盖（60-dsh/50-magpie/70-tailscale 非桩）" \
-  '! grep -qs "未随 dvbox-ssh 基线部署" /usr/local/bin/entrypoint.d/60-dsh.sh && ! grep -qs "未随 dvbox-ssh 基线部署" /usr/local/bin/entrypoint.d/50-magpie.sh && ! grep -qs "未随 dvbox-ssh 基线部署" /usr/local/bin/entrypoint.d/70-tailscale.sh'
+  '! grep -qs "未随 devbox-ssh 基线部署" /usr/local/bin/entrypoint.d/60-dsh.sh && ! grep -qs "未随 devbox-ssh 基线部署" /usr/local/bin/entrypoint.d/50-magpie.sh && ! grep -qs "未随 devbox-ssh 基线部署" /usr/local/bin/entrypoint.d/70-tailscale.sh'
 assert "90-smoke 覆盖版（全服务探测）" 'grep -q "8081:FileShare" /usr/local/bin/entrypoint.d/90-smoke.sh'
 assert "上游 ssh 层边界保留"     'test -x /usr/local/bin/entrypoint.sh && test -f /usr/local/bin/auth-gate && test -f /etc/devbox/caddy/Caddyfile'
 assert "服务面继承（caddy/ttyd）" 'command -v caddy && command -v ttyd && command -v filebrowser'
