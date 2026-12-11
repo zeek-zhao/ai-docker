@@ -275,3 +275,8 @@ build-magpie-image job **降级为 build-magpie-verify**：只 build+load+冒烟
 ### 14.5 合并后状态
 - 全部冲突标记已清零（grep 复核）；两 workflow YAML 解析通过。
 - 合并提交作者：zeek.zhao <zeek.zhao/zeek.zhao@foxmail.com>；推送 feat/magpie-gw 后由 CI（local-ci）验证，再走 PR 合 main。
+
+### 14.6 合并后修复与 CI 验证（2026-12-11）
+1. `907cfe2`：上游 stable 版本解析加 `github.token` 认证（CI runner 匿名 API 限流导致 build-magpie-verify 失败；mirror-sync 同步加固）。
+2. `c1af652`：build-magpie-verify 的 upstream step 降级重写时 grep 正则引号损坏 → 自 mirror-sync 正确版整段移植（bash -n + YAML 双校验）。
+3. 合并后 CI run：bats / sync-check / deploy-kit-image / build-magpie-verify 全部 success ✅（commit c1af652）。
