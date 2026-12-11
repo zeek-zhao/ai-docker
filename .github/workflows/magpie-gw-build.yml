@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 安装 bats
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+        run: npm install -g bats --silent
       - name: 对目标执行 live 冒烟（三入口 + 对话 + SSE）
         env:
           SMOKE_URL: ${{ inputs.smoke_url }}
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 安装 bats
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+        run: npm install -g bats --silent
       - name: 离线 BATS（SKIP_LIVE=1）
         working-directory: solutions/magpie-gw
         env:
@@ -206,8 +206,8 @@ jobs:
             -v magpie-e2e-data:/data -v magpie-e2e-config:/config \
             -v "$PWD/solutions/magpie-gw/magpie:/opt/magpie-glue:ro" \
             -e MAGPIE_WEB_KEY="${KEY}" -e MAGPIE_HOME=/data -e MAGPIE_TRUST_PROXY=1 \
-            --entrypoint "sh /opt/magpie-glue/docker-entrypoint.sh" \
-            magpie-gw:ci
+            --entrypoint sh \
+            magpie-gw:ci /usr/local/bin/docker-entrypoint.sh
           CODE=000
           for i in $(seq 1 60); do
             ST="$(docker inspect -f '{{.State.Status}}' magpie-e2e 2>/dev/null || echo gone)"

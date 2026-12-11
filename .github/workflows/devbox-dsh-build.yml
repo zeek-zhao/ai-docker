@@ -43,7 +43,7 @@ jobs:
           find solutions/devbox-dsh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: 引擎单测（layered-image-build）
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null
+          npm install -g bats --silent
           bats solutions/layered-image-build/tests/engine.bats
       - name: compose config 校验（三容器编排）
         run: |
