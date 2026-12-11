@@ -76,9 +76,9 @@ jobs:
         run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/magpie:stable" 1800
       - name: 内联构建网关镜像（gw 逻辑镜像，免跨工作流依赖）
         run: |
-          docker build -f solutions/magpie-gw/gw/Dockerfile \
+          docker build solutions/magpie-gw -f solutions/magpie-gw/gw/Dockerfile \
             --build-arg BASE_IMAGE=ghcr.io/${{ github.repository_owner }}/magpie:stable \
-            -t magpie-gw:e2e .
+            -t magpie-gw:e2e
       - name: e2e 阶段① config（fixture values）
         run: |
           mkdir -p /tmp/stack-e2e/values /tmp/stack-e2e/work
