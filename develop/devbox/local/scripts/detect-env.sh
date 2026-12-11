@@ -92,6 +92,14 @@ mp_img = g('images','magpie') or lock('magpie')
 if ts_img: lines.append(f"TS_IMAGE={ts_img}")
 if mp_img: lines.append(f"MAGPIE_IMAGE={mp_img}")
 
+# v20 D2/E4：Magpie 独立化（magpie-gw 栈）——DSH provider 走外部网关
+gw_url = g('gateway', 'url')
+gw_key = g('gateway', 'usage_key')
+if gw_url:
+    lines.append(f"MAGPIE_GW_URL={gw_url}")
+if gw_key:
+    lines.append(f"MAGPIE_GW_USAGE_KEY={gw_key}")
+
 open(sys.argv[2], 'w').write(
     f"# 由 detect-env.sh 于 {__import__('datetime').datetime.now().astimezone().isoformat(timespec='seconds')}"
     f" 从 deploy-state.yaml 生成（勿手改）\n" + "\n".join(lines) + "\n")
