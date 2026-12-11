@@ -28,7 +28,7 @@
 | `.gitignore` | 入库 | 版本控制边界（任意深度 out/ local/ tmp/ 密钥等） |
 | `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束）：**一目录一工作流**（v19），文件名 `<方案ID>-build.yml`；当前：`devbox-ssh-build`（基座）、`devbox-ts-build`（sidecar）、`devbox-dsh-build`（DSH 应用层）、`mirror-sync`（上游镜像同步）、`local-ci`（部署面校验）。工作流间只允许**镜像依赖**（paths 监听上游方案目录 + FROM digest 固定），禁止跨目录调用脚本 |
 | `solutions/<方案ID>/` | 入库 | 方案隔离目录（结构见 §2.2） |
-| `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（WorkBuddy 沙箱托管外壳）与 `develop/devbox/local/`（本地一键部署面，v19 起编排 devbox-dsh 三容器栈） |
+| `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（WorkBuddy 沙箱托管外壳）与 `develop/devbox/local/`（本地一键部署面，v19 起编排 devbox-dsh 栈；v20 D2 起为两容器 ts+devbox，Magpie 由 magpie-gw 栈承担） |
 | `deploy/` | 不使用 | 旧部署目录已废弃；workbuddy 代码归位至 `develop/devbox/workbuddy/`，不得再新建 `deploy/` 内容 |
 
 > **测试随方案目录（v10 起，无例外）**：任何测试用例随所属方案（`solutions/<ID>/…/tests/`、

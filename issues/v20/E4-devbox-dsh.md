@@ -2,7 +2,7 @@
 
 | 条目 | 内容 |
 |---|---|
-| 状态 | pending（依赖 E2+E3 合入） |
+| 状态 | in_progress（D2 代码面完成待 CI 验证；D1/D3/D4/D5/D6 待做） |
 | 手册步骤 | E4（docs/v20-执行验收手册.md §3） |
 | 验收标准 | ① devbox-dsh-build 全绿（含 e2e）；② 端到端对话一轮成功（magpie 网关供给）；③ Stack 页全栈服务健康；④ devbox-ts 伴随开关生效；⑤ 时间 tag 保留策略生效 |
 
@@ -21,3 +21,4 @@
 
 | 时间 | 内容 | 结果 |
 |---|---|---|
+| 2026-12-11 21:30 | D2 dsh 层摘除 Magpie 部署面（feat/v20-dsh-fullstack）：compose 删 magpie 服务与卷（三容器→两容器）；50-magpie.sh→45-gw.sh（网关模式探测 MAGPIE_PANEL_BASE/magpie/ 置 enabled 标记，函数名兼容基线调用点，兼容模式保留内嵌路径）；Caddyfile 全部 magpie 上游改 {$MAGPIE_PANEL_BASE}/{$MAGPIE_API_BASE} 占位注入（缺省回环不破坏存量）；settings.yaml baseURL→{{MAGPIE_GW_URL}}/v1 + 60-dsh 渲染与存量迁移；删 magpie-backup/restore 工具与 MG 面板升级用例；magpie.bats→gw.bats（GW1-5）；90-smoke/smoke/entry-matrix 用例 gw 模式感知（不可达显式 SKIP）；D5 自描述同步（README/AGENTS 三容器→两容器） | 代码完成；compose config VALID；CI 验证待跑 |

@@ -16,7 +16,7 @@ dsh:                               # DSH 应用层（FROM devbox-ssh:ssh 内容�
     NPM_REGISTRY: "https://registry.npmmirror.com"
   copy_entries:                    # 全部为只读 COPY 源（方案目录相对）
     - entrypoint.d/60-dsh.sh        # 钩子真身（覆盖基线桩）
-    - entrypoint.d/50-magpie.sh     # 钩子真身（覆盖基线桩）
+    - entrypoint.d/45-gw.sh        # 钩子真身（v20 D2：网关接入；函数名兼容基线调用点）
     - entrypoint.d/70-tailscale.sh  # 钩子真身（覆盖基线桩）
     - entrypoint.d/90-smoke.sh      # 入口自检覆盖版（全服务探测）
     - config/dsh/                  # DSH 配置（cordis/patch/settings/plugin-sources）
@@ -28,6 +28,4 @@ dsh:                               # DSH 应用层（FROM devbox-ssh:ssh 内容�
     - tools/runtime/dsh-plugin-doctor.sh
     - tools/runtime/dshmarket-restore.sh
     - tools/runtime/e2e-browser.mjs
-    - tools/runtime/magpie-backup.sh  # Dockerfile.dsh:107 COPY 引用（magpie 卷备份/还原，DSH 容器内工具）
-    - tools/runtime/magpie-restore.sh
     - context/ca/                  # 企业私有 CA（存在则计入）

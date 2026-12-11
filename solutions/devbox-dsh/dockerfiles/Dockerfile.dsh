@@ -3,7 +3,7 @@
 #   FROM devbox-ssh:ssh 内容层（digest 固定，经 SSH_IMAGE_REF 注入——镜像依赖链唯一上游）
 #   继承（免重编）：系统基座/语言工具链/服务面/ssh+auth-gate/entrypoint 框架/
 #                渲染源与部署配置全套（devbox-ssh 基线已带）
-#   应用差量：DSH CLI/插件骨架 + 60-dsh/50-magpie/70-tailscale 钩子真身（覆盖基线桩）+
+#   应用差量：DSH CLI/插件骨架 + 60-dsh/45-gw/70-tailscale 钩子真身（覆盖基线桩）+
 #            DSH 专属工具（doctor/restore/upgrade/e2e）+ 三容器 compose + tests 覆盖
 # =============================================================================
 ARG SSH_IMAGE_REF=ghcr.io/zeek-zhao/devbox-ssh:ssh
@@ -93,7 +93,7 @@ RUN set -eux; \
     rm -rf /opt/dsh-global; \
     . /opt/devbox/dsh-version.env; \
     BASE="${SSH_IMAGE_REF}"; \
-    python3 -c 'import json,sys; d={"image":"devbox-dsh","base_ref":sys.argv[5],"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4],"components":{"ssh":"devbox-ssh","magpie":"devbox-magpie(独立容器)","tailscale":"devbox-ts(独立容器)"}}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BASE}"; \
+    python3 -c 'import json,sys; d={"image":"devbox-dsh","base_ref":sys.argv[5],"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4],"components":{"ssh":"devbox-ssh","magpie":"magpie-gw(远端栈，v20 D2)","tailscale":"devbox-ts(独立容器)"}}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BASE}"; \
     ln -sf /usr/local/go/bin/go /usr/local/bin/go; \
     ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt; \
     cat /opt/devbox/versions.json
@@ -106,7 +106,7 @@ COPY tests/ /usr/local/share/devbox/tests/
 COPY tools/build/plugin-version-match.sh tools/build/gen-dsh-plugin-list.sh /usr/local/share/devbox/tools/build/
 COPY tools/ops/upgrade.sh /usr/local/share/devbox/tools/ops/
 COPY tools/runtime/dsh-plugin-doctor.sh tools/runtime/dshmarket-restore.sh /usr/local/share/devbox/tools/runtime/
-COPY tools/runtime/e2e-browser.mjs tools/runtime/magpie-backup.sh tools/runtime/magpie-restore.sh /usr/local/share/devbox/tools/runtime/
+COPY tools/runtime/e2e-browser.mjs /usr/local/share/devbox/tools/runtime/
 COPY tools/runtime/dsh-plugin-doctor.sh tools/runtime/dshmarket-restore.sh tools/ops/upgrade.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/entrypoint.d/*.sh /usr/local/bin/tmuxs \
       /usr/local/bin/*.sh 2>/dev/null || true \

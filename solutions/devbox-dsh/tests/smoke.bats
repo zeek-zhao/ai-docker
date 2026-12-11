@@ -113,7 +113,8 @@ teardown() { rm -f "$JAR"; }
 
 @test "B2.7 Given magpie 网关 3425 Then /v1/models 返回 200 JSON" {
   # M21：网关仅在 ENABLE_MAGPIE=1 时启动——未启用环境 skip（CI 门禁显式传 ENABLE_MAGPIE=1 实测）
-  curl -skf --max-time 5 http://127.0.0.1:3425/healthz >/dev/null 2>&1 || skip "magpie 网关未启用"
+  GW_URL="${MAGPIE_GW_URL:-http://127.0.0.1:3425}"
+  curl -skf --max-time 5 "$GW_URL/healthz" >/dev/null 2>&1 || skip "magpie 网关不可达（$GW_URL；未启用或 gw 栈缺席）"
   local body; body=$(curl -sk --max-time 20 --max-time 10 http://127.0.0.1:3425/v1/models)
   echo "$body" | grep -q '"object"'
 }
@@ -142,6 +143,8 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B3.3 Given magpie key When 以 ?k= 兑换 Then 非 401 拦截（302/200 可进入）" {
+  # v20 D2：gw 模式下面板 key 归 magpie-gw 栈管辖（本地无 magpie-web-key）→ 显式 skip
+  [ -n "$MAG_KEY" ] || skip "gw 模式：面板 key 由 magpie-gw 栈管辖（E2E 用例覆盖）"
   local code; code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/magpie/?k=$MAG_KEY")
   [ "$code" != "401" ] && [ "$code" != "000" ]
 }
