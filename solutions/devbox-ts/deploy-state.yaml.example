@@ -1,0 +1,19 @@
+# devbox-ts 本地环境示例（复制为 .env 并填写；.env 不入库）
+# —— 与 devbox-ssh 栈的 .env 相互独立（两栈各自 --env-file）——
+
+# 镜像（scripts/build.sh 产出内容寻址 tag 后回填，或用滚动别名）
+TS_IMAGE=ghcr.io/zeek-zhao/devbox-ts:ts
+
+# 跨栈网络（主容器名，须与 devbox-ssh 栈的 container_name 一致）
+UPSTREAM_CONTAINER=devbox-ssh
+TS_CONTAINER_NAME=devbox-ts
+
+# Tailscale（TS_AUTHKEY 本地真实值，绝不入库）
+TS_AUTHKEY=tskey-auth-xxxx
+TS_NODE_NAME=devbox-svr
+TS_STATE_DIR=/var/lib/tailscale
+TS_EXTRA_ARGS=--accept-routes
+
+# 孤儿设备清理（RT-004，可选）
+TS_CLEANUP_ENABLE=0
+TS_CLEANUP_HOSTNAME=

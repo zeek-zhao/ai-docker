@@ -1,15 +1,15 @@
 # =============================================================================
 # devbox-dsh 分层构建清单（v19 RF devbox 拆分 · IMG-LAYER-002 共享引擎）
-#   镜像依赖链（彼此只能有镜像依赖）：dvbox-dsh → dvbox-ssh:ssh（digest 固定 FROM）
-#   上游：dvbox-ssh（基座+服务面+部署编排面） → 本层只放 DSH 差量
+#   镜像依赖链（彼此只能有镜像依赖）：devbox-dsh → devbox-ssh:ssh（digest 固定 FROM）
+#   上游：devbox-ssh（基座+服务面+部署编排面） → 本层只放 DSH 差量
 # =============================================================================
 solution: devbox-dsh
 image: devbox-dsh
 chain: [dsh]
 
-dsh:                               # DSH 应用层（FROM dvbox-ssh:ssh 内容寻址标签）
+dsh:                               # DSH 应用层（FROM devbox-ssh:ssh 内容寻址标签）
   dockerfile: dockerfiles/Dockerfile.dsh
-  from_external: dvbox-ssh:ssh     # 上游滚动别名 → 引擎解析 digest 固定 FROM（升级随 dvbox-ssh 构建发布）
+  from_external: devbox-ssh:ssh     # 上游滚动别名 → 引擎解析 digest 固定 FROM（升级随 devbox-ssh 构建发布）
   from_arg: SSH_IMAGE_REF
   args:
     DSH_NODE_VERSION: "22.14.0"

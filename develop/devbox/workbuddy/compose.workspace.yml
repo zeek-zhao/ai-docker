@@ -4,7 +4,7 @@
 #
 # 仅在需要把宿主工作区挂进容器时才叠加本文件，且必须显式指定非空目录：
 #   WB_WORKSPACE_DIR=/abs/host/workdir \
-#   docker compose -f solutions/devbox/docker-compose.yml \
+#   docker compose -f solutions/devbox-dsh/docker-compose.yml \
 #                  -f develop/devbox/workbuddy/compose.workbuddy.yml \
 #                  -f develop/devbox/workbuddy/compose.workspace.yml up -d
 #

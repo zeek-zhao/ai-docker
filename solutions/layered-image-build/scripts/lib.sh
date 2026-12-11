@@ -7,8 +7,8 @@
 #       rollback.sh / tag-retention.sh source，不直接执行。
 # 约定（layers.yaml v2 schema，见 ../config/schema-layers.yaml）：
 #   version: 2
-#   solution: dvbox-ssh            # 方案 ID（= solutions/<solution>/）
-#   image: dvbox-ssh               # 唯一 GHCR 镜像名，各层以 tag 变体区分
+#   solution: devbox-ssh            # 方案 ID（= solutions/<solution>/）
+#   image: devbox-ssh               # 唯一 GHCR 镜像名，各层以 tag 变体区分
 #   chain: [core, toolchain, base, ssh]
 #   <layer>:
 #     dockerfile: dockerfiles/Dockerfile.core     # 方案目录相对
@@ -108,7 +108,7 @@ layered_copy_entries() { # layered_copy_entries <层>  → copy_entries 列表�
 
 layered_from_layer() { layered_scalar "$1" from_layer; }
 layered_from_arg()   { layered_scalar "$1" from_arg; }
-layered_from_external() { layered_scalar "$1" from_external; }   # 如 dvbox-ssh:ssh
+layered_from_external() { layered_scalar "$1" from_external; }   # 如 devbox-ssh:ssh
 layered_dockerfile() { layered_scalar "$1" dockerfile; }
 
 external_digest() { # external_digest <完整镜像引用> → sha256:…（raw manifest 内容摘要；5×20s 重试——上游 CI 并发刚推完 tag 可能短暂未同步）

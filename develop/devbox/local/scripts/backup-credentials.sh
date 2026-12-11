@@ -20,7 +20,7 @@ PUSH=0; [ "${1:-}" = "--push" ] && PUSH=1
 CT="$(docker ps --format '{{.Names}}' | grep -m1 '^devbox$' || true)"
 [ -n "$CT" ] || { echo "错误：未找到运行中的 devbox 容器" >&2; exit 1; }
 
-DEPLOY_STATE="$ROOT/solutions/dvbox-ssh/deploy-state.yaml"
+DEPLOY_STATE="$ROOT/solutions/devbox-ssh/deploy-state.yaml"
 # 主机短名：优先 deploy-state.yaml meta.host，回落宿主 hostname -s
 HOST_NAME="$(awk '/^  host:/{print $2; exit}' "$DEPLOY_STATE" 2>/dev/null | tr -d '"')"
 [ -n "${HOST_NAME:-}" ] || HOST_NAME="$(hostname -s)"
@@ -63,7 +63,7 @@ source "$SCRIPT_DIR/backup-lib.sh"   # v6.5：通用函数库（缩进/路由解
 umask 077
 # v6.5：站点清单（tsipv 为主，tsipv4 作补充）——解析 Caddyfile 全部 handle 路由×上游端口，
 #   对 ts 域名（https，MagicDNS）与 ts ipv4（http://IP:8080）各生成完整 URL 列表
-CADDYFILE="$ROOT/solutions/dvbox-ssh/config/vpn/Caddyfile"
+CADDYFILE="$ROOT/solutions/devbox-ssh/config/vpn/Caddyfile"
 TS_DOMAIN="${V[TS_HOST]:-}"; TS_IPV4="${V[TS_IP]:-}"
 ROUTES="$(backup_collect_routes "$CADDYFILE")"
 SITES_IPV=""; SITES_IPV4=""; SITES_MAP=""

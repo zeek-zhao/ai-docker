@@ -28,7 +28,7 @@ jobs:
   deploy-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.smoke_url != ''
     runs-on: ubuntu-latest
-    needs: [sync-check]
+    needs: []
     steps:
       - uses: actions/checkout@v4
       - name: 安装 bats
@@ -48,21 +48,7 @@ jobs:
           S=$(C /v1/chat/completions -X POST -H 'Content-Type: application/json' -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"hi"}],"max_tokens":8,"stream":true}')
           echo "$S" | grep -q 'data:' && echo "$S" | grep -q '\[DONE\]' || { echo "SSE 失败"; exit 1; }
           echo "冒烟通过：/v1/models 200 + chat finish_reason + SSE data/[DONE]"
-  # 共享文件一致性检查（v6 优化 #4）：devbox 与 magpie-gw 同名构建支持文件 hash 必须一致
-  sync-check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: 校验共享文件 hash 一致
-        run: |
-          set -euo pipefail
-          FAIL=0
-          for F in tools/build/gen-magpie-plugin-list.sh tools/build/plugin-version-match.sh config/magpie/plugin-sources.yaml; do
-            A="solutions/devbox/${F}"; B="solutions/magpie-gw/${F}"
-            if ! cmp -s "$A" "$B"; then echo "::error file=${F}::devbox 与 magpie-gw 的 ${F} 不一致，请双向同步"; FAIL=1; fi
-          done
-          exit $FAIL
-
+  # 共享文件一致性检查（v6 优化 #4）：v20 E1 起共享构建支持文件统一收编 magpie-gw 单份，检查取消
   bats:
     runs-on: ubuntu-latest
     timeout-minutes: 10

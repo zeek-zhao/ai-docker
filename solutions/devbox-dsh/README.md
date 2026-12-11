@@ -1,13 +1,13 @@
 # devbox-dsh —— DSH 应用层方案
 
-v19 RF devbox 拆分：`devbox` 旧方案退役，DSH 差量收敛到本目录；基座/服务面/部署编排面在 `solutions/dvbox-ssh`，Tailscale sidecar 在 `solutions/dvbox-ts`。
+v19 RF devbox 拆分：`devbox` 旧方案退役，DSH 差量收敛到本目录；基座/服务面/部署编排面在 `solutions/devbox-ssh`，Tailscale sidecar 在 `solutions/devbox-ts`。
 
 **镜像依赖链（彼此只能有镜像依赖）**：
 
 ```
-dvbox-ssh (core→toolchain→base→ssh)
-   └─ dvbox-ts   :FROM dvbox-ssh:ssh (digest 固定)
-   └─ devbox-dsh :FROM dvbox-ssh:ssh (digest 固定)
+devbox-ssh (core→toolchain→base→ssh)
+   └─ devbox-ts   :FROM devbox-ssh:ssh (digest 固定)
+   └─ devbox-dsh :FROM devbox-ssh:ssh (digest 固定)
 ```
 
 - 本目录只放 DSH 差量：`60-dsh/50-magpie/70-tailscale` 钩子真身（覆盖基线桩）、

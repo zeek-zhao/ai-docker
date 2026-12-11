@@ -8,7 +8,7 @@
 ## 1. 核心机制
 
 - **单镜像多 tag 变体**：每条产品线一个 GHCR 镜像名，层以 tag 后缀区分：
-  `dvbox-ssh:{core,toolchain,base,ssh}-<hash12>` + 滚动别名 `:{core,toolchain,base,ssh}`。
+  `devbox-ssh:{core,toolchain,base,ssh}-<hash12>` + 滚动别名 `:{core,toolchain,base,ssh}`。
 - **内容寻址 tag**：`<layer>-<hash12>`，hash 输入 = 层 Dockerfile 内容 + args 段原文
   + 上游层当前内容 tag + copy_entries 全部文件（路径+内容）。同内容必同 tag，
   远端已存在同 tag 即 SKIP 构建（`FORCE=1` 越过判定）。
@@ -22,8 +22,8 @@
 1. `solutions/<方案>/layered/config/layers.yaml`（schema 见 `config/schema-layers.yaml`）：
    ```yaml
    version: 2
-   solution: dvbox-ssh          # = solutions/<solution>/
-   image: dvbox-ssh             # GHCR 镜像名（单镜像多 tag 变体）
+   solution: devbox-ssh          # = solutions/<solution>/
+   image: devbox-ssh             # GHCR 镜像名（单镜像多 tag 变体）
    chain: [core, toolchain, base, ssh]
    <layer>:
      dockerfile: dockerfiles/Dockerfile.core   # 方案目录相对
@@ -58,12 +58,12 @@
 `bats solutions/layered-image-build/tests/engine.bats`（12 用例：解析器/哈希敏感度/
 失败路径；fixtures 为最小双 layer 方案 `sol-x`）。
 
-## 5. 与 v1（dvbox 双层 base/ssh 硬编码）的差异
+## 5. 与 v1（devbox 双层 base/ssh 硬编码）的差异
 
 | | v1 | v2（本引擎） |
 |---|---|---|
 | 清单 | 脚本内硬编码 | layers.yaml v2 声明式 |
 | 镜像名 | 每层独立 image | 单 image 多 tag 变体（用户定案） |
 | 层数 | 固定 2 | 任意 chain |
-| 复用 | dvbox 专用 | devbox / dvbox-ts / magpie-gw 均接入 |
+| 复用 | devbox 专用 | devbox / devbox-ts / magpie-gw 均接入 |
 | retention | 无 | tag-retention.sh（每 family KEEP=3，滚动别名豁免） |

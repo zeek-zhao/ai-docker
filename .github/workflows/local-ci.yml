@@ -1,11 +1,14 @@
 # =============================================================================
-# .github/workflows/local-ci.yml —— local 分支 CI（DL-010，WF-002）
-# 版本：v1.0 · 2026-12-07 · 维护人：zeek.zhao
-# 触发：local 分支 push / PR，以及手动。两级验证：
-#   job1 validate（快）：shell/bash 语法、yaml/compose 配置校验 —— 必须过
-#   job2 build（慢）：完整镜像构建（target=final），验证 Dockerfile 可构建 —— 尽力而为，不阻塞合并
-#     （构建依赖大镜像下载与外网镜像源，CI 环境网络抖动可能导致偶发失败；
-#      validate 已覆盖配置正确性，build 失败会在 Actions 页面单独呈现）
+# .github/workflows/local-ci.yml —— local 分支 CI（DL-010，WF-002；v20 重构）
+# 版本：v2.0 · 2026-12-11 · 维护人：zeek.zhao
+# 触发：local 分支 push / PR，以及手动。
+# v2.0（feat/devbox-v20 E1）：
+#   · 只保留 validate（静态校验）：bash 语法 / yaml 语法 / config 渲染自检 / compose 配置校验。
+#   · 原 build job（构建旧单体 devbox 镜像并推 :latest）已删除——镜像构建与推送由
+#     devbox-ssh-build / devbox-ts-build / devbox-dsh-build / mirror-sync 各工作流接管，
+#     local 分支不再承担镜像构建职责。
+#   · 路径对齐 v20 方案布局（solutions/devbox 已退役）：fixture 取自 solutions/devbox-ssh，
+#     compose 基座为 solutions/devbox-dsh/docker-compose.yml。
 # =============================================================================
 name: local-ci
 
@@ -23,6 +26,7 @@ jobs:
   validate:
     name: 静态校验（bash/yaml/compose）
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -32,7 +36,7 @@ jobs:
           fail=0
           while IFS= read -r -d '' f; do
             bash -n "$f" || { echo "FAIL: $f"; fail=1; }
-          done < <(find solutions/dvbox-ssh/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
+          done < <(find solutions/devbox-ssh/tools develop/devbox/local -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
           exit $fail
 
       - name: yaml 语法检查（非 compose 文件）
@@ -42,7 +46,9 @@ jobs:
           import sys, glob, yaml
           # compose 文件含 !override 等 Compose 特有 tag，由下方 compose config 步骤校验
           files = [f for f in (glob.glob('develop/devbox/local/**/*.y*ml', recursive=True)
-                               + glob.glob('solutions/dvbox-ssh/config/**/*.y*ml', recursive=True))
+                               + glob.glob('solutions/devbox-ssh/config/**/*.y*ml', recursive=True)
+                               + glob.glob('solutions/devbox-dsh/config/**/*.y*ml', recursive=True)
+                               + glob.glob('solutions/devbox-ts/config/**/*.y*ml', recursive=True))
                    if 'compose' not in f.rsplit('/', 1)[-1]]
           bad = []
           for f in files:
@@ -59,8 +65,8 @@ jobs:
       - name: config.yaml 渲染自检（detect-env.sh）
         run: |
           # deploy-state.yaml 属本地事实源（严禁提交）；CI 用 fixture 验证渲染逻辑
-          if [ ! -f solutions/devbox/deploy-state.yaml ]; then
-            cp solutions/devbox/deploy-state.ci-fixture.yaml solutions/devbox/deploy-state.yaml
+          if [ ! -f solutions/devbox-ssh/deploy-state.yaml ]; then
+            cp solutions/devbox-ssh/deploy-state.ci-fixture.yaml solutions/devbox-ssh/deploy-state.yaml
             echo "[ci] 注入 deploy-state.ci-fixture.yaml 作为渲染输入"
           fi
           cd develop/devbox/local
@@ -77,38 +83,6 @@ jobs:
           docker compose -p ci-check \
             -f ../../../solutions/devbox-dsh/docker-compose.yml \
             -f compose.local.yml \
-            --project-directory ../../../solutions/devbox \
+            --project-directory ../../../solutions/devbox-dsh \
             --env-file .env config >/dev/null \
             && echo "compose config OK"
-
-  build:
-    name: 镜像构建并推送 GHCR（target=final）
-    needs: validate
-    runs-on: ubuntu-latest
-    continue-on-error: true   # 网络抖动容错：失败不阻塞，但在 Actions 单独标红
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable   # build.sh 内编译 render-config 需 Go 工具链
-
-      - name: 构建镜像（build.sh 全流程：CA 注入 + render-config 编译 + 一致性校验）
-        run: |
-          cd solutions/devbox
-          TARGET=final TAG=devbox:ci bash scripts/build.sh
-
-      - name: 登录 GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: 推送镜像 ghcr.io/${{ github.repository_owner }}/devbox:latest
-        run: |
-          docker tag devbox:ci ghcr.io/${{ github.repository_owner }}/devbox:latest
-          docker push ghcr.io/${{ github.repository_owner }}/devbox:latest

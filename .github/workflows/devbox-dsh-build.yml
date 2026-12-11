@@ -1,6 +1,6 @@
 # =============================================================================
 # devbox-dsh-build —— DSH 应用层 CI（v19 RF devbox 拆分 · 一目录一工作流）
-#   镜像依赖链：devbox-dsh → dvbox-ssh:ssh（digest 固定 FROM；上游变化经 paths 自动重建）
+#   镜像依赖链：devbox-dsh → devbox-ssh:ssh（digest 固定 FROM；上游变化经 paths 自动重建）
 #   构建（共享引擎，命中即 SKIP）→ 谱系校验 → rolling 别名（ts-<UTC>快照+latest）→ retention
 # =============================================================================
 name: devbox-dsh-build
@@ -12,7 +12,7 @@ on:
       - "solutions/devbox-dsh/**"
       - "solutions/layered-image-build/**"
       - ".github/workflows/devbox-dsh-build.yml"
-      - "solutions/dvbox-ssh/**"          # 上游基座变化 → 自动重建（镜像依赖通知）
+      - "solutions/devbox-ssh/**"          # 上游基座变化 → 自动重建（镜像依赖通知）
   pull_request:
     paths:
       - "solutions/devbox-dsh/**"
@@ -48,7 +48,7 @@ jobs:
       - name: compose config 校验（三容器编排）
         run: |
           cd solutions/devbox-dsh
-          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=dvbox-ts:ci MAGPIE_IMAGE=magpie:ci TS_AUTHKEY=dummy TS_NODE_NAME=dvbox-ci \
+          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=devbox-ts:ci MAGPIE_IMAGE=magpie:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
           docker compose -f docker-compose.yml -p devbox-dsh config --quiet
 
   build:
@@ -63,7 +63,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建 dsh（共享引擎，FROM dvbox-ssh:ssh digest 固定；命中即 SKIP）
+      - name: 构建 dsh（共享引擎，FROM devbox-ssh:ssh digest 固定；命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash solutions/devbox-dsh/scripts/build.sh
