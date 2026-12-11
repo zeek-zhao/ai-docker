@@ -123,20 +123,24 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建 kit
-        run: docker build -f solutions/devbox-stack/Dockerfile -t devbox-stack:ci .
-      - name: 推送 tag（kit-<short7> / kit-<时间> / kit）
+      - name: 计算 tag（kit-<short7> / kit-<时间>）
         id: t
         run: |
-          set -euo pipefail
-          S7="${GITHUB_SHA::7}"
-          TS="$(date -u '+%Y%m%d-%H%M')"
-          OWNER_LOWER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          for tag in "kit-${S7}" "kit-${TS}" "kit"; do
-            docker tag devbox-stack:ci "ghcr.io/${OWNER_LOWER}/devbox-stack:${tag}"
-            docker push -q "ghcr.io/${OWNER_LOWER}/devbox-stack:${tag}"
-            echo "pushed ${tag}"
-          done
+          {
+            echo "s7=kit-${GITHUB_SHA::7}"
+            echo "ts=kit-$(date -u '+%Y%m%d-%H%M')"
+          } >> "$GITHUB_OUTPUT"
+      - name: 推送 tag（单次原子多 tag，避免逐 tag push 撞包创建 ACL 窗口）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/devbox-stack
+          file: solutions/devbox-stack/Dockerfile
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/zeek-zhao/devbox-stack:${{ steps.t.outputs.s7 }}
+            ghcr.io/zeek-zhao/devbox-stack:${{ steps.t.outputs.ts }}
+            ghcr.io/zeek-zhao/devbox-stack:kit
       - name: Tag GC（保留最新 3 个 kit-*）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
