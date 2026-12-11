@@ -5,6 +5,8 @@
 #   注意：/opt/mcp-servers 为运行时 bind 挂载（compose），烘焙依赖必须落
 #   /opt/e2e/node_modules（不受挂载覆盖）。
 # =============================================================================
+ARG SSH_REF
+
 FROM ${SSH_REF}
 
 ARG NPM_REGISTRY="https://registry.npmjs.org"
