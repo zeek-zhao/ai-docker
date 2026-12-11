@@ -2,7 +2,7 @@
 
 | 条目 | 内容 |
 |---|---|
-| 状态 | pending（E1 合入后并发开工，分支 feat/v20-phase-a） |
+| 状态 | **completed**（2026-12-11 20:2x，main=c7947bc 波次全绿；验收①–⑤见执行记录） |
 | 手册步骤 | E2（docs/v20-执行验收手册.md §3） |
 | 并发说明 | 与 E3 并发：独立分支、独立目录（solutions/magpie-gw、devbox-ts、新建 devbox-stack），互改文件清单：仅 workflows 各自文件 + docs |
 | 验收标准 | ① magpie-gw-build / devbox-ts-build / devbox-stack-ci 全绿（含 e2e）；② ghcr 出现 magpie-gw（三件套+版本 tag）与 devbox-stack:kit/kit-时间；③ Stack 页 e2e 断言列出 magpie-gw 服务；④ 213 实栈抽查登录+聊天；⑤ 时间 tag 保留 3 个 |
@@ -43,3 +43,5 @@
   2. **jq 1.6 `(x // [])[]` 误求值 bug**：候选数错报 3/21（受保护版本数虚高）→ GC「无需回收」静默漏删。修复：gc-tags.sh 候选筛选改 python3 实现（含分页合并），bash -n + 实跑验证。
   3. 立即回收结果（user PAT 带外执行）：dsh 18 候选删 15、ts 21 删 18、gw 9 删 6；终态 devbox-dsh/ts/stack 时间 tag 2 个、ssh 无时间 tag（按设计仅 rolling+hash）、**magpie-gw 5 个（其中 3 个挂在 gw-v 版本锚点版本上，锚点保护优先，符合设计）**。
 - **策略统一说明**：tag-retention.sh（dsh/ssh 用，豁免时间 tag）与 gc-tags.sh（版本基回收）并存；gw/ts/dsh/stack 统一走 gc-tags.sh 版本基口径，ssh 保留 family retention（单 manifest 多 rolling 别名结构）。
+
+- **CI 波次终态（c7947bc，12:0x–12:17 UTC）**：ts build ✓（GC 步骤 REGISTRY_PAT 实删 3 版本——修复后 CI 端到端验证 ✓）、ssh ✓、dsh ✓（validate+build 双绿，9 分钟）、gw/stack-ci/mirror-sync（6e49ec5 波次）✓。验收①–⑤全部达成，E2 阶段 A 关闭。
