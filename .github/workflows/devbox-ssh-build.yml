@@ -37,15 +37,15 @@ jobs:
           find solutions/devbox-ssh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: 引擎单测（layered-image-build）
         run: |
-          npm install -g bats --silent
-          bats solutions/layered-image-build/tests/engine.bats
+
+          npx --yes bats solutions/layered-image-build/tests/engine.bats
       - name: BATS 用例解析（bats -c 全集）
         run: |
-          npm install -g bats --silent
+
           cd solutions/devbox-ssh/tests
           total=0
           for f in *.bats; do
-            n="$(bats -c "$f")"
+            n="$(npx --yes bats -c "$f")"
             echo "$f: $n"
             total=$((total + n))
           done

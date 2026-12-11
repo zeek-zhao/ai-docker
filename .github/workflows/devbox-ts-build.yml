@@ -38,8 +38,8 @@ jobs:
           find solutions/devbox-ts solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: 引擎单测（layered-image-build）
         run: |
-          npm install -g bats --silent
-          bats solutions/layered-image-build/tests/engine.bats
+
+          npx --yes bats solutions/layered-image-build/tests/engine.bats
       - name: compose config 校验
         run: |
           cd solutions/devbox-ts

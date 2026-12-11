@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 安装 bats
-        run: npm install -g bats --silent
+        run: npx --yes bats --version
       - name: 对目标执行 live 冒烟（三入口 + 对话 + SSE）
         env:
           SMOKE_URL: ${{ inputs.smoke_url }}
@@ -62,14 +62,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 安装 bats
-        run: npm install -g bats --silent
+        run: npx --yes bats --version
       - name: 离线 BATS（SKIP_LIVE=1）
         working-directory: solutions/magpie-gw
         env:
           SKIP_LIVE: '1'
         run: |
           mkdir -p tests/out
-          bats tests/compose.bats tests/render.bats | tee tests/out/ci-report.txt
+          npx --yes bats tests/compose.bats tests/render.bats | tee tests/out/ci-report.txt
           grep -q '^ok' tests/out/ci-report.txt
       - name: 上传测试报告
         uses: actions/upload-artifact@v4

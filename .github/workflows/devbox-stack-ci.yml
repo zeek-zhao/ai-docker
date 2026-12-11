@@ -30,9 +30,9 @@ jobs:
       - name: manifest 解析检查
         run: python3 -c "import yaml;m=yaml.safe_load(open('solutions/devbox-stack/manifest.yaml'));assert m['stack']=='devbox-stack';print('manifest ok')"
       - name: 安装 bats
-        run: npm install -g bats --silent
+        run: npx --yes bats --version
       - name: bats S1（manifest 契约，纯静态）
-        run: bats --filter "^S1" solutions/devbox-stack/tests/config.bats
+        run: npx --yes bats --filter "^S1" solutions/devbox-stack/tests/config.bats
 
   build-kit:
     runs-on: ubuntu-latest
@@ -69,9 +69,9 @@ jobs:
       - name: 载入 kit 镜像
         run: docker load -i /tmp/stack-kit.tar
       - name: 安装 bats
-        run: npm install -g bats --silent
+        run: npx --yes bats --version
       - name: bats S2–S5（config 渲染契约 + kit 内工具链）
-        run: bats --filter "^S[2-5]" solutions/devbox-stack/tests/config.bats
+        run: npx --yes bats --filter "^S[2-5]" solutions/devbox-stack/tests/config.bats
       - name: 上游基座就绪等待（magpie:stable）
         run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/magpie:stable" 1800
       - name: 内联构建网关镜像（gw 逻辑镜像，免跨工作流依赖）
