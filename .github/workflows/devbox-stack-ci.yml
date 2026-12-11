@@ -96,10 +96,13 @@ jobs:
             -e KIT_IMAGE=devbox-stack:kit devbox-stack:kit deploy
       - name: e2e 探针（网关 + Stack 页）
         run: |
-          code="$(docker exec magpie-gw-caddy wget -qO- http://127.0.0.1:8000/ | head -c1 | wc -l)"
+          # 口径对齐 deploy 门禁（2026-12-11 实锤）：:8000 是 TLS 站点，纯 HTTP 探测得 400；
+          # 网关探针直连上游 3430 带 key（303 页面体非空）
+          WEB_KEY="$(grep -E '^WEB_KEY=' /tmp/stack-e2e/work/.env | cut -d= -f2-)"
+          code="$(docker exec magpie-gw-caddy wget -qO- "http://127.0.0.1:3430/?k=${WEB_KEY}" | head -c1 | wc -l)"
           [ "${code}" -ge 1 ]
-          curl -fsS "http://127.0.0.1:${STACK_PAGE_PORT:-8090}/stack-state.json" | grep -q '"status": "healthy"'
-          curl -fsS "http://127.0.0.1:${STACK_PAGE_PORT:-8090}/" | grep -q devbox-stack
+          curl -fsS "http://127.0.0.1:8090/stack-state.json" | grep -q '"status": "healthy"'
+          curl -fsS "http://127.0.0.1:8090/" | grep -q devbox-stack
       - name: 清理 e2e 栈
         if: always()
         run: |
