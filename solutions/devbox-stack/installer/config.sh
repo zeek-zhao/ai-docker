@@ -74,6 +74,7 @@ cat > "${WORK}/.env" <<EOF
 # devbox-stack config.sh 渲染于 $(now)（自动生成，手工修改会被 config 覆盖）
 TS_AUTHKEY=${TS_AUTHKEY}
 WEB_KEY=${WEB_KEY}
+MAGPIE_WEB_KEY=${WEB_KEY}
 GK_DEPLOY=${GK_DEPLOY}
 GK_USAGE=${GK_USAGE}
 GK_DEV=${GK_DEV}
