@@ -223,8 +223,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
-      packages: write
-      delete-packages: write
+      packages: write   # 含包版本删除（GC 走 REST DELETE，GITHUB_TOKEN 用 packages:write 即可）
     steps:
       - uses: actions/checkout@v4
       - name: 登录 GHCR
