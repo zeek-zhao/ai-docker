@@ -25,7 +25,10 @@ st = yaml.safe_load(open(sys.argv[1]))
 def g(*p, d=""):
     c = st
     for k in p:
-        c = c.get(k, {}) if isinstance(c, dict) else {}
+        if isinstance(c, dict) and k in c:
+            c = c[k]
+        else:
+            return str(d)
     v = c if c is not None else d
     return "" if v is None else str(v)
 def b(*p, d="0"):

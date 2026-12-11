@@ -58,7 +58,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建 ts（共享引擎，FROM devbox-ssh:ssh digest 固定；命中即 SKIP）
+      - name: 等待上游 devbox:ssh 就绪（PR 并行链依赖，最长 40 分钟）
+        run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/devbox:ssh" 2400
+      - name: 构建 ts（共享引擎，FROM devbox:ssh digest 固定；命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash solutions/devbox-ts/scripts/build.sh

@@ -1,6 +1,6 @@
 # =============================================================================
 # devbox-dsh-build —— DSH 应用层 CI（v19 RF devbox 拆分 · 一目录一工作流）
-#   镜像依赖链：devbox-dsh → devbox-ssh:ssh（digest 固定 FROM；上游变化经 paths 自动重建）
+#   镜像依赖链：devbox-dsh → devbox:ssh（digest 固定 FROM；上游变化经 paths 自动重建）
 #   构建（共享引擎，命中即 SKIP）→ 谱系校验 → rolling 别名（ts-<UTC>快照+latest）→ retention
 # =============================================================================
 name: devbox-dsh-build
@@ -63,7 +63,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建 dsh（共享引擎，FROM devbox-ssh:ssh digest 固定；命中即 SKIP）
+      - name: 等待上游 devbox:ssh 就绪（PR 并行链依赖，最长 40 分钟）
+        run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/devbox:ssh" 2400
+      - name: 构建 dsh（共享引擎，FROM devbox:ssh digest 固定；命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash solutions/devbox-dsh/scripts/build.sh

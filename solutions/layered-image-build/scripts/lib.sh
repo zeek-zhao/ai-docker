@@ -108,14 +108,18 @@ layered_copy_entries() { # layered_copy_entries <层>  → copy_entries 列表�
 
 layered_from_layer() { layered_scalar "$1" from_layer; }
 layered_from_arg()   { layered_scalar "$1" from_arg; }
-layered_from_external() { layered_scalar "$1" from_external; }   # 如 devbox-ssh:ssh
+layered_from_external() { layered_scalar "$1" from_external; }   # 如 devbox:ssh
 layered_dockerfile() { layered_scalar "$1" dockerfile; }
 
 external_digest() { # external_digest <完整镜像引用> → sha256:…（raw manifest 内容摘要；5×20s 重试——上游 CI 并发刚推完 tag 可能短暂未同步）
   local d i
+  local empty_digest; empty_digest="$(printf '' | sha256sum | awk '{print $1}')"
   for i in 1 2 3 4 5; do
     d="$(docker buildx imagetools inspect "$1" --raw 2>/dev/null | sha256sum | awk '{print $1}')"
-    [ -n "${d}" ] && { printf 'sha256:%s\n' "${d}"; return 0; }
+    # 空 manifest 会得到空串的 sha256（e3b0c442…b855）——必须视为不可达，否则 FROM 引用悬空
+    if [ -n "${d}" ] && [ "${d}" != "${empty_digest}" ]; then
+      printf 'sha256:%s\n' "${d}"; return 0
+    fi
     echo "[lib] 上游清单暂不可达（第 ${i}/5 次，20s 后重试）：$1" >&2
     sleep 20
   done

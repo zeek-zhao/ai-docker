@@ -10,7 +10,7 @@
 version: 2
 
 solution: devbox-ssh
-image: devbox-ssh   # v19：基座镜像独立仓库（原 devbox 仓随拆分退役）
+image: devbox   # GHCR 包名复用既有 CI 关联包 devbox（devbox-ssh 包被软删除锁占用，GITHUB_TOKEN 写入 denied）；层 tag 变体区分
 chain: [core, toolchain, base, ssh]
 
 core:                              # 系统基座（类别 A + 私有 CA；变更最低频）

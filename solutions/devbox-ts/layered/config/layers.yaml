@@ -9,7 +9,7 @@ chain: [ts]
 
 ts:
   dockerfile: dockerfiles/Dockerfile.ts
-  from_external: devbox-ssh:ssh      # 上游滚动别名 → 解析 digest 固定 FROM（升级随 devbox-ssh 构建发布）
+  from_external: devbox:ssh      # 上游滚动别名 → 解析 digest 固定 FROM（升级随 devbox-ssh 构建发布）
   from_arg: SSH_IMAGE_REF
   args:
     TAILSCALE_VERSION: 1.106.4     # 锁定版本；升级 = 改此值（哈希变化自动级联重建）
