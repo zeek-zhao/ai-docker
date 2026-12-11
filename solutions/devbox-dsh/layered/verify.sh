@@ -24,7 +24,7 @@ assert "90-smoke 覆盖版（全服务探测）" 'grep -q "8081:FileShare" /usr/
 assert "上游 ssh 层边界保留"     'test -x /usr/local/bin/entrypoint.sh && test -f /usr/local/bin/auth-gate && test -f /etc/devbox/caddy/Caddyfile'
 assert "服务面继承（caddy/ttyd）" 'command -v caddy && command -v ttyd && command -v filebrowser'
 assert "语言工具链继承"          'test -d /opt/nvm && command -v go && command -v bun'
-assert "compose/tests 覆盖（三容器 compose）" 'test -f /opt/devbox/compose.yaml && grep -q "dvbox-dsh" /opt/devbox/compose.yaml && test -f /usr/local/share/devbox/tests/smoke.bats'
+assert "compose/tests 覆盖（三容器 compose）" 'test -f /opt/devbox/compose.yaml && grep -q "devbox-dsh" /opt/devbox/compose.yaml && test -f /usr/local/share/devbox/tests/smoke.bats'
 assert "versions.json 归属（devbox-dsh）" 'grep -q "\"image\": \"devbox-dsh\"" /opt/devbox/versions.json'
 assert "DSH 专属工具" 'test -x /usr/local/bin/dsh-plugin-doctor.sh && test -f /usr/local/share/devbox/tools/runtime/e2e-browser.mjs'
 echo "[verify][dsh] OK ${TAG}"
