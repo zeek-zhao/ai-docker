@@ -16,5 +16,9 @@ for ca in /usr/local/share/ca-certificates/*.crt; do
   cp -f "${ca}" "${HERE}/layered/context/ca/" && echo "[build] 注入宿主机私有 CA: $(basename "${ca}")"
 done
 
-LAYER="${LAYER:-${1:-dsh}}"
+LAYER="${LAYER:-${1:-all}}"
+# all = 按 layers.yaml chain 全链构建（tools→dsh）；单层构建传 LAYER=tools / LAYER=dsh
+if [ "$LAYER" = "all" ]; then
+  exec bash "${ENGINE}/build-layer.sh" devbox-dsh tools
+fi
 exec bash "${ENGINE}/build-layer.sh" devbox-dsh "${LAYER}"
