@@ -51,6 +51,7 @@ GATEWAY_DIGEST="$(vg GATEWAY_IMAGE_DIGEST '')"
 MG="${WORK}/magpie-gw"; mkdir -p "${MG}"
 cp "${KIT}/solutions/magpie-gw/docker-compose.yml" "${MG}/"
 cp -r "${KIT}/solutions/magpie-gw/caddy" "${MG}/caddy"
+cp -r "${KIT}/solutions/magpie-gw/magpie" "${MG}/magpie"   # glue 入口（compose entrypoint 与 /opt/magpie-glue 挂载源）
 if [ -n "${GATEWAY_DIGEST}" ]; then GATEWAY_REF="${GATEWAY_IMAGE%@*}@${GATEWAY_DIGEST}"; else GATEWAY_REF="${GATEWAY_IMAGE}"; fi
 
 # ── .env 渲染（compose --env-file 消费；密钥 600）───────────────────────────

@@ -205,8 +205,9 @@ jobs:
           docker run -d --name magpie-e2e -p 3430:3430 \
             -v magpie-e2e-data:/data -v magpie-e2e-config:/config \
             -v "$PWD/solutions/magpie-gw/magpie:/opt/magpie-glue:ro" \
+            -e MAGPIE_WEB_KEY="${KEY}" -e MAGPIE_HOME=/data -e MAGPIE_TRUST_PROXY=1 \
             --entrypoint sh /opt/magpie-glue/docker-entrypoint.sh \
-            -e MAGPIE_WEB_KEY="${KEY}" -e MAGPIE_HOME=/data -e MAGPIE_TRUST_PROXY=1 magpie-gw:ci
+            magpie-gw:ci
           CODE=000
           for i in $(seq 1 60); do
             ST="$(docker inspect -f '{{.State.Status}}' magpie-e2e 2>/dev/null || echo gone)"

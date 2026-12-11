@@ -10,6 +10,7 @@ FROM docker:27-cli
 RUN apk add --no-cache bash curl python3 py3-yaml openssl
 COPY solutions/magpie-gw/docker-compose.yml /kit/solutions/magpie-gw/
 COPY solutions/magpie-gw/caddy/ /kit/solutions/magpie-gw/caddy/
+COPY solutions/magpie-gw/magpie/ /kit/solutions/magpie-gw/magpie/
 COPY solutions/devbox-stack/manifest.yaml /kit/
 COPY solutions/devbox-stack/installer/ /kit/installer/
 COPY solutions/devbox-stack/stack-page/ /kit/stack-page/
