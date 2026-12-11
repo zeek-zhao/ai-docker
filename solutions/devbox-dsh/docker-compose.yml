@@ -107,13 +107,11 @@ services:
       - ./data:/home/dev/data
       - ${MEDIA_DIR:-./data/media}:/home/dev/files/media   # v6.5：媒体目录入 filebrowser 根（/file-share 可见）
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
-      # v6.5：目录级挂载取代 8 个单文件 bind（单文件挂载在 git 更新后因 inode 更换而陈旧，
-      #   曾致 60-dsh/magpie 入口旧逻辑生效；目录挂载内容常青）
-      - ./entrypoint.d:/usr/local/bin/entrypoint.d:ro
-      - ./tools/runtime:/usr/local/share/devbox/tools/runtime:ro
-      - ./tools/runtime/gen-services-md.sh:/usr/local/bin/gen-services-md.sh:ro   # root 密码回落读取持久化凭证
+      # v20 E4（分层镜像自包含策略）：代码/配置一律随镜像（内容寻址 tag）交付，
+      #   不再 bind 挂载 entrypoint.d、tools/runtime、Caddyfile——
+      #   目录挂载会遮蔽镜像内基线模块全集（v20 曾致 90-smoke 顶层探测 crash 循环）。
+      #   仅保留运行数据与持久安装目录。
       - ./mcp-servers:/opt/mcp-servers   # v16：MCP servers（stdio）持久安装（gitignore，bun add 维护）
-      - ./config/vpn/Caddyfile:/opt/devbox/config/vpn/Caddyfile:ro   # v20 D2: magpie 上游走 gw（MAGPIE_PANEL_BASE），部署即生效
 
   # ── TS 孤儿设备清理（手动触发，D12）────────────────────────────────────────
   # 用法：docker compose -p devbox --profile ts-cleanup run --rm ts-cleanup <目标名可选>

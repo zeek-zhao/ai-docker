@@ -22,4 +22,3 @@ services:
       - ${WB_WORKSPACE_DIR:?必须显式指定工作目录}:/workspace:rw
       - ${WB_HOST_BROWSE_DIR:?必须显式指定浏览目录（禁止 /）}:/home/dev/workbuddy:ro
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
-      - magpie-data:/mnt/magpie-data:ro
