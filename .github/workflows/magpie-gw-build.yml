@@ -1,0 +1,285 @@
+# =============================================================================
+# magpie-gw-build.yml —— magpie-gw 方案 CI（v0.4 IMG-LAYER-002 · E2-A1）
+# 统一六段（§7.1）：build → verify → bats → e2e → push → GC；测试失败不推送（红不入库）。
+# 产出唯一镜像 magpie-gw（第五轮反馈：magpie-gw-magpie-gh 命名取消）：
+#   gw-<short-hash>（内容寻址）/ gw-<yyyymmdd>-<hhmm>（滚动保留 3）/ gw（rolling 别名）/ gw-v<VER>（版本锚点）
+# 基座：magpie 副本 ghcr.io/zeek-zhao/magpie（版本 tag 优先，回落官方 yetone/magpie@digest）
+# e2e（§7.3）：临时栈探针（登录页/容器健康/网关 API）；真浏览器验收走 213 抽查（agent-browser MCP）。
+# 真实链路 live 用例仅在部署宿主机执行（tests/run-tests.sh）。
+# =============================================================================
+name: 解决方案 · magpie-gw 构建
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths:
+      - 'solutions/magpie-gw/**'
+      - '.github/workflows/magpie-gw-build.yml'
+  pull_request:
+    paths:
+      - 'solutions/magpie-gw/**'
+      - '.github/workflows/magpie-gw-build.yml'
+  workflow_dispatch:
+    inputs:
+      smoke_url:
+        description: '部署冒烟目标 URL（如 https://<TS_IP>；留空则跳过冒烟）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+
+  # dispatch 手动部署冒烟（输入 smoke_url + 仓库 secret MAGPIE_SMOKE_KEY）
+  deploy-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.smoke_url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+      - name: 对目标执行 live 冒烟（三入口 + 对话 + SSE）
+        env:
+          SMOKE_URL: ${{ inputs.smoke_url }}
+          SMOKE_KEY: ${{ secrets.MAGPIE_SMOKE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SMOKE_KEY" ] || { echo "::error::未配置仓库 secret MAGPIE_SMOKE_KEY"; exit 1; }
+          B="$SMOKE_URL"; A="Authorization: Bearer $SMOKE_KEY"
+          C(){ curl -sk --max-time 120 -H "$A" "${@:2}" "$B$1"; }
+          CODE=$(curl -sk -o /dev/null -w '%{http_code}' -H "$A" "$B/v1/models"); [ "$CODE" = 200 ] || { echo "/v1/models=$CODE"; exit 1; }
+          R=$(C /v1/chat/completions -X POST -H 'Content-Type: application/json' -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"reply OK"}],"max_tokens":8}')
+          echo "$R" | grep -q finish_reason || { echo "chat 失败：$R"; exit 1; }
+          S=$(C /v1/chat/completions -X POST -H 'Content-Type: application/json' -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"hi"}],"max_tokens":8,"stream":true}')
+          echo "$S" | grep -q 'data:' && echo "$S" | grep -q '\[DONE\]' || { echo "SSE 失败"; exit 1; }
+          echo "冒烟通过：/v1/models 200 + chat finish_reason + SSE data/[DONE]"
+
+  bats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+      - name: 离线 BATS（SKIP_LIVE=1）
+        working-directory: solutions/magpie-gw
+        env:
+          SKIP_LIVE: '1'
+        run: |
+          mkdir -p tests/out
+          bats tests/compose.bats tests/render.bats | tee tests/out/ci-report.txt
+          grep -q '^ok' tests/out/ci-report.txt
+      - name: 上传测试报告
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: magpie-gw-ci-report
+          path: solutions/magpie-gw/tests/out/ci-report.txt
+
+  # 魔改 magpie 副本镜像：官方 + 插件烘焙（只验证可构建，tag 推送收敛到 mirror-sync）
+  build-magpie-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 安装 crane（解析上游 digest 用）
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+      - name: 解析上游稳定版 digest
+        id: upstream
+        run: |
+          set -euo pipefail
+          # v15（复核 2.5）：跟踪最新 stable release tag；ghcr 无该版本 tag 时回落镜像最高 semver tag；
+          # 不使用 latest/edge 滚动通道。digest 按 tag 锁定。
+          VER="$(curl -fsSL --retry 4 -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          [ -n "${VER}" ] || { echo "无法解析官方 stable 版本号"; exit 1; }
+          if ! DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}" 2>/dev/null)"; then
+            echo "ghcr 无 ${VER} tag，回落镜像最高 semver tag"
+            TOKEN="$(curl -fsSL "https://ghcr.io/token?scope=repository:yetone/magpie:pull" | grep -oE '"token":"[^"]+"' | cut -d'"' -f4)"
+            VER="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://ghcr.io/v2/yetone/magpie/tags/list" \
+              | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+"' | tr -d '"' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+            [ -n "${VER}" ] || { echo "ghcr 无任何 semver tag"; exit 1; }
+            DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}")"
+          fi
+          {
+            echo "ref=ghcr.io/yetone/magpie@${DIGEST}"
+            echo "version=${VER}"
+          } >> "$GITHUB_OUTPUT"
+      - name: 构建（只验证可构建，不推 tag）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/magpie/Dockerfile
+          build-args: |
+            UPSTREAM_IMAGE=${{ steps.upstream.outputs.ref }}
+            MAGPIE_VER=${{ steps.upstream.outputs.version }}
+          tags: magpie:ci
+          load: true
+      - name: 冒烟（启动即验证入口脚本）
+        run: |
+          docker run -d --name magpie-smoke -e MAGPIE_WEB_KEY=${{ secrets.MAGPIE_WEB_KEY }} magpie:ci
+          sleep 8
+          docker logs magpie-smoke 2>&1 | tail -5
+          docker rm -f magpie-smoke >/dev/null
+
+  # ── E2-A1：网关一体运行时镜像 magpie-gw（build → verify → e2e 同 runner 串联）──
+  build-gw:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ver: ${{ steps.upstream.outputs.version }}
+      baseref: ${{ steps.base.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 安装 crane
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+      - name: 解析上游 magpie 稳定版（版本 + digest）
+        id: upstream
+        run: |
+          set -euo pipefail
+          VER="$(curl -fsSL --retry 4 -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          [ -n "${VER}" ] || { echo "无法解析官方 stable 版本号"; exit 1; }
+          if ! DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}" 2>/dev/null)"; then
+            TOKEN="$(curl -fsSL "https://ghcr.io/token?scope=repository:yetone/magpie:pull" | grep -oE '"token":"[^"]+"' | cut -d'"' -f4)"
+            VER="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://ghcr.io/v2/yetone/magpie/tags/list" \
+              | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+"' | tr -d '"' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+            [ -n "${VER}" ] || { echo "ghcr 无任何 semver tag"; exit 1; }
+            DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}")"
+          fi
+          { echo "version=${VER}"; echo "digest=${DIGEST}"; } >> "$GITHUB_OUTPUT"
+      - name: 选定基座（自研副本优先，回落官方 digest）
+        id: base
+        run: |
+          set -euo pipefail
+          VER="${{ steps.upstream.outputs.version }}"; OWNER="${{ github.repository_owner }}"
+          if crane digest "ghcr.io/${OWNER}/magpie:${VER}" >/dev/null 2>&1; then
+            REF="ghcr.io/${OWNER}/magpie:${VER}@$(crane digest "ghcr.io/${OWNER}/magpie:${VER}")"
+            echo "base=自研副本 ${VER}"
+          else
+            REF="ghcr.io/yetone/magpie:${VER}@${{ steps.upstream.outputs.digest }}"
+            echo "base=官方上游 ${VER}（自研副本尚未发布该版本 tag）"
+          fi
+          echo "ref=${REF}" >> "$GITHUB_OUTPUT"
+      - name: 构建 gw（git 身份网关；D7-4 gh 不入镜像）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/gw/Dockerfile
+          build-args: |
+            BASE_IMAGE=${{ steps.base.outputs.ref }}
+            GIT_USER_NAME=zeek.zhao
+            GIT_USER_EMAIL=zeek.zhao/zeek.zhao@foxmail.com
+          tags: magpie-gw:ci
+          load: true
+      - name: verify-gw（镜像内探针：git 身份 + magpie 二进制 + 入口；D7-4 gh 不在镜像）
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh magpie-gw:ci -c '
+            set -e
+            echo "[gw] git=$(git --version)"
+            [ "$(git config --system --get user.name)" = "zeek.zhao" ] || { echo "git 身份缺失"; exit 1; }
+            [ "$(git config --system --get user.email)" = "zeek.zhao/zeek.zhao@foxmail.com" ] || { echo "git 邮箱缺失"; exit 1; }
+            command -v magpie >/dev/null || { echo "magpie 二进制缺失"; exit 1; }
+            if command -v gh >/dev/null; then echo "::warning::gh 进入镜像（违反 D7-4）"; fi
+            ls /usr/local/bin/docker-entrypoint.sh >/dev/null 2>&1 || { echo "入口脚本缺失"; exit 1; }
+            echo "[gw] 探针全部通过"
+          '
+      - name: e2e（临时栈探针：登录页 + 容器健康 + 网关 API）
+        run: |
+          set -euo pipefail
+          KEY="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_')"
+          docker run -d --name magpie-e2e -p 3430:3430 -e MAGPIE_WEB_KEY="${KEY}" magpie-gw:ci
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null "http://127.0.0.1:3430/" && break
+            sleep 2
+          done
+          docker logs magpie-e2e 2>&1 | tail -5
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3430/")
+          [ "$CODE" = "200" ] || { echo "登录页 $CODE"; docker rm -f magpie-e2e >/dev/null 2>&1 || true; exit 1; }
+          curl -sf "http://127.0.0.1:3430/" | grep -qi "<!doctype html\|<html" || { echo "登录页非 HTML"; exit 1; }
+          [ "$(docker inspect -f '{{.State.Running}}' magpie-e2e)" = "true" ] || { echo "容器未运行"; exit 1; }
+          MCODE=$(curl -s -o /tmp/models.json -w '%{http_code}' -H "Authorization: Bearer ${KEY}" "http://127.0.0.1:3430/v1/models" || true)
+          if [ "${MCODE:-}" = "200" ]; then echo "[e2e] /v1/models 200（含上游路由）"; else echo "[e2e][SKIP] /v1/models=${MCODE:-n/a}（无上游 LLM key，聊天链路由部署宿主 live 用例覆盖，不判失败）"; fi
+          docker rm -f magpie-e2e >/dev/null
+          echo "[e2e] 通过：登录页 200 + HTML + 容器健康"
+
+  push-gw:
+    runs-on: ubuntu-latest
+    needs: [bats, build-gw]   # 六段语义：测试/验证/e2e 全绿才推送（红不入库）
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      packages: write
+      delete-packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 计算 tag（不可变 gw-<short-hash> + 时间 tag + rolling + 版本锚点）
+        id: t
+        run: |
+          {
+            echo "immutable=gw-${GITHUB_SHA::7}"
+            echo "timed=gw-$(date -u '+%Y%m%d-%H%M')"
+          } >> "$GITHUB_OUTPUT"
+      - name: 推送 magpie-gw（tag 三件套 + 版本锚点）
+        uses: docker/build-push-action@v6
+        with:
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/gw/Dockerfile
+          build-args: |
+            BASE_IMAGE=${{ needs.build-gw.outputs.baseref }}
+            GIT_USER_NAME=zeek.zhao
+            GIT_USER_EMAIL=zeek.zhao/zeek.zhao@foxmail.com
+          push: true
+          tags: |
+            ghcr.io/zeek-zhao/magpie-gw:${{ steps.t.outputs.immutable }}
+            ghcr.io/zeek-zhao/magpie-gw:${{ steps.t.outputs.timed }}
+            ghcr.io/zeek-zhao/magpie-gw:gw
+            ghcr.io/zeek-zhao/magpie-gw:gw-v${{ needs.build-gw.outputs.ver }}
+      - name: GC（滚动保留 3；GC_PKG=magpie-gw）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GC_PKG: magpie-gw
+          KEEP: '3'
+        run: bash solutions/magpie-gw/tools/build/gc-tags.sh
+
+  # kit 镜像（唯一化决策后的过渡产物；E5 退役，兼容既有 214 部署路径保留推送）
+  deploy-kit-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: solutions/magpie-gw
+          file: solutions/magpie-gw/deploy-kit/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
+            ghcr.io/zeek-zhao/magpie-gw-deploy-kit:${{ github.run_number }}

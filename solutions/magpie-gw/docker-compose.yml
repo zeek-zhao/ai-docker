@@ -45,7 +45,7 @@ services:
 
   # ── Magpie 纯网关（gateway:3425 + web 面板:3430，TS 网内直达）───────────────
   magpie:
-    image: ${MAGPIE_RUNTIME_IMAGE:-magpie-gw-magpie-gh:local}   # magpie_image + gh CLI + git 身份（deploy-up.sh 构建）
+    image: ${MAGPIE_RUNTIME_IMAGE:-ghcr.io/zeek-zhao/magpie-gw:gw}   # 网关一体镜像（git 身份网关；rolling 别名，E2-A1 唯一产出名）
     network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
     container_name: ${COMPOSE_PROJECT:-magpie-gw}
     user: "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"
