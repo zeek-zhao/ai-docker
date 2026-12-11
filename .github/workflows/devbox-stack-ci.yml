@@ -82,7 +82,7 @@ jobs:
       - name: e2e 阶段① config（fixture values）
         run: |
           mkdir -p /tmp/stack-e2e/values /tmp/stack-e2e/work
-          printf 'TS_AUTHKEY: tskey-auth-fake-test-only\nLAN_IP: 127.0.0.1\nWEB_KEY: web-e2e\n' > /tmp/stack-e2e/values/values.yaml
+          printf 'TS_AUTHKEY: tskey-auth-fake-test-only\nLAN_IP: 127.0.0.1\nWEB_KEY: web-e2e-key-0123456789abcdef\n' > /tmp/stack-e2e/values/values.yaml
           docker run --rm --user "$(id -u):$(id -g)" -v /tmp/stack-e2e/work:/tmp/stack-e2e/work -w /tmp/stack-e2e/work \
             -v /tmp/stack-e2e/values:/stack/values:ro -e VALUES_FILE=/stack/values/values.yaml \
             devbox-stack:kit config

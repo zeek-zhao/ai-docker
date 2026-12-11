@@ -39,6 +39,7 @@ TS_AUTHKEY="$(vg TS_AUTHKEY '')"
 LAN_IP="$(vg LAN_IP "$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | head -1 | cut -d' ' -f2)")"
 [ -n "${LAN_IP}" ] || { echo "[FATAL] 无法确定 LAN_IP（values.yaml 显式指定）" >&2; exit 3; }
 WEB_KEY="$(vg WEB_KEY '')";      [ -n "${WEB_KEY}" ]  || WEB_KEY="$(genkey web)"
+[ ${#WEB_KEY} -ge 16 ] || { echo "[config][FATAL] WEB_KEY 至少 16 字符（magpie 拒收短 key：MAGPIE_WEB_KEY needs at least 16）" >&2; exit 4; }
 GK_DEPLOY="$(vg GK_DEPLOY '')";  [ -n "${GK_DEPLOY}" ] || GK_DEPLOY="$(genkey deploy)"
 GK_USAGE="$(vg GK_USAGE '')";    [ -n "${GK_USAGE}" ]  || GK_USAGE="$(genkey usage)"
 GK_DEV="$(vg GK_DEV '')";        [ -n "${GK_DEV}" ]    || GK_DEV="$(genkey dev)"
