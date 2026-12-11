@@ -2,7 +2,7 @@
 # =============================================================================
 # detect-env.sh —— local 部署配置渲染（v18 统一配置）
 # 文档编号：DL-001 · 版本：v3.0 · 2026-12-08 · 维护人：zeek.zhao
-# 变更（v18）：配置双源收敛 —— 唯一配置事实源 = solutions/devbox/deploy-state.yaml；
+# 变更（v18/v19）：配置双源收敛 —— 唯一配置事实源 = solutions/dvbox-ssh/deploy-state.yaml；
 #   本脚本读取该 YAML → 渲染生成 .env（compose --env-file 契约不变）。
 #   旧 develop/devbox/local/config.yaml 已废弃删除（迁移说明见 solutions/devbox/README.md）。
 # 用法：./scripts/detect-env.sh   （在 develop/devbox/local 下）
