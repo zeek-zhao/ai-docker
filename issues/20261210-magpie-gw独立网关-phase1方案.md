@@ -233,3 +233,21 @@
 - 现象：run 48597294311 job build-magpie-image 失败，buildx 报 `/config/magpie/plugin-sources.yaml` 与 `/tools/build/plugin-version-match.sh` not found。
 - 根因：magpie/Dockerfile 的 COPY 以 solutions/magpie-gw 为构建上下文，但方案目录缺 tools/build/{gen-magpie-plugin-list,plugin-version-match}.sh 与 config/magpie/plugin-sources.yaml（v5 批示②新 job 首跑暴露）。
 - 修复：commit 817d3ed 从 devbox 方案复制同版本支持文件；重跑 run 48600893849 ✅ success。全 workflow 绿：deploy-kit-image / bats / build-magpie-image 均通过。
+
+## §13 优化轮（v6 · 2026-12-11，批示：全部落地，#8 按指纹口径）
+| # | 项 | 落地 |
+|---|---|---|
+| 1 | patch 脚本健壮性 | 锚点校验本已存在；补 --smoke 冒烟（重启+health 探活 15×6s）；修真 bug：docker exec 缺 -i（补丁B stdin 进不去，fixture 测试暴露） |
+| 3 | healthcheck | caddy 服务补 healthcheck（wget spider :8000），compose 三服务全覆盖 |
+| 4 | 共享文件 | devbox/magpie-gw 三对构建支持文件加双向同步注释 + CI sync-check job（cmp hash） |
+| 5 | tests/out | run-tests.sh 自动保留最近 3 份报告；存量清理至 3 份 |
+| 6 | deploy/runtime 拆分 | **评估后不做**：运行时产物均已 gitignore，路径重构破坏 214 现网布局，收益低 |
+| 7 | 部署冒烟 | workflow_dispatch 输入 smoke_url + 仓库 secret MAGPIE_SMOKE_KEY（未配置时提示），自包含 curl 断言：models/chat/SSE |
+| 8 | 编译缓存（指纹口径） | 输入指纹 = sha256(插件清单源+gen/version-match 脚本+Dockerfile)+magpie 版本；与 ghcr stable 镜像 label（crane mutate 注入）比对，全部一致才跳过编译，任一变化全量重建（插件清单仍动态生成最新兼容版） |
+| 9 | 失败通知 | mirror-sync 加 notify-failure job：schedule 失败自动建/更新巡检 issue |
+| 10 | reusable workflow 拆分 | **评估后不做**：四个 job 形态差异大（crane copy/docker build/lock 回写），抽象收益低于风险；维持单文件+分区注释 |
+| 11 | 负路径用例 | live.bats 增 4 例：HTTP80 提示页/未知模型404文案/SSE data+[DONE]/finish_reason=stop |
+| 12 | patch fixture | 新增 tests/patch.bats + fixtures/*.anchor.mjs：首跑打上/重复幂等/锚点缺失 fail-loud 三场景（213 实跑 3/3 绿） |
+| 13 | JSON 输出 | test-models.sh JSON_ONLY=1 输出逐模型 JSON 行（model/status/latency_s/message） |
+| 14 | compose 校验 | compose.bats 已有 config -q；补「三服务 healthcheck 齐全」用例 |
+- 验证：两 workflow YAML 解析通过；全脚本 bash -n 通过；patch.bats 3/3 绿；214 实机 patch 幂等+smoke OK。

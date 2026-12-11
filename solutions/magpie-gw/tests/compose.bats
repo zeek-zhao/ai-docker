@@ -45,3 +45,12 @@ setup() {
   grep -q ':8000' "$f"
   grep -q ':80 {' "$f"
 }
+
+@test "三服务均定义 healthcheck（v6 优化 #3）" {
+  local y="docker-compose.yml"
+  grep -q 'tailscale status' "$y"
+  grep -q '3430' "$y"
+  grep -q '127.0.0.1:8000' "$y"
+  N=$(grep -c 'healthcheck:' "$y")
+  [ "$N" = "3" ]
+}

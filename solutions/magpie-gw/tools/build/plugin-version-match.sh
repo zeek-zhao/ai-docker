@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# [共享文件] 与另一方案目录（devbox/magpie-gw）同名文件 hash 必须一致（CI sync-check 校验）；修改时双向同步。
 # =============================================================================
 # plugin-version-match.sh —— 插件与 DSH/Magpie 目标版本自动匹配（TD-006 任务③ / D28）
 #

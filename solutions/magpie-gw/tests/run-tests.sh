@@ -23,5 +23,7 @@ OUT="tests/out/report-$TS.txt"
   echo
   echo "退出码：$RC"
 } > "$OUT"
+# 保留最近 3 份报告（v6 优化 #5）
+ls -1t tests/out/report-*.txt 2>/dev/null | tail -n +4 | xargs -r rm -f
 echo "报告：$OUT"
 exit "$RC"

@@ -293,3 +293,27 @@ jobs:
           MP_DIGEST: ${{ needs.build-magpie.outputs.digest }}
           MP_VER: ${{ needs.build-magpie.outputs.version }}
           MP_UP_DIGEST: ${{ needs.build-magpie.outputs.upstream_digest }}
+
+  # v6 优化 #9：任一 job 失败时自动建/更新巡检 issue（静默失败曾致 mirror 缺口无人发现）
+  notify-failure:
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    needs: [sync-tailscale, sync-caddy, build-magpie, update-lock]
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 建/更新 mirror-sync 失败 issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="mirror-sync 定时任务失败（自动巡检）"
+          EXISTING="$(gh issue list --repo ${{ github.repository }} --search "${TITLE} in:title" --state open --json number --jq '.[0].number')"
+          BODY="$(printf '定时 mirror-sync 于 %s 失败。运行：%s。请检查上游 tag/镜像或 ghcr 配额，处理后关闭本 issue。' "$(date -u '+%F %T UTC')" "$RUN_URL")"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo ${{ github.repository }} --body "$BODY"
+          else
+            gh issue create --repo ${{ github.repository }} --title "$TITLE" --body "$BODY" --label ci
+          fi

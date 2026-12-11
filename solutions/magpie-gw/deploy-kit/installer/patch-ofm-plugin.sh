@@ -32,7 +32,7 @@ fi
 if docker exec -u 0 "$CT" grep -q "return session.routable.has(local);" "$BASE/managed-runtime.mjs"; then
   echo "[patch-B] 已应用，跳过"
 else
-  docker exec -u 0 "$CT" python3 - "$BASE/managed-runtime.mjs" <<'PYEOF'
+  docker exec -i -u 0 "$CT" python3 - "$BASE/managed-runtime.mjs" <<'PYEOF'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -57,6 +57,19 @@ PYEOF
 fi
 
 # 语法校验
-docker exec -u 0 "$CT" node --check "$BASE/live-service.mjs" && \
-docker exec -u 0 "$CT" node --check "$BASE/managed-runtime.mjs" && \
+docker exec -u 0 "$CT" node --check "$BASE/live-service.mjs" || exit 1
+docker exec -u 0 "$CT" node --check "$BASE/managed-runtime.mjs" || exit 1
 echo "[patch] 语法校验通过；如服务已运行请重启容器使补丁生效（docker restart $CT）"
+
+# 冒烟验证（--smoke）：重启后确认 OFM standalone 存活（health OK 即通过；
+# 完整模型链路由 tests/live.bats 覆盖——/v1/models 需带 key，补丁脚本不持有凭据）
+if [ "${2:-}" = "--smoke" ]; then
+  docker restart "$CT" >/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    sleep 6
+    if docker exec "$CT" curl -sf http://127.0.0.1:18900/health >/dev/null 2>&1; then
+      echo "[smoke] OK：OFM standalone health 通过"; exit 0
+    fi
+  done
+  echo "[smoke] 失败：补丁后 standalone 未存活，请检查上游版本兼容性"; exit 1
+fi

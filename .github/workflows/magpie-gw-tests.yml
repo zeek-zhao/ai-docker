@@ -16,8 +16,53 @@ on:
       - 'solutions/magpie-gw/**'
       - '.github/workflows/magpie-gw-tests.yml'
   workflow_dispatch:
+    inputs:
+      smoke_url:
+        description: '部署冒烟目标 URL（如 https://<TS_IP>；留空则跳过冒烟）'
+        required: false
+        default: ''
 
 jobs:
+
+  # v6 优化 #7：dispatch 手动部署冒烟（输入 smoke_url + 仓库 secret MAGPIE_SMOKE_KEY）
+  deploy-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.smoke_url != ''
+    runs-on: ubuntu-latest
+    needs: [sync-check]
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+      - name: 对目标执行 live 冒烟（三入口 + 对话 + SSE）
+        env:
+          SMOKE_URL: ${{ inputs.smoke_url }}
+          SMOKE_KEY: ${{ secrets.MAGPIE_SMOKE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SMOKE_KEY" ] || { echo "::error::未配置仓库 secret MAGPIE_SMOKE_KEY"; exit 1; }
+          B="$SMOKE_URL"; A="Authorization: Bearer $SMOKE_KEY"
+          C(){ curl -sk --max-time 120 -H "$A" "${@:2}" "$B$1"; }
+          CODE=$(curl -sk -o /dev/null -w '%{http_code}' -H "$A" "$B/v1/models"); [ "$CODE" = 200 ] || { echo "/v1/models=$CODE"; exit 1; }
+          R=$(C /v1/chat/completions -X POST -H 'Content-Type: application/json' -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"reply OK"}],"max_tokens":8}')
+          echo "$R" | grep -q finish_reason || { echo "chat 失败：$R"; exit 1; }
+          S=$(C /v1/chat/completions -X POST -H 'Content-Type: application/json' -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"hi"}],"max_tokens":8,"stream":true}')
+          echo "$S" | grep -q 'data:' && echo "$S" | grep -q '\[DONE\]' || { echo "SSE 失败"; exit 1; }
+          echo "冒烟通过：/v1/models 200 + chat finish_reason + SSE data/[DONE]"
+  # 共享文件一致性检查（v6 优化 #4）：devbox 与 magpie-gw 同名构建支持文件 hash 必须一致
+  sync-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 校验共享文件 hash 一致
+        run: |
+          set -euo pipefail
+          FAIL=0
+          for F in tools/build/gen-magpie-plugin-list.sh tools/build/plugin-version-match.sh config/magpie/plugin-sources.yaml; do
+            A="solutions/devbox/${F}"; B="solutions/magpie-gw/${F}"
+            if ! cmp -s "$A" "$B"; then echo "::error file=${F}::devbox 与 magpie-gw 的 ${F} 不一致，请双向同步"; FAIL=1; fi
+          done
+          exit $FAIL
+
   bats:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -102,7 +147,30 @@ jobs:
             echo "ref=ghcr.io/yetone/magpie@${DIGEST}"
             echo "version=${VER}"
           } >> "$GITHUB_OUTPUT"
+      # 输入指纹（v6 优化 #8）：magpie 版本 + 插件清单源 + 生成脚本 + Dockerfile 任一变化即全量重建；
+      # 全部与 ghcr 现有镜像 label 一致时跳过编译（插件清单仍由 gen 脚本动态生成最新兼容版）。
+      - name: 计算输入指纹并与 ghcr 现有镜像比对
+        id: fingerprint
+        run: |
+          set -euo pipefail
+          FP="$(cat solutions/magpie-gw/config/magpie/plugin-sources.yaml \
+                solutions/magpie-gw/tools/build/gen-magpie-plugin-list.sh \
+                solutions/magpie-gw/tools/build/plugin-version-match.sh \
+                solutions/magpie-gw/magpie/Dockerfile \
+                | sha256sum | cut -d' ' -f1)"
+          FP="${FP}-${{ steps.upstream.outputs.version }}"
+          echo "fp=${FP}" >> "$GITHUB_OUTPUT"
+          LAST="$(crane manifest "ghcr.io/zeek-zhao/magpie:stable" 2>/dev/null \
+            | grep -o '"org.opencontainers.image.input-fingerprint":"[^"]*"' | cut -d'"' -f4 || true)"
+          if [ -n "${LAST:-}" ] && [ "${LAST}" = "${FP}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "指纹未变（${FP}），跳过编译"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "指纹变化：ghcr=${LAST:-无} 新=${FP} → 全量重建"
+          fi
       - name: 构建自研 Magpie 镜像（magpie-gw 方案 Dockerfile）
+        if: steps.fingerprint.outputs.skip != 'true'
         uses: docker/build-push-action@v6
         with:
           context: solutions/magpie-gw
@@ -113,18 +181,28 @@ jobs:
           tags: magpie:ci
           load: true
       - name: 推送 ghcr tag（stable + 版本号 + 版本-日期到分）
+        if: steps.fingerprint.outputs.skip != 'true'
         run: |
           set -euo pipefail
           OWNER_LOWER=zeek-zhao
           MP_TAG="${{ steps.upstream.outputs.version }}-$(date -u '+%Y%m%d-%H%M')"
           MP_VER="${{ steps.upstream.outputs.version }}"
+          FP="${{ steps.fingerprint.outputs.fp }}"
+          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:ci-src"
+          docker push -q "ghcr.io/${OWNER_LOWER}/magpie:ci-src"
+          # 注入输入指纹 label（供下次比对）后推三个正式 tag
           for T in "stable" "${MP_VER}" "${MP_TAG}"; do
-            docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${T}"
-            docker push "ghcr.io/${OWNER_LOWER}/magpie:${T}"
+            crane mutate "ghcr.io/${OWNER_LOWER}/magpie:ci-src" \
+              --annotation "org.opencontainers.image.input-fingerprint=${FP}" \
+              --tag "ghcr.io/${OWNER_LOWER}/magpie:${T}"
           done
           DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}")"
           {
             echo "### magpie 自研镜像（解决方案 magpie-gw）"
             echo "- tags: stable / ${MP_VER} / ${MP_TAG}"
             echo "- digest: ${DIGEST}"
+            echo "- input-fingerprint: ${FP}"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: 指纹未变，跳过编译
+        if: steps.fingerprint.outputs.skip == 'true'
+        run: echo "### magpie 自研镜像：输入指纹未变，沿用 ghcr stable 现有镜像（未重建）" >> "$GITHUB_STEP_SUMMARY"

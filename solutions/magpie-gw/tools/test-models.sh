@@ -24,17 +24,27 @@ models=$(curlw -H "Authorization: Bearer $GW_KEY" "$GW_URL/v1/models" \
 [ -n "$models" ] || { echo "模型列表为空（网关未同步目录？稍候 15 分钟探针自动刷新）"; exit 1; }
 
 ok=0; total=0
+JSON_OUT=""
 while IFS= read -r m; do
   total=$((total+1))
+  t0=$(date +%s)
   r=$(curlw -X POST "$GW_URL/v1/chat/completions" \
       -H "Authorization: Bearer $GW_KEY" -H "Content-Type: application/json" \
       -d "{\"model\":\"$m\",\"messages\":[{\"role\":\"user\",\"content\":\"reply with exactly OK\"}],\"max_tokens\":8}" \
       )
+  dt=$(( $(date +%s) - t0 ))
   if echo "$r" | grep -q "finish_reason"; then
-    echo "✅ $m"; ok=$((ok+1))
+    echo "✅ $m"; ok=$((ok+1)); st="ok"; msg=""
   else
-    echo "❌ $m :: $(echo "$r" | grep -oE '"message":"[^"]{0,60}' | cut -d'"' -f4)"
+    echo "❌ $m :: $(echo "$r" | grep -oE '"message":"[^"]{0,60}' | cut -d'"' -f4)"; st="fail"
+    msg=$(echo "$r" | grep -oE '"message":"[^"]{0,60}' | cut -d'"' -f4)
   fi
+  # v6 优化 #13：JSON 行输出（供 CI/看板消费；--json 时只输出此格式）
+  line=$(printf '{"model":"%s","status":"%s","latency_s":%d,"message":"%s"}' "$m" "$st" "$dt" "$msg")
+  if [ "${JSON_ONLY:-0}" = "1" ]; then echo "$line"; else JSON_OUT="$JSON_OUT$line
+"; fi
 done <<< "$models"
+if [ "${JSON_ONLY:-0}" = "1" ]; then exit $(( ok > 0 ? 0 : 1 )); fi
 echo "—— $ok/$total 可用"
+[ -n "$JSON_OUT" ] && printf '%s' "$JSON_OUT" > tests/out/model-probe.jsonl 2>/dev/null || true
 exit $(( ok > 0 ? 0 : 1 ))

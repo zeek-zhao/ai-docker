@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# [共享文件] 与另一方案目录（devbox/magpie-gw）同名文件 hash 必须一致（CI sync-check 校验）；修改时双向同步。
 # =============================================================================
 # gen-magpie-plugin-list.sh —— 从 plugin-sources.yaml 动态生成 Magpie 插件清单
 # 文档编号：WP-004 §1.2 配套工具 · 维护人：zeek.zhao（AI 维护） · 2026-12-03

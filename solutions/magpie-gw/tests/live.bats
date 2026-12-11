@@ -72,3 +72,34 @@ setup() {
   bash -n deploy-kit/installer/install.sh
   grep -q 'FROM' deploy-kit/Dockerfile
 }
+
+# ── v6 优化 #11：负路径与协议覆盖 ─────────────────────────────────────────
+@test "HTTP 80 提示页可达（R2）" {
+  code=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://10.22.67.213:8000/help)
+  [ "$code" = "200" ]
+}
+
+@test "未知模型返回明确 404（缺陷B 回归监视）" {
+  run curl -sk --noproxy '*' -X POST https://10.22.67.213:8000/v1/chat/completions \
+    -H "Authorization: Bearer $GWKEY" -H "Content-Type: application/json" \
+    -d '{"model":"our-free-model/no-such-model-xyz","messages":[{"role":"user","content":"hi"}],"max_tokens":8}'
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -q '"404\|not found\|不存在\|没有可用账号'
+}
+
+@test "SSE 流式响应返回 data: 分块" {
+  run curl -sk --noproxy '*' -N -X POST https://10.22.67.213:8000/v1/chat/completions \
+    -H "Authorization: Bearer $GWKEY" -H "Content-Type: application/json" \
+    -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"say hi"}],"max_tokens":8,"stream":true}'
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -q '^data:'
+  echo "$output" | grep -q '\[DONE\]'
+}
+
+@test "对话响应 finish_reason=stop（reasoning_content 类模型判据）" {
+  run curl -sk --noproxy '*' -X POST https://10.22.67.213:8000/v1/chat/completions \
+    -H "Authorization: Bearer $GWKEY" -H "Content-Type: application/json" \
+    -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"reply with single word OK"}],"max_tokens":8}'
+  echo "$output" | grep -q '"finish_reason":"stop"'
+  [ "$status" -eq 0 ]
+}
