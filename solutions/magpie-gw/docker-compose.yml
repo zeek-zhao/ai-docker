@@ -16,7 +16,7 @@ services:
   # ── Tailscale（节点名固定 magpie-ts；身份持久卷，重建不变）─────────────────
   magpie-ts:
     image: ${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}
-    container_name: ${COMPOSE_PROJECT:-magpie-gw}-ts
+    container_name: magpie-gw-ts   # 固定名：整机唯一栈契约（kit deploy 与 deploy-up.sh 同名，禁止并发双栈）
     hostname: magpie-ts                          # 用户批示：节点名固定 magpie-ts（全局唯一，勿与其他 TS 容器重名）
     restart: unless-stopped
     cap_add:
@@ -45,9 +45,9 @@ services:
 
   # ── Magpie 纯网关（gateway:3425 + web 面板:3430，TS 网内直达）───────────────
   magpie:
-    image: ${MAGPIE_RUNTIME_IMAGE:-magpie-gw-magpie-gh:local}   # magpie_image + gh CLI + git 身份（deploy-up.sh 构建）
+    image: ${MAGPIE_RUNTIME_IMAGE:-ghcr.io/zeek-zhao/magpie-gw:gw}   # 网关一体镜像（git 身份网关；rolling 别名，E2-A1 唯一产出名）
     network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
-    container_name: ${COMPOSE_PROJECT:-magpie-gw}
+    container_name: magpie-gw         # 同上：固定名
     user: "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"
     restart: unless-stopped
     depends_on:
@@ -85,7 +85,7 @@ services:
   caddy:
     image: ${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}
     network_mode: "service:magpie-ts"            # 与 magpie 同 netns → 上游 127.0.0.1:3430/3425
-    container_name: ${COMPOSE_PROJECT:-magpie-gw}-caddy
+    container_name: magpie-gw-caddy     # 同上：固定名
     restart: unless-stopped
     depends_on:
       magpie-ts:
@@ -97,7 +97,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8000/ || exit 1"]
+      # :8000 是 TLS 站点，纯 HTTP 探测必得 400（2026-12-11 实锤）——探 :80 提示页判 caddy 存活
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

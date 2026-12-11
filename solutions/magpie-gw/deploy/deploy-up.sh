@@ -81,18 +81,22 @@ if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST}"
 fi
 
-# ── magpie 运行时镜像：叠加 gh CLI + git（2026-12-10 批示②）─────────────────
-# 上游 magpie 镜像不含 gh；本地构建 magpie-gw-magpie-gh:local = magpie_image + gh + git
-# + 系统级 git 身份（zeek.zhao / zeek.zhao/zeek.zhao@foxmail.com）。已存在则跳过（升级重建见 docs/upgrade-strategy.md）。
-if ! docker image inspect magpie-gw-magpie-gh:local >/dev/null 2>&1; then
-  MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2-)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
-  printf 'FROM %s\nUSER root\nRUN if command -v apk >/dev/null 2>&1; then apk add --no-cache gh git || true; \
-elif command -v apt-get >/dev/null 2>&1; then (apt-get update -qq && apt-get install -y -qq gh git) || \
-(curl -fsSL https://github.com/cli/cli/releases/latest/download/gh_$(uname -m | sed s/x86_64/amd64/)_linux.tar.gz | tar xz -C /tmp && install /tmp/gh_*/bin/gh /usr/local/bin/gh && apt-get install -y -qq git || true); fi \
-&& git config --system user.name zeek.zhao && git config --system user.email zeek.zhao/zeek.zhao@foxmail.com || true\n' "$MIMG" \
-    | docker build -t magpie-gw-magpie-gh:local - >/dev/null 2>&1 \
-    && echo "[build] magpie-gw-magpie-gh:local（gh + git 已预装，git 身份 zeek.zhao）" \
-    || echo "[WARN] gh 预装失败（容器内 gh/git 可能不可用）"
+# ── magpie 运行时镜像（E2-A1 唯一产出名 magpie-gw）────────────────────────
+# 规范路径：ghcr.io/zeek-zhao/magpie-gw:gw（CI magpie-gw-build 推送，compose 默认）。
+# 仅当 registry 不可达（离线网关站）时本地兜底构建 magpie-gw:local：
+#   基座 = $MAGPIE_IMAGE（magpie 副本）+ git 身份网关（D7-4：gh 归宿主，不入镜像）。
+# 已存在则跳过；升级重建见 docs/upgrade-strategy.md。
+if ! docker pull -q "ghcr.io/zeek-zhao/magpie-gw:gw" >/dev/null 2>&1; then
+  echo "[image] registry 不可达 → 本地兜底构建 magpie-gw:local"
+  MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2- || true)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
+  GN="${GIT_USER_NAME:-zeek.zhao}"; GE="${GIT_USER_EMAIL:-zeek.zhao/zeek.zhao@foxmail.com}"
+  printf 'FROM %s\nUSER root\nARG GN\nARG GE\nRUN set -eux; if command -v apk >/dev/null 2>&1; then apk add --no-cache git ca-certificates; else apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*; fi && git config --system user.name "${GN}" && git config --system user.email "${GE}"\n' "$MIMG" \
+    | docker build --build-arg GN="${GN}" --build-arg GE="${GE}" -t magpie-gw:local - >/dev/null 2>&1 \
+    && echo "MAGPIE_RUNTIME_IMAGE=magpie-gw:local" >> "$ENVF" \
+    && echo "[build] magpie-gw:local（git 身份网关 ${GN}）" \
+    || echo "[WARN] 本地兜底构建失败（离线且无镜像缓存，容器将无法启动）"
+else
+  echo "[image] ghcr.io/zeek-zhao/magpie-gw:gw 已就绪"
 fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────

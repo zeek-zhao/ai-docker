@@ -40,8 +40,9 @@ setup() {
 @test "Caddyfile 含 default_sni 与三个入口站点" {
   local f="caddy/Caddyfile"
   grep -q 'default_sni' "$f"
-  grep -q 'https://100.91.201.123' "$f"
-  grep -q 'https://magpie-ts' "$f"
+  grep -q 'https://{{LAN_IP}}:8000' "$f"
+  grep -q 'https://{{TS_IPV4}}' "$f"
+  grep -q 'https://{{TS_HOST}}' "$f"
   grep -q ':8000' "$f"
   grep -q ':80 {' "$f"
 }

@@ -21,7 +21,9 @@ MAGPIE_BIN="$(command -v magpie || echo /magpie)"
 mkdir -p "$MAGPIE_HOME/plugins"
 
 # 种子插件：逐个 plugin add（magpie 自装自注册，走容器代理与 npm 镜像）；已在列表的跳过
-if [ -f "$SEED_PKG" ]; then
+# CI 冷环境实锤（2026-12-11）：整段前台阻塞时 serve 迟迟不 bind，部署门禁 120s 必失败。
+# 整段后台化（子 shell & ）——serve 先 bind，插件随后幂等落位；失败下次启动重试口径不变。
+if [ -f "$SEED_PKG" ]; then (
   # v18 P1：plugin list --json 可能超 MAX_ARG_STRLEN（单参数 ≤128KB），argv 直传触发
   # "Argument list too long"（E2BIG；set -e 下进程直接退出）——改走临时文件传递
   CURRENT_TMP="$(mktemp /tmp/magpie-current.XXXXXX)"
@@ -46,14 +48,14 @@ if [ -f "$SEED_PKG" ]; then
     ' "$SEED_PKG" "$CURRENT_TMP" | while IFS="	" read -r op name; do
       if [ "$op" = "ADD" ]; then
         echo "[magpie] plugin add $name ..."
-        "$MAGPIE_BIN" plugin add "$name" >/dev/null 2>&1 \
+        timeout 45 "$MAGPIE_BIN" plugin add "$name" >/dev/null 2>&1 \
           && echo "[magpie] plugin add $name: ok" \
-          || echo "[magpie][WARN] plugin add $name: 失败（网络/镜像不可达时下次启动重试）" >&2
+          || echo "[magpie][WARN] plugin add $name: 失败/超时（网络/镜像不可达时下次启动重试）" >&2
       fi
     done
     rm -f "$CURRENT_TMP"
   fi
-fi
+) & fi
 
 # v15 T2：上游模型供应商种子（幂等；key 为空/重复注入失败只告警不阻断启动）
 if [ -n "${MAGPIE_PROVIDERS:-}" ]; then
