@@ -95,7 +95,7 @@ services:
 
   # ── devbox 主容器（共享 devbox-ts 网络栈）───────────────────────────────────
   devbox:
-    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-dsh:latest}   # v19：默认 DSH 应用层镜像
+    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-dsh:dsh}   # v19：默认 DSH 应用层镜像（dsh=rolling 稳定别名，无 latest tag）
     container_name: ${DEVBOX_NAME:-devbox}
     restart: unless-stopped
     # 方案 C 系统只读视图：实时 bind 需 CAP_SYS_ADMIN；不可用时回落 cp -a 快照
@@ -168,7 +168,7 @@ services:
   # ── TS 孤儿设备清理（手动触发，D12）────────────────────────────────────────
   # 用法：docker compose -p devbox --profile ts-cleanup run --rm ts-cleanup <目标名可选>
   ts-cleanup:
-    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-dsh:latest}   # v19：默认 DSH 应用层镜像
+    image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-dsh:dsh}   # v19：默认 DSH 应用层镜像（dsh=rolling 稳定别名，无 latest tag）
     container_name: ${DEVBOX_NAME:-devbox}-ts-cleanup
     profiles: ["ts-cleanup"]
     restart: "no"
