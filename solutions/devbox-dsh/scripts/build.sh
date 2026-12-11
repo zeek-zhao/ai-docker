@@ -19,6 +19,6 @@ done
 LAYER="${LAYER:-${1:-all}}"
 # all = 按 layers.yaml chain 全链构建（tools→dsh）；单层构建传 LAYER=tools / LAYER=dsh
 if [ "$LAYER" = "all" ]; then
-  exec bash "${ENGINE}/build-layer.sh" devbox-dsh tools
+  exec bash "${ENGINE}/build-layer.sh" devbox-dsh all
 fi
 exec bash "${ENGINE}/build-layer.sh" devbox-dsh "${LAYER}"
