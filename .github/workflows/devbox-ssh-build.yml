@@ -83,3 +83,27 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.REGISTRY_PAT }}
         run: |
           KEEP=3 APPLY=1 bash solutions/layered-image-build/scripts/tag-retention.sh devbox-ssh
+      # ---- E3·S3/S4：kit 模式起栈冒烟 + bats 全量（verify/bats 不过不交付）----
+      - name: 起栈冒烟（ssh 镜像 kit 单容器，钩子序列完整 + 无 magpie 残留由 bats smoke 断言）
+        run: |
+          docker run -d --name devbox-ssh-ci \
+            -e WEB_PORT=8000 -p 8000:8000 \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/devbox:ssh
+          for i in $(seq 1 30); do
+            code="$(docker exec devbox-ssh-ci sh -c 'wget -q -S -O /dev/null http://127.0.0.1:8000/ 2>&1 | head -1' | grep -oE '^[^ ]+' || true)"
+            [ -n "$code" ] && break
+            sleep 2
+          done
+          docker ps --filter name=devbox-ssh-ci --filter status=running | grep -q devbox-ssh-ci || { docker logs devbox-ssh-ci | tail -50; exit 1; }
+      - name: bats 全量（smoke/sshd/ttyd/caddy/filebrowser/homepage/xray/mounts/entry-matrix/san/policy/base-image/layer-config）
+        env:
+          WEB_PORT: '8000'
+        run: |
+          cd solutions/devbox-ssh
+          # vpn.bats 依赖外部出口 IP，CI 沙箱内跳过（RUN_SKIP_CASES 兜底）
+          RUN_SKIP_CASES=1 ./tests/run-tests.sh devbox-ssh \
+            smoke.bats sshd.bats ttyd.bats caddy.bats filebrowser.bats homepage.bats \
+            xray.bats mounts.bats entry-matrix.bats san.bats policy.bats base-image.bats layer-config.bats
+      - name: 冒烟栈清理
+        if: always()
+        run: docker rm -f devbox-ssh-ci || true
