@@ -5,12 +5,21 @@
 # =============================================================================
 solution: devbox-dsh
 image: devbox-dsh
-chain: [dsh]
+chain: [tools, dsh]
 
-dsh:                               # DSH 应用层（FROM devbox-ssh:ssh 内容寻址标签）
+tools:                             # 工具层（E4 D1：Chromium + playwright-core 烘焙 + 构建期冒烟）
+  dockerfile: dockerfiles/Dockerfile.tools
+  from_external: devbox:ssh     # 上游 devbox-ssh 滚动别名 → 引擎解析 digest 固定 FROM
+  from_arg: SSH_REF
+  args:
+    NPM_REGISTRY: "https://registry.npmmirror.com"
+  copy_entries:
+    - tools/build/smoke-browser.mjs
+
+dsh:                               # DSH 应用层（FROM tools 层内容寻址标签）
   dockerfile: dockerfiles/Dockerfile.dsh
-  from_external: devbox:ssh     # 上游滚动别名 → 引擎解析 digest 固定 FROM（升级随 devbox-ssh 构建发布）
-  from_arg: SSH_IMAGE_REF
+  from_layer: tools
+  from_arg: TOOLS_REF
   args:
     DSH_NODE_VERSION: "22.14.0"
     NPM_REGISTRY: "https://registry.npmmirror.com"
@@ -20,8 +29,8 @@ dsh:                               # DSH 应用层（FROM devbox-ssh:ssh 内容�
     - entrypoint.d/70-tailscale.sh  # 钩子真身（覆盖基线桩）
     - entrypoint.d/90-smoke.sh      # 入口自检覆盖版（全服务探测）
     - config/dsh/                  # DSH 配置（cordis/patch/settings/plugin-sources）
-    - docker-compose.yml           # 三容器编排（覆盖基线 compose → 镜像自包含部署）
-    - tests/                       # bats 全套覆盖（含 dsh/ts-lan/vpn/mounts/policy/v13/v14/v17）
+    - docker-compose.yml           # 两容器编排（v20 D2；覆盖基线 compose → 镜像自包含部署）
+    - tests/                       # bats 全套覆盖（含 gw/smoke/entry-matrix/v13/v14/v17）
     - tools/build/plugin-version-match.sh
     - tools/build/gen-dsh-plugin-list.sh
     - tools/ops/upgrade.sh         # 容器内增量升级（DSH+插件，镜像级升级为主通道）

@@ -2,7 +2,7 @@ name: devbox-ssh-build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - "solutions/devbox-ssh/**"
       - "solutions/layered-image-build/**"
@@ -75,6 +75,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash solutions/devbox-ssh/scripts/build.sh
+        env:
+          ALIAS_PUSH: ${{ github.ref == 'refs/heads/main' && '1' || '0' }}
       - name: 谱系校验
         run: bash solutions/layered-image-build/scripts/verify.sh devbox-ssh all
       # 保留策略：每个 family 仅保留最新 KEEP 个内容标签（滚动别名/时间戳快照豁免）

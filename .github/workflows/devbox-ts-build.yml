@@ -2,7 +2,7 @@ name: devbox-ts-build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - "solutions/devbox-ts/**"
       - "solutions/layered-image-build/**"
@@ -64,6 +64,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash solutions/devbox-ts/scripts/build.sh
+        env:
+          ALIAS_PUSH: ${{ github.ref == 'refs/heads/main' && '1' || '0' }}
       - name: 谱系校验
         run: bash solutions/layered-image-build/scripts/verify.sh devbox-ts all
       - name: Tag GC（时间版本保留 3；user 命名空间包 REST 必须用 user PAT——GITHUB_TOKEN 仅 docker 推拉权限）

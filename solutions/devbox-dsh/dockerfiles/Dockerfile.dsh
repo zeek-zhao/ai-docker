@@ -1,14 +1,14 @@
 # =============================================================================
 # Dockerfile.dsh —— devbox-dsh 应用层（v19 RF devbox 拆分 · IMG-LAYER-002 共享引擎）
-#   FROM devbox-ssh:ssh 内容层（digest 固定，经 SSH_IMAGE_REF 注入——镜像依赖链唯一上游）
+#   FROM devbox-dsh:tools 工具层（digest 固定，经 TOOLS_REF 注入；tools FROM devbox:ssh）
 #   继承（免重编）：系统基座/语言工具链/服务面/ssh+auth-gate/entrypoint 框架/
 #                渲染源与部署配置全套（devbox-ssh 基线已带）
 #   应用差量：DSH CLI/插件骨架 + 60-dsh/45-gw/70-tailscale 钩子真身（覆盖基线桩）+
 #            DSH 专属工具（doctor/restore/upgrade/e2e）+ 三容器 compose + tests 覆盖
 # =============================================================================
-ARG SSH_IMAGE_REF=ghcr.io/zeek-zhao/devbox-ssh:ssh
+ARG TOOLS_REF=ghcr.io/zeek-zhao/devbox-dsh:tools
 ARG DSH_NODE_VERSION   # 全局 ARG（dsh-build 阶段 FROM 引用；值经 layers.yaml args 注入）
-FROM ${SSH_IMAGE_REF}
+FROM ${TOOLS_REF}
 
 # ── dsh-build：DSH CLI 全局 + 插件骨架（应用域自包含） ──
 FROM node:${DSH_NODE_VERSION}-bookworm-slim AS dsh-build
@@ -64,8 +64,8 @@ RUN mkdir -p /out/dsh-global/node_modules /out/dsh-global/bin \
  && rm -rf /out/dsh-prefix
 
 # ── app：组装（覆盖 devbox-ssh 同名件；增补 DSH/入口扩展） ──
-FROM ${SSH_IMAGE_REF}
-ARG SSH_IMAGE_REF   # stage 内重声明（全局 ARG 不跨 stage，versions.json base_ref 需要）
+FROM ${TOOLS_REF}
+ARG TOOLS_REF       # stage 内重声明（全局 ARG 不跨 stage，versions.json base_ref 需要）
 ARG DSH_VERSION=latest
 ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.revision="${IMAGE_REVISION}" \
@@ -92,7 +92,7 @@ RUN set -eux; \
     for _b in "${NODE_ROOT}"/bin/dsh*; do ln -sf "$_b" /usr/local/bin/"$(basename "$_b")"; done; \
     rm -rf /opt/dsh-global; \
     . /opt/devbox/dsh-version.env; \
-    BASE="${SSH_IMAGE_REF}"; \
+    BASE="${TOOLS_REF}"; \
     python3 -c 'import json,sys; d={"image":"devbox-dsh","base_ref":sys.argv[5],"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4],"components":{"ssh":"devbox-ssh","magpie":"magpie-gw(远端栈，v20 D2)","tailscale":"devbox-ts(独立容器)"}}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BASE}"; \
     ln -sf /usr/local/go/bin/go /usr/local/bin/go; \
     ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt; \
