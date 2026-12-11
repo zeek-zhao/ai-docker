@@ -130,10 +130,10 @@ jobs:
             echo "s7=kit-${GITHUB_SHA::7}"
             echo "ts=kit-$(date -u '+%Y%m%d-%H%M')"
           } >> "$GITHUB_OUTPUT"
-      - name: 推送 tag（单次原子多 tag，避免逐 tag push 撞包创建 ACL 窗口）
+      - name: 推送 tag（单次原子多 tag；context=仓库根，Dockerfile COPY 为仓库根相对路径）
         uses: docker/build-push-action@v6
         with:
-          context: solutions/devbox-stack
+          context: .
           file: solutions/devbox-stack/Dockerfile
           push: true
           provenance: false
