@@ -12,6 +12,7 @@
 #
 # 卡内服务（全部链路一致）：
 #   登录门 / · Web 终端 /term/ · 文件共享 /file-share/ · 系统视图 /sys-share/
+#   · DSH /dsh/?token=（读 dsh/url.txt）· Magpie /magpie/?k=（读 magpie-web-key）
 #
 # 凭据按服务独立（动态值写进各卡片条目描述，可复制；只写运行时产物，不入库、不打印）。
 # 输出：/opt/homepage/config/services.yaml（可用 HOMEPAGE_CONFIG_DIR 覆盖，便于宿主测试）。
@@ -80,6 +81,9 @@ C_BASE=""; [ -n "$C_HOST" ] && C_BASE="https://${C_HOST}:${CADDY_PORT}"
 DEV_USER="${DEV_USER:-dev}"
 DEV_PW="$(cat "$PERSIST/dev-password" 2>/dev/null || true)"; [ -z "$DEV_PW" ] && DEV_PW="${DEV_PASSWORD:-}"
 SYS_PW="$(cat "$PERSIST/system-view-password" 2>/dev/null || true)"
+DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
+DSH_TOKEN="$(printf '%s' "$DSH_TOKEN_URL" | grep -oE 'token=[A-Za-z0-9._~-]+' | head -1 | cut -d= -f2 || true)"
+MAGPIE_KEY="$(cat "$PERSIST/magpie-web-key" 2>/dev/null || true)"; [ -z "$MAGPIE_KEY" ] && MAGPIE_KEY="${MAGPIE_WEB_KEY:-}"
 SC_ENV="${SHARECODE:-}"
 SHARECODE="$(cat "$PERSIST/sharecode" 2>/dev/null || true)"
 [ -z "$SHARECODE" ] && SHARECODE="$SC_ENV"
@@ -114,12 +118,26 @@ _emit_card() {
   else
     _item "系统视图"   "/sys-share/" "账号 ${DEV_USER} / 口令 —（独立口令未就绪，见系统视图初始化日志）"
   fi
+  if [ "${ENABLE_DSH:-0}" = "1" ]; then
+    if [ -n "$DSH_TOKEN" ]; then
+      _item "DSH" "/dsh/?token=${DSH_TOKEN}" "token=${DSH_TOKEN}（动态）"
+    else
+      _item "DSH" "/dsh/" "—（token 未就绪）"
+    fi
+  fi
+  if [ "${ENABLE_MAGPIE:-0}" = "1" ]; then
+    if [ -n "$MAGPIE_KEY" ]; then
+      _item "Magpie" "/magpie/?k=${MAGPIE_KEY}" "key=${MAGPIE_KEY}（动态）"
+    else
+      _item "Magpie" "/magpie/" "—（key 未就绪）"
+    fi
+  fi
 }
 
 mkdir -p "$CFG_DIR"
 {
   echo "# 本文件由 tools/runtime/gen-homepage-yaml.sh 在启动时生成，请勿手工编辑。"
-  echo "# v4（SP-DVBOX-004）：链路卡 × 卡内全部服务入口 + 明文凭据（可复制）。凭据为本实例动态值（重启沿用）。"
+  echo "# v14 RF（D9）：4 张链路卡 × 卡内全部服务入口 + 明文凭据（可复制）。凭据为本实例动态值（重启沿用）。"
   [ -n "$C_BASE" ] && _emit_card "主机局域网 (LAN)" "$C_BASE"
   [ -n "$B_BASE" ] && _emit_card "Tailscale IPv4" "$B_BASE"
   [ -n "$D_BASE" ] && _emit_card "Tailscale 域名 (HTTPS)" "$D_BASE"
@@ -127,4 +145,4 @@ mkdir -p "$CFG_DIR"
   [ "$A_PUB" = 1 ] && _emit_card "Workbuddy 发布域名" "" "share"
 } > "$OUT"
 chmod 644 "$OUT" 2>/dev/null || true
-echo "[gen-homepage] 已生成 $OUT（链路卡 × 服务入口；凭据动态注入，未打印任何值）"
+echo "[gen-homepage] 已生成 $OUT（4 张链路卡 × 服务入口；凭据动态注入，未打印任何值）"

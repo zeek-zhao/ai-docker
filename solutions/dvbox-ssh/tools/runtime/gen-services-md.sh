@@ -6,7 +6,7 @@
 # gen-services-md.sh —— 生成/刷新 /run/devbox/SERVICES.md（TD-022/T1，M35）
 # 文档编号：RT-008 · 版本：v1.0 · 2026-12-02 · 维护人：zeek.zhao
 # 可重复执行：容器启动时生成；Tailscale 探测完成或 upgrade.sh 重启服务后重跑即刷新链接段。
-# 全部输出为"即用链接"（host 按入口形态重写，保留 path+query）。
+# 全部输出为"即用链接"：Magpie 带 ?k=、DSH 带 token（host 按入口形态重写，保留 path+query）。
 # 文件 600 权限；凭据不落仓库/镜像。
 # =============================================================================
 set -uo pipefail
@@ -39,6 +39,15 @@ if [ -n "$TS_HOST" ]; then
   esac
 fi
 
+DSH_TOKEN_URL="$(tail -n1 "$RUN_DIR/dsh/url.txt" 2>/dev/null || true)"
+DSH_SUFFIX=""; [ -n "$DSH_TOKEN_URL" ] && DSH_SUFFIX="$(url_suffix "$DSH_TOKEN_URL")"
+# v8 R1：配置优先 → 持久化 key；不再自行随机生成（凭证由 entrypoint 的凭证库落位）。
+# 若确实缺失，留空由下游 Magpie key 保障逻辑处理，本脚本不伪造一个重启即变的值。
+MAGPIE_KEY="${MAGPIE_WEB_KEY:-}"
+[ -z "$MAGPIE_KEY" ] && [ -s /var/lib/devbox/magpie-web-key ] && MAGPIE_KEY="$(cat /var/lib/devbox/magpie-web-key)"
+if [ -z "$MAGPIE_KEY" ]; then
+  echo "[services-md] 警告：未找到 magpie web key（/var/lib/devbox/magpie-web-key 缺失），Magpie 链接段将留空" >&2
+fi
 
 # O5：配置渲染状态（age 体系已废弃，改为 values.yaml + render-config）
 KEY_WARN=""
@@ -70,6 +79,7 @@ fi
 echo "- 网页/网关登录：dev / ${DEV_PASSWORD:-（未注入，见启动日志）}$([ "${DEV_PW_GENERATED:-0}" = "1" ] && echo '（本次随机生成，请立即保存；可用 -e DEV_PASSWORD 固定）')"
 ROOT_PASSWORD="${ROOT_PASSWORD:-$(cat /var/lib/devbox/root-password 2>/dev/null)}"   # v14: env 未透传时回落持久化凭证
 echo "- root 密码：${ROOT_PASSWORD:-（未注入）}"
+echo "- Magpie 面板 key：${MAGPIE_KEY}（已拼入下方链接，打开即用）"
 echo
 echo "## 服务入口（即用链接；Tailscale 启用时主推 MagicDNS 列）"
 echo "| 服务 | 入口链接（${LAN_BASE%%://*}://宿主） | Tailscale（MagicDNS） |"
@@ -78,6 +88,20 @@ _row 首页 "$LAN_BASE/" "$TS_BASE/"
 _row 网关登录 "$LAN_BASE/login" "$TS_BASE/login"
 _row Web终端 "$LAN_BASE/term/" "$TS_BASE/term/"
 _row 文件共享 "$LAN_BASE/file-share/" "$TS_BASE/file-share/"
+if [ "${ENABLE_DSH:-0}" = "1" ]; then
+  if [ -n "$DSH_SUFFIX" ]; then
+    _row DSH "$(_link "$LAN_BASE" "$DSH_SUFFIX")" "$(_link "$TS_BASE" "$DSH_SUFFIX")"
+  else
+    echo '| DSH | —（token 未抓取，docker exec $(hostname) cat /tmp/dsh-web.log） | — |'
+  fi
+else
+  echo '| DSH | 未启用（ENABLE_DSH=0） | — |'
+fi
+if [ "${ENABLE_MAGPIE:-0}" = "1" ]; then
+  _row Magpie "$(_link "$LAN_BASE" "/magpie/?k=${MAGPIE_KEY}")" "$(_link "$TS_BASE" "/magpie/?k=${MAGPIE_KEY}")"
+else
+  echo '| Magpie | 未启用（ENABLE_MAGPIE=0） | — |'
+fi
 _row SSH "ssh -p ${SSH_PORT} dev@<宿主IP>（密码同上）" "ssh -p 22 dev@${TS_HOST:-<TS_IP>}（密码同上）"
 echo
 echo "## Tailscale（ENABLE_TAILSCALE=${ENABLE_TAILSCALE}）"
@@ -98,11 +122,12 @@ echo "|------|------|"
 echo "| 配置源 | config/values.yaml（宿主挂载 → /run/wb-config，启动时渲染） |"
 echo "| 渲染产物 | ~/.gitconfig、~/.ssh/id_*、~/.config/devbox/*、/etc/devbox/xray/config.json |"
 echo "| Tailscale state | dvbox-ts sidecar 卷（容器 dvbox-ts 内 /var/lib/tailscale） |"
+echo "| DSH 会话 token 链接 | ${RUN_DIR}/dsh/url.txt（已并入上表） |"
 echo "| 本汇总文件 | ${SUMMARY}（docker exec \$(hostname) cat ${SUMMARY}） |"
 echo
 echo "## 升级与维护"
-echo "- 镜像级升级即全量升级（v4 分层镜像；无容器内增量升级通道）"
-echo "- 重建配置镜像：docker compose -p dvbox-ssh build && up -d（base 层不变则秒级）"
+echo "- 镜像级升级即全量升级（分层镜像 CI 构建）：拉取 ghcr.io/zeek-zhao/devbox-dsh:latest 后 docker compose up -d"
+
 echo "- 故障排查：docs/guides/troubleshooting.md"
 } > "$SUMMARY"
 chmod 600 "$SUMMARY"

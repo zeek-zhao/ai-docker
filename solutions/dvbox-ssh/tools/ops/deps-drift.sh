@@ -22,7 +22,8 @@ chk(){ local name="$1" got="$2" want="$3"
   local gm=$(printf '%s' "$got" | grep -oE '^[0-9]+'); local gw=$(printf '%s' "$want" | grep -oE '^[0-9]+')
   printf "%-12s %-14s %-14s\n" "$name" "${got:-n/a}" "${want:-n/a}"
   [ -n "$gm" ] && [ -n "$gw" ] && [ "$gm" != "$gw" ] && DRIFTED="$DRIFTED $name($got→$want)"; }
-# P1：dsh / magpie / tailscale 自 v4 拆分起不在 dvbox-ssh 镜像内，比对恒 n/a 属噪声——移出清单
+chk dsh      "$(inver 'dsh --version 2>/dev/null')" "$(npm view @deepseek-ai/dsh dist-tags.latest 2>/dev/null)"
+# P1：magpie / tailscale 自 v14 起拆为独立容器，devbox 镜像内无此二进制，比对恒 n/a 属噪声——移出清单
 chk bun      "$(inver 'bun --version')" "$(up oven-sh/bun)"
 chk ttyd     "$(inver 'ttyd --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up tsl0922/ttyd)"
 chk lazygit  "$(inver 'lazygit --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+"')" "$(up jesseduffield/lazygit)"

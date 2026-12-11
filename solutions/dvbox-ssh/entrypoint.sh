@@ -20,6 +20,7 @@ ROOT_PASSWORD="${ROOT_PASSWORD:-}"
 # D37：gen-services-md.sh 为子进程，需导出凭据变量才能渲染进 SERVICES.md
 export DEV_PASSWORD ROOT_PASSWORD DEV_PW_GENERATED
 ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}"
+ENABLE_DSH="${ENABLE_DSH:-0}"
 ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}"
 RUN_DIR=/run/devbox
 # v8 R1/R4：凭证持久化目录统一变量（凭证库与 gen-homepage-yaml.sh 共用）；set -u 下必须先定义
@@ -50,14 +51,18 @@ done
 
 # 固定执行顺序，与原线性脚本逐段对应（只搬代码不改逻辑）：
 #   原 entrypoint-vpn.sh(渲染+Xray) → base(权限/密码/SSH/auth/ttyd) → filebrowser(数据+系统视图)
-#   → homepage → Caddy(先监听) → SERVICES → wait（v4：无 TS/Magpie/DSH）
+#   → homepage → tailscale → Caddy(先监听) → magpie key 保障 → DSH → Magpie → SERVICES → wait
 main() {
   start_vpn           # 05-vpn：render_config + Xray（原 entrypoint-vpn.sh）
   start_base          # 10-base：用户/目录/权限 + SSH/auth-gate/ttyd
-  start_source_policy # 08-source-policy：v11 A1~A4 动态源探测（dev 用户就绪后）
+  start_source_policy # 08-source-policy：v11 A1~A4 动态源探测（dev 用户就绪后、DSH/Magpie 之前）
   start_filebrowser   # 30-filebrowser：数据视图 + init_sys_view
   start_homepage      # 40-homepage
+  detect_tailscale    # 70-tailscale（v14：sidecar 状态探测，不再跑 tailscaled）
   start_caddy         # 10-base：Caddy 先监听（D12 时序）
+  ensure_magpie_keys  # 50-magpie：key 保障先于 DSH/Magpie
+  start_dsh           # 60-dsh
+  start_magpie        # 50-magpie
   gen_services        # 80-services：SERVICES.md + 备份守护
   wait_forever        # 90-smoke：wait CADDY_PID 前台守护
 }

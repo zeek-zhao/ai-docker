@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 08-source-policy.sh —— v15：启动期源探测与注入（国内代理优先口径，RF-004 T1.4）
-# 由 entrypoint.sh 在 start_base（dev 用户就绪）之后调用（v4：无 DSH/Magpie）。
+# 由 entrypoint.sh 在 start_base（dev 用户就绪）之后、start_dsh/start_magpie 之前调用。
 #
 # v15 决策口径（复核报告 2.4）：**国内代理连通且实际下载正常 → 全走国内（npm/GitHub 前缀/插件源统一）；失败回落海外原版**。
 #   不再因 npmjs "能连"而选官方——国内网络 npmjs 常"TCP 能连、响应很慢"，
@@ -25,7 +25,7 @@
 #   /var/lib/devbox/source-policy.env        (600，每次启动重算；代理键可能含凭据)
 #   /var/lib/devbox/source-policy.env.public (644，dev 自查只读副本，剔除代理键)
 #   ~/.npmrc / ~/.bunfig.toml                (幂等 upsert：只替换 registry/store-dir 行，保留用户自加 scope/token 行)
-# 全局变量（供子进程 env 注入，供 80-services 输出 SERVICES.md）：
+# 全局变量（供 50-magpie / 60-dsh 注入子进程，供 80-services 输出 SERVICES.md）：
 #   SOURCE_POLICY_MODE / SOURCE_NPM_REGISTRY / SOURCE_GH_DIRECT /
 #   SOURCE_GH_PROXY_PREFIX / SOURCE_HTTP_PROXY / SOURCE_HTTPS_PROXY / SOURCE_NO_PROXY
 # shellcheck source=/dev/null

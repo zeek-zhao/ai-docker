@@ -50,6 +50,13 @@ if [ ! -f "$_tmux_local" ]; then
   chmod 644 "$_tmux_local"
 fi
 cp -an /etc/skel/. "/home/$DEV_USER/" 2>/dev/null || true
+# v19 R38 补充：~/.dsh 实际是符号链接（→ data/.dsh，v17 P0 迁移），GNU cp -an 对
+#   「目录符号链接」按非目录文件拒绝（cannot overwrite non-directory）——对 .dsh 内
+#   种子文件逐个显式补种（单文件 -n 语义正常：存在即跳过）。
+for _sf in /etc/skel/.dsh/* /etc/skel/.dsh/.[!.]*; do
+  [ -e "$_sf" ] || continue
+  cp -an "$_sf" "/home/$DEV_USER/.dsh/" 2>/dev/null || true
+done
 echo "$DEV_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev
 chmod 440 /etc/sudoers.d/dev
 log "dev 用户就绪: uid=${HOST_UID} gid=${HOST_GID} shell=zsh"
@@ -97,7 +104,7 @@ for _mp in "/home/$DEV_USER/workbuddy" /workspace; do
 done
 # WorkBuddy 宿主根只读挂载在 /home/$DEV_USER/workbuddy，必须排除：否则 chown 递归进整个宿主
 # 文件系统（/proc/sys/docker overlay 等）产生海量 EPERM 并卡死启动；逐顶层项 chown 跳过该挂载点。
-# v11 C4/Q4：每次重启对家目录全量 chown -R 扫盘（家目录文件量级大时）成本高——
+# v11 C4/Q4：每次重启对家目录全量 chown -R 扫盘（DSH 档案+Magpie node_modules 量级大）成本高——
 #   改为先 find 早退探测（! -user 命中第一条即停，全对齐时近零成本），仅存在属主漂移的顶层项才递归。
 find "/home/$DEV_USER" -mindepth 1 -maxdepth 1 ! -name workbuddy | while IFS= read -r _top; do
   if [ -n "$(find "$_top" ! -user "$DEV_USER" -print -quit 2>/dev/null)" ]; then
@@ -121,8 +128,8 @@ log "sshd 已启动（容器内 :22）"
 COOKIE_SECRET="$(ensure_credential 'cookie-secret' sessionsecret '' 'cookie-secret（会话签名密钥）')"
 AUTH_USER="$DEV_USER" AUTH_PASSWORD="$DEV_PASSWORD" \
 SESSION_TTL_HOURS="${SESSION_TTL_HOURS:-168}" COOKIE_SECRET="$COOKIE_SECRET" \
-SSO_PEERS_FILE=/run/devbox/sso/trusted-hosts.txt SSO_PORT="${WEB_PORT:-8000}" LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
-log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h, SSO 同步开（无对端时自动退化为单入口会话）)"
+SSO_PEERS_FILE=/run/devbox/dsh/trusted-hosts.txt SSO_PORT="${WEB_PORT:-8000}" LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
+log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h, SSO 同步开)"
 
 # 5.3 ttyd Web 终端（以 dev 身份，禁 root 会话，PLAN §6.1）
 # ttyd 修正：-w 工作目录 + 字号/回滚/光标/去关页弹窗参数（2026-12-09 EXEC-HANDOFF-R36R37）。
@@ -141,20 +148,21 @@ DISK_AVAIL_KB="$(df -Pk /home 2>/dev/null | awk 'NR==2{print $4+0}')"
 DISK_AVAIL_MB=$((DISK_AVAIL_KB / 1024))
 if [ "$DISK_AVAIL_MB" -lt 512 ]; then
   DEVBOX_LOW_DISK=critical
-  log "ERROR v13 磁盘水位告急：/home 可用 ${DISK_AVAIL_MB}MB（<512MB），跳过非必要拷贝（见 SERVICES.md）"
+  log "ERROR v13 磁盘水位告急：/home 可用 ${DISK_AVAIL_MB}MB（<512MB），跳过 DSH 档案播种等非必要拷贝（见 SERVICES.md）"
 elif [ "$DISK_AVAIL_MB" -lt 2048 ]; then
   DEVBOX_LOW_DISK=warn
-  log "警告 v13 磁盘水位偏低：/home 可用 ${DISK_AVAIL_MB}MB（<2GB），低水位回落策略生效"
+  log "警告 v13 磁盘水位偏低：/home 可用 ${DISK_AVAIL_MB}MB（<2GB），DSH 播种将自动回落硬链接"
 else
   DEVBOX_LOW_DISK=ok
 fi
-export DEVBOX_LOW_DISK DISK_AVAIL_MB   # 供 80-services 写汇总读取
+export DEVBOX_LOW_DISK DISK_AVAIL_MB   # 供 60-dsh 播种与 80-services 写汇总读取
 
 }
 
 start_caddy() {
 # ---------- 6) Caddy 单端口统一反代（PLAN §7.2.5/7.2.6） ----------
-# 顺序（D12 时序沿用）：Caddy 先监听 → 各服务启动 → wait 前台守护
+# v19 合并：dvbox-ssh 基线 = devbox 增量主体 + 本文件 TLS SAN 幂等段（dvbox-ssh 特有改进）
+# 顺序（D12 时序实证）：Caddy 先监听 → dsh/magpie 在反代就绪后启动 → wait 前台守护
 CADDY_CONF="/etc/devbox/caddy/Caddyfile"
 if [ "${ENABLE_TLS:-1}" = "1" ]; then
   mkdir -p /run/devbox /var/lib/devbox/tls
@@ -200,5 +208,5 @@ while [ "$_wait_i" -lt 30 ]; do
   sleep 1
   _wait_i=$((_wait_i + 1))
 done
-log "Caddy 就绪（等待 ${_wait_i}s）"
+log "Caddy 就绪（等待 ${_wait_i}s），启动 DSH/Magpie"
 }

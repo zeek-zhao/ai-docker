@@ -24,7 +24,7 @@ fi
 kv() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$//'; }
 
 # ① 关键键
-for k in HOST_UID HOST_GID WEB_PORT SSH_PORT ENABLE_VPN; do
+for k in HOST_UID HOST_GID WEB_PORT SSH_PORT TS_HOSTNAME ENABLE_TAILSCALE ENABLE_DSH ENABLE_MAGPIE; do
   v=$(kv "$k")
   [ -n "$v" ] && say "$k=$v" || { bad "缺少 $k（可参考 .env.example）"; }
 done

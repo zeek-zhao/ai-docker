@@ -9,7 +9,7 @@
 #   · local：缺配置 → 交互询问[1/2]；非交互默认随机并持久化；STRICT_SECRETS=1 直接报错退出。
 #
 # 幂等与持久化是本库的核心：任何凭证都已持久化值为准，绝不覆盖、绝不重复生成。
-# 调用方：entrypoint.d/*.sh（容器内；v4 起 dvbox-ssh 无 50-magpie），
+# 调用方：entrypoint.d/10-base.sh、entrypoint.d/50-magpie.sh（容器内），
 #         develop/devbox/workbuddy/scripts/ensure-generated-values.sh（宿主侧）。
 #
 # 用法：source 本文件后调用 ensure_credential <persist_name> <kind> <env_value> <display_name>

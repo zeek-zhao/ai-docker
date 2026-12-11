@@ -46,6 +46,7 @@ if [ -z "$UUID" ]; then
   exit 1
 fi
 SHARE="$(sed -nE 's/^[[:space:]]*sharecode:[[:space:]]*"?([^"#]+)"?.*/\1/p' "$VALUES" 2>/dev/null | head -1 | xargs)"
+[ -n "$SHARE" ] || SHARE="$(grep -oE 'sharecode=[A-Za-z0-9]+' "$RUN_DIR/dsh/url.txt" 2>/dev/null | head -1 | cut -d= -f2)"
 
 if [ ! -f "$SUBMOD" ] || [ -z "$NODE_BIN" ]; then
   echo "[vpn-sub] 缺少 $SUBMOD 或 node，跳过本地订阅输出" >&2
