@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           # v15（复核 2.5）：跟踪最新 stable release tag；ghcr 无该版本 tag 时回落镜像最高 semver tag；
           # 不使用 latest/edge 滚动通道。digest 按 tag 锁定。
-          VER="$(curl -fsSL --retry 4 https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          VER="$(curl -fsSL --retry 4 -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/yetone/magpie/releases/latest | grep -oE '"tag_name": *"v?[0-9.]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
           [ -n "${VER}" ] || { echo "无法解析官方 stable 版本号"; exit 1; }
           if ! DIGEST="$(crane digest "ghcr.io/yetone/magpie:${VER}" 2>/dev/null)"; then
             echo "ghcr 无 ${VER} tag，回落镜像最高 semver tag"
