@@ -82,9 +82,14 @@ PY
 KIT_IMAGE="${KIT_IMAGE:-}"
 [ -n "${KIT_IMAGE}" ] || { echo "[FATAL] 需以 -e KIT_IMAGE=<kit镜像> 指定本 kit 镜像引用（展示容器复用其 python3）" >&2; exit 4; }
 docker rm -f devbox-stack-page >/dev/null 2>&1 || true
+# 同路径契约（2026-12-11 实锤）：docker.sock 启动的容器按宿主路径解析 -v；
+# ${KIT}=/kit 是 kit 容器内路径，宿主不存在→空目录→index.html 缺失。
+# 先把页面资产复制进 ${WORK}（同路径挂载点，宿主可达）再引用。
+mkdir -p "${WORK}/stack-page"
+cp -rf "${KIT}/stack-page/." "${WORK}/stack-page/" 2>/dev/null || true
 docker run -d --name devbox-stack-page --restart unless-stopped \
   -p "${STACK_PAGE_PORT}:8090" \
-  -v "${WORK}:/stack/work" -v "${KIT}/stack-page:/stack/page:ro" \
+  -v "${WORK}:/stack/work" -v "${WORK}/stack-page:/stack/page:ro" \
   --entrypoint sh "${KIT_IMAGE}" \
   -c 'cp -f /stack/page/index.html /stack/work/ 2>/dev/null || true; cd /stack/work && exec python3 -m http.server 8090'
 
