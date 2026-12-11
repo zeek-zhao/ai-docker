@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# =============================================================================
+# deploy.sh —— devbox-stack 阶段②部署（v0.4 IMG-LAYER-002 · E2-A3）
+# 用法（阶段②，需挂载 docker.sock 与阶段①目标目录）：
+#   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+#     -v <目标目录>:/stack/work \
+#     ghcr.io/zeek-zhao/devbox-stack:kit deploy
+# 流程：compose up -d → 逐服务健康门禁 → 渲染 Stack 页 → 起 :${STACK_PAGE_PORT} 静态展示容器
+# 红线：健康门禁未过 = 非零退出（Stack 页标注 degraded，不标 healthy）。
+# =============================================================================
+set -euo pipefail
+KIT=/kit; WORK=${WORK_DIR:-/stack/work}
+CMD="${1:-deploy}"; [ "${CMD}" = "deploy" ] || { echo "[FATAL] 用法：kit deploy（阶段①请运行 config）" >&2; exit 2; }
+[ -f "${WORK}/.env" ] || { echo "[FATAL] 未找到 ${WORK}/.env——先运行阶段① config" >&2; exit 3; }
+STACK_PAGE_PORT="$(grep -E '^STACK_PAGE_PORT=' "${WORK}/.env" | cut -d= -f2 || echo 8090)"; STACK_PAGE_PORT="${STACK_PAGE_PORT:-8090}"
+MG="${WORK}/magpie-gw"; PROJECT=magpie-gw
+
+# ── 拉起（上游镜像 digest 锚点缺失时 build-up 兜底逻辑已在方案 deploy-up.sh 内置）──
+echo "[deploy] compose -p ${PROJECT} up -d"
+docker compose -p "${PROJECT}" --env-file "${WORK}/.env" -f "${MG}/docker-compose.yml" up -d
+
+# ── 健康门禁（manifest.services[*].health 硬编码当前唯一服务；后续服务按 manifest 扩展）──
+declare -a FAILED=()
+gate(){ # gate <名称> <重试次数> <间隔秒> <命令...>
+  local name="$1" tries="$2" iv="$3"; shift 3
+  local i
+  for ((i=1;i<=tries;i++)); do
+    if "$@" >/dev/null 2>&1; then echo "[deploy][gate] ${name} ✓（第 ${i} 次）"; return 0; fi
+    sleep "${iv}"
+  done
+  echo "[deploy][gate][FATAL] ${name} 门禁未过（${tries} 次）" >&2; FAILED+=("${name}"); return 1
+}
+gate "magpie-gw/caddy:http" 30 4 docker exec "${PROJECT}-caddy" wget -qO- http://127.0.0.1:8000/
+gate "magpie-gw/容器健康" 30 4 docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-magpie-gh" 2>/dev/null || \
+gate "magpie-gw/容器运行"  5 2 docker inspect -f '{{.State.Status}}' "${PROJECT}-magpie-gh"
+
+# ── TS IPv4/域名探测（Stack 页 URL 渲染；失败不阻塞，标注 pending）────────────
+TS_IPV4=""; TS_HOST=""
+TS_IPV4="$(docker exec "${PROJECT}-ts" tailscale ip -4 2>/dev/null | head -1 || true)"
+TS_HOST="$(docker exec "${PROJECT}-ts" sh -c 'hostname' 2>/dev/null || true)"
+WEB_KEY="$(grep -E '^WEB_KEY=' "${WORK}/.env" | cut -d= -f2)"
+
+# ── Stack 页渲染（静态资源 + 状态 JSON，单页无外部依赖）──────────────────────
+STATUS=healthy; [ "${#FAILED[@]}" -eq 0 ] || STATUS=degraded
+python3 - "${WORK}" "${STATUS}" "${TS_IPV4}" "${TS_HOST}" "${WEB_KEY}" "${STACK_PAGE_PORT}" <<'PY'
+import json, os, sys
+work, status, ts4, tshost, webkey, port = sys.argv[1:7]
+base = json.load(open(os.path.join(work, "config-summary.json")))
+urls = [{"name": "面板（局域网）", "url": f"https://LAN:8000/?key={webkey}"}]
+if ts4:   urls.append({"name": "面板（Tailscale IPv4）", "url": f"https://{ts4}/?key={webkey}"})
+if tshost: urls.append({"name": "面板（Tailscale 节点）", "url": f"https://{tshost}/?key={webkey}"})
+state = {"stack": "devbox-stack", "status": status,
+         "generated_at": base.get("generated_at"),
+         "services": [{"name": s["name"], "status": ("healthy" if status == "healthy" else "degraded")} for s in base.get("services", [])],
+         "urls": urls, "page_port": port}
+json.dump(state, open(os.path.join(work, "stack-state.json"), "w"), ensure_ascii=False, indent=2)
+PY
+
+# ── 展示容器（复用 kit 镜像起 python http.server；已存在则重建以刷新状态）──────
+KIT_IMAGE="${KIT_IMAGE:-}"
+[ -n "${KIT_IMAGE}" ] || { echo "[FATAL] 需以 -e KIT_IMAGE=<kit镜像> 指定本 kit 镜像引用（展示容器复用其 python3）" >&2; exit 4; }
+docker rm -f devbox-stack-page >/dev/null 2>&1 || true
+docker run -d --name devbox-stack-page --restart unless-stopped \
+  -p "${STACK_PAGE_PORT}:8090" \
+  -v "${WORK}:/stack/work" -v "${KIT}/stack-page:/stack/page:ro" \
+  --entrypoint sh "${KIT_IMAGE}" \
+  -c 'cp -f /stack/page/index.html /stack/work/ 2>/dev/null || true; cd /stack/work && exec python3 -m http.server 8090'
+
+echo "[deploy] 完成：status=${STATUS}；Stack 页 http://<宿主IP>:${STACK_PAGE_PORT}/"
+[ "${#FAILED[@]}" -eq 0 ] || exit 5

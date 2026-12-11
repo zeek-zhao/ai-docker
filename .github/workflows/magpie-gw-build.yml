@@ -260,7 +260,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GC_PKG: magpie-gw
           KEEP: '3'
-        run: bash solutions/magpie-gw/tools/build/gc-tags.sh
+        run: bash solutions/layered-image-build/scripts/gc-tags.sh
 
   # kit 镜像（唯一化决策后的过渡产物；E5 退役，兼容既有 214 部署路径保留推送）
   deploy-kit-image:
