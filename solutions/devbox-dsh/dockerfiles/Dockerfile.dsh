@@ -65,6 +65,7 @@ RUN mkdir -p /out/dsh-global/node_modules /out/dsh-global/bin \
 
 # ── app：组装（覆盖 dvbox-ssh 同名件；增补 DSH/入口扩展） ──
 FROM ${SSH_IMAGE_REF}
+ARG SSH_IMAGE_REF   # stage 内重声明（全局 ARG 不跨 stage，versions.json base_ref 需要）
 ARG DSH_VERSION=latest
 ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.revision="${IMAGE_REVISION}" \
