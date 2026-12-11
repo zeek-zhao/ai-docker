@@ -56,6 +56,7 @@ develop/devbox/workbuddy/portal/credentials.json
 develop/devbox/workbuddy/portal/credentials.json.bak.*
 # 渲染器构建产物
 solutions/devbox/scripts/render-config/bin/
+solutions/dvbox-ssh/scripts/render-config/bin/
 
 # 本地临时调试 Dockerfile：严禁进入发布链路，仅本地验证用
 develop/devbox/workbuddy/Dockerfile.debug
@@ -64,5 +65,7 @@ develop/devbox/workbuddy/Dockerfile.debug
 develop/devbox/local/backup/
 develop/devbox/local/.ts-node-name
 
-# magpie-gw：本机部署事实源含 TS authkey 与网关密钥，严禁入库（模板 *.example 入库）
-solutions/*/deploy-state.yaml
+# dvbox 方案（dvbox-ssh/dvbox-ts）本地状态，不入仓
+.buildctx/
+.build-state/
+solutions/*/layered/state/

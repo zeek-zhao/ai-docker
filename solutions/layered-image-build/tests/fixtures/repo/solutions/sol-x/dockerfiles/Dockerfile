@@ -1,0 +1,3 @@
+ARG CORE_REF
+FROM ${CORE_REF}
+RUN true

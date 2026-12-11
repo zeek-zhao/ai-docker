@@ -26,14 +26,21 @@
 | `AGENTS.md` | 入库 | 本文件，全局生效 |
 | `README.md` | 入库 | 仓库入口与方案索引 |
 | `.gitignore` | 入库 | 版本控制边界（任意深度 out/ local/ tmp/ 密钥等） |
-| `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束）：文件名按 `<方案ID>-<阶段>.yml` 方案前缀命名；当前为 `devbox-build.yml`（devbox 镜像构建） |
+| `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束）：**一目录一工作流**（v19），文件名 `<方案ID>-build.yml`；当前：`dvbox-ssh-build`（基座）、`dvbox-ts-build`（sidecar）、`devbox-dsh-build`（DSH 应用层）、`mirror-sync`（上游镜像同步）、`local-ci`（部署面校验）。工作流间只允许**镜像依赖**（paths 监听上游方案目录 + FROM digest 固定），禁止跨目录调用脚本 |
 | `solutions/<方案ID>/` | 入库 | 方案隔离目录（结构见 §2.2） |
-| `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（devbox 方案的 WorkBuddy 沙箱托管外壳） |
+| `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（WorkBuddy 沙箱托管外壳）与 `develop/devbox/local/`（本地一键部署面，v19 起编排 devbox-dsh 三容器栈） |
 | `deploy/` | 不使用 | 旧部署目录已废弃；workbuddy 代码归位至 `develop/devbox/workbuddy/`，不得再新建 `deploy/` 内容 |
 
 > **测试随方案目录（v10 起，无例外）**：任何测试用例随所属方案（`solutions/<ID>/…/tests/`、
 > `solutions/<ID>/<模块>/tests/`）或部署目录（`develop/<ID>/<子域>/tests/`）存放，
-> 仓库根不再有任何测试文件；安装器测试在 `solutions/devbox/install/tests/`。
+> 仓库根不再有任何测试文件；安装器测试在 `solutions/dvbox-ssh/install/tests/`。
+>
+> **v19 devbox 拆分（IMG-LAYER-002）**：`solutions/dvbox-ssh/`（基座镜像 + 部署编排面，
+> docs 含 devbox-archive 历史档）、`solutions/dvbox-ts/`（Tailscale sidecar）、
+> `solutions/devbox-dsh/`（DSH 应用层）为活跃方案；`solutions/layered-image-build/` 为共享
+> 分层构建引擎（全方案共用，勿在方案内复制引擎代码）；`solutions/devbox/` 退役中（仅存
+> Magpie 自研构建物，待独立分支接管后删除）。镜像依赖链：devbox-dsh → dvbox-ssh:ssh →
+> base → toolchain → core；dvbox-ts → dvbox-ssh:ssh。
 
 ### 2.2 方案目录内（以 `solutions/devbox/` 为例）
 

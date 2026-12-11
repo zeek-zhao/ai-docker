@@ -1,0 +1,6 @@
+# config/homepage/services.yaml —— HomePage 服务清单骨架（v8 R4）
+# 注意：本文件只是分组骨架模板。真实服务条目由 tools/runtime/gen-homepage-yaml.sh
+# 在容器启动时读取运行时状态（三类 host + 各服务独立凭据）动态生成并覆盖
+# /opt/homepage/config/services.yaml；仓库内不保留任何静态 host/token/key/口令。
+# homepage v2.8 格式：分组直接映射为键名式条目数组（- 服务名: {icon/href/description}）。
+- 开发容器: []

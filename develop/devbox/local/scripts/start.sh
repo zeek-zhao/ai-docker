@@ -41,9 +41,9 @@ docker image inspect "$IMAGE" --format '[start] 镜像 digest {{index .RepoDiges
 
 echo "[start] compose up -d（base + local 叠加）"
 docker compose -p devbox \
-  -f "${REPO_ROOT}/solutions/devbox/docker-compose.yml" \
+  -f "${REPO_ROOT}/solutions/devbox-dsh/docker-compose.yml" \
   -f "${HERE}/compose.local.yml" \
-  --project-directory "${REPO_ROOT}/solutions/devbox" \
+  --project-directory "${REPO_ROOT}/solutions/devbox-dsh" \
   --env-file "$ENV_FILE" \
   up -d
 

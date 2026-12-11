@@ -251,3 +251,27 @@
 | 13 | JSON 输出 | test-models.sh JSON_ONLY=1 输出逐模型 JSON 行（model/status/latency_s/message） |
 | 14 | compose 校验 | compose.bats 已有 config -q；补「三服务 healthcheck 齐全」用例 |
 - 验证：两 workflow YAML 解析通过；全脚本 bash -n 通过；patch.bats 3/3 绿；214 实机 patch 幂等+smoke OK。
+
+## 14. 合主线记录（2026-12-11）
+
+### 14.1 背景
+feat/magpie-gw 领先 42 commits；origin/main 已完成 v19 仓库重构（一目录一工作流、magpie 镜像构建权威归 devbox 方案、develop/** 布局），与 feat 为无关历史，采用 `git merge origin/main --allow-unrelated-histories`。
+
+### 14.2 冲突解决（14 个 add/add）
+| 文件 | 决策 | 理由 |
+|---|---|---|
+| .github/workflows/mirror-sync.yml | main v19 版为基 + 移植 feat 3 能力 | v19 权威口径：magpie 镜像 tag 推送主通道收敛 mirror-sync（devbox 方案） |
+| .github/workflows/local-ci.yml、.gitignore、AGENTS.md、develop/**×4、solutions/devbox/README.md | 取 main | v19 重构版为准 |
+| 共享三文件（config/magpie/plugin-sources.yaml、tools/build/gen-magpie-plugin-list.sh、plugin-version-match.sh） | 取 feat 注释版 | 与 main 实质内容逐行 SAME（仅差共享注释）；两侧 hash cmp 一致，CI sync-check 可过 |
+
+### 14.3 移植到 mirror-sync（main 版）的能力
+1. **sync-caddy job**（v5/R3 批示）：caddy:2 → ghcr mirror，push 触发 paths 追加 solutions/magpie-gw/**。
+2. **notify-failure job**（v6 #9）：schedule 失败建/更新巡检 issue；needs 改为 [sync-tailscale, sync-caddy, build-magpie, update-lock]。
+3. **输入指纹缓存**（v6 #8）：移植到 main 版 build-magpie，路径改 devbox 侧（plugin-sources.yaml + gen/version-match 脚本 + devbox/magpie/Dockerfile）+ 动态最新版本；ghcr stable 镜像 label 全一致才跳过；推送改 ci-src + crane mutate 注 input-fingerprint label 后出 stable/版本-日期两 tag。
+
+### 14.4 magpie-gw-tests.yml 对应调整
+build-magpie-image job **降级为 build-magpie-verify**：只 build+load+冒烟（含 MAGPIE_WEB_KEY），**不推任何 ghcr tag**——避免与 mirror-sync 推同名 magpie:stable 互相覆盖；镜像正式 tag 唯一主通道 = mirror-sync。
+
+### 14.5 合并后状态
+- 全部冲突标记已清零（grep 复核）；两 workflow YAML 解析通过。
+- 合并提交作者：zeek.zhao <zeek.zhao/zeek.zhao@foxmail.com>；推送 feat/magpie-gw 后由 CI（local-ci）验证，再走 PR 合 main。

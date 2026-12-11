@@ -1,0 +1,21 @@
+# fixture 清单：2 层最小方案（引擎单测用）
+version: 2
+solution: sol-x
+image: sol-x
+chain: [core, ssh]
+
+core:
+  dockerfile: dockerfiles/Dockerfile.core
+  args:
+    A1: "v1"        # 引号+尾注释解析
+    A2: plain
+
+ssh:
+  dockerfile: dockerfiles/Dockerfile
+  from_layer: core
+  from_arg: CORE_REF
+  args: {}
+  copy_entries:
+    - config/a.txt            # 方案相对
+    - "config/b.txt"          # 带引号
+    - context/ctx.txt         # layered/context 前缀

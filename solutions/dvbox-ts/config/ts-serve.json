@@ -1,0 +1,14 @@
+{
+  "Web": {
+    "https://443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://127.0.0.1:8000"
+        }
+      }
+    }
+  },
+  "AllowFunnel": {
+    "https:443": false
+  }
+}

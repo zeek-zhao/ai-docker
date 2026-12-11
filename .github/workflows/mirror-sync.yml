@@ -2,17 +2,17 @@
 # mirror-sync —— 上游镜像 nightly 同步/自研构建（RF v14 §3.3）
 #   · tailscale/tailscale:stable  → crane copy 多架构保留 → ghcr/zeek-zhao/tailscale:{latest,stable-<UTC日期到分>}（D7/D8）
 #   · ghcr.io/yetone/magpie 稳定版（stable release tag + 镜像 semver tag 兜底）→ 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{stable,<ver>-<日期到分>}（D6；v15 复核 2.5：弃 latest 滚动通道）
-#   · 结果写回 solutions/devbox/config/mirrors.lock.json（digest 锁定，D7）
+#   · 结果写回 solutions/dvbox-ssh/config/mirrors.lock.json（digest 锁定，D7）
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
 # =============================================================================
-name: 解决方案 · 上游镜像 mirror 同步
+name: mirror-sync
 
 on:
   schedule:
     - cron: "20 2 * * *"
   push:
-    branches: [refactor/ts-magpie-arch]
+    branches: [main]
     paths:
       - ".github/workflows/mirror-sync.yml"
       - "solutions/devbox/magpie/**"
@@ -80,37 +80,6 @@ jobs:
             echo "- digest: ${DIGEST}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  sync-caddy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: 安装 crane
-        run: |
-          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
-          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
-
-      - name: 登录 GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: crane copy（多架构保留）+ digest
-        run: |
-          set -euo pipefail
-          TAG="2-$(date -u '+%Y%m%d-%H%M')"
-          crane copy caddy:2 "ghcr.io/${OWNER_LOWER}/caddy:${TAG}"
-          crane copy caddy:2 "ghcr.io/${OWNER_LOWER}/caddy:2"
-          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/caddy:2")"
-          {
-            echo "### caddy 同步完成"
-            echo "- 上游: caddy:2"
-            echo "- 副本: ghcr.io/${OWNER_LOWER}/caddy:${TAG} + 2"
-            echo "- digest: ${DIGEST}"
-          } >> "$GITHUB_STEP_SUMMARY"
-
   build-magpie:
     if: ${{ inputs.skip_magpie != true }}
     continue-on-error: true   # v15 复核 2.5/2.7：同步失败只告警不阻断主构建
@@ -160,7 +129,31 @@ jobs:
             echo "version=${VER}"
           } >> "$GITHUB_OUTPUT"
 
+      # 输入指纹（v6 优化 #8 移植）：magpie 版本 + 插件清单源 + 生成脚本 + Dockerfile 任一变化即全量重建；
+      # 全部与 ghcr 现有镜像 label 一致时跳过编译（插件清单仍由 gen 脚本动态生成最新兼容版）。
+      - name: 计算输入指纹并与 ghcr 现有镜像比对
+        id: fingerprint
+        run: |
+          set -euo pipefail
+          FP="$(cat solutions/devbox/config/magpie/plugin-sources.yaml \
+                solutions/devbox/tools/build/gen-magpie-plugin-list.sh \
+                solutions/devbox/tools/build/plugin-version-match.sh \
+                solutions/devbox/magpie/Dockerfile \
+                | sha256sum | cut -d' ' -f1)"
+          FP="${FP}-${{ steps.upstream.outputs.version }}"
+          echo "fp=${FP}" >> "$GITHUB_OUTPUT"
+          LAST="$(crane manifest "ghcr.io/${OWNER_LOWER}/magpie:stable" 2>/dev/null \
+            | grep -o '"org.opencontainers.image.input-fingerprint":"[^"]*"' | cut -d'"' -f4 || true)"
+          if [ -n "${LAST:-}" ] && [ "${LAST}" = "${FP}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "指纹未变（${FP}），跳过编译"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "指纹变化：ghcr=${LAST:-无} 新=${FP} → 全量重建"
+          fi
+
       - name: 构建自研 Magpie 镜像（官方 + 插件烘焙）
+        if: steps.fingerprint.outputs.skip != 'true'
         uses: docker/build-push-action@v6
         with:
           context: solutions/devbox
@@ -171,81 +164,66 @@ jobs:
           tags: magpie:ci
           load: true
 
-      - name: 推送 ghcr tag（版本号 + 版本-日期到分 + stable，stable 恒指最新）
+      - name: 推送 ghcr tag（版本-日期到分 + stable，注入输入指纹 label）
         id: push
+        if: steps.fingerprint.outputs.skip != 'true'
         run: |
           set -euo pipefail
           MP_TAG="${{ steps.upstream.outputs.version }}-$(date -u '+%Y%m%d-%H%M')"
-          MP_VER="${{ steps.upstream.outputs.version }}"
           echo "tag=${MP_TAG}" >> "$GITHUB_OUTPUT"
-          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
-          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}"
-          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:stable"
-          docker push "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}"
-          docker push "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}"
-          docker push "ghcr.io/${OWNER_LOWER}/magpie:stable"
-          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_VER}")"
+          docker tag magpie:ci "ghcr.io/${OWNER_LOWER}/magpie:ci-src"
+          docker push -q "ghcr.io/${OWNER_LOWER}/magpie:ci-src"
+          FP="${{ steps.fingerprint.outputs.fp }}"
+          for T in "stable" "${MP_TAG}"; do
+            crane mutate "ghcr.io/${OWNER_LOWER}/magpie:ci-src" \
+              --annotation "org.opencontainers.image.input-fingerprint=${FP}" \
+              --tag "ghcr.io/${OWNER_LOWER}/magpie:${T}"
+          done
+          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG}")"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           {
             echo "### magpie 自研镜像完成"
             echo "- 基座: ${{ steps.upstream.outputs.ref }}（版本 ${{ steps.upstream.outputs.version }}）"
             echo "- 插件: config/magpie/plugin-sources.yaml 最新兼容版（strict）"
-            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_VER} + ${MP_TAG} + stable（stable 恒指最新稳定版）"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/magpie:${MP_TAG} + stable（v15 弃 latest 滚动）"
             echo "- digest: ${DIGEST}"
+            echo "- input-fingerprint: ${FP}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # 版本化 tag 只保留最近 3 个（批示 2026-12-10：stable 恒指最新 + 仅留 3 个）
-      - name: 清理旧版本 tag（保留最近 3 个）
-        continue-on-error: true   # GHCR 包删除权限可能受限，失败只告警
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OWNER: ${{ github.repository_owner }}
+      - name: 指纹未变，跳过编译
+        if: steps.fingerprint.outputs.skip == 'true'
+        run: echo "### magpie 自研镜像：输入指纹未变，沿用 ghcr stable 现有镜像（未重建）" >> "$GITHUB_STEP_SUMMARY"
+
+  sync-caddy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 crane
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: crane copy（多架构保留）+ digest
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os, re, urllib.request
-          tok, owner = os.environ["GH_TOKEN"], os.environ["OWNER"]
-          def req(url, method="GET"):
-              r = urllib.request.Request(url, method=method, headers={
-                  "Authorization": f"Bearer {tok}", "User-Agent": "mirror-sync"})
-              return urllib.request.urlopen(r).read()
-          versions = []
-          for api in (f"https://api.github.com/orgs/{owner}/packages/container/magpie/versions",
-                      f"https://api.github.com/users/{owner}/packages/container/magpie/versions"):
-              try:
-                  for page in range(1, 11):
-                      rows = json.loads(req(f"{api}?per_page=100&page={page}"))
-                      if not rows: break
-                      versions += rows
-                  break
-              except Exception:
-                  continue
-          rows = []
-          for v in versions:
-              tags = [t for t in v.get("metadata", {}).get("container", {}).get("tags", [])
-                      if re.match(r"^\d+\.\d+\.\d+(-\d{8}-\d{4})?$", t)]
-              if tags:
-                  m = re.match(r"(\d+)\.(\d+)\.(\d+)", tags[0]).groups()
-                  rows.append((tuple(int(x) for x in m), tags[0], v["id"]))
-          rows.sort(reverse=True)
-          for _, tag, vid in rows[3:]:
-              print("删除旧版本包", tag, vid)
-              for api in (f"https://api.github.com/orgs/{owner}/packages/container/magpie/versions/{vid}",
-                          f"https://api.github.com/users/{owner}/packages/container/magpie/versions/{vid}"):
-                  try:
-                      req(api, method="DELETE"); break
-                  except Exception:
-                      continue
-              else:
-                  print("::warning::删除版本", vid, "失败（权限），需手工清理")
-          PY
-
-      - name: smoke（启动即验证入口脚本）
-        run: |
-          docker run -d --name magpie-smoke -e MAGPIE_WEB_KEY=000000000000000000000000 magpie:ci
-          sleep 8
-          docker logs magpie-smoke 2>&1 | tail -5
-          docker rm -f magpie-smoke >/dev/null
+          TAG="2-$(date -u '+%Y%m%d-%H%M')"
+          crane copy caddy:2 "ghcr.io/${OWNER_LOWER}/caddy:${TAG}"
+          crane copy caddy:2 "ghcr.io/${OWNER_LOWER}/caddy:2"
+          DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/caddy:2")"
+          {
+            echo "### caddy 同步完成"
+            echo "- 上游: caddy:2"
+            echo "- 副本: ghcr.io/${OWNER_LOWER}/caddy:${TAG} + 2"
+            echo "- digest: ${DIGEST}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   update-lock:
     needs: [sync-tailscale, build-magpie]
@@ -253,14 +231,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: refactor/ts-magpie-arch}
+        with: {ref: main}
 
       - name: 更新 mirrors.lock.json 并回写
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json, datetime, os
-          p = "solutions/devbox/config/mirrors.lock.json"
+          p = "solutions/dvbox-ssh/config/mirrors.lock.json"
           try:
               lock = json.load(open(p))
           except Exception:
@@ -281,7 +259,7 @@ jobs:
           git config user.name "zeek.zhao"
           git config user.email "zeek.zhao@foxmail.com"
           for i in 1 2 3; do
-            git add solutions/devbox/config/mirrors.lock.json
+            git add solutions/dvbox-ssh/config/mirrors.lock.json
             git commit -m "chore(mirror): nightly 同步回写 locks（tailscale=${{ needs.sync-tailscale.outputs.tag || 'skip' }} magpie=${{ needs.build-magpie.outputs.tag || 'skip' }}）" && break || sleep 15
             git pull --rebase origin refactor/ts-magpie-arch || true
           done
@@ -293,8 +271,6 @@ jobs:
           MP_DIGEST: ${{ needs.build-magpie.outputs.digest }}
           MP_VER: ${{ needs.build-magpie.outputs.version }}
           MP_UP_DIGEST: ${{ needs.build-magpie.outputs.upstream_digest }}
-
-  # v6 优化 #9：任一 job 失败时自动建/更新巡检 issue（静默失败曾致 mirror 缺口无人发现）
   notify-failure:
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
