@@ -32,6 +32,10 @@ RUN set -eux; \
       git config --system user.name "${GIT_USER_NAME}"; \
       git config --system user.email "${GIT_USER_EMAIL}"; \
     fi
+# CI 实锤（2026-12-11）：compose 以 user 1000:1000 运行，全新命名卷首次挂载继承镜像内
+# /data 属主——镜像不预建 /data 时卷为 root:root，glue `mkdir /data/plugins` EACCES。
+# 预建并归主 1000:1000，卷初始化即取该属主。
+RUN mkdir -p /data && chown 1000:1000 /data
 # 入口脚本显式烘焙（基座无关）：自研副本与官方上游均可用（官方上游无此脚本），
 # 保证 D7 入口契约 /usr/local/bin/docker-entrypoint.sh 恒成立
 COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
