@@ -126,7 +126,7 @@ chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
 chmod -R a+rwX "$WORK" 2>/dev/null || chmod -R 777 "$WORK" || true   # 宿主普通用户须可读写（实测缺陷②；busybox 兜底 777）
 cd "$WORK"
 # DRYRUN=1：只生成配置并退出（CI/验证用；不启动服务）
-if [ -n "$DRYRUN" ]; then
+if [ -n "${DRYRUN:-}" ]; then
   echo "[DRYRUN] 配置生成完毕，跳过启动 —— deploy/deploy-state.yaml 如下："
   cat "$WORK/deploy/deploy-state.yaml"
   exit 0
