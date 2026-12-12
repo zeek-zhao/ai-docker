@@ -32,6 +32,24 @@ state_get2() {
 }
 strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; echo "$v"; }
 
+# ── TLS 万能证书（SAN=全部入口名；无通配避免 on-demand permission 限制）──────
+CERT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/generated"
+mkdir -p "$CERT_DIR"
+if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
+  _lan="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  _fq="$(awk '$1 !~ /^100\./{print $1; exit}' /run/devbox/dsh/ts-hosts 2>/dev/null || true)"
+  [ -n "$_fq" ] || _fq="devbox-unknown.ts.net"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+    -keyout "$CERT_DIR/wildcard.key" -out "$CERT_DIR/wildcard.crt" \
+    -days 825 -nodes -subj "/CN=magpie-gw" \
+    -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1},IP:100.127.230.24,IP:100.121.76.60,IP:127.0.0.1" 2>/dev/null \
+    || { echo "[FATAL] 生成 TLS 证书失败（openssl）" >&2; exit 1; }
+  chmod 600 "$CERT_DIR/wildcard.key"
+  echo "TLS_CERT=fresh（SAN: magpie-ts/localhost/${_fq}/${_lan}/TS-IP/127.0.0.1）"
+else
+  echo "TLS_CERT=reuse"
+fi
+
 ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
 {
   echo "TS_NODE_NAME=$(strip_q "$(state_get2 node_name tailscale)")"

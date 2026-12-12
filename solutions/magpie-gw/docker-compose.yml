@@ -99,6 +99,8 @@ services:
       TS_DNS_SUFFIX: "${TS_DNS_SUFFIX:-}"                 # FQDN 通配后缀占位（复查③）
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/generated/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
+      - ./deploy/generated/wildcard.key:/etc/caddy/certs/wildcard.key:ro
       - ./deploy/generated/help.html:/srv/help/index.html:ro   # 相对=compose 文件目录（方案根）；gen-help 产出于 deploy/generated   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
       - caddy-data:/data
       - caddy-config:/config

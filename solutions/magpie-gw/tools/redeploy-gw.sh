@@ -65,6 +65,7 @@ restore_state(){ local B="$1" authkey channel redact providers
   providers=$(awk '/^providers:/{f=1;print;next} f&&/^[^[:space:]]/{exit} f{print}' "$STATE")
   providers="${providers:-$(printf 'providers: {}\n')}"
   images_blk=$(awk '/^images:/{f=1} f{print}' "$STATE")
+  services_blk=$(awk '/^services:/{f=1;print;next} f&&/^[^[:space:]]/{exit} f{print}' "$B")
   local TS4 TSN LAN PANEL WK KU KD KN
   TS4=$(bk_get "$B" access ts_ipv4); TSN=$(bk_get "$B" access ts_name)
   LAN=$(bk_get "$B" access lan);     PANEL=$(bk_get "$B" services panel_ts_ipv4)
@@ -88,11 +89,13 @@ tailscale:
   authkey: "${authkey}"
 magpie:
   channel: "${channel}"
+  redact: ${redact:-true}
+credentials:
   web_key: "${WK}"
   gateway_key_usage: "${KU}"
   gateway_key_deploy: "${KD}"
   gateway_key_dev: "${KN}"
-  redact: ${redact:-true}
+${services_blk}
 ${providers}
 ${images_blk}
 EOF
