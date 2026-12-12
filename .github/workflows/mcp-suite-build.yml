@@ -55,8 +55,10 @@ jobs:
         run: bash solutions/mcp-suite/scripts/build.sh all
       - name: Final image tag
         id: tag
-        run:
-          echo "final=$(cd solutions/mcp-suite/layered/state 2>/dev/null && cat final_tag 2>/dev/null || bash solutions/layered-image-build/scripts/hash.sh mcp-suite final)" >> "$GITHUB_OUTPUT"
+        run: |
+          T="$(cat solutions/mcp-suite/layered/state/final_tag 2>/dev/null || true)"
+          [ -z "$T" ] && T="$(bash solutions/layered-image-build/scripts/hash.sh mcp-suite final)"
+          echo "final=$T" >> "$GITHUB_OUTPUT"
   test:
     needs: build
     runs-on: ubuntu-latest
