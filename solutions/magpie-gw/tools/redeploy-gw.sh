@@ -104,8 +104,10 @@ EOF
 
 # ── 配置准备（唯一源链，v20-P2 一份化：deploy/config.yaml 软链入口）────────
 prepare_config(){
-  source "$(cd "$(dirname "$0")/../.." && pwd)/common/config-lib.sh" 2>/dev/null || \
-    source "$(cd "$(dirname "$0")/../../.." && pwd)/common/config-lib.sh" 2>/dev/null || true
+  _RD="$(cd "$(dirname "$0")" && pwd)"   # tools/
+  source "$_RD/../../common/config-lib.sh" 2>/dev/null || \
+    source "$_RD/../common/config-lib.sh" 2>/dev/null || \
+    source /kit/common/config-lib.sh 2>/dev/null || true
   if [ "$CFG_MODE" = backup ]; then
     echo "[1/4] 配置源=备份仓快照：拉取最新 → 格式校验（落 deploy/remote-config.yaml 并软链）"
     if "$FETCH" >/dev/null 2>&1 && "$VALIDATE" "$(cfg_resolve 2>/dev/null || echo deploy/remote-config.yaml)" >/dev/null 2>&1; then

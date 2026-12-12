@@ -8,9 +8,10 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
-STATE="${MAGPIE_GW_STATE:-deploy/deploy-state.yaml}"   # bats/CI 用 MAGPIE_GW_STATE 指向 fixture
-[ -f "$STATE" ] || { echo "缺少 $STATE" >&2; exit 1; }
-v(){ grep -E "^[[:space:]]*$1:" "$STATE" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
+# v20-P2 一份化：唯一配置源=软链入口 deploy/config.yaml（MAGPIE_GW_STATE 保留兼容 bats/CI fixture 指向）
+CONF="${MAGPIE_GW_STATE:-deploy/config.yaml}"
+[ -f "$CONF" ] || { echo "缺少 $CONF（唯一配置源）。两种来源任选其一：" >&2; echo "  A) 备份数据：bash tools/fetch-config.sh" >&2; echo "  B) 全新生成：kit install（或 bash tools/fetch-config.sh --file <本地yaml>）" >&2; exit 1; }
+v(){ grep -E "^[[:space:]]*$1:" "$CONF" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
 # help 密码（v20-P2 · /help Basic 门唯一来源）：优先现用密码（help-password.local）→ 旧快照 → 新生成；
 # 骨架 credentials.help_password 非空时以其为准（轮换入口：改骨架→清空 help-password.local→跑本脚本）
 _help_password(){
@@ -37,7 +38,15 @@ BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"; BACKUP_BRANCH="${BACKUP_BRANCH:-
 # 2026-12-12 批示：token 与推送逻辑公共化 → common/backup-lib.sh（本文件只做快照渲染）
 GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"
 # shellcheck disable=SC1091
-source "$(dirname "$0")/../../../common/backup-lib.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_LIB=""
+for _c in "$SCRIPT_DIR/../common/backup-lib.sh" "$SCRIPT_DIR/../../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+  [ -f "$_c" ] && _LIB="$_c" && break
+done
+[ -n "$_LIB" ] || { echo "[FATAL] backup-lib.sh 未找到" >&2; exit 1; }
+# shellcheck disable=SC1090
+source "$_LIB"
+type bk_token_resolve >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常" >&2; exit 1; }
 TOKEN="$(bk_token_resolve)"
 [ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/gw-deploy.env / $GH_TOKEN_FILE）" >&2; exit 1; }
 
@@ -67,7 +76,7 @@ WEB_KEY="$(cred web_key)"; GK_U="$(cred gateway_key_usage)"
 # ── services 条目解析 + for 循环渲染（动态生成层）────────────────────────────
 # 条目字段提取（awk 单遍切条目）：id/desc/path/raw_port/container/docker/test + credentials refs
 SVCS_RAW="$(awk '
-  /^services:/{f=1;next} /^[^ #]/{f=0} f' "$STATE")"
+  /^services:/{f=1;next} /^[^ #]/{f=0} f' "$CONF")"
 N="$(printf '%s' "$SVCS_RAW" | grep -c '^  - id:' || true)"
 render_services(){ # 输出 services: yaml 段（含 url_* 渲染）
   local idx=0

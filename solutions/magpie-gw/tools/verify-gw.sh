@@ -13,8 +13,10 @@
 set -uo pipefail
 GW_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # 方案根
 # 一份化（v20-P2）：默认走 common/config-lib.sh 的 cfg_resolve（deploy/config.yaml 软链入口）
+# 三级：仓内（方案根/../common）→ 部署目录（部署根/common，kit 复制形态）→ kit 镜像 /kit/common
 source "$GW_DIR/../../common/config-lib.sh" 2>/dev/null || \
-  source "$GW_DIR/../common/config-lib.sh" 2>/dev/null || true
+  source "$GW_DIR/common/config-lib.sh" 2>/dev/null || \
+  source /kit/common/config-lib.sh 2>/dev/null || true
 cd "$GW_DIR"
 CFG="$(cfg_resolve 2>/dev/null || true)"
 MODE=all

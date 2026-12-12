@@ -15,7 +15,12 @@ CFG="${2:-}"
 [ "${1:-}" = "--config" ] && CFG="${2:-$CFG}"
 if [ -z "$CFG" ]; then
   # shellcheck disable=SC1091
-  source "$(cd ../.. && pwd)/common/config-lib.sh" 2>/dev/null && CFG="$(cfg_resolve || true)"
+  _SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for _c in "$_SD/../common/config-lib.sh" "$_SD/../../../common/config-lib.sh" /kit/common/config-lib.sh; do
+    [ -f "$_c" ] && { # shellcheck disable=SC1090
+      source "$_c"; break; }
+  done
+  type cfg_resolve >/dev/null 2>&1 && CFG="$(cfg_resolve || true)" || true
 fi
 CFG="${CFG:-deploy/config.yaml}"
 if [ ! -f "$CFG" ]; then

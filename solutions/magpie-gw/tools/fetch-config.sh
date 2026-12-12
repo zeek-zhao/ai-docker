@@ -10,9 +10,18 @@
 # 行为约定：无参且找不到匹配快照 → 打印候选清单并退出（不猜测、不误下载）
 # =============================================================================
 set -euo pipefail
-cd "$(dirname "$0")/.."
-# shellcheck disable=SC1091
-source "$(dirname "$0")/../../../common/backup-lib.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# backup-lib 三级定位：部署目录（tools/../common，kit 复制形态/容器内 install 调用）
+# → 仓内（tools/../../../common）→ kit 镜像 /kit/common（.214 首跑教训：只写仓内相对路径在宿主部署目录必挂）
+_LIB=""
+for _c in "$SCRIPT_DIR/../common/backup-lib.sh" "$SCRIPT_DIR/../../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+  [ -f "$_c" ] && _LIB="$_c" && break
+done
+[ -n "$_LIB" ] || { echo "[FATAL] backup-lib.sh 未找到（$SCRIPT_DIR 及上级均无 common/）" >&2; exit 1; }
+# shellcheck disable=SC1090
+source "$_LIB"
+type bk_token_resolve >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_LIB）" >&2; exit 1; }
+cd "$SCRIPT_DIR/.."   # 仓内=方案根；部署目录/容器内=部署根（OUT 相对该根的 deploy/）
 OUT=deploy/remote-config.yaml   # v20-P2 一份化：远端来源物理文件；消费入口=软链 deploy/config.yaml
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"
 BRANCH="${BACKUP_BRANCH:-main}"

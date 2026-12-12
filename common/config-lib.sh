@@ -23,7 +23,10 @@ cfg_dir(){
   if [ -n "${MAGPIE_GW_LOCALDIR:-}" ]; then printf '%s' "$MAGPIE_GW_LOCALDIR"; return 0; fi
   local lib
   lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -d "$lib/../deploy" ] && [ -d "$lib/../tools" ]; then printf '%s' "$lib/../deploy"; return 0; fi
+  # ↑ 部署目录形态（kit 把 common/ 与 deploy/、tools/ 复制到部署根；双条件防仓根误判）
   printf '%s' "$lib/../solutions/magpie-gw/deploy"
+  # ↑ 仓内形态（common/ 在仓根）
 }
 
 # cfg_resolve → 按优先级解析出实际可读的配置文件路径；都没有则 return 1
