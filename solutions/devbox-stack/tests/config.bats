@@ -44,7 +44,7 @@ EOF
   cat > "${VALUES_FILE}" <<'EOF'
 TS_AUTHKEY: tskey-auth-fake-test-only
 LAN_IP: 10.0.0.5
-WEB_KEY: web-test-0123456789abcdef
+WEB_KEY: webkey-e2e-0123456789abcdef
 EOF
   run docker run --rm ${RUNAS} -v "${T}/work:/stack/work" -v "${T}:/stack/values:ro" \
     -e VALUES_FILE=/stack/values/values.yaml \
