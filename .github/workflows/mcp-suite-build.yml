@@ -39,7 +39,6 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/ai-mcp
           ref: ${{ inputs.ai_mcp_ref || 'main' }}
-          token: ${{ secrets.GH_PAT }}
           path: solutions/mcp-suite/layered/context/ai-mcp
       - name: Login ghcr
         uses: docker/login-action@v3
