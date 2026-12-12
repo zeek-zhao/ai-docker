@@ -46,7 +46,10 @@ OUT="/tmp/magpie-gw-backup-${HOST_S}-${STAMP}.yaml"
 trap 'rm -f "$OUT"' EXIT
 
 # ── 现网事实探测（动态生成层的输入）──────────────────────────────────────────
-HOST_IP="$(v lan_ip 2>/dev/null || true)"; [ -n "$HOST_IP" ] || HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+# 主机出网 IP（用户口径）：config lan_ip 手工值优先 → 默认路由源地址（能访问外网的地址）→ hostname -I 兜底
+HOST_IP="$(v lan_ip 2>/dev/null || true)"
+[ -n "$HOST_IP" ] && [ "$HOST_IP" != "auto" ] || HOST_IP=$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}')
+[ -n "$HOST_IP" ] || HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 WEB_PORT="$(v web_port 2>/dev/null || echo 8000)"
 TS_NAME=$(v node_name); [ -n "$TS_NAME" ] || TS_NAME=magpie-ts
 TS_IP=$(v ts_ipv4 2>/dev/null || true)
@@ -92,7 +95,7 @@ render_services(){ # 输出 services: yaml 段（含 url_* 渲染）
     echo "    desc: \"${sdesc}\""
     if [ "$spath" != "-" ]; then
       local p1="$spath"; case "$spath" in /*) ;; *) p1="/$spath";; esac
-      echo "    url_ts_name: \"https://${TS_FQDN}${p1}\""
+      echo "    url_ts_name: \"https://${TS_NAME}${p1}\""
       echo "    url_ts_ipv4: \"https://${TS_IP}${p1}\""
       echo "    url_lan:     \"https://${HOST_IP}:${WEB_PORT}${p1}\""
     fi
@@ -127,7 +130,7 @@ meta:
 # ── 访问原料（地址拼接输入；主访问口径：TS IPv4）────────────────────────────
 access:
   ts_ipv4:  https://${TS_IP}               # Tailscale IPv4（主）
-  ts_name:  https://${TS_FQDN}             # Tailscale 域名（tailnet 内 MagicDNS 完整 FQDN）
+  ts_name:  https://${TS_NAME}             # Tailscale 短域名（MagicDNS 短名；tailnet 内解析）
   lan:      https://${HOST_IP}:${WEB_PORT} # 局域网共享（网段 10.22.67.0/24；自签证书，浏览器首次需信任）
   scheme: https-only                        # 全部入口仅 HTTPS
   cert: caddy-internal-ca                   # 自签（Caddy internal CA），首次访问浏览器信任一次

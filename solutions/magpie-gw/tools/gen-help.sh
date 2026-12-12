@@ -38,7 +38,7 @@ i=0
 while IFS='|' read -r n u; do
   [ -n "$n" ] || continue
   i=$((i+1))
-  LINKS_HTML+="            <li><b>${n}</b>：<code>$(printf '%s' "$u" | esc_html)</code> <a href=\"$(printf '%s' "$u" | esc_html)\">打开 ↗</a></li>\n"
+  LINKS_HTML+="            <li><b>${n}</b>：<a href=\"$(printf '%s' "$u" | esc_html)\"><code>$(printf '%s' "$u" | esc_html)</code></a></li>"$'\n'
 done <<EOF
 IP 直连|${TS4}
 主机地址|${LAN}
@@ -65,7 +65,7 @@ while IFS= read -r -d $'\x01' blk; do
     case "$uk" in
       url_ts_name) un="TS 域名";; url_ts_ipv4) un="TS IPv4";; url_lan) un="局域网";; *) un="$uk";;
     esac
-    SVC_HTML+="                <li><b>${un}</b>：<code>$(printf '%s' "$uv" | esc_html)</code> <a href=\"$(printf '%s' "$uv" | esc_html)\">打开 ↗</a></li>\n"
+    SVC_HTML+="                <li><b>${un}</b>：<a href=\"$(printf '%s' "$uv" | esc_html)\"><code>$(printf '%s' "$uv" | esc_html)</code></a></li>"$'\n'
   done <<<"$blk"
   CRED_HTML=""
   while IFS= read -r cline; do
@@ -74,9 +74,9 @@ while IFS= read -r -d $'\x01' blk; do
     cv="$(sed -E 's/^[[:space:]]+-\ [a-z_]+:[[:space:]]*"?//; s/"?[[:space:]]*#.*$//; s/[[:space:]]*$//' <<<"$cline")"
     cwhere="$(sed -nE 's/^.*#[[:space:]]*//p' <<<"$cline")"
     [ -n "$cv" ] || continue
-    CRED_HTML+="                <li><code>$(printf '%s' "$cv" | esc_html)</code> —— ${cwhere:-$(printf '%s' "$cn" | esc_html)}</li>\n"
+    CRED_HTML+="                <li><code>$(printf '%s' "$cv" | esc_html)</code> —— ${cwhere:-$(printf '%s' "$cn" | esc_html)}</li>"$'\n'
   done <<<"$blk"
-  [ -n "$stest" ] && TESTS_HTML+="            <li><b>${sid}</b>：$(printf '%s' "$stest" | esc_html)</li>\n"
+  [ -n "$stest" ] && TESTS_HTML+="            <li><b>${sid}</b>：$(printf '%s' "$stest" | esc_html)</li>"$'\n'
   SVC_HTML+="            <li style=\"list-style:none;margin-top:6px\"><b>凭证</b>：
               <ul>
 ${CRED_HTML}              </ul>

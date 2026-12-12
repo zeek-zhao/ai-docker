@@ -44,6 +44,7 @@ https://10.22.67.213:8000 {
 	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle_path /magpie/* {
 		reverse_proxy 127.0.0.1:3430 {
+			header_up Host {$PANEL_HOST:10.22.67.213:8000}
 		}
 	}
 	handle /magpie {
@@ -62,6 +63,7 @@ https://10.22.67.213:8000 {
 	}
 	handle {
 		reverse_proxy 127.0.0.1:3430 {
+			header_up Host {$PANEL_HOST:10.22.67.213:8000}
 		}
 	}
 }
@@ -98,13 +100,14 @@ HTML 200
 }
 
 # ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
-https://100.127.230.24, https://magpie-ts {
+https://100.127.230.24, https://magpie-ts, https://*.tail0b7621.ts.net {	# 通配 FQDN：兼容旧长域名书签（Host 仍由 header_up 改写）
 	import help_page
 	tls internal
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
 	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle_path /magpie/* {
 		reverse_proxy 127.0.0.1:3430 {
+			header_up Host {$PANEL_HOST:10.22.67.213:8000}
 		}
 	}
 	handle /magpie {
@@ -124,6 +127,7 @@ https://100.127.230.24, https://magpie-ts {
 	# 面板（默认页）
 	handle {
 		reverse_proxy 127.0.0.1:3430 {
+			header_up Host {$PANEL_HOST:10.22.67.213:8000}
 		}
 	}
 }

@@ -88,7 +88,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   PANEL_HOST=""
   for _cf in config-from-backup.yaml backup-latest-local.yaml; do
     [ -f "$_cf" ] || continue
-    PANEL_HOST="$(awk '/^access:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+ts_name:/{v=$2; gsub(/https?:\/\//,"",v); sub(/[[:space:]]*#.*$/,"",v); gsub(/"/,"",v); print v; exit}' "$_cf")"
+    PANEL_HOST="$(awk '/^access:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+lan:/{v=$2; gsub(/https?:\/\//,"",v); sub(/[[:space:]]*#.*$/,"",v); gsub(/"/,"",v); print v; exit}' "$_cf")"
     [ -n "$PANEL_HOST" ] && break
   done
   [ -n "$PANEL_HOST" ] || PANEL_HOST="$(state_get2 tailscale node_name).$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('MagicDNSSuffix',''))" 2>/dev/null || echo local)"
@@ -125,6 +125,7 @@ fi
 # ── /help 静态页就绪检查（bind mount 单文件：宿主缺失会被 docker 建成目录）────
 if [ ! -s generated/help.html ]; then
   mkdir -p generated
+  if [ -f tools/fetch-config.sh ]; then bash tools/fetch-config.sh >/dev/null 2>&1 || true; fi   # 帮助页新鲜度：先刷新远程备份快照
   if [ -f tools/gen-help.sh ] && [ -f deploy/config-from-backup.yaml ]; then
     bash tools/gen-help.sh >/dev/null 2>&1 || true
   fi
@@ -158,7 +159,7 @@ TS_API_KEY="$(strip_q "$(state_get2 api_key tailscale)")"
 if [ -n "$TS_API_KEY" ] && ! [[ "$TS_API_KEY" == *CHANGE-ME* ]] && docker ps --format '{{.Names}}' | grep -q '^magpie-gw-ts$'; then
   export TS_API_KEY TS_AUTHKEY="$(strip_q "$(state_get2 authkey tailscale)")"
   # cwd=deploy/（脚本开头 cd）：相对路径按方案根解析
-  GW_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  GW_ROOT="$(cd .. && pwd)"   # cwd=deploy/（脚本头 cd）；方案根=../
   if bash "$GW_ROOT/tools/tailscale/scripts/create-node.sh" --name "$TS_NODE_NAME" --container magpie-gw-ts; then
     echo "[ts] 固定名保障完成：$TS_NODE_NAME"
   else
