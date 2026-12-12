@@ -19,6 +19,21 @@ CMD="${1:-deploy}"; [ "${CMD}" = "deploy" ] || { echo "[FATAL] 用法：kit depl
 STACK_PAGE_PORT="$(grep -E '^STACK_PAGE_PORT=' "${WORK}/.env" | cut -d= -f2 || echo 8090)"; STACK_PAGE_PORT="${STACK_PAGE_PORT:-8090}"
 MG="${WORK}/magpie-gw"; PROJECT=magpie-gw   # 固定名：compose container_name 固定契约（整机唯一栈，E2 复现实锤改名会引发容器置换事故）
 
+# ── HELP_PW 链兜底（2026-12-12 CI E2 实锤）：HELP_HASH 为空时补随机密码并 bcrypt 化 ──
+# magpie-gw 的 deploy-up.sh 有此链（备份密码>本地回落>随机），kit deploy 直跑 compose 需自带兜底，
+# 否则 caddy help_page 的 basic_auth 拿到空值直接 Exited(1)（parsing caddyfile: username and password cannot be empty）。
+if ! grep -qE '^HELP_HASH=.+' "${WORK}/.env"; then
+  HPW="$(head -c24 /dev/urandom | base64 | tr -d '/+=')"
+  HH="$(python3 - "$HPW" <<'PY'
+import sys, bcrypt
+print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(rounds=12)).decode())
+PY
+)"
+  printf 'HELP_PW=%s\nHELP_HASH=%s\n' "$HPW" "$(printf '%s' "$HH" | sed 's/[$]/$$/g')" >> "${WORK}/.env"
+  chmod 600 "${WORK}/.env"
+  echo "[deploy] HELP_HASH 缺失 → 已生成随机 help 密码并写入 .env（HELP_HASH bcrypt）"
+fi
+
 # ── 拉起（上游镜像 digest 锚点缺失时 build-up 兜底逻辑已在方案 deploy-up.sh 内置）──
 echo "[deploy] compose -p ${PROJECT} up -d"
 docker compose -p "${PROJECT}" --env-file "${WORK}/.env" -f "${MG}/docker-compose.yml" up -d
