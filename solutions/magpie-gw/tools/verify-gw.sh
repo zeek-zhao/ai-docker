@@ -35,6 +35,12 @@ cfg_get() { local key="$1" sec="$2" cur="" val=""
 }
 
 TS4="$(cfg_get ts_ipv4 access)";  TSN="$(cfg_get ts_name access)";  LAN="$(cfg_get lan access)"
+# v20-P3：TS IPv4 动态解析优先（节点 recreate/IP 变化时快照值滞后 → 000 误报），失败回落快照
+_TSH="$(printf '%s' "$TSN" | sed -E 's#^https?://##; s#/.*$##')"
+_D4="$(getent hosts "$_TSH" 2>/dev/null | awk '{print $1; exit}')"
+# TS 入口口径=Caddyfile :443 站点（TLS internal）；:8000 仅 LAN 站点（host=LAN IP）——
+# 用 :8000 打 TS IP 会落 caddy 无匹配兜底（200 空响应），gateway/model/mcp/help 全部误判（2026-12-12 实测踩坑）
+[ -n "$_D4" ] && TS4="https://$_D4"
 PANEL="$(cfg_get panel_ts_ipv4 services)"; GKEY="$(cfg_get gateway_key_usage credentials)"
 HPWD="$(cfg_get help_password credentials)"
 HUSER="$(cfg_get help_user credentials)"; [ -n "$HUSER" ] || HUSER=help   # v20-P3 方案二：账号进唯一源
@@ -117,6 +123,9 @@ if [ "$MODE" = "model" ] || [ "$MODE" = "all" ]; then
     --max-time 90 "$BASE/v1/chat/completions")
   if [ "$C" = "200" ] && grep -q '"choices"' /tmp/vg-body.$$ && grep -q '"content"' /tmp/vg-body.$$; then
     ok "chat completions → 200 且有回复内容"
+  elif [ "$C" = "429" ]; then
+    # 上游免费池限额（OpenCode free limit）：部署链路正常（429=上游业务拒绝），不计 FAIL
+    echo "  [LIMIT] chat completions → 429 上游免费额度用尽（部署链路通；非部署缺陷，不计失败）"
   else bad "chat completions → HTTP=$C 或回复为空"; fi
 fi
 

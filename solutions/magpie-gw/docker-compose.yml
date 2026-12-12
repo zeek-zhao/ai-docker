@@ -17,7 +17,7 @@ services:
   magpie-ts:
     image: ${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}
     container_name: magpie-gw-ts   # 固定名：整机唯一栈契约（kit deploy 与 deploy-up.sh 同名，禁止并发双栈）
-    hostname: magpie-ts                          # 用户批示：节点名固定 magpie-ts（全局唯一，勿与其他 TS 容器重名）
+    hostname: ${TS_HOSTNAME:-magpie-ts}                          # 用户批示：节点名固定 magpie-ts（全局唯一，勿与其他 TS 容器重名）
     restart: unless-stopped
     cap_add:
       - NET_ADMIN

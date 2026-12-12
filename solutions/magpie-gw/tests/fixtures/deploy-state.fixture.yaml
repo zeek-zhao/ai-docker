@@ -80,6 +80,7 @@ credentials:
 
 tailscale:
   node_name: magpie-ts
+  api_key: "tskey-api-fixture-placeholder"
   authkey: "fixture-tskey-auth"   # 占位：设备已登录（state 卷持久），不再消耗
   ts_ipv4: "100.64.0.2"
 

@@ -36,6 +36,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
 {
   echo "TS_NODE_NAME=$(strip_q "$(state_get2 node_name tailscale)")"
   echo "TS_AUTHKEY=$(strip_q "$(state_get2 authkey tailscale)")"
+  echo "TS_API_KEY=$(strip_q "$(state_get2 api_key tailscale)")"   # 方案三：Admin API（固定名保障）
   # 三把网关 Key（v3 · 2026-12-10 批示）：deploy=部署测试 usage=正常使用 dev=开发
   GK_D="$(strip_q "$(state_get2 gateway_key_deploy credentials)")"
   GK_U="$(strip_q "$(state_get2 gateway_key_usage credentials)")"
@@ -71,7 +72,8 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   # bcrypt 每次哈希带随机 salt：同一密码每次算出的 hash 都不同 → env 变化 → caddy 无谓 Recreate。
   # 因此 hash 必须缓存：密码与缓存一致时复用旧 hash，密码真正变化时才重算。
   HPF=help-password.local; HSHF=help-hash.local
-  CACHED_PW="$(cat "$HPF" 2>/dev/null)"; CACHED_HASH="$(cat "$HSHF" 2>/dev/null)"
+  # set -e 陷阱：cat 缓存文件不存在 → 赋值语句退出码 1 → 整脚本静默退出（2026-12-12 实测踩坑）
+  CACHED_PW="$(cat "$HPF" 2>/dev/null || true)"; CACHED_HASH="$(cat "$HSHF" 2>/dev/null || true)"
   if [ -n "$CACHED_HASH" ] && [ "$CACHED_PW" = "$HELP_PW" ]; then
     HELP_HASH="$CACHED_HASH"
   else
@@ -146,6 +148,22 @@ if ! docker pull -q "ghcr.io/zeek-zhao/magpie:stable" >/dev/null 2>&1; then
     || echo "[WARN] 本地兜底构建失败（离线且无镜像缓存，容器将无法启动）"
 else
   echo "[image] ghcr.io/zeek-zhao/magpie:stable 已就绪"
+fi
+
+# ── 方案三：TS 固定名保障（占用即删重建；幂等）────────────────────────────
+# 容器已起且提供 TS_API_KEY 时执行 create-node：本机同名复用 / 非本机同名 API 删除后
+# 以 authkey 重注册固定名（控制面延迟重试内置）。失败只告警不阻断（面板 LAN 口仍可用）。
+TS_NODE_NAME="$(strip_q "$(state_get2 node_name tailscale)")"
+TS_API_KEY="$(strip_q "$(state_get2 api_key tailscale)")"
+if [ -n "$TS_API_KEY" ] && ! [[ "$TS_API_KEY" == *CHANGE-ME* ]] && docker ps --format '{{.Names}}' | grep -q '^magpie-gw-ts$'; then
+  export TS_API_KEY TS_AUTHKEY="$(strip_q "$(state_get2 authkey tailscale)")"
+  # cwd=deploy/（脚本开头 cd）：相对路径按方案根解析
+  GW_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  if bash "$GW_ROOT/tools/tailscale/scripts/create-node.sh" --name "$TS_NODE_NAME" --container magpie-gw-ts; then
+    echo "[ts] 固定名保障完成：$TS_NODE_NAME"
+  else
+    echo "[WARN] TS 固定名保障失败（维持现名；检查 api_key/reusable authkey 后重跑 deploy-up.sh）"
+  fi
 fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────

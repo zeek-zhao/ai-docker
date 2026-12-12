@@ -27,8 +27,10 @@ _help_password(){
   mkdir -p deploy; printf '%s\n' "$lp" > "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local"; chmod 600 "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local" 2>/dev/null || true
   echo "$lp"
 }
-cred(){ # <name> → credentials.<name> 值（骨架唯一凭证源）
-  v "$1" || true
+cred(){ # <name> → credentials.<name> 值（骨架唯一凭证源；骨架空时按名回落运行态来源）
+  local val; val=$(v "$1" || true)
+  if [ -z "$val" ] && [ "$1" = "help_password" ]; then val=$(_help_password); fi
+  printf '%s' "$val"
 }
 BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"; BACKUP_BRANCH="${BACKUP_BRANCH:-main}"; BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
 GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"   # PAT（repo 权限），仅本地
