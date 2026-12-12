@@ -94,15 +94,17 @@ services:
       CADDY_GATEWAY_KEYS: "${CADDY_GATEWAY_KEYS:-}"  # 三把 Key「|」分隔（deploy/usage/dev），任一命中放行
       HELP_USER: "${HELP_USER:-help}"                # /help 密码门（唯一源=备份配置 credentials.help_password）
       HELP_HASH: "${HELP_HASH:?HELP_HASH 必填——由 deploy-up.sh 从备份配置密码 bcrypt 渲染}"
-      PANEL_HOST: "${PANEL_HOST:-}"                       # 面板可信任 Host（上游 header_up 固定；IP 直连 401 根因修复）
+      PANEL_HOST: "${PANEL_HOST:-}"                       # 面板可信任 Host（上游 header_up 固定；跨链路 k 直登修复）
+      LAN_IP: "${LAN_IP:-}"                               # Caddyfile default_sni 占位（复查④：出网 IP env 化）
+      TS_DNS_SUFFIX: "${TS_DNS_SUFFIX:-}"                 # FQDN 通配后缀占位（复查③）
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/generated/help.html:/srv/help/index.html:ro   # 相对=compose 文件目录（方案根）；gen-help 产出于 deploy/generated   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:
-      # :8000 是 TLS 站点，纯 HTTP 探测必得 400（2026-12-11 实锤）——探 :80 提示页判 caddy 存活
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      # 复查⑦：:80 提示页已下线 → 探 :8000 TLS 面（--no-check-certificate 实测可用；303 跟随到 200）
+      test: ["CMD-SHELL", "wget -q --spider --no-check-certificate https://127.0.0.1:8000/ || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

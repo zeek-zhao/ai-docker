@@ -3,8 +3,8 @@
 # 形态：caddy 容器 network_mode: service:magpie-ts（与 magpie 同 netns，
 #       上游即 127.0.0.1:3430 面板 / 127.0.0.1:3425 网关）。
 # 端口口径（二次批示 2026-12-10）：本机 http://127.0.0.1:8000；局域网共享 https://10.22.67.213:8000；
-#       外部访问 = 一律走 TS：https://100.127.230.24 / https://magpie-ts（netns :443）。
-#       宿主 80/443 不再对外发布（防火墙不放行 443；80 提示页保留 netns 内仅 TS 可见）。
+#       外部访问 = 一律走 TS：https://100.127.230.24 / https://magpie-ts（netns :443；FQDN 通配 {$TS_DNS_SUFFIX} 兼容旧书签）。
+#       宿主 80/443 不再对外发布；:80 提示页已下线（复查⑦），存活探测改走 :8000。
 # 证书：TS IPv4 无域名 → Caddy internal CA 自签（浏览器需信任一次）。
 # =============================================================================
 {
@@ -12,8 +12,8 @@
 	admin off
 	# 裸 IP 访问（如 https://10.22.67.213:8000）客户端不发 SNI，
 	# 指定默认回落证书，否则握手报 internal error
-	default_sni 10.22.67.213
-	fallback_sni 10.22.67.213
+	default_sni {$LAN_IP:10.22.67.213}
+	fallback_sni {$LAN_IP:10.22.67.213}
 }
 
 # ── /help 密码门 + 静态页（v20-P2 · 唯一源渲染）─────────────────────────────
@@ -68,39 +68,11 @@ https://10.22.67.213:8000 {
 	}
 }
 
-# ── HTTP :80 —— 提示页（R2）：TS 网内可见 ──────────────────────────────────
-:80 {
-	header Content-Type "text/html; charset=utf-8"
-	respond <<HTML
-<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><title>magpie-gw 服务说明</title>
-<style>body{font-family:system-ui;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7}
-code{background:#f4f4f4;padding:2px 6px;border-radius:4px}</style></head><body>
-<h1>magpie-gw 网关服务</h1>
-<h2>1. 可用地址</h2>
-<ul>
-<li>局域网共享（主）：：<code>https://10.22.67.213:8000</code>（自签证书，首次需信任）</li>
-<li>Tailscale IPv4：<code>https://100.127.230.24</code></li>
-<li>Tailscale 域名：<code>https://magpie-ts</code>（tailnet 内）</li>
-</ul>
-<p>TS 地址证书为自签（internal CA），首次访问请在浏览器中信任。</p>
-<h2>2. 账号与 Key 在哪里找</h2>
-<ul>
-<li>网页面板登录 Key：<code>deploy-state.yaml → magpie.web_key</code>（仅部署宿主机本地保存）</li>
-<li>网关调用 Key：<code>deploy/deploy-state.yaml → magpie.gateway_key</code>；全量访问信息备份：<code>deploy/backup-&lt;日期&gt;.yaml</code>（仅部署宿主机本地保存）</li>
-<li>Key 统一管理策略：仓库 docs/key-management.md；访问与 Key 用法：docs/access-and-keys.md；MCP 与模型配置：docs/mcp-and-models.md</li>
-</ul>
-<h2>3. 如何使用</h2>
-<ul>
-<li>面板：地址根路径 <code>/</code>，登录用 web_key</li>
-<li>OpenAI 兼容接口：<code>&lt;地址&gt;/v1</code>，Bearer 用 gateway_key</li>
-<li>MCP / 模型接入说明：访问 <code>/help</code></li>
-</ul>
-</body></html>
-HTML 200
-}
+# ── HTTP :80 提示页已下线（v20-P3 复查⑦：宿主未映射 80、LAN 不可达，用途由 /help 承担）──
+
 
 # ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
-https://100.127.230.24, https://magpie-ts, https://*.tail0b7621.ts.net {	# 通配 FQDN：兼容旧长域名书签（Host 仍由 header_up 改写）
+https://100.127.230.24, https://magpie-ts, https://*.{$TS_DNS_SUFFIX:tail0b7621.ts.net} {	# 通配 FQDN：兼容旧长域名书签（Host 仍由 header_up 改写）
 	import help_page
 	tls internal
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）

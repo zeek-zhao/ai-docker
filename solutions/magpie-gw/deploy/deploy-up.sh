@@ -93,6 +93,12 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   done
   [ -n "$PANEL_HOST" ] || PANEL_HOST="$(state_get2 tailscale node_name).$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('MagicDNSSuffix',''))" 2>/dev/null || echo local)"
   echo "PANEL_HOST=$PANEL_HOST" >> "$ENVF"
+  # 复查③④：Caddyfile 占位 env（default_sni / FQDN 通配后缀）
+  LAN_IP="$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}')"
+  [ -n "$LAN_IP" ] || LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "LAN_IP=$LAN_IP" >> "$ENVF"
+  TS_DNS_SUFFIX="$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('MagicDNSSuffix','') or '')" 2>/dev/null || true)"
+  echo "TS_DNS_SUFFIX=$TS_DNS_SUFFIX" >> "$ENVF"
 } > "$ENVF"
 
 # ── 硬校验 ─────────────────────────────────────────────────────────────────

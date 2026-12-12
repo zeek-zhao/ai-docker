@@ -163,6 +163,9 @@ tailscale:
 # ── 快速用法 ───────────────────────────────────────────────────────────────
 usage:
   panel_full: "https://${TS_IP}/?k=${WEB_KEY}（完整可点击面板 URL，key 已拼接）"
+  panel_lan:  "https://${HOST_IP}:${WEB_PORT}/?k=${WEB_KEY}（局域网完整面板 URL，复查⑤）"
+  panel_ts:   "https://${TS_NAME}/?k=${WEB_KEY}（TS 短域名完整面板 URL，复查⑤）"
+  help_login: "$(cred help_user 2>/dev/null || echo help):$(cred help_password 2>/dev/null || echo '<help_password>')（/help 登录对，复查⑥）"
   panel: "浏览器打开任一 access 地址 → 输入 web_key；个人页 /me；插件用量 /?view=plugin-usage"
   mcp_hub: "https://${TS_IP}/mcp/magpie/hub（可加 ?tools=on-demand；Bearer 用任一网关 Key）"
   models_list: "curl -sk -H 'Authorization: Bearer <gateway_key>' https://${TS_IP}/v1/models"

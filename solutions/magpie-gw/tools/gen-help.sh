@@ -114,7 +114,7 @@ curl -sk -X POST ${TS4}/v1/chat/completions \\
 <ul>
 ${TESTS_HTML}        </ul>
 <h2>5. 本页访问控制</h2>
-<p>/help 含面板 Key 等敏感信息，已启用 HTTP Basic 认证（账号 <code>${HUSER}</code> / 密码见备份配置 <code>credentials.help_password</code>，唯一来源）。</p>
+<p>/help 含面板 Key 等敏感信息，已启用 HTTP Basic 认证（账号 <code>${HUSER}</code> / 密码即本页登录密码；登录对与唯一来源见备份配置 <code>credentials.help_password</code> 与 <code>usage.help_login</code>，复查⑥）。</p>
 <p><a href="/">← 打开控制台面板</a></p>
 </body></html>
 HTML
