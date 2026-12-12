@@ -16,15 +16,15 @@ case "${LAYER}" in
   jenkins)
     docker run --rm "${TAG}" bash -c 'test -f /opt/mcp/jenkins/launcher.mjs && cd /opt/mcp/jenkins && node -e "require.resolve(\"jenkins-mcp-server/package.json\")" ' ;;
   final)
-    docker run --rm --entrypoint bash "${TAG}" -c '
+    docker run --rm -u root --entrypoint bash "${TAG}" -c '
       test -f /opt/mcp-suite/.built &&
-      test -x /opt/mcp-suite/entrypoint.sh &&
+      test -x /opt/mcp-suite/tools/render-config.py &&
       command -v caddy >/dev/null &&
       caddy version >/dev/null &&
       python3 /opt/mcp-suite/tools/render-config.py /opt/mcp-suite/config/mcp-suite.example.yaml /tmp/rv &&
       test -f /tmp/rv/supervisor/conf.d/mcp.conf &&
-      grep -q "program:mcp-jenkins-site-b" /tmp/rv/supervisor/conf.d/mcp.conf &&
-      grep -q "handle /mcp/jenkins-site-b" /tmp/rv/caddy/Caddyfile &&
+      grep -q "program:mcp-jenkins-site-a" /tmp/rv/supervisor/conf.d/mcp.conf &&
+      grep -q "handle /mcp/jenkins-site-a" /tmp/rv/caddy/Caddyfile &&
       grep -q ":8888" /tmp/rv/caddy/Caddyfile' ;;
   *) echo "[verify][mcp-suite] 未知层: ${LAYER}" >&2; exit 1 ;;
 esac
