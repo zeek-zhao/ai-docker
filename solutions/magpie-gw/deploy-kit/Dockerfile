@@ -8,6 +8,11 @@
 # 镜像内自动执行 installer/install.sh：交互配置 → 生成配置/样例 → compose 拉起
 # =============================================================================
 FROM docker:27-cli
+# apk 双源容错：国内网络优先 aliyun，失败回落官方（213 出海慢实测）
+RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
+    && (apk add --no-cache bash curl python3 openssl git \
+    || (sed -i 's|mirrors.aliyun.com|dl-cdn.alpinelinux.org|g' /etc/apk/repositories && apk add --no-cache bash curl python3 openssl git))   # bash/python3/openssl 为 install.sh 与 deploy-up 依赖；git 拉取快照；gh 依 D7-4 归宿主
+
 
 # 构建上下文 = solutions/magpie-gw（方案根）
 COPY docker-compose.yml /kit/
