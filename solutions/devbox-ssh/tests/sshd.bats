@@ -33,5 +33,5 @@ setup() {
   command -v sshpass >/dev/null || skip "镜像内无 sshpass（CI 宿主侧覆盖）"
   run sshpass -p "$DEV_PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 "$DEV@127.0.0.1" 'echo ok'
   [ "$status" -eq 0 ]
-  [ "$output" = "ok" ]
+  [[ "$output" == *"ok"* ]]   # v20-AC：known_hosts 首连 Warning 行噪声容忍
 }

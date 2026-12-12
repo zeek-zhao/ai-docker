@@ -16,10 +16,10 @@ setup() {
 # FileBrowser 带 -b base 时 API 在 <base>/api 下；helper 试两种路径
 _fb_login() { # $1=port $2=base $3=user $4=pw → stdout token
   local t
-  t="$(curl -s --max-time 6 -X POST "http://${1}:${2}/api/login" \
+  t="$(curl -sk --max-time 6 -X POST "http://${1}:${2}/api/login" \
     -H 'Content-Type: application/json' -d "{\"username\":\"${3}\",\"password\":\"${4}\"}" 2>/dev/null)"
   if [ -z "$t" ] || [[ "$t" == *'<'* ]] || [[ "$t" == *'Not Found'* ]]; then
-    t="$(curl -s --max-time 6 -X POST "http://127.0.0.1:${1}/api/login" \
+    t="$(curl -sk --max-time 6 -X POST "http://127.0.0.1:${1}/api/login" \
       -H 'Content-Type: application/json' -d "{\"username\":\"${3}\",\"password\":\"${4}\"}" 2>/dev/null)"
   fi
   printf '%s' "$t"
@@ -37,8 +37,8 @@ _fb_login() { # $1=port $2=base $3=user $4=pw → stdout token
   T="$( _fb_login 8081 /file-share dev "$DEV_PW" )"
   [ -n "$T" ]
   local URLB="http://${HOST}:8081/file-share"
-  out="$(curl -s --max-time 6 -H "X-Auth: $T" "$URLB/api/resources/" )"
-  [ -z "$out" ] && out="$(curl -s --max-time 6 -H "X-Auth: $T" "http://127.0.0.1:8081/api/resources/")"
+  out="$(curl -sk --max-time 6 -H "X-Auth: $T" "$URLB/api/resources/" )"
+  [ -z "$out" ] && out="$(curl -sk --max-time 6 -H "X-Auth: $T" "http://127.0.0.1:8081/api/resources/")"
   echo "$out" | grep -q '"name"'
 }
 
@@ -53,8 +53,8 @@ _fb_login() { # $1=port $2=base $3=user $4=pw → stdout token
     -H 'Content-Type: text/plain' || curl -s -o /dev/null -w '%{http_code}' --max-time 8 -H "X-Auth: $T" \
     -X POST --data-binary "@/tmp/fb-test-$RAND.txt" "http://127.0.0.1:8081/api/resources/fb-test-$RAND.txt" -H 'Content-Type: text/plain')"
   [ "$code" = "200" ] || [ "$code" = "201" ]
-  body="$(curl -s --max-time 8 -H "X-Auth: $T" "$URLB/api/raw/fb-test-$RAND.txt" \
-    || curl -s --max-time 8 -H "X-Auth: $T" "http://127.0.0.1:8081/api/raw/fb-test-$RAND.txt")"
+  body="$(curl -sk --max-time 8 -H "X-Auth: $T" "$URLB/api/raw/fb-test-$RAND.txt" \
+    || curl -sk --max-time 8 -H "X-Auth: $T" "http://127.0.0.1:8081/api/raw/fb-test-$RAND.txt")"
   [[ "$body" == *"devbox-ssh-test-$RAND"* ]]
   rm -f "/tmp/fb-test-$RAND.txt"
 }
@@ -70,8 +70,8 @@ _fb_login() { # $1=port $2=base $3=user $4=pw → stdout token
   [ -n "$SYS_PW" ] || skip "系统视图凭证未持久化"
   T="$( _fb_login 8082 /sys-share dev "$SYS_PW" )"
   local URLB="http://${HOST}:8082/sys-share"
-  out="$(curl -s --max-time 6 -H "X-Auth: $T" "$URLB/api/resources/")"
-  [ -z "$out" ] && out="$(curl -s --max-time 6 -H "X-Auth: $T" "http://127.0.0.1:8082/api/resources/")"
+  out="$(curl -sk --max-time 6 -H "X-Auth: $T" "$URLB/api/resources/")"
+  [ -z "$out" ] && out="$(curl -sk --max-time 6 -H "X-Auth: $T" "http://127.0.0.1:8082/api/resources/")"
   echo "$out" | grep -q '"name"'
 }
 

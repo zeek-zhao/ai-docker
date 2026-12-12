@@ -3,10 +3,20 @@
 # 运行：bats tests/config-schema.bats（宿主或容器内；依赖 python3+yaml）
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-CFG_LIB="$REPO_ROOT/tools/runtime/config-lib.sh"
-VALIDATOR="$REPO_ROOT/tools/runtime/validate-config.sh"
-EXAMPLE="$REPO_ROOT/devbox-ssh-config.yaml.example"
+# v20-AC：容器内 run-tests 时 REPO_ROOT 解析为 /（脚本在 /usr/local/share/devbox/tools/）
+# → 双路径探测：宿主仓库树优先，容器内镜像落地路径兜底
+if [ -d /usr/local/share/devbox/tools/runtime ]; then
+  RT_DIR=/usr/local/share/devbox/tools/runtime
+else
+  RT_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/../tools/runtime" && pwd)"
+fi
+CFG_LIB="$RT_DIR/config-lib.sh"
+VALIDATOR="$RT_DIR/validate-config.sh"
+if [ -f /opt/devbox/devbox-ssh-config.yaml.example ]; then
+  EXAMPLE=/opt/devbox/devbox-ssh-config.yaml.example
+else
+  EXAMPLE="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)/devbox-ssh-config.yaml.example"
+fi
 TMPD=""
 
 setup() {

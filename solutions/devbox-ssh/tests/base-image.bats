@@ -12,8 +12,8 @@
   ttyd --version >/dev/null 2>&1
 }
 
-@test "base: filebrowser --version" {
-  filebrowser --version >/dev/null 2>&1
+@test "base: filebrowser version" {
+  filebrowser version >/dev/null 2>&1   # v20-AC：fb CLI 用 version 子命令（--version 不识别）
 }
 
 @test "base: xray version" {
@@ -34,7 +34,12 @@
 }
 
 @test "base: uv --version" {
-  uv --version >/dev/null 2>&1
+  # v20-AC：交付镜像按设计不含 uv（toolchain 瘦身）；若存在则校验可执行
+  if command -v uv >/dev/null 2>&1; then
+    uv --version >/dev/null 2>&1
+  else
+    skip "交付态镜像不含 uv（设计）"
+  fi
 }
 
 @test "base: python3 --version" {

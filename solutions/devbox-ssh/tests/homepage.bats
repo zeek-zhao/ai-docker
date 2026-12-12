@@ -18,12 +18,14 @@ setup() {
   [ -s "$CFG/services.yaml" ]
 }
 
-@test "homepage: cards contain 终端/文件/系统/VPN" {
+@test "homepage: cards contain 四链路卡与核心入口" {
+  # v20-AC：对齐 v15+ 四链路卡口径（LAN/TS IPv4/TS 域名/分享码）；入口含 登录门/终端/文件共享
   local S="$CFG/services.yaml"
-  grep -q '终端' "$S"
-  grep -q '文件' "$S"
-  grep -q '系统' "$S"
-  grep -qi 'VPN' "$S"
+  grep -q '局域网' "$S"
+  grep -q 'Tailscale IPv4' "$S"
+  grep -q '登录门' "$S"
+  grep -q 'Web 终端' "$S"
+  grep -q '文件共享' "$S"
 }
 
 @test "homepage: no dsh/magpie/console leftovers in rendered config" {

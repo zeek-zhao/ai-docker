@@ -4,6 +4,11 @@
 # shellcheck source=/dev/null
 
 start_homepage() {
+  # v20-AC：启动时生成 HomePage services.yaml（4 链路卡；此前接线缺失）
+  if [ -x /usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh ]; then
+    bash /usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh >/dev/null 2>&1 \
+      || _svlog "警告：services.yaml 生成失败（gen-homepage-yaml.sh）"
+  fi
 # 5.5 HomePage 导航首页（聚合全部对外服务入口，PLAN §6.1）
 chown -R "$DEV_USER:$DEV_USER" /opt/homepage
 NODE_BIN="$(bash -c '. /opt/nvm/nvm.sh >/dev/null 2>&1; command -v node')"

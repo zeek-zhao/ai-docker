@@ -63,16 +63,14 @@ ssh:                               # 业务配置/入口（部署面；FROM base
     - config/vpn/                  # Caddyfile + xray-config.json.tpl
     - config/homepage/
     - config/manifest.yaml
-    - config/values.default.yaml
-    - config/values.example.yaml
     - config/devbox/
     - config/templates/
-    - config/profiles/
     - config/tmux/
     - config/zsh/
     - tools/
     - entrypoint.sh
     - entrypoint.d/
+    - devbox-ssh-config.yaml.example   # v20-AC：唯一配置源模板随镜像分发
     - docker-compose.yml
     - tests/
     - scripts/render-config/bin/render-config

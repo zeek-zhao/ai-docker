@@ -4,6 +4,8 @@
 # shellcheck source=/dev/null
 
 start_base() {
+# v20-AC：env-check 安装链（tools/runtime → /usr/local/bin，bind-mount 目录随部署即生效）
+install -m 0755 /usr/local/share/devbox/tools/runtime/env-check.sh /usr/local/bin/env-check 2>/dev/null || true
 # v18 B：WEB_PORT 唯一事实源=deploy-state.yaml（deploy-up.sh 注入）；镜像内裸跑
 # （如 CI 冒烟 docker run）无该变量时给默认值，避免 set -u 崩溃（fix: smoke-test）
 WEB_PORT="${WEB_PORT:-8000}"
@@ -188,6 +190,21 @@ if [ "${ENABLE_TLS:-1}" = "1" ]; then
     chmod 600 /var/lib/devbox/tls/key.pem
   fi
   sed "s|^:{[$]WEB_PORT:8000} {|&\n\ttls /var/lib/devbox/tls/cert.pem /var/lib/devbox/tls/key.pem|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen   # v15：[$] 匹配字面 $，避免 \$WEB_PORT 展开成 \8000 触发 sed Invalid back reference
+  # v20-AC：gw 上游 transport 条件化——仅 https 上游保留 tls transport；http 回环（兼容模式）下
+  # 「upstream scheme HTTP + transport HTTPS」是 Caddy 硬错误，必须剥离 transport 块
+  case "${MAGPIE_API_BASE:-}" in
+    https:*) log "magpie 上游 https（$MAGPIE_API_BASE）：保留 transport tls" ;;
+    *) python3 - /run/devbox/Caddyfile.gen <<'PYT'
+import sys, re
+p = sys.argv[1]
+s = open(p).read()
+n = len(re.findall(r'\n[ \t]*transport http \{\n[ \t]*tls_insecure_skip_verify[^\n]*\n[ \t]*\}', s))
+s2 = re.sub(r'\n[ \t]*transport http \{\n[ \t]*tls_insecure_skip_verify[^\n]*\n[ \t]*\}', '', s)
+open(p, 'w').write(s2)
+print("[10-base] http 回环模式：剥离 %d 处 transport tls 块" % n)
+PYT
+       ;;
+  esac
   if grep -q "tls /var/lib" /run/devbox/Caddyfile.gen; then
     CADDY_CONF="/run/devbox/Caddyfile.gen"
     log "Caddy TLS 已启用（自签证书；浏览器访问 https://IP:$WEB_PORT 需手动信任一次；secure context 下 tmux 拖选即复制）"

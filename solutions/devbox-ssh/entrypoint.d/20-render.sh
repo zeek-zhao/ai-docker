@@ -18,8 +18,17 @@ src, out = sys.argv[1], sys.argv[2]
 s = open(src).read()
 
 def get(sec, key, d=""):
-    m = re.search(r'^%s:\n(?:[ \t]+.*\n)*?[ \t]+%s:[ \t]*"?([^"\n]*)"?' % (sec, key), s, re.M)
-    return (m.group(1) or "").strip() if m else d
+    cur = None
+    for raw in s.splitlines():
+        ln = re.sub(r'[ \t]+#.*$', '', raw)   # v20-AC：剥离行内注释（example 段头带注释曾致段头永不匹配）
+        mh = re.match(r'^([ \t]*)([A-Za-z_][\w-]*):[ \t]*$', ln)
+        if mh:
+            cur = mh.group(2); continue
+        if cur == sec:
+            mv = re.match(r'^[ \t]+' + re.escape(key) + r':[ \t]*"?([^"\n]*)"?', ln)
+            if mv:
+                return (mv.group(1) or "").strip()
+    return d
 
 def esc(v):
     return v.replace('\\', '\\\\').replace('"', '\\"')

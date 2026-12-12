@@ -132,6 +132,13 @@ services:
       TS_HOSTNAME: "${TS_NODE_NAME:-}"            # 仅供 SERVICES 文案/渲染读取
       MAGICDNS_SUFFIX: "${MAGICDNS_SUFFIX:-}"     # MagicDNS 后缀；卡 3 FQDN 拼装（70-tailscale 回退）
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
+      ENABLE_VPN: "${ENABLE_VPN:-0}"              # v20-AC：05-vpn 渲染开关（此前断链恒 0）
+      ENABLE_PORTAL_AUTH: "${ENABLE_PORTAL_AUTH:-0}"  # v20-AC：分享码/门户二次鉴权开关
+      SCHEME: "${SCHEME:-https}"                    # v20-AC：容器内自检/用例 scheme 同源
+      MAGPIE_API_BASE: "${MAGPIE_GW_URL:-}"         # v20-AC：gw 模式桥接（Caddy {$MAGPIE_API_BASE} 占位；空=回环兼容）
+      MAGPIE_GW_URL: "${MAGPIE_GW_URL:-}"
+      MAGPIE_GW_USAGE_KEY: "${MAGPIE_GW_USAGE_KEY:-}"
+      MAGPIE_PANEL_BASE: "${MAGPIE_PANEL_BASE:-}"
       ENABLE_DSH: "${ENABLE_DSH:-1}"
       ENABLE_MAGPIE: "${ENABLE_MAGPIE:-1}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"

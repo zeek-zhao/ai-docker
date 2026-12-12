@@ -21,11 +21,13 @@ COPY config/tmux/tmux.conf.local /etc/skel/.tmux.conf.local
 # ── 配置与启动入口（v4：无 config/dsh）──
 COPY config/vpn/Caddyfile /etc/devbox/caddy/Caddyfile
 COPY config/homepage/ /opt/homepage/config/
-COPY config/manifest.yaml config/values.default.yaml config/values.example.yaml /opt/devbox/config/
+# v20-AC：values.* 退役，manifest 模板层保留
+COPY config/manifest.yaml /opt/devbox/config/
 COPY config/vpn/ /opt/devbox/config/vpn/
 COPY config/devbox/ /opt/devbox/config/devbox/
 COPY config/templates/ /opt/devbox/config/templates/
-COPY config/profiles/ /opt/devbox/config/profiles/
+# v20-AC：唯一配置源模板随镜像（values.* 退役）
+COPY devbox-ssh-config.yaml.example /opt/devbox/devbox-ssh-config.yaml.example
 COPY config/zsh/ /opt/devbox/config/zsh/
 COPY tools/ /usr/local/share/devbox/tools/
 COPY tools/runtime/*.sh tools/runtime/*.js tools/ops/*.sh /usr/local/bin/

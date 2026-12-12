@@ -39,8 +39,8 @@ setup() {
 @test "xray: sharecode subscription generated (fmt files under $RUN/xray/sub)" {
   [ -s "$STATUS" ] || skip "无 status.json（VPN 未渲染）"
   grep -q '"enabled": *true' "$STATUS" || skip "VPN 未启用"
-  local SUB="$RUN/xray/sub"
-  [ -d "$SUB" ] || SUB="$RUN/xray"
+  local SUB="$RUN/vpn-sub"   # v20-AC：vpn-sub.sh 输出目录
+  [ -d "$SUB" ] || SUB="$RUN/vpn-sub"
   local n
   n="$(find "$SUB" -maxdepth 1 -type f \( -name '*.txt' -o -name '*.yaml' -o -name '*.json' \) 2>/dev/null | wc -l)"
   [ "$n" -ge 1 ]

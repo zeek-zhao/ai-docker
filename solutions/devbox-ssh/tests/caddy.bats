@@ -6,7 +6,7 @@
 setup() {
   HOST="${SMOKE_HOST:-127.0.0.1}"
   PORT="${WEB_PORT:-8000}"
-  BASE="${DEVBOX_BURL:-http://${HOST}:${PORT}}"
+  BASE="${DEVBOX_BURL:-https://${HOST}:${PORT}}"   # v20-AC：全站 https（自签，curl 带 -k）
   for C in /run/devbox/Caddyfile.gen /etc/devbox/caddy/Caddyfile /etc/caddy/Caddyfile; do
     [ -f "$C" ] && CADDY_CONF="$C" && break
   done
@@ -37,5 +37,5 @@ setup() {
   [ -f /var/lib/devbox/tls/cert.pem ] || skip "TLS 未启用（无自签证书）"
   out="$(timeout 8 openssl s_client -connect "${HOST}:${PORT}" -servername devbox </dev/null 2>/dev/null)"
   echo "$out" | grep -q 'BEGIN CERT'
-  echo "$out" | grep -q 'CN=devbox'
+  echo "$out" | grep -qE 'CN ?= ?devbox'   # v20-AC：openssl subject 输出含空格
 }

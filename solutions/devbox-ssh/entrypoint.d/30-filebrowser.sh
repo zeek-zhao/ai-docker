@@ -113,16 +113,18 @@ if [ -d "/home/$DEV_USER/workbuddy" ] && mount -o remount,ro,bind "/home/$DEV_US
 fi
 FB_HASH="$(filebrowser hash "$DEV_PASSWORD" 2>/dev/null | tail -1)"
 FB_USERS_JSON="/tmp/devbox-fb-users.json"
-printf '[{"username":"%s","password":"%s","scope":".","perm":{"admin":true}}]\n' \
-  "$DEV_USER" "$FB_HASH" > "$FB_USERS_JSON"
+printf '[{"username":"%s","password":"%s","scope":".","perm":{"admin":true,"execute":true,"create":true,"rename":true,"modify":true,"delete":true,"share":true,"download":true}}]\n' \
+  "$DEV_USER" "$FB_HASH" > "$FB_USERS_JSON"   # v20-AC：fb v2.32 各 perm 独立位（admin 不再隐含全权）
 chown "$DEV_USER:$DEV_USER" "$FB_USERS_JSON"
 runuser -u "$DEV_USER" -- env HOME="/home/$DEV_USER" sh -c "\
   filebrowser -d '$FB_DB' config init >/dev/null 2>&1 || true
   if ! filebrowser -d '$FB_DB' users import '$FB_USERS_JSON' >/dev/null 2>&1; then
-    filebrowser -d '$FB_DB' users rm '$DEV_USER' >/dev/null 2>&1 || true
-    filebrowser -d '$FB_DB' users import '$FB_USERS_JSON' >/dev/null 2>&1 || \
-      echo '[devbox][ERROR] filebrowser 用户初始化失败，文件共享登录不可用' >&2
+    echo '[devbox][ERROR] filebrowser 用户初始化失败，文件共享登录不可用' >&2
   fi
+  # v20-AC：fb v2.32 id=1 admin 用户不可删、import 对已存在用户跳过更新 → users update 幂等收敛 perm 位
+  filebrowser -d '$FB_DB' users update '$DEV_USER' --perm.admin=true --perm.execute=true --perm.create=true \
+    --perm.rename=true --perm.modify=true --perm.delete=true --perm.share=true --perm.download=true >/dev/null 2>&1 || \
+    echo '[devbox][WARN] filebrowser users update 失败（沿用既有 perm）' >&2
   exit 0"
 rm -f "$FB_USERS_JSON"
 FB_AGG=""

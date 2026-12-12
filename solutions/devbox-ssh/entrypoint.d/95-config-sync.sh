@@ -14,8 +14,17 @@ s = open(p).read()
 changed = 0
 
 def get(sec, key):
-    m = re.search(r'^%s:\n(?:[ \t]+.*\n)*?[ \t]+%s:[ \t]*"?([^"\n]*)"?' % (sec, key), s, re.M)
-    return m.group(1).strip() if m else ""
+    cur = None
+    for raw in s.splitlines():
+        ln = re.sub(r'[ \t]+#.*$', '', raw)   # v20-AC：剥离行内注释
+        mh = re.match(r'^([ \t]*)([A-Za-z_][\w-]*):[ \t]*$', ln)
+        if mh:
+            cur = mh.group(2); continue
+        if cur == sec:
+            mv = re.match(r'^[ \t]+' + re.escape(key) + r':[ \t]*"?([^"\n]*)"?', ln)
+            if mv:
+                return (mv.group(1) or "").strip()
+    return ""
 
 def setv(sec, key, val):
     global s, changed

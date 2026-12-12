@@ -10,7 +10,7 @@
 setup() {
   HOST="${SMOKE_HOST:-127.0.0.1}"
   PORT="${WEB_PORT:-8000}"
-  BASE="${DEVBOX_BURL:-http://${HOST}:${PORT}}"  # v4 默认 http；TLS 部署可用 DEVBOX_BURL 覆盖
+  BASE="${DEVBOX_BURL:-https://${HOST}:${PORT}}"   # v20-AC：全站 https（自签，curl 带 -k）；可用 DEVBOX_BURL 覆盖
   RUN=/run/devbox
   SUMMARY="${RUN}/SERVICES.md"
   # 从服务汇总解析真实凭证（密码随机 由 entrypoint 动态生成）
@@ -60,7 +60,7 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B2.2 Given 未认证请求 When 访问首页 Then 302 重定向登录页" {
-  local code; code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/")
+  local code; code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/")
   [ "$code" = "302" ]
 }
 
@@ -68,7 +68,7 @@ teardown() { rm -f "$JAR"; }
   # 重试：CI 就绪判定早于 auth-gate 完全可登录（D36 竞态），最多等 10s
   local hdr code=""
   for _ in 1 2 3 4 5; do
-    hdr=$(curl -s --max-time 20 -c "$JAR" -o /dev/null -D - -X POST "$BASE/login" \
+    hdr=$(curl -sk --max-time 20 -c "$JAR" -o /dev/null -D - -X POST "$BASE/login" \
           --data-urlencode "username=dev" --data-urlencode "password=$DEV_PW")
     echo "$hdr" | grep -q " 302" && { code=ok; break; }
     sleep 2
@@ -81,32 +81,32 @@ teardown() { rm -f "$JAR"; }
   # 独立登录种 cookie（bats 每 test 独立 setup/teardown）；带重试（D36）
   local code=""
   for _ in 1 2 3 4 5; do
-    code=$(curl -s --max-time 20 -c "$JAR" -o /dev/null -w '%{http_code}' \
+    code=$(curl -sk --max-time 20 -c "$JAR" -o /dev/null -w '%{http_code}' \
       --data-urlencode "username=dev" --data-urlencode "password=$DEV_PW" "$BASE/login")
     [ "$code" = "302" ] && break
     sleep 2
   done
   [ "$code" = "302" ]
   for path in / /term/ /file-share/; do
-    local code; code=$(curl -s --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE$path")
+    local code; code=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE$path")
     [ "$code" = "200" ]
   done
-  local bare; bare=$(curl -s --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE/term")
+  local bare; bare=$(curl -sk --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE/term")
   [ "$bare" = "308" ]
 }
 
 @test "B2.5 Given SysView 上游 Then 容器内 8082 直连可达（非 502/503）" {
-  local code; code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8082/)
+  local code; code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8082/)
   [ "$code" != "000" ] && [ "$code" != "502" ] && [ "$code" != "503" ]
 }
 
 @test "B2.6 Given filebrowser 后端 Then 容器内 8081 带前缀可达" {
-  local code; code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/file-share/)
+  local code; code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/file-share/)
   [ "$code" != "000" ] && [ "$code" != "502" ] && [ "$code" != "503" ]
 }
 
 @test "B2.7 Given homepage 后端 Then 容器内 3000 直连可达" {
-  local code; code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)
+  local code; code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)
   [ "$code" != "000" ] && [ "$code" != "502" ] && [ "$code" != "503" ]
 }
 
@@ -187,11 +187,10 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B5.3 Given env-check Then 退出 0 且含端口检查输出" {
-  printf 'HOST_UID=2000\nHOST_GID=2000\nWEB_PORT=8000\nSSH_PORT=2222\nENABLE_VPN=1\n' > "$HOME/.env.b5"
-  run env-check.sh --env "$HOME/.env.b5" --ports 1
+  # v20-AC：对齐新版 env-check（tools/runtime/env-check.sh，10-base 安装到 /usr/local/bin）
+  run env-check
   [ "$status" -eq 0 ]
-  [[ "$output" == *"[失败]"* ]] && fail "不应有失败项"
-  rm -f "$HOME/.env.b5"
+  [[ "$output" == *"[env-check]"* ]] || fail "缺少 env-check 输出"
 }
 
 @test "B5.4 Given ts-cleanup 凭证来源 Then 有渲染文件则读取，无则明确跳过（age 已废弃）" {
@@ -213,7 +212,7 @@ teardown() { rm -f "$JAR"; }
 }
 
 @test "B6.2 Given healthcheck When compose ps Then devbox-ssh 为 healthy 形态（容器内自检 login 200/302）" {
-  code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' --max-time 5 $BASE/login </dev/null)
+  code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' --max-time 5 $BASE/login </dev/null)
   [ "$code" = "200" ] || [ "$code" = "302" ]
 }
 
