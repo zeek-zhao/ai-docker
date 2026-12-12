@@ -45,7 +45,8 @@ jobs:
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # 层镜像为 PAT 推送的私有包（未关联本仓库），GITHUB_TOKEN 无权访问——用 GH_PAT（已入 Actions Secret）
+          password: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       - name: Build layered image (hash SKIP = 缓存)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
