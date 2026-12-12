@@ -31,7 +31,7 @@ setup() {
 @test "sshd: dev password login works (loopback)" {
   [ -n "$DEV_PW" ] || skip "SERVICES.md 未解析到 dev 密码"
   command -v sshpass >/dev/null || skip "镜像内无 sshpass（CI 宿主侧覆盖）"
-  run sshpass -p "$DEV_PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 "$DEV@127.0.0.1" 'echo ok'
+  run sshpass -p "$DEV_PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 "$DEV@127.0.0.1" 'echo ok'
   [ "$status" -eq 0 ]
   [ "$output" = "ok" ]
 }

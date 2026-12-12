@@ -1,0 +1,37 @@
+name: legacy-cleanup
+
+# E5·F4：GHCR legacy 包清理（IMG-LAYER-002 §retention 的手工入口）
+# 仓库 GITHUB_TOKEN 无 user 包 REST 权限（口径见 gc-tags.sh 头注释），
+# 删除必须走 secrets.REGISTRY_PAT（user PAT，delete_packages 权限）。
+# 用法：Actions → legacy-cleanup → Run workflow（APPLY 默认 0 dry-run，确认后置 1 实删）
+# 当前 legacy 清单（2026-12-12 E5 收尾）：dvbox-ssh、dvbox-ts（v20 前历史命名，
+#   已由 devbox-ssh / devbox-ts 方案与 ghcr.io/<owner>/devbox:<层>-<哈希> 镜像取代）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '1 = 实删（默认 0 只 dry-run）'
+        required: false
+        default: '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 删除 legacy 包（dvbox-ssh / dvbox-ts）
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_PAT }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: |
+          chmod +x solutions/layered-image-build/scripts/delete-package.sh
+          bash solutions/layered-image-build/scripts/delete-package.sh dvbox-ssh dvbox-ts

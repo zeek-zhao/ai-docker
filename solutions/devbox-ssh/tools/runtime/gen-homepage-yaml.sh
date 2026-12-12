@@ -65,7 +65,7 @@ D_BASE=""; [ -n "$B_DNS" ] && D_BASE="https://${B_DNS}:${CADDY_PORT}"
 # 卡 1 · LAN IPv4（v15 重写）：默认路由出口 src 优先；排除 lo/tailscale(100.64/10)/docker bridge(172.16-31)；
 # 保留 192.168/10、172.16-31 之外的真实内网段；LAN_IP env 手动覆盖优先；禁止 docker 段入对外链接
 detect_lan_ip() {
-  [ -n "$LAN_IP" ] && { printf '%s' "$LAN_IP"; return 0; }
+  [ -n "${LAN_IP:-}" ] && { printf '%s' "$LAN_IP"; return 0; }
   _ip="$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
   if [ -z "$_ip" ]; then
     _ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 \
