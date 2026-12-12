@@ -237,10 +237,12 @@ teardown() { rm -f "$JAR"; }
 
 # ---------- B10 通用化 / 防回归 ----------
 
-@test "B10.1 Given 通用化 profile When 查内置清单 Then 两个场景 profile 均存在且含开关声明" {
-  # 构建期随镜像分发到 /opt/devbox/config/profiles/
-  local d=/opt/devbox/config/profiles
-  [ -f "$d/workbuddy.env" ] && [ -f "$d/local.env" ]
-  grep -q 'ENABLE_' "$d/workbuddy.env"
-  grep -q 'ENABLE_VPN' "$d/local.env"
+@test "B10.1 Given 单一配置源 When 查挂载点 Then 唯一配置文件存在且含三层结构" {
+  # v20-AC：profiles/values 退役；唯一配置源=deploy-state/devbox-ssh-config.yaml（三层）
+  local d=/run/devbox/deploy-state
+  [ -f "$d/devbox-ssh-config.yaml" ] || skip "唯一配置源未挂载（deploy-state 卷缺失）"
+  grep -q '^meta:' "$d/devbox-ssh-config.yaml"
+  grep -q '^config:' "$d/devbox-ssh-config.yaml"
+  grep -q '^credentials:' "$d/devbox-ssh-config.yaml"
+  grep -q '^generated:' "$d/devbox-ssh-config.yaml"
 }

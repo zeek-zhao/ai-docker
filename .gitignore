@@ -81,3 +81,4 @@ solutions/magpie-gw/deploy/help-hash.local
 solutions/magpie-gw/deploy/deploy-state.yaml
 solutions/magpie-gw/deploy/generated/
 solutions/magpie-gw/deploy/deploy/
+deploy-state/

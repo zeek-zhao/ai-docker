@@ -1,0 +1,87 @@
+# =============================================================================
+# devbox-ssh-config.yaml.example —— devbox-ssh 唯一配置源【模板】（入库版，仅占位符）
+# 真身 deploy/devbox-ssh-config.yaml 含明文凭据，只放本地（600），严禁提交。
+# 三层结构（v20-AC 批示）：
+#   meta       元数据（版本/生成时间/主机标识，工具维护）
+#   config     配置信息（用户可编辑项）
+#   credentials 敏感配置（交互生成或从备份仓拉取）
+#   generated  自动生成（运行时由 95-config-sync.sh 回写，禁止手编）
+# 读取：所有脚本只经 tools/runtime/config-lib.sh 的 cfg_get/cfg_has 读取本文件。
+# 退役：config/values.*.yaml、config/profiles/*.env 不再兼容（v20-AC 批示）。
+# =============================================================================
+meta:
+  host: my-host
+  generated: "1970-01-01"
+  generator: "config-lib.sh v1"
+  schema: 1
+
+config:
+  lan_ip: ""                        # LAN 入口 IP（交互安装自动推断，可手改）
+  magpie:
+    providers: ""                   # 附加供应商（zhipu=sk-xxx）
+  ports:
+    web: 8000                       # 门户/Caddy 统一入口（全站 https）
+    ssh: "127.0.0.1:2222"           # SSH 发布（仅回环；格式 host:port）
+    ttyd: 7681
+    fileshare: 8081
+    sysview: 8082
+  entries:                          # 功能开关（1/0）
+    homepage: "1"
+    terminal: "1"
+    fileshare: "1"
+    console: "0"
+    vpn: "0"
+    dsh: "1"
+    magpie: "1"
+    tailscale: "1"
+    tls: "1"
+    portal_auth: "0"
+  mounts:
+    workspace_dir: ""               # 空 = $HOME/workspace；禁止 /
+    host_browse_dir: ""             # 空 = $HOME；禁止 /
+  images:                           # 镜像 tag（空 = generated.images_resolved 指纹锁定）
+    devbox: ""                      # 空 = GHCR latest
+    tailscale: ""
+    magpie: ""
+  gateway:                          # 外部 magpie-gw 网关（空 = 兼容模式，回环 3425）
+    url: ""
+    usage_key: ""
+  backup:                           # 备份仓（push-config / fetch-config 使用）
+    repo: "zeek-zhao/backup"
+    dir: "devbox-ssh"
+    branch: "main"
+
+credentials:                        # 敏感（600 本地保存）
+  dev_password: "changeme"
+  root_password: "changeme"
+  magpie_web_key: "changeme"
+  magpie_gateway_key: "sk-changeme"
+  ts_authkey: "tskey-auth-xxxx"     # Tailscale 预授权密钥（敏感）
+  ts_api_key: "tskey-api-xxxx"
+  gh_token: ""
+
+render:                             # 模板渲染变量（render-config 消费；模板层）
+  git_name: ""
+  git_email: ""
+  git_default_branch: "main"
+  public_host: ""                   # 公网域名（空 = 模板省略 Host 头）
+  vpn_path: "/vless"
+  vpn_uuid: ""                      # 空 = 05-vpn 凭证库按场景生成/持久化
+
+generated:                          # 运行时自动回写（95-config-sync.sh；禁止手编）
+  build:
+    base_digest: ""
+    ssh_digest: ""
+    built_at: ""
+    fingerprint: ""
+  tailscale:
+    ts_ipv4: ""
+    hostname: ""
+    magicdns_suffix: ""
+  urls:
+    lan: ""
+    ts_ipv4: ""
+    ts_name: ""
+  images_resolved:                  # 镜像 digest 解析结果（mirrors.lock 一次性迁移 + 复用）
+    tailscale: ""
+    magpie: ""

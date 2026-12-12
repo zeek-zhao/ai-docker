@@ -156,6 +156,7 @@ services:
       # v6.5：目录级挂载取代 8 个单文件 bind（单文件挂载在 git 更新后因 inode 更换而陈旧，
       #   曾致 60-dsh/magpie 入口旧逻辑生效；目录挂载内容常青）
       - ./entrypoint.d:/usr/local/bin/entrypoint.d:ro
+      - ./deploy-state:/run/devbox/deploy-state          # v20-AC：唯一配置源目录挂载（容器 95-config-sync 回写 generated 段）
       - ./tools/runtime:/usr/local/share/devbox/tools/runtime:ro
       - ./tools/runtime/magpie-backup.sh:/usr/local/bin/magpie-backup.sh:ro   # v14 卷路径修正部署即生效
       - ./tools/runtime/gen-services-md.sh:/usr/local/bin/gen-services-md.sh:ro   # root 密码回落读取持久化凭证

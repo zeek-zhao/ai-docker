@@ -105,39 +105,7 @@ if [ -n "$CONFIG_FILE" ]; then
   [ -n "${DEV_PASSWORD:-}" ] && DEV_PW_SRC=自设
 fi
 
-# W2-3：--profile local|workbuddy —— 读 solutions/devbox/config/profiles/<name>.env 作为开关默认值。
-# 优先级：显式 env / --env-key / -f 配置文件 > profile 默认。故仅在变量未设置时填入（且 profiles 可能不在安装目录，
-# 安装器脱离仓库运行时内嵌于镜像 /opt/devbox/config/profiles，故优先读镜像）。
-DEVBOX_PROFILE="${DEVBOX_PROFILE:-local}"
-case "$DEVBOX_PROFILE" in local|workbuddy) ;; *) echo "[!] 无效 profile: $DEVBOX_PROFILE（仅 local|workbuddy）"; exit 2;; esac
-load_profile_defaults() {
-  _pf="$1"
-  [ -f "$_pf" ] || return 0
-  while IFS= read -r _line || [ -n "$_line" ]; do
-    case "$_line" in ''|\#*) continue;; esac
-    _line="$(printf '%s' "$_line" | tr -d '\r' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+#.*$//')"
-    case "$_line" in ''|\#*|*=*) ;; *) continue;; esac
-    _k="${_line%%=*}"; _v="${_line#*=}"
-    case "$_k" in *[!A-Z0-9_]*|"") continue;; esac
-    # 仅当变量未设置时用 profile 默认（显式参数/配置/env 优先）
-    eval "_set=\${${_k}+x}"
-    [ "$_set" = "x" ] || export "$_k=$_v"
-  done < "$_pf"
-}
-# 安装器自带（curl|sh 场景无仓库）：从镜像读取 profile 文件
-if command -v docker >/dev/null 2>&1; then
-  _profile_tmp="${TMPDIR:-/tmp}/.devbox-profile-${DEVBOX_PROFILE}.$$.env"
-  if docker run --rm --entrypoint cat "$IMAGE" "/opt/devbox/config/profiles/${DEVBOX_PROFILE}.env" > "$_profile_tmp" 2>/dev/null && [ -s "$_profile_tmp" ]; then
-    load_profile_defaults "$_profile_tmp"
-  fi
-  rm -f "$_profile_tmp"
-fi
-# 仓库内直接运行时用本地 profile 兜底（镜像内没有时）：先按脚本自身位置找（v10 归位后脚本在 solutions/devbox/install/），再按仓库根 CWD 找
-if [ -f "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../config/profiles/${DEVBOX_PROFILE}.env" ]; then
-  load_profile_defaults "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../config/profiles/${DEVBOX_PROFILE}.env"
-elif [ -f "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env" ]; then
-  load_profile_defaults "solutions/devbox/config/profiles/${DEVBOX_PROFILE}.env"
-fi
+# W2-3（v20-AC）：profiles 已退役（不兼容旧 values）；功能开关以 env/交互/单 YAML 为准。
 
 command -v docker >/dev/null 2>&1 || { echo "[!] 未检测到 docker，请先安装：https://docs.docker.com/engine/install/"; exit 1; }
 # W3/I3：探测 compose（plugin v2 优先，回退 v1 独立命令），缺失即明确报错
@@ -332,6 +300,89 @@ TZ=$(ask_var "TZ" "${TZ:-Asia/Shanghai}" "容器时区")
 ENABLE_TLS=$(ask_var "ENABLE_TLS" "${ENABLE_TLS:-1}" "启用自签 HTTPS（tmux 拖选复制需 secure context）" yn)
 # W2-6：--config-dir 显式指定配置目录，否则默认 $DIR/config
 CFG_DIR="${DEVBOX_CONFIG_DIR_ARG:-${DEVBOX_CONFIG_DIR:-$DIR/config}}"
+
+# ── v20-AC：生成唯一配置源 devbox-ssh-config.yaml（三层；后续备份/拉取/校验链的入口）──
+# LAN IP 推断（docker-in-docker）：借宿主 netns 查默认路由 src；回退 kit 容器 IP 并 WARN
+detect_host_lan_ip() {
+  local img ip
+  for img in "${DEVBOX_IMAGE}" "alpine:3.19"; do
+    [ -n "$img" ] || continue
+    ip="$(docker run --rm --network host --entrypoint sh "$img" -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+    [ -n "$ip" ] && { echo "$ip"; return 0; }
+  done
+  ip="$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | grep -vE 'inet (172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | head -1 | cut -d' ' -f2)"
+  [ -n "$ip" ] && { echo "[WARN] LAN IP 仅取到本容器地址（$ip），请手动确认" >&2; echo "$ip"; return 0; }
+  echo ""
+}
+LAN_IP="${LAN_IP:-$(detect_host_lan_ip)}"
+mkdir -p "$DIR/deploy-state"
+GEN_CFG="$DIR/deploy-state/devbox-ssh-config.yaml"
+if [ -s "$GEN_CFG" ]; then
+  echo " 配置: $GEN_CFG 已存在（保留，不覆盖；如需重装请先删除）"
+else
+  cat > "$GEN_CFG" <<YEOF
+meta:
+  host: "$(hostname -s 2>/dev/null || echo devbox)"
+  generated: "$(date '+%F')"
+  generator: "install.sh v20-AC"
+  schema: 1
+config:
+  lan_ip: "${LAN_IP}"
+  ports:
+    web: ${WEB_PORT:-8000}
+    ssh: "${SSH_PORT:-127.0.0.1:2222}"
+    ttyd: 7681
+    fileshare: 8081
+    sysview: 8082
+  entries:
+    homepage: "1"
+    terminal: "1"
+    fileshare: "1"
+    console: "${ENABLE_CONSOLE:-0}"
+    vpn: "${ENABLE_VPN:-0}"
+    dsh: "${ENABLE_DSH:-1}"
+    magpie: "${ENABLE_MAGPIE:-1}"
+    tailscale: "${ENABLE_TAILSCALE:-1}"
+    tls: "${ENABLE_TLS:-1}"
+    portal_auth: "${ENABLE_PORTAL_AUTH:-0}"
+  mounts:
+    workspace_dir: ""
+    host_browse_dir: ""
+  images:
+    devbox: ""
+    tailscale: ""
+    magpie: ""
+  gateway:
+    url: ""
+    usage_key: ""
+  backup:
+    repo: "zeek-zhao/backup"
+    dir: "devbox-ssh"
+    branch: "main"
+credentials:
+  dev_password: "${DEV_PASSWORD}"
+  root_password: "${ROOT_PASSWORD}"
+  magpie_web_key: "${MAGPIE_WEB_KEY}"
+  magpie_gateway_key: "${MAGPIE_GATEWAY_KEY:-}"
+  ts_authkey: "${TS_AUTHKEY:-}"
+  ts_api_key: "${TAILSCALE_API_KEY:-}"
+  gh_token: ""
+render:
+  git_name: ""
+  git_email: ""
+  git_default_branch: "main"
+  public_host: "${PUBLIC_URL:-}"
+  vpn_path: "/vless"
+  vpn_uuid: ""
+generated:
+  build: { base_digest: "", ssh_digest: "", built_at: "", fingerprint: "" }
+  tailscale: { ts_ipv4: "", hostname: "${TS_HOSTNAME:-}", magicdns_suffix: "" }
+  urls: { lan: "", ts_ipv4: "", ts_name: "" }
+  images_resolved: { tailscale: "", magpie: "" }
+YEOF
+  chmod 600 "$GEN_CFG"
+  echo " 配置: $GEN_CFG 已生成（三层；LAN_IP=${LAN_IP:-未推断到}）"
+fi
 
 echo "=============================================="
 echo " DevBox 一键安装（镜像 $IMAGE）"

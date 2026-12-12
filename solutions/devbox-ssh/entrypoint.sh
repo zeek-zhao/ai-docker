@@ -64,6 +64,7 @@ main() {
   start_dsh           # 60-dsh
   start_magpie        # 50-magpie
   gen_services        # 80-services：SERVICES.md + 备份守护
+  config_sync         # 95-config-sync：唯一配置源 generated 段回写（幂等）
   wait_forever        # 90-smoke：wait CADDY_PID 前台守护
 }
 

@@ -1,18 +1,67 @@
 #!/usr/bin/env bash
 # 20-render.sh —— 配置渲染（render-config check/apply，来自 entrypoint-vpn.sh）
+# v20-AC：VALUES 唯一来源 = 单一配置源（/run/devbox/deploy-state/devbox-ssh-config.yaml）
+#   → 本模块从其 config.render + credentials + generated 段合成临时 values.yaml
+#     （/run/devbox/render-values.yaml，喂给 render-config，接口不变）。
+#   → config/values.default.yaml / profiles/*.env 已退役（v20-AC 批示，不兼容）。
 # 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
 # shellcheck source=/dev/null
 
+render_values_from_config() {
+  local CFG="/run/devbox/deploy-state/devbox-ssh-config.yaml"
+  local OUT="/run/devbox/render-values.yaml"
+  [ -f "$CFG" ] || { log "错误：唯一配置源缺失（$CFG）"; return 1; }
+  python3 - "$CFG" "$OUT" <<'PYEOF'
+import sys, re
+
+src, out = sys.argv[1], sys.argv[2]
+s = open(src).read()
+
+def get(sec, key, d=""):
+    m = re.search(r'^%s:\n(?:[ \t]+.*\n)*?[ \t]+%s:[ \t]*"?([^"\n]*)"?' % (sec, key), s, re.M)
+    return (m.group(1) or "").strip() if m else d
+
+def esc(v):
+    return v.replace('\\', '\\\\').replace('"', '\\"')
+
+vpn_uuid = "<VLESS_UUID>"   # 05-vpn：凭证库按场景生成/持久化（保持既有链路）
+lines = [
+    "version: 1",
+    "devbox:",
+    '  user: "dev"',
+    '  password: "%s"' % esc(get("credentials", "dev_password")),
+    '  rootPassword: "%s"' % esc(get("credentials", "root_password")),
+    "  git:",
+    '    name: "%s"' % esc(get("render", "git_name")), 
+    '    email: "%s"' % (get("render", "git_email") or ""),
+    '    defaultBranch: "%s"' % (get("render", "git_default_branch") or "main"),
+    "  ssh:",
+    "    rsa: { private: \"\", public: \"\" }",
+    "    ed25519: { private: \"\", public: \"\" }",
+    "    ecdsa: { private: \"\", public: \"\" }",
+    "  tokens:",
+    '    _GH_TOKEN_prefix: "ghp_"',
+    '    GH_TOKEN: "%s"' % esc(get("credentials", "gh_token")),
+    "  tailscale:",
+    '    apiKey: "%s"' % esc(get("credentials", "ts_api_key")),
+    '    authKey: "%s"' % esc(get("credentials", "ts_authkey")),
+    '    hostname: "%s"' % esc(get("generated", "tailscale", "hostname") or get("generated", "hostname") or ""),
+    "vpn:",
+    '  uuid: "%s"' % esc(get("config", "vpn_uuid") or vpn_uuid),
+    '  path: "%s"' % esc(get("config", "vpn_path") or get("render", "vpn_path") or "/vless"),
+    'publicHost: "%s"' % esc(get("render", "public_host") or ""),
+]
+open(out, "w").write("\n".join(lines) + "\n")
+print("[render-bridge] values 合成完成：%s" % out)
+PYEOF
+}
+
 render_config() {
 # ---------------------------------------------------------------------------
-# 1) 配置渲染
+# 1) 配置渲染（v20-AC：VALUES 由唯一配置源合成）
 # ---------------------------------------------------------------------------
-VALUES=""
-if [ -f "$CFG_DIR/values.yaml" ]; then
-  VALUES="$CFG_DIR/values.yaml"
-elif [ -f "$IMG_CFG/values.default.yaml" ]; then
-  VALUES="$IMG_CFG/values.default.yaml"
-fi
+render_values_from_config || return 1
+VALUES="/run/devbox/render-values.yaml"
 
 RENDER_OK=0
 if [ -x "$RENDER" ] && [ -f "$IMG_CFG/manifest.yaml" ] && [ -n "$VALUES" ]; then

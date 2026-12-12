@@ -13,7 +13,7 @@ docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "容器 $C 未运行";
 
 # 待执行用例（v4 全集；ts-lan/magpie/dsh/v13/v17 已随剥离移除，归 devbox-ts/仓主仓回归）
 CASES=("$@")
-if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats sshd.bats ttyd.bats caddy.bats filebrowser.bats homepage.bats xray.bats mounts.bats entry-matrix.bats san.bats policy.bats base-image.bats layer-config.bats vpn.bats); fi
+if [ "${#CASES[@]}" -eq 0 ]; then CASES=(config-schema.bats smoke.bats sshd.bats ttyd.bats caddy.bats filebrowser.bats homepage.bats xray.bats mounts.bats entry-matrix.bats san.bats policy.bats base-image.bats layer-config.bats vpn.bats); fi   # v20-AC：+config-schema（唯一配置源）
 for f in "${CASES[@]}"; do
   [ -f "$HERE/$f" ] || { echo "用例不存在: $HERE/$f"; exit 1; }
 done

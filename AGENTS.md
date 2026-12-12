@@ -89,9 +89,12 @@
 
 ### 3.6 配置单一来源
 
-凭证与场景开关的唯一事实源是 `solutions/devbox/config/values.yaml`（不入库）与
-`config/profiles/*.env`；渲染清单为 `config/manifest.yaml`。任何脚本不得私自硬编码
-凭证默认值或实现第二套凭证生成逻辑（统一走 `tools/runtime/credentials-lib.sh`）。
+devbox 方案的凭证与场景开关唯一事实源是 `solutions/devbox-ssh/devbox-ssh-config.yaml`
+（三层：meta / config+credentials / generated；不入库），读取一律经
+`solutions/devbox-ssh/tools/runtime/config-lib.sh`（v20-AC 批示 2026-12-12；
+`config/values.*.yaml`、`config/profiles/*.env` 已退役不兼容）。
+渲染清单 `config/manifest.yaml` 为模板层保留。任何脚本不得私自硬编码凭证默认值或
+实现第二套凭证生成逻辑。
 
 ## 4. 文档规范（摘要，全文见 docs/04）
 

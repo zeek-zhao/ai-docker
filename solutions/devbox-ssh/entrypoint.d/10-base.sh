@@ -85,7 +85,7 @@ log "密码已写入（dev/root${DEV_PW_GENERATED:+，dev 密码为随机生成�
 
 # ---------- 2.5/3) 配置落位说明 ----------
 # 配置已由 start_vpn/20-render.sh 用 render-config 按 config/manifest.yaml 渲染落位
-# （values.yaml 挂载优先，镜像内置 values.default.yaml 兜底）。此阶段不再做 age 解密还原。
+# （v20-AC：凭证以唯一配置源 deploy-state/devbox-ssh-config.yaml 为准，经 render-values 桥渲染）。此阶段不再做 age 解密还原。
 log "配置由 render-config 渲染落位（见 start_vpn 渲染日志）"
 
 # ---------- 4) 准备目录（PLAN §7.2.4） ----------
