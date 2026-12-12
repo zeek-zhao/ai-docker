@@ -1,46 +1,49 @@
-# =============================================================================
-# mcp-suite · CI 冒烟 fixture —— 非指纹形态假值（launcher 模板指纹校验通过），
-# 站点均为不可达域（ci.invalid），CI 只断言连接建立与协议握手，不做真实读。
-# =============================================================================
 meta:
+  schema_version: '2.0'
+  config_version: '1'
+  host: ci-runner
+  ip: 127.0.0.1
+  generated: '2026-12-12T20:20:00+08:00'
+  generator: fixture
+config:
   listen: 8888
-  image: ""                      # 镜像引用由 CI/部署注入
-
-services:
-  gerrit:
-    instances:
+  image: ''
+  services:
+    gerrit:
+      instances:
       - id: site-a
-        base_url: "https://gerrit-ci.invalid"
-        instance_name: "gerrit-ci"
-        username: "ciuser"
-        http_password: "ci-pass-gerrit"
+        base_url: https://gerrit-ci.invalid
+        instance_name: gerrit-ci
+        username: ciuser
+        http_password: ci-pass-gerrit
         verify_ssl: false
-  atlassian:
-    instances:
+    atlassian:
+      instances:
       - id: site-a
-        jira_base_url: "https://jira-ci.invalid"
-        confluence_base_url: "https://conf-ci.invalid"
-        email: "ci-ci.invalid@example.invalid"
-        pat: "ci-pass-atlassian"
-  github:
-    instances:
+        jira_base_url: https://jira-ci.invalid
+        confluence_base_url: https://conf-ci.invalid
+        email: ci-atlassian@atlassian-ci.invalid
+        pat: ci-pass-atlassian
+    github:
+      instances:
       - id: site-a
-        base_url: "https://github-ci.invalid"
-        pat: "ghp_cifix0000000000000000000000000001"
-        enabled_toolsets: ["repos", "issues"]
+        base_url: https://github-ci.invalid
+        pat: ghp_cifix0000000000000000000000000001
+        enabled_toolsets:
+        - repos
+        - issues
         read_only: true
-  jenkins:
-    instances:
+    jenkins:
+      instances:
       - id: site-a
-        base_url: "https://jenkins-a-ci.invalid"
-        username: "ciuser"
-        api_token: "ci-pass-jenkins-a"
+        base_url: https://jenkins-a-ci.invalid
+        username: ciuser
+        api_token: ci-pass-jenkins-a
       - id: site-b
-        base_url: "https://jenkins-b-ci.invalid"
-        username: "ciuser"
-        api_token: "ci-pass-jenkins-b"
-
-endpoints:
+        base_url: https://jenkins-b-ci.invalid
+        username: ciuser
+        api_token: ci-pass-jenkins-b
+  endpoints:
   - name: gerrit-site-a
     service: gerrit
     instance: site-a
@@ -61,3 +64,8 @@ endpoints:
     service: jenkins
     instance: site-b
     path: /mcp/jenkins-site-b
+runtime:
+  updated: ''
+  image_resolved: ''
+  last_deploy: ''
+  endpoints_health: {}

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""mcp-suite 渲染器：统一 YAML（唯一数据源）→ 实例配置 / supervisor 编排 / Caddy 路由。
+"""mcp-suite 渲染器：统一 YAML（唯一数据源，三层 schema_version=2.0）→ 实例配置 / supervisor 编排 / Caddy 路由。
 
-输入：mcp-suite.yaml（备份仓唯一数据源，挂载只读）
+输入：mcp-suite.yaml（meta/config/runtime 三层；本脚本只读 meta.schema_version 门禁 + config 层，挂载只读）
+旧 schema（无 meta.schema_version）直接报错，请先 tools/init-config.sh --migrate。
 输出（默认 /run/mcp-suite/rendered，建议 tmpfs，凭证不落盘）：
   instances/<service>-<instance>/mcp.config.json   # launcher 契约（MCP_SUITE_CONFIG 指向）
   supervisor/conf.d/mcp.conf                        # Caddy + N 实例 supergateway 程序段
@@ -51,11 +52,16 @@ def main():
     yaml_path, out_dir = sys.argv[1], sys.argv[2]
     doc = yaml.safe_load(open(yaml_path, encoding="utf-8"))
     meta = doc.get("meta", {})
-    services = doc.get("services", {})
-    endpoints = doc.get("endpoints", [])
+    if str(meta.get("schema_version", "")) != "2.0":
+        raise SystemExit("旧 schema（meta.schema_version != \"2.0\"）：请先执行 tools/init-config.sh --migrate 迁移为三层结构")
+    cfg = doc.get("config", {})
+    if not isinstance(cfg, dict) or not cfg:
+        raise SystemExit("缺少 config 层（三层 schema：meta/config/runtime）")
+    services = cfg.get("services", {})
+    endpoints = cfg.get("endpoints", [])
     if not endpoints:
-        raise SystemExit("endpoints 为空：至少需要一条 MCP 端点")
-    listen = int(meta.get("listen", 8888))
+        raise SystemExit("config.endpoints 为空：至少需要一条 MCP 端点")
+    listen = int(cfg.get("listen", 8888))
 
     inst_dir = os.path.join(out_dir, "instances")
     sup_dir = os.path.join(out_dir, "supervisor", "conf.d")
