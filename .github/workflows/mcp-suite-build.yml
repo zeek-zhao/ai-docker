@@ -79,7 +79,7 @@ jobs:
             -e MCP_SUITE_CONFIG_FILE=/etc/mcp-suite/mcp-suite.yaml \
             -v "$PWD/solutions/mcp-suite/tests/fixtures/mcp-suite.ci.yaml:/etc/mcp-suite/mcp-suite.yaml:ro" \
             --tmpfs /run/mcp-suite:uid=10001,gid=10001,mode=0700 \
-            "${{ needs.build.outputs.final }}"
+            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.final }}"
       - name: BATS 冒烟（存活/健康/路由/MCP 握手/工具清单）
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null 2>&1 || npm install -g bats >/dev/null 2>&1
