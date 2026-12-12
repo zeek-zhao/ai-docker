@@ -114,8 +114,8 @@ services:
 
 volumes:
   # 批示（2026-12-12）：显式 external 复用宿主已有同名卷（消除「非 compose 创建」警告，数据零迁移）
-  magpie-gw-ts-state: {name: magpie-gw_magpie-gw-ts-state, external: true}   # TS 节点身份
-  magpie-gw-data: {name: magpie-gw_magpie-gw-data, external: true}
-  magpie-gw-config: {name: magpie-gw_magpie-gw-config, external: true}
-  caddy-data: {name: magpie-gw_caddy-data, external: true}           # internal CA（重建保留）
-  caddy-config: {name: magpie-gw_caddy-config, external: true}
+  magpie-gw-ts-state: {name: magpie-gw_magpie-gw-ts-state}   # TS 节点身份
+  magpie-gw-data: {name: magpie-gw_magpie-gw-data}
+  magpie-gw-config: {name: magpie-gw_magpie-gw-config}
+  caddy-data: {name: magpie-gw_caddy-data}           # internal CA（重建保留）
+  caddy-config: {name: magpie-gw_caddy-config}
