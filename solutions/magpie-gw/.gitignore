@@ -2,3 +2,10 @@ deploy-state.yaml.bak*
 deploy/deploy-state.yaml
 deploy/backup-*.yaml
 deploy-state.yaml.bak*
+deploy/tools/
+deploy/common/
+deploy/deploy/
+deploy/config-from-backup.yaml
+deploy/generated/
+deploy/*.local
+backup.env

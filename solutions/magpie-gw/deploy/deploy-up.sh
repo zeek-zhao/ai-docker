@@ -32,6 +32,9 @@ state_get2() {
 }
 strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; echo "$v"; }
 
+# 两段兼容读取（2026-12-12 批示：STATE 键统一 magpie: 段；兼容历史 credentials:/meta: 段）
+sg2() { local v; v="$(strip_q "$(state_get2 "$1" "$2" 2>/dev/null || true)")"; [ -n "$v" ] || v="$(strip_q "$(state_get2 "$1" "$3" 2>/dev/null || true)")"; printf '%s' "$v"; }
+
 # ── TLS 万能证书（SAN=全部入口名；无通配避免 on-demand permission 限制）──────
 # 缺陷⑫：line10 已 cd 脚本目录后，BASH_SOURCE 相对路径 ./deploy/... 会二次相对解析 → 先 readlink -f 绝对化
 CERT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated"
@@ -64,12 +67,12 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   echo "TS_AUTHKEY=$(strip_q "$(state_get2 authkey tailscale)")"
   echo "TS_API_KEY=$(strip_q "$(state_get2 api_key tailscale)")"   # 方案三：Admin API（固定名保障）
   # 三把网关 Key（v3 · 2026-12-10 批示）：deploy=部署测试 usage=正常使用 dev=开发
-  GK_D="$(strip_q "$(state_get2 gateway_key_deploy credentials)")"
-  GK_U="$(strip_q "$(state_get2 gateway_key_usage credentials)")"
-  GK_V="$(strip_q "$(state_get2 gateway_key_dev credentials)")"
+  GK_D="$(sg2 gateway_key_deploy magpie credentials)"
+  GK_U="$(sg2 gateway_key_usage magpie credentials)"
+  GK_V="$(sg2 gateway_key_dev magpie credentials)"
   echo "MAGPIE_GATEWAY_KEY=${GK_U}"          # 主 Key（magpie 网关/远端 DSH 种入）
   echo "CADDY_GATEWAY_KEYS=${GK_D}|${GK_U}|${GK_V}"   # Caddy 入口任一命中即放行
-  echo "MAGPIE_WEB_KEY=$(strip_q "$(state_get2 web_key credentials)")"
+  echo "MAGPIE_WEB_KEY=$(sg2 web_key magpie credentials)"
   echo "MAGPIE_PROVIDERS=$(strip_q "$(state_get2 providers magpie)")"
   echo "MAGPIE_CONSOLE_AUTO=$(strip_q "$(state_get2 console magpie 2>/dev/null || echo 1)")"
   echo "MAGPIE_REDACT=$(strip_q "$(state_get2 redact magpie)")"
@@ -94,7 +97,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
     printf '%s\n' "$HELP_PW" > help-password.local && chmod 600 help-password.local
     echo "[WARN] 备份配置缺 credentials.help_password → 已生成本地临时密码（deploy/help-password.local）；请尽快跑 tools/make-backup.sh 固化到备份仓" >&2
   fi
-  echo "HELP_USER=$(strip_q "$(state_get2 help_user credentials 2>/dev/null || echo help)")" >> "$ENVF"  # v20-P3 方案二：账号进唯一源（bcrypt 复用本地 caddy 镜像）
+  echo "HELP_USER=$(sg2 help_user magpie credentials)" >> "$ENVF"  # v20-P3 方案二：账号进唯一源（bcrypt 复用本地 caddy 镜像）
   # bcrypt 每次哈希带随机 salt：同一密码每次算出的 hash 都不同 → env 变化 → caddy 无谓 Recreate。
   # 因此 hash 必须缓存：密码与缓存一致时复用旧 hash，密码真正变化时才重算。
   HPF=help-password.local; HSHF=help-hash.local
@@ -130,7 +133,10 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
 # ── 硬校验 ─────────────────────────────────────────────────────────────────
 NODE="$(grep '^TS_NODE_NAME=' "$ENVF" | cut -d= -f2-)"
 [[ "$NODE" == magpie-ts* ]] || { echo "[FATAL] TS 节点名须以 magpie-ts 开头（当前：$NODE）" >&2; exit 1; }
-for K in TS_AUTHKEY MAGPIE_GATEWAY_KEY MAGPIE_WEB_KEY CADDY_GATEWAY_KEYS; do
+# 批示：authkey 可空（备份仓还原路径无 authkey）→ TS 容器跳过，仅面板/网关/帮助页
+TS_AUTHKEY_V="$(grep '^TS_AUTHKEY=' "$ENVF" | cut -d= -f2-)"
+if [ -z "$TS_AUTHKEY_V" ]; then echo "[ts] STATE 无 authkey → 跳过 Tailscale（仅面板/网关/帮助页）；补 authkey 后重跑即可恢复 TS 入口"; fi
+for K in MAGPIE_GATEWAY_KEY MAGPIE_WEB_KEY CADDY_GATEWAY_KEYS; do
   V="$(grep "^$K=" "$ENVF" | cut -d= -f2-)"
   [ -n "$V" ] || { echo "[FATAL] $K 为空（deploy/deploy-state.yaml 必填）" >&2; exit 1; }
 done
@@ -142,12 +148,19 @@ CF="../caddy/Caddyfile"   # 脚本自身 cd 到 deploy/；Caddyfile 在方案根
 if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   LAN_IP="$(strip_q "$(state_get2 lan_ip meta)")"
   CF_ABS="$(cd .. && pwd)/docker-compose.yml"
+  if [ -n "$TS_AUTHKEY_V" ]; then
   docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" up -d magpie-ts >/dev/null 2>&1
   for i in 1 2 3 4 5 6 7 8 9 10; do
     TIP="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1)"
     [ -n "$TIP" ] && break; sleep 3
   done
   [ -n "${TIP:-}" ] || { echo "[FATAL] tailscale 未就绪，无法渲染 {{TS_IPV4}}" >&2; exit 1; }
+  else   # 无 authkey：TS 段回落 STATE 静态值，渲染不依赖容器
+    TIP="$(strip_q "$(state_get2 ts_ipv4 tailscale)")"; TIP="${TIP#https://}"; TIP="${TIP%%/*}"
+    THOST="$(strip_q "$(state_get2 ts_name tailscale)")"; THOST="${THOST#https://}"; THOST="${THOST%%/*}"
+    _tsfqdn="$(strip_q "$(state_get2 ts_fqdn tailscale 2>/dev/null || true)")"
+    echo "[render] 无 authkey：TS 段用 STATE 静态值 ip=${TIP:-none} host=${THOST:-none}"
+  fi
   # 缺陷⑯：OS hostname≠TS 机器名（重名自动加 -1）——以 tailscale status 的 DNSName 为准
   THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' | awk -F. '{print $1}')"
   [ -n "$THOST" ] || THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)"
@@ -225,10 +238,12 @@ for VOLV in magpie-gw-data magpie-gw-config; do
     echo "[WARN] 卷属主初始化失败（${VGOL}），若容器因 Permission denied 重启请手工 chown" >&2
 done
 # 无参数时默认 up -d（不能用 ${@:-up -d}：空 $@ 时默认值并成单个词，docker 收到 "compose up -d" 整体报 unknown docker command）
-if [ "$#" -eq 0 ]; then set -- up -d; fi
+if [ "$#" -eq 0 ]; then
+  if [ -n "$TS_AUTHKEY_V" ]; then set -- up -d; else set -- up -d magpie-gw magpie-gw-caddy; fi
+fi
 
 # ts 容器 auth 失败自检（invalid key 排查引导，2026-12-12 实测 tskey-api- 误当 authkey 用）
-if [ "${1:-}" = "up" ]; then
+if [ "${1:-}" = "up" ] && [ -n "$TS_AUTHKEY_V" ]; then
   sleep 4
   if docker logs magpie-gw-ts 2>&1 | grep -q "invalid key"; then
     echo "[提示] magpie-gw-ts 登录失败（invalid key）——检查 deploy/deploy-state.yaml 里 authkey：" >&2
@@ -254,8 +269,7 @@ docker exec "${COMPOSE_PROJECT:-magpie-gw}" magpie gateway-key add deploy-seed -
 # ── 部署完成：打印实际访问入口与凭据（缺陷⑰）──────────────────────────────
 if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
   _lan="$(strip_q "$(state_get2 lan_ip meta)")"
-  _wk="$(strip_q "$(state_get2 web_key meta)")"
-  [ -n "$_wk" ] || _wk="$(strip_q "$(state_get2 web_key credentials)")"
+  _wk="$(sg2 web_key magpie meta)"; [ -n "$_wk" ] || _wk="$(strip_q "$(state_get2 web_key credentials 2>/dev/null || true)")"
   _tsip="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1)"
   cat <<EOF
 

@@ -9,6 +9,11 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# 依赖串联（批示 §5）：缺快照时自动拉取，不再让用户手动补顺序
+if [ ! -f deploy/config-from-backup.yaml ]; then
+  echo "[gen-help] 缺 deploy/config-from-backup.yaml → 自动执行 fetch-config.sh"
+  bash "$(dirname "$0")/fetch-config.sh" "$@"
+fi
 CFG="${2:-deploy/config-from-backup.yaml}"
 [ "${1:-}" = "--config" ] && CFG="${2:-$CFG}"
 [ -f "$CFG" ] || { echo "[FATAL] 缺少 $CFG（先跑 tools/fetch-config.sh）" >&2; exit 1; }

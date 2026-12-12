@@ -1,42 +1,48 @@
 #!/usr/bin/env bash
 # =============================================================================
-# fetch-config.sh —— 从备份仓拉取 magpie-gw 唯一配置源到本地（v1.0 · 2026-12-12）
-# 唯一源 = backup 仓 magpie-gw/RSZ-ED-SVR146-<stamp>.yaml（访问信息全量备份）
-# 产出：deploy/config-from-backup.yaml（本地私有 600；消费方 gen-help/verify/redeploy 只读它）
+# fetch-config.sh —— 从备份仓拉取 magpie-gw 唯一配置源（v2 · 2026-12-12 批示）
 # 用法：
-#   fetch-config.sh                    # 从备份仓拉最新一份
+#   fetch-config.sh                    # 主机短名 + 最新时间戳快照
+#   fetch-config.sh <文件名>           # 按指定文件名下载（如 RSZ-ED-SVR146-20261212-1833.yaml）
 #   fetch-config.sh --file <本地yaml>  # 使用本地既有备份文件（离线/演练）
-# Token 来源（与 make-backup.sh 一致）：GH_TOKEN 环境变量 > deploy/backup.env > ~/.config/magpie-gw/backup.token
+# env 可覆盖：BACKUP_REPO / BACKUP_BRANCH / BACKUP_DIR_IN_REPO / HOST_SHORT_NAME
+# Token：GH_TOKEN > GITHUB_TOKEN > deploy/gw-deploy.env > ~/.config/magpie-gw/backup.token
+# 行为约定：无参且找不到匹配快照 → 打印候选清单并退出（不猜测、不误下载）
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck disable=SC1091
+source "$(dirname "$0")/../common/backup-lib.sh"
 OUT=deploy/config-from-backup.yaml
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"
+BRANCH="${BACKUP_BRANCH:-main}"
 DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
+mkdir -p deploy
 
 if [ "${1:-}" = "--file" ]; then
   [ -n "${2:-}" ] && [ -f "$2" ] || { echo "用法: fetch-config.sh --file <本地yaml>" >&2; exit 1; }
-  mkdir -p deploy && cp "$2" "$OUT" && chmod 600 "$OUT"
+  cp "$2" "$OUT" && chmod 600 "$OUT"
   echo "[fetch] 已使用本地备份文件 → $OUT"
   exit 0
 fi
 
-TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-[ -n "$TOKEN" ] || [ -f deploy/backup.env ] && TOKEN="${TOKEN:-$(grep -E '^GH_TOKEN=' deploy/backup.env 2>/dev/null | cut -d= -f2-)}"
-[ -n "$TOKEN" ] || [ -f "$HOME/.config/magpie-gw/backup.token" ] && TOKEN="${TOKEN:-$(cat "$HOME/.config/magpie-gw/backup.token")}"
-[ -n "$TOKEN" ] || { echo "[FATAL] 缺少备份仓 token（GH_TOKEN / deploy/backup.env / ~/.config/magpie-gw/backup.token）" >&2; exit 1; }
+if [ -n "${1:-}" ]; then   # 按文件名精确下载
+  LATEST="$1"
+else                       # 主机短名 + 最新
+  HOST_S="$(bk_host_short)"
+  [ -n "$HOST_S" ] || { echo "[FATAL] 无法确定主机短名（可设 HOST_SHORT_NAME env）" >&2; exit 1; }
+  LIST="$(bk_list_dir "$REPO" "$BRANCH" "$DIR_IN_REPO")" \
+    || { echo "[FATAL] 备份仓目录读取失败（${REPO}/${DIR_IN_REPO}@${BRANCH}）" >&2; exit 1; }
+  LATEST="$(bk_pick_latest "$LIST" "${HOST_S}-" ".yaml")"
+  if [ -z "$LATEST" ]; then
+    echo "[FATAL] 备份仓中未找到「${HOST_S}-*.yaml」快照（不猜测、不下载）。候选清单：" >&2
+    printf '%s' "$LIST" | grep -o '"name": *"[^"]*\.yaml"' | sed 's/"name": *"//; s/"$//' | sed 's/^/  - /' >&2
+    echo "  如需指定：fetch-config.sh <文件名>" >&2
+    exit 1
+  fi
+fi
 
-# 列出备份目录，取 RSZ-* 时间戳最大的一份
-LIST=$(curl -sf -H "Authorization: Bearer $TOKEN" \
-  "https://api.github.com/repos/${REPO}/contents/${DIR_IN_REPO}") \
-  || { echo "[FATAL] 备份仓目录读取失败（${REPO}/${DIR_IN_REPO}）" >&2; exit 1; }
-LATEST=$(echo "$LIST" | grep -o '"name": *"RSZ-[^"]*\.yaml"' | sed 's/"name": *"//; s/"//' | sort | tail -1)
-[ -n "$LATEST" ] || { echo "[FATAL] 备份仓中未找到 RSZ-*.yaml 快照" >&2; exit 1; }
-
-curl -sf -H "Authorization: Bearer $TOKEN" \
-  "https://api.github.com/repos/${REPO}/contents/${DIR_IN_REPO}/${LATEST}" \
-  | python3 -c 'import json,sys,base64; d=json.load(sys.stdin); sys.stdout.write(base64.b64decode(d["content"]).decode("utf-8"))' \
-  > "$OUT.tmp" || { echo "[FATAL] 快照内容下载失败（$LATEST）" >&2; exit 1; }
-
-mkdir -p deploy && mv "$OUT.tmp" "$OUT" && chmod 600 "$OUT"
-echo "[fetch] 最新快照 $LATEST → $OUT（$(wc -l < "$OUT") 行）"
+bk_download_file "$REPO" "$BRANCH" "${DIR_IN_REPO}/${LATEST}" "$OUT" \
+  || { echo "[FATAL] 快照内容下载失败（$LATEST）" >&2; exit 1; }
+chmod 600 "$OUT"
+echo "[fetch] 快照 $LATEST → $OUT（$(wc -l < "$OUT") 行；repo=${REPO}@${BRANCH}）"

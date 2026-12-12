@@ -33,13 +33,12 @@ cred(){ # <name> → credentials.<name> 值（骨架唯一凭证源；骨架空�
   printf '%s' "$val"
 }
 BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"; BACKUP_BRANCH="${BACKUP_BRANCH:-main}"; BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
-GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"   # PAT（repo 权限），仅本地
-if [ -n "${GH_TOKEN:-}" ]; then TOKEN="$GH_TOKEN";
-elif [ -n "${GITHUB_TOKEN:-}" ]; then TOKEN="$GITHUB_TOKEN";
-elif [ -f "$(dirname "$0")/../deploy/backup.env" ]; then TOKEN="$(grep -E '^GH_TOKEN=' "$(dirname "$0")/../deploy/backup.env" | cut -d= -f2-)";
-elif [ -f "$GH_TOKEN_FILE" ]; then TOKEN="$(cat "$GH_TOKEN_FILE")";
-else read -r -p "备份仓 gh token（PAT·repo 权限）: " TOKEN; fi
-[ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/backup.env / $GH_TOKEN_FILE）" >&2; exit 1; }
+# 2026-12-12 批示：token 与推送逻辑公共化 → common/backup-lib.sh（本文件只做快照渲染）
+GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"
+# shellcheck disable=SC1091
+source "$(dirname "$0")/../common/backup-lib.sh"
+TOKEN="$(bk_token_resolve)"
+[ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/gw-deploy.env / $GH_TOKEN_FILE）" >&2; exit 1; }
 
 HOST_S="$(hostname -s)"; STAMP="$(date +%Y%m%d-%H%M)"
 OUT="/tmp/magpie-gw-backup-${HOST_S}-${STAMP}.yaml"
@@ -182,21 +181,9 @@ rm -f "/tmp/svc-$$.txt"
 if [ "${DRY_RUN:-0}" = "1" ]; then
   echo "[DRY_RUN] 跳过推送；渲染结果见 deploy/backup-latest-local.yaml（服务清单 ${N} 条）"
 else
-REPO_JSON="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/${BACKUP_REPO}")"
-BRANCH_SHA="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/${BACKUP_REPO}/branches/${BACKUP_BRANCH}" | python3 -c "import json,sys;print(json.load(sys.stdin)['commit']['sha'])")"
-B64="$(base64 -w0 "$OUT")"
-BLOB="$(curl -fsSL -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-  -d "{\"content\":\"${B64}\",\"encoding\":\"base64\"}" "https://api.github.com/repos/${BACKUP_REPO}/git/blobs" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
-CUR_SHA="$(curl -fsSL -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/${BACKUP_REPO}/contents/${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml?ref=${BACKUP_BRANCH}" 2>/dev/null | grep -oE '"sha": *"[0-9a-f]{40}"' | head -1 | cut -d'"' -f4 || true)"
-TREE="$(curl -fsSL -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-  -d "{\"base_tree\":\"${BRANCH_SHA}\",\"tree\":[{\"path\":\"${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"${BLOB}\"}]}" \
-  "https://api.github.com/repos/${BACKUP_REPO}/git/trees" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
-COMMIT="$(curl -fsSL -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-  -d "{\"message\":\"backup(magpie-gw): ${HOST_S} ${STAMP}（v4 服务清单式）\",\"tree\":\"${TREE}\",\"parents\":[\"${BRANCH_SHA}\"]}" \
-  "https://api.github.com/repos/${BACKUP_REPO}/git/commits" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
-  curl -fsSL -X PATCH -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-    -d "{\"sha\":\"${COMMIT}\"}" "https://api.github.com/repos/${BACKUP_REPO}/git/refs/heads/${BACKUP_BRANCH}" >/dev/null
-  echo "已推送备份：${BACKUP_REPO} → ${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml（branch ${BACKUP_BRANCH}）"
+bk_push_file "${BACKUP_REPO}" "${BACKUP_BRANCH}" "${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml" "$OUT" \
+  "backup(magpie-gw): ${HOST_S} ${STAMP}（v4 服务清单式）" >/dev/null \
+  && echo "已推送备份：${BACKUP_REPO} → ${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml（branch ${BACKUP_BRANCH}）"
 fi
 
 # 本地副本（v20-P2）：deploy-up 渲染 HELP_HASH 的回落读取源（唯一源仍是备份仓，此为同内容本地镜像）

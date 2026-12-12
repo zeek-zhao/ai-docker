@@ -15,6 +15,25 @@ KIT=/kit; WORK=${WORK_DIR:-/work}
 [ -d "$KIT" ] || KIT="$(dirname "$0")/.."
 mkdir -p "$WORK"
 
+# ── 升级模式（2026-12-12 批示）：已有 STATE → 跳过全部交互，直接落位+部署 ──
+if [ -f "$WORK/deploy/deploy-state.yaml" ] && grep -q '^credentials:' "$WORK/deploy/deploy-state.yaml"; then
+  echo "==== magpie-gw 升级模式：检测到既有 STATE，跳过交互 ===="
+  cp "$KIT/deploy/deploy-up.sh" "$WORK/deploy/" 2>/dev/null || true
+  cp -a "$KIT/tools/." "$WORK/tools/" 2>/dev/null || true          # 公共化后含 common/ 引用的脚本全量刷新
+  mkdir -p "$WORK/common" && cp -a "$KIT/common/." "$WORK/common/" 2>/dev/null || true
+  cp -a "$KIT/magpie/." "$WORK/magpie/" 2>/dev/null || true        # glue 入口刷新
+  cp -a "$KIT/caddy/." "$WORK/caddy/" 2>/dev/null || true
+  cp "$KIT/docker-compose.yml" "$WORK/docker-compose.yml"
+  chmod +x "$WORK/deploy/"*.sh "$WORK/tools/"*.sh 2>/dev/null || true
+  chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
+  cd "$WORK"
+  if [ -n "${DRYRUN:-}" ]; then echo "[DRYRUN] 升级模式：物料已刷新，跳过启动"; exit 0; fi
+  MAGPIE_HOST_WORK="${HOST_WORK:-$WORK}" MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
+    ./deploy/deploy-up.sh up -d || { echo "[提示] 容器内启动失败，请在宿主运行: bash $WORK/deploy/deploy-up.sh up -d" >&2; exit 1; }
+  echo "==== 升级完成（STATE 未改动）===="
+  exit 0
+fi
+
 ask(){ # ask <提示> <默认值> → 输出结果（v5 批示⑥：非交互安全——stdin 关闭时取默认值，不中断）
   local p="$1" d="${2:-}" a=""
   read -r -p "$p${d:+ [$d]}: " a || a="$d"; echo "${a:-$d}"
@@ -22,8 +41,76 @@ ask(){ # ask <提示> <默认值> → 输出结果（v5 批示⑥：非交互安
 genkey(){ local pfx="$1"; echo "${pfx}-$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"; }
 
 echo "==== magpie-gw 交互式部署 ===="
-TS_AUTHKEY="${TS_AUTHKEY:-$(ask "Tailscale 预授权密钥 authkey" "")}"
-[ -n "$TS_AUTHKEY" ] || { echo "[FATAL] authkey 必填" >&2; exit 1; }
+TS_AUTHKEY="${TS_AUTHKEY:-$(ask "Tailscale 预授权密钥 authkey（回车=跳过 TS 容器，走备份仓还原）" "")}"
+case "$TS_AUTHKEY" in
+  tskey-auth-*|"") : ;;
+  tskey-api-*) echo "[FATAL] 你填的是 API key（tskey-api-…），节点登录需要 Auth key（tskey-auth-…）" >&2
+              echo "       生成: Tailscale 管理台 → Settings → Keys → Generate auth key（勾选 Reusable）" >&2; exit 1 ;;
+  *) echo "[警告] authkey 前缀不是 tskey-auth-，请确认来源（admin 网络设置 → Keys → Auth key）" >&2 ;;
+esac
+
+# ── 还原模式（2026-12-12 批示）：authkey 为空 → 从备份仓快照回填面板/网关/帮助凭据 ──
+RESTORE_WEB_KEY=""; RESTORE_GK_USAGE=""; RESTORE_GK_DEPLOY=""; RESTORE_GK_DEV=""; RESTORE_HELP_PW=""; RESTORED=""
+if [ -z "$TS_AUTHKEY" ]; then
+  echo "---- 还原模式：拉取备份仓快照 ----"
+  mkdir -p "$WORK/tools" "$WORK/common" "$WORK/deploy"
+  cp -a "$KIT/tools/." "$WORK/tools/" 2>/dev/null || true
+  cp -a "$KIT/common/." "$WORK/common/" 2>/dev/null || true
+  cp "$KIT/deploy/deploy-up.sh" "$WORK/deploy/" 2>/dev/null || true
+  chmod +x "$WORK/tools/"*.sh "$WORK/deploy/deploy-up.sh" 2>/dev/null || true
+  RESTORE_ARGS=()
+  [ -n "${RESTORE_FILE:-}" ] && RESTORE_ARGS=(--file "$RESTORE_FILE")
+  if ! (cd "$WORK" && bash tools/fetch-config.sh "${RESTORE_ARGS[@]}"); then
+    echo "[FATAL] 快照拉取失败。常见原因：" >&2
+    echo "  1) kit 容器内无法探测宿主短名 → 加 -e HOST_SHORT_NAME=<宿主短名>（如 RSZ-ED-SVR146）" >&2
+    echo "  2) 指定本地快照 → 加 -e RESTORE_FILE=/data/<快照>.yaml（挂载进容器）" >&2
+    echo "  3) token 缺失 → 挂载 ~/.config/magpie-gw/backup.token 或 -e GH_TOKEN=<PAT>" >&2
+    exit 1
+  fi
+  eval "$(python3 - "$WORK/deploy/config-from-backup.yaml" <<'PY'
+import sys, re, json
+txt = open(sys.argv[1], encoding='utf-8').read()
+def sec(name):
+    m = re.search(r'^' + name + r':\n((?:[ \t]+.*\n?)+)', txt, re.M)
+    return m.group(1) if m else ''
+def key(sec_txt, k):
+    m = re.search(r'^[ \t]*' + re.escape(k) + r':[ \t]*["\']?([^"\'#\n]*)', sec_txt, re.M)
+    return (m.group(1) if m else '').strip()
+def strip_scheme(u):
+    return re.sub(r'^https?://', '', (u or '').strip())
+def qk(u):
+    from urllib.parse import urlparse, parse_qs
+    p = urlparse(u if '://' in u else 'http://' + u)
+    return (parse_qs(p.query).get('k') or [''])[0]
+a, c, t = sec('access'), sec('credentials'), sec('tailscale')
+wk = key(c, 'web_key') or qk(key(a, 'lan'))
+gu = key(c, 'gateway_key_usage')
+gd = key(c, 'gateway_key_deploy')
+gv = key(c, 'gateway_key_dev')
+hp = key(c, 'help_password')
+hu = key(c, 'help_user') or 'help'
+lan = re.sub(r':8000$', '', strip_scheme(key(a, 'lan')))
+tsn = strip_scheme(key(a, 'ts_name')) or strip_scheme(key(t, 'node_name'))
+tsi = strip_scheme(key(a, 'ts_ipv4')) or strip_scheme(key(t, 'ts_ipv4'))
+if not wk or not gu:
+    sys.stderr.write('[FATAL] 快照缺少 web_key/gateway_key_usage（还原中止；可改用 RESTORE_FILE 指定完整快照）\n')
+    raise SystemExit(1)
+print('R_WEB_KEY=%s' % json.dumps(wk))
+print('R_GK_USAGE=%s' % json.dumps(gu))
+print('R_GK_DEPLOY=%s' % json.dumps(gd))
+print('R_GK_DEV=%s' % json.dumps(gv))
+print('R_HELP_PW=%s' % json.dumps(hp))
+print('R_HELP_USER=%s' % json.dumps(hu))
+print('R_LAN=%s' % json.dumps(lan))
+print('R_TSN=%s' % json.dumps(tsn))
+print('R_TSI=%s' % json.dumps(tsi))
+PY
+)" || { echo "[FATAL] 快照提取失败" >&2; exit 1; }
+  RESTORE_WEB_KEY="$R_WEB_KEY"; RESTORE_GK_USAGE="$R_GK_USAGE"; RESTORE_GK_DEPLOY="$R_GK_DEPLOY"
+  RESTORE_GK_DEV="$R_GK_DEV"; RESTORE_HELP_PW="$R_HELP_PW"
+  LAN_IP="${LAN_IP:-$R_LAN}"; RESTORED=1
+  echo "---- 还原完成：web_key/gateway 主 key/help 密码已自快照回填 ----"
+fi
 # 实测（2026-12-12）：tskey-api- 开头的是「API key」（管理接口用），不能当 authkey 登录节点——报 invalid key: unable to validate API key
 case "$TS_AUTHKEY" in
   tskey-auth-*) : ;;
@@ -31,10 +118,10 @@ case "$TS_AUTHKEY" in
               echo "       生成: Tailscale 管理台 → Settings → Keys → Generate auth key（勾选 Reusable）" >&2; exit 1 ;;
   *) echo "[警告] authkey 前缀不是 tskey-auth-，请确认来源（admin 网络设置 → Keys → Auth key）" >&2 ;;
 esac
-WEB_KEY="${WEB_KEY:-$(ask "面板登录 web_key（回车=自动生成）" "$(genkey web)")}"
-GK_DEPLOY="${GK_DEPLOY:-$(ask "网关 Key·部署测试（回车=自动生成 deploy-）" "$(genkey deploy)")}"
-GK_USAGE="${GK_USAGE:-$(ask "网关 Key·正常使用主 Key（回车=自动生成 usage-）" "$(genkey usage)")}"
-GK_DEV="${GK_DEV:-$(ask "网关 Key·开发（回车=自动生成 dev-）" "$(genkey dev)")}"
+WEB_KEY="${WEB_KEY:-$(ask "面板登录 web_key（还原模式已回填）" "${RESTORE_WEB_KEY:-$(genkey web)}")}"
+GK_DEPLOY="${GK_DEPLOY:-$(ask "网关 Key·部署测试（还原模式已回填）" "${RESTORE_GK_DEPLOY:-$(genkey deploy)}")}"
+GK_USAGE="${GK_USAGE:-$(ask "网关 Key·正常使用主 Key（还原模式已回填）" "${RESTORE_GK_USAGE:-$(genkey usage)}")}"
+GK_DEV="${GK_DEV:-$(ask "网关 Key·开发（还原模式已回填）" "${RESTORE_GK_DEV:-$(genkey dev)}")}"
 # ── LAN IP 自动推断（docker-in-docker：kit 容器自身的 IP ≠ 宿主 LAN IP）──────
 # 探测链：① 借 docker.sock 起临时 --network host 容器，在宿主网络栈里查默认路由 src
 #         ② host 栈 hostname -I 取首个非 docker 网段地址
@@ -56,7 +143,7 @@ detect_host_lan_ip() {
   echo ""
 }
 LAN_IP="${LAN_IP:-$(ask "局域网入口 IP（LAN :8000 发布地址；回车=自动推断）" "$(detect_host_lan_ip)")}"
-TS_HOSTNAME="${TS_HOSTNAME:-$(ask "Tailscale 节点名" "magpie-ts")}"
+TS_HOSTNAME="${TS_HOSTNAME:-$(ask "Tailscale 节点名" "${R_TSN:-magpie-ts}")}"
 MAGPIE_VER="${MAGPIE_VER:-$(ask "magpie 镜像 tag（stable=最新稳定版）" "stable")}"
 PROXY="${PROXY:-$(ask "HTTP 代理（可选，回车跳过）" "")}"
 
@@ -106,6 +193,7 @@ YEOF
 # ── 备份 token 文件（compose env_file；仅本地，不入库）───────────────────────
 mkdir -p "$WORK/deploy"
 printf 'GH_TOKEN=%s\n' "$BACKUP_TOKEN" > "$WORK/deploy/backup.env"
+[ -n "$RESTORE_HELP_PW" ] && printf 'HELP_PW=%s\n' "$RESTORE_HELP_PW" >> "$WORK/deploy/backup.env"
 chmod 600 "$WORK/deploy/backup.env" 2>/dev/null || true
 
 # ── 生成样例配置（占位符化）──
@@ -116,17 +204,18 @@ sed -e "s|authkey: .*|authkey: \"tskey-auth-xxxx\"|" \
     -e "s|web_key: .*|web_key: \"web-xxxx\"|" \
     "$WORK/deploy-state.yaml" > "$WORK/deploy-state.yaml.example"
 
-# ── 落位部署物料并启动 ──
+# ── 落位部署物料并启动（2026-12-12 批示：全目录 1:1 解压）──
 # state 必须落在 deploy/（deploy-up.sh 以 deploy/deploy-state.yaml 为事实源，2026-12-10 实测缺陷①）
-mkdir -p "$WORK/deploy" "$WORK/caddy" "$WORK/tools"
+mkdir -p "$WORK/deploy" "$WORK/caddy" "$WORK/tools" "$WORK/common"
 mv "$WORK/deploy-state.yaml" "$WORK/deploy/deploy-state.yaml"
 mv "$WORK/deploy-state.yaml.example" "$WORK/deploy/deploy-state.yaml.example"
-cp "$KIT/deploy/deploy-up.sh" "$WORK/deploy/"
+cp -a "$KIT/deploy/." "$WORK/deploy/"                    # deploy/ 全量（deploy-up/redeploy/Caddyfile 模板等）
 cp "$KIT/docker-compose.yml" "$WORK/"
-cp "$KIT/caddy/Caddyfile" "$WORK/caddy/"
-cp -r "$KIT/magpie" "$WORK/magpie" 2>/dev/null || true   # glue 入口，缺失则容器起不来（实测缺陷⑦）
-cp "$KIT/tools/"*.sh "$WORK/tools/" 2>/dev/null || true   # 缺陷⑱：全量安装 tools（此前漏 fetch-config/gen-help/verify-gw 等，帮助页无法生成）
-chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
+cp -a "$KIT/caddy/." "$WORK/caddy/"
+cp -a "$KIT/magpie/." "$WORK/magpie"                      # glue 入口全量（glue/entrypoint 等）
+cp -a "$KIT/tools/." "$WORK/tools/"                      # 缺陷⑱：全量安装 tools（含 tailscale/ 子目录）
+cp -a "$KIT/common/." "$WORK/common/"                    # 2026-12-12 批示：备份公共库
+chmod +x "$WORK/deploy/"*.sh "$WORK/tools/"*.sh "$WORK/tools/tailscale/"*.sh "$WORK/common/"*.sh 2>/dev/null || true
 # 缺陷⑭：kit 以 root 写宿主目录，上一轮的 root 属主产物会让宿主用户无法覆盖——每轮把整树归还宿主 UID
 chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
 # 镜像内以 root 写文件，宿主机普通用户须可读写（实测缺陷②）

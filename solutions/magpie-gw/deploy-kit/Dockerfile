@@ -21,6 +21,7 @@ COPY deploy/ /kit/deploy/
 COPY tools/ /kit/tools/
 COPY magpie/ /kit/magpie/
 COPY deploy-kit/installer/ /kit/installer/
+COPY common/ /kit/common/
 RUN chmod +x /kit/installer/install.sh
 WORKDIR /work
 ENTRYPOINT ["/kit/installer/install.sh"]
