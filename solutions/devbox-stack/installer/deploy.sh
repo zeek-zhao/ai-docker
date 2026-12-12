@@ -34,6 +34,20 @@ PY
   echo "[deploy] HELP_HASH 缺失 → 已生成随机 help 密码并写入 .env（HELP_HASH bcrypt）"
 fi
 
+# ── TLS 证书兜底（2026-12-12 CI E2 实锤）：无 wildcard 证书时生成自签 ──
+# 真实部署由唯一源快照（deploy/generated/）提供证书；CI/冷启动无证书时 docker 会把
+# 不存在的 bind 源建成目录 → caddy "read wildcard.crt: is a directory" Exited(1)。
+# 此处生成自签证书保证栈可起（浏览器会告警，属预期；拿到真实证书后由 deploy-up 链覆盖）。
+if [ ! -s "${MG}/deploy/generated/wildcard.crt" ]; then
+  mkdir -p "${MG}/deploy/generated"
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+    -keyout "${MG}/deploy/generated/wildcard.key" \
+    -out "${MG}/deploy/generated/wildcard.crt" \
+    -subj "/CN=*.local.invalid" -addext "subjectAltName=DNS:*.local.invalid" >/dev/null 2>&1
+  chmod 644 "${MG}/deploy/generated/wildcard.crt"; chmod 600 "${MG}/deploy/generated/wildcard.key"
+  echo "[deploy] 未发现 wildcard 证书 → 已生成自签证书（冷启动兜底）"
+fi
+
 # ── 拉起（上游镜像 digest 锚点缺失时 build-up 兜底逻辑已在方案 deploy-up.sh 内置）──
 echo "[deploy] compose -p ${PROJECT} up -d"
 docker compose -p "${PROJECT}" --env-file "${WORK}/.env" -f "${MG}/docker-compose.yml" up -d
