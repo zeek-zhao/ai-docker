@@ -24,6 +24,13 @@ genkey(){ local pfx="$1"; echo "${pfx}-$(tr -dc 'A-Za-z0-9' </dev/urandom | head
 echo "==== magpie-gw 交互式部署 ===="
 TS_AUTHKEY="${TS_AUTHKEY:-$(ask "Tailscale 预授权密钥 authkey" "")}"
 [ -n "$TS_AUTHKEY" ] || { echo "[FATAL] authkey 必填" >&2; exit 1; }
+# 实测（2026-12-12）：tskey-api- 开头的是「API key」（管理接口用），不能当 authkey 登录节点——报 invalid key: unable to validate API key
+case "$TS_AUTHKEY" in
+  tskey-auth-*) : ;;
+  tskey-api-*) echo "[FATAL] 你填的是 API key（tskey-api-…），节点登录需要 Auth key（tskey-auth-…）" >&2
+              echo "       生成: Tailscale 管理台 → Settings → Keys → Generate auth key（勾选 Reusable）" >&2; exit 1 ;;
+  *) echo "[警告] authkey 前缀不是 tskey-auth-，请确认来源（admin 网络设置 → Keys → Auth key）" >&2 ;;
+esac
 WEB_KEY="${WEB_KEY:-$(ask "面板登录 web_key（回车=自动生成）" "$(genkey web)")}"
 GK_DEPLOY="${GK_DEPLOY:-$(ask "网关 Key·部署测试（回车=自动生成 deploy-）" "$(genkey deploy)")}"
 GK_USAGE="${GK_USAGE:-$(ask "网关 Key·正常使用主 Key（回车=自动生成 usage-）" "$(genkey usage)")}"
