@@ -125,9 +125,7 @@ cp "$KIT/deploy/deploy-up.sh" "$WORK/deploy/"
 cp "$KIT/docker-compose.yml" "$WORK/"
 cp "$KIT/caddy/Caddyfile" "$WORK/caddy/"
 cp -r "$KIT/magpie" "$WORK/magpie" 2>/dev/null || true   # glue 入口，缺失则容器起不来（实测缺陷⑦）
-for t in make-backup.sh test-models.sh test-mcp.sh; do
-  cp "$KIT/tools/$t" "$WORK/tools/" 2>/dev/null || true
-done
+cp "$KIT/tools/"*.sh "$WORK/tools/" 2>/dev/null || true   # 缺陷⑱：全量安装 tools（此前漏 fetch-config/gen-help/verify-gw 等，帮助页无法生成）
 chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
 # 缺陷⑭：kit 以 root 写宿主目录，上一轮的 root 属主产物会让宿主用户无法覆盖——每轮把整树归还宿主 UID
 chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
@@ -171,7 +169,7 @@ cat <<EOF
 EOF
 if [ "$_up_ok" != 1 ]; then
   echo "[提示] 容器内自动启动未完成——请在宿主直接运行: bash ~/.magpie-gw/deploy/deploy-up.sh up -d"
-  echo "       （若报 Permission denied: docker run --rm -v ~/.magpie-gw:/work alpine:3.19 sh -c 'chown -R \$(id -u):\$(id -g) /work')"
+  echo "       （若报 Permission denied: docker run --rm -v ~/.magpie-gw:/work ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest sh -c "chown -R 1000:1000 /work && chmod -R a+rwX /work")"
 fi
 sleep 6
 # our-free-model 插件 upstream 缺陷补丁（2026-12-11 214 实测：attach 模式 403/404）

@@ -49,8 +49,8 @@ if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
     -days 825 -nodes -subj "/CN=magpie-gw" \
     -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1},IP:100.127.230.24,IP:100.121.76.60,IP:127.0.0.1" 2>&1 \
     || { echo "[FATAL] 生成 TLS 证书失败（openssl），错误见上方输出" >&2
-         echo "  常见原因: generated/ 内有 root 属主残留 → 用下面命令归权（--user 保证 chown 成宿主 UID，单/双引号都安全）：
-         docker run --rm --user "$(id -u):$(id -g)" -v <部署目录>:/work alpine:3.19 sh -c 'chown -R $(id -u):$(id -g) /work && chmod -R u+rwX /work'" >&2
+                  echo "  常见原因: generated/ 内有 root 属主残留 → 归权命令（用自有 kit 镜像，root 身份执行）："
+         echo "    docker run --rm -v ~/.magpie-gw:/work ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest sh -c \"chown -R 1000:1000 /work && chmod -R a+rwX /work\"" >&2
          exit 1; }
   chmod 600 "$CERT_DIR/wildcard.key"
   echo "TLS_CERT=fresh（SAN: magpie-ts/localhost/${_fq}/${_lan}/TS-IP/127.0.0.1）"
@@ -148,21 +148,35 @@ if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
     [ -n "$TIP" ] && break; sleep 3
   done
   [ -n "${TIP:-}" ] || { echo "[FATAL] tailscale 未就绪，无法渲染 {{TS_IPV4}}" >&2; exit 1; }
-  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)"
+  # 缺陷⑯：OS hostname≠TS 机器名（重名自动加 -1）——以 tailscale status 的 DNSName 为准
+  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' | awk -F. '{print $1}')"
+  [ -n "$THOST" ] || THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)"
+  _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//')"
+  [ -n "${_tsfqdn:-}" ] || _tsfqdn="${THOST}.ts.net"
+  echo "[ts] 实际机器名=${THOST} FQDN=${_tsfqdn}（如需固定名字请到 admin → Machines 删除旧节点后重跑）"
   sed -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF" > "$CF.tmp" \
     && cat "$CF.tmp" > "$CF" && rm -f "$CF.tmp"   # inode 就地写：sed -i 换 inode 会破坏已建容器的文件 bind mount（实测缺陷⑩）
   echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST}"
 fi
 
-# ── /help 静态页就绪检查（bind mount 单文件：宿主缺失会被 docker 建成目录）────
-if [ ! -s generated/help.html ]; then
-  mkdir -p generated
-  if [ -f tools/fetch-config.sh ]; then bash tools/fetch-config.sh >/dev/null 2>&1 || true; fi   # 帮助页新鲜度：先刷新远程备份快照
-  if [ -f tools/gen-help.sh ] && [ -f deploy/config-from-backup.yaml ]; then
-    bash tools/gen-help.sh >/dev/null 2>&1 || true
-  fi
-  [ -s generated/help.html ] || printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：请在宿主执行 tools/fetch-config.sh && tools/gen-help.sh 后重建 caddy 容器。</p></body></html>\n' > generated/help.html
-  echo "[help] 已生成占位/渲染 help.html"
+# ── /help 静态页生成（每次 up 都尝试刷新；占位页视为未生成；缺陷⑮：tools 相对路径须 ../tools/）──
+mkdir -p generated
+_help_is_placeholder=0
+if [ ! -s generated/help.html ] || grep -q "帮助页尚未生成" generated/help.html 2>/dev/null; then
+  _help_is_placeholder=1
+fi
+if [ -f ../tools/fetch-config.sh ]; then bash ../tools/fetch-config.sh >/dev/null 2>&1 || true; fi
+if [ -f ../tools/gen-help.sh ] && [ -f deploy/config-from-backup.yaml ]; then
+  bash ../tools/gen-help.sh >/dev/null 2>&1 && _help_is_placeholder=0
+fi
+if [ "$_help_is_placeholder" = 1 ]; then
+  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：请在宿主执行 tools/fetch-config.sh && tools/gen-help.sh 后重建 caddy 容器（需备份仓 token：GH_TOKEN env / deploy/gw-deploy.env / ~/.config/magpie-gw/backup.token）。</p></body></html>\n' > generated/help.html
+  echo "[help] 帮助页未生成，已落占位页" >&2
+else
+  echo "[help] help.html 已生成/刷新"
+  # bind 单文件 inode 钉死：栈已在跑时须 recreate caddy 才能吃到新页
+  docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'magpie-gw-caddy' && \
+    docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$(cd .. && pwd)/docker-compose.yml" up -d --force-recreate magpie-gw-caddy >/dev/null 2>&1 || true
 fi
 
 # ── magpie 运行时镜像（v20-P3：magpie:stable 唯一规范名；gw 一体镜像下线）────
@@ -236,3 +250,22 @@ docker exec "${COMPOSE_PROJECT:-magpie-gw}" sh -c '
   fi' >/dev/null 2>&1 || true
 docker exec "${COMPOSE_PROJECT:-magpie-gw}" magpie gateway-key add deploy-seed --key \
   "$(grep '^MAGPIE_GATEWAY_KEY=' "$ENVF" | cut -d= -f2-)" >/dev/null 2>&1 || true
+
+# ── 部署完成：打印实际访问入口与凭据（缺陷⑰）──────────────────────────────
+if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
+  _lan="$(strip_q "$(state_get2 lan_ip meta)")"
+  _wk="$(strip_q "$(state_get2 web_key meta)")"
+  [ -n "$_wk" ] || _wk="$(strip_q "$(state_get2 web_key credentials)")"
+  _tsip="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1)"
+  cat <<EOF
+
+==== magpie-gw 部署完成 · 访问入口 ====
+  面板(局域网):  https://${_lan:-<LAN_IP>}:8000/?k=${_wk:-<web_key>}
+  面板(TS域名):  https://${_tsfqdn:-<ts-name>.ts.net}:443/?k=${_wk:-<web_key>}
+  面板(TS IPv4): https://${_tsip:-<TS_IP>}:443/?k=${_wk:-<web_key>}（自签证书需信任一次）
+  帮助页:        https://${_lan:-<LAN_IP>}:8000/help   账号 help / 密码 ${HELP_PW:-<见 deploy/help-password.local>}
+  自检:          bash ../tools/verify-gw.sh all   （应 PASS=18 FAIL=0）
+  web_key 位置:  deploy/deploy-state.yaml · help 密码源: ${HELP_PW_SRC:-deploy/help-password.local}
+========================================================
+EOF
+fi
