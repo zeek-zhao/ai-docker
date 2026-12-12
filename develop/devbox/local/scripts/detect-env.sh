@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
 CFG_FILE="${REPO_ROOT}/solutions/devbox-ssh/deploy-state.yaml"   # v19：配置面随 devbox-ssh
-ENV_FILE="${HERE}/.env"
+ENV_FILE="${DEVENV_OUT:-${HERE}/.env}"   # v20-P1：DEVENV_OUT 支持测试隔离输出
 
 [ -f "$CFG_FILE" ] || { echo "FATAL: 缺少唯一配置源 $CFG_FILE" >&2; exit 1; }
 

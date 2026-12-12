@@ -53,6 +53,7 @@ _gw_url = g('gateway','url')
 if _gw_url:
     lines.append(f"MAGPIE_GW_URL={_gw_url}")
     lines.append(f"MAGPIE_GW_USAGE_KEY={g('gateway','usage_key')}")
+    lines.append(f"MAGPIE_PANEL_BASE={_gw_url}")   # v20-P1：/magpie 面板反代与 gw 同源（45-gw 探测目标一致）
 lock_path = sys.argv[2]
 if not img.get('tailscale') and os.path.exists(lock_path):
     lk = json.load(open(lock_path))

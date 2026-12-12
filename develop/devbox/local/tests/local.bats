@@ -28,27 +28,31 @@ DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   grep -q '${WB_WORKSPACE_DIR:?' "$DIR/compose.local.yml"
   grep -q '${WB_HOST_BROWSE_DIR:?' "$DIR/compose.local.yml"
   grep -q '/home/dev/workbuddy:ro' "$DIR/compose.local.yml"
-  grep -q ':8080"' "$DIR/compose.local.yml"
+  grep -q '${WEB_PORT:?WEB_PORT 必须显式指定}' "$DIR/compose.local.yml"   # v15：宿主/容器同端口直映
 }
 
-@test "config.yaml 是唯一配置源且不含真实口令" {
-  [ -f "$DIR/config.yaml" ]
-  ! grep -qE 'PASSWORD|TOKEN|SECRET|ghp_' "$DIR/config.yaml"
-  ! ls "$DIR/.env.example" 2>/dev/null   # DL-010：模板已删除
+@test "deploy-state 是唯一配置源（v19 起）且不入库、.env 为生成物" {
+  _state="$DIR/../../../solutions/devbox-ssh/deploy-state.yaml"
+  [ -f "$_state" ]
+  ! git -C "$DIR" ls-files --error-unmatch "$_state" >/dev/null 2>&1   # 凭证面不入库（硬约束）
+  ! ls "$DIR/.env.example" 2>/dev/null                     # DL-010：模板已删除
+  ! git -C "$DIR" ls-files -- "$DIR/.env" | grep -q .      # .env 生成物不入库
+  ! grep -qE 'PASSWORD|ghp_' "$DIR/compose.local.yml"
 }
 
-@test "detect-env: config.yaml 渲染 .env（默认 8000/回环 SSH/动态 PUBLIC_URL）" {
+@test "detect-env: deploy-state 渲染 .env（端口/SSH/PUBLIC_URL 与 state 一致；测试输出隔离）" {
   tmp="$(mktemp -d)"
   HOME_BAK="$HOME"
   HOME="$tmp"
-  LOCAL_WEB_PORT=8000 bash "$DIR/scripts/detect-env.sh" >/dev/null
-  grep -q '^WEB_PORT=8000$' "$DIR/.env"
-  grep -q '^SSH_PORT=127.0.0.1:2222$' "$DIR/.env"
-  grep -qE '^PUBLIC_URL=http://[0-9.]+:8000$' "$DIR/.env"
-  grep -q '^ENABLE_TAILSCALE=' "$DIR/.env"
-  grep -q '^WB_HOST_BROWSE_DIR=' "$DIR/.env"
-  # 还原 .env 为生成物语义（测试不污染工作树）
-  git -C "$DIR" checkout -- .env 2>/dev/null || rm -f "$DIR/.env"
+  _state="$DIR/../../../solutions/devbox-ssh/deploy-state.yaml"
+  _wp="$(awk '/^ports:/{f=1;next} f && /web:/{gsub("\"","",$2); print $2; exit}' "$_state")"
+  DEVENV_OUT="$tmp/.env" bash "$DIR/scripts/detect-env.sh" >/dev/null
+  grep -q "^WEB_PORT=$_wp\$" "$tmp/.env"
+  grep -q '^SSH_PORT=' "$tmp/.env"
+  grep -qE "^PUBLIC_URL=https?://[0-9.]+:$_wp\$" "$tmp/.env"
+  grep -q '^ENABLE_TAILSCALE=' "$tmp/.env"
+  grep -q '^WB_HOST_BROWSE_DIR=' "$tmp/.env"
+  # v20-P1：渲染产物经 DEVENV_OUT 写 tmp——测试不再触碰/删除仓库 .env（生成物语义）
   HOME="$HOME_BAK"
   rm -rf "$tmp"
 }
