@@ -7,7 +7,7 @@
 # 用法：见 installer/config.sh、installer/deploy.sh 文件头
 # =============================================================================
 FROM docker:27-cli
-RUN apk add --no-cache bash curl python3 py3-yaml openssl
+RUN apk add --no-cache bash curl python3 py3-bcrypt py3-yaml openssl
 COPY solutions/magpie-gw/docker-compose.yml /kit/solutions/magpie-gw/
 COPY solutions/magpie-gw/caddy/ /kit/solutions/magpie-gw/caddy/
 COPY solutions/magpie-gw/magpie/ /kit/solutions/magpie-gw/magpie/
