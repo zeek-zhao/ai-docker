@@ -67,3 +67,14 @@ docker image rm magpie-gw-magpie-gh:local
 
 - 凌晨低峰执行；升级失败时旧容器仍在跑（`up -d` 拉起失败不会停旧服务，除非镜像缺失）。
 - 升级前后由 test-models.sh 退出码判断健康，异常时告警（可接 webhook）。
+
+
+## magpie 升级的数据持久化（v20-P3 · 备份优化方案五）
+
+magpie 镜像升级（`docker pull ghcr.io/zeek-zhao/magpie:stable && compose up -d --force-recreate magpie`）时数据持久化由以下机制保障：
+
+1. **数据全部落在 /data**：自研镜像入口 `docker-entrypoint.sh` 强制 `HOME="$MAGPIE_HOME"`（默认 /data）——state、插件（plugins.yml 注册表）、caller-keys、供应商配置全部随 `magpie-gw-data:/data` 命名卷保留（v14 教训：官方镜像 HOME=/config/home 匿名卷会随重建丢弃，已规避）。
+2. **挂载点权限烘焙**：镜像 final 段 `mkdir -p /data && chown 1000:1000 /data`——命名卷首次创建时属主即正确（2026-12-10 214 实锤：无此层时卷默认 root 属主 → 容器内 mkdir /data/plugins 被拒循环重启；deploy-up.sh 另有首启前卷属主修复兜底）。
+3. **升级三不原则**：不删除 magpie-gw-data / magpie-gw-config 卷；`up -d --force-recreate magpie` 只重建容器；插件种子升级为幂等补装（已注册的跳过，用户数据不被覆盖）。
+4. **升级前快照**：tools/make-backup.sh 生成配置快照（config-from-backup.yaml）推备份仓——升级失败可回滚镜像 tag + 快照恢复。
+5. **回滚路径**：`MAGPIE_RUNTIME_IMAGE=ghcr.io/zeek-zhao/magpie:<旧 tag>` 写 .env → compose up -d --force-recreate magpie。

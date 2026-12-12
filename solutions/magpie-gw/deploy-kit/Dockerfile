@@ -8,7 +8,7 @@
 # 镜像内自动执行 installer/install.sh：交互配置 → 生成配置/样例 → compose 拉起
 # =============================================================================
 FROM docker:27-cli
-RUN apk add --no-cache bash curl python3 openssl
+RUN apk add --no-cache bash curl python3 openssl git gh   # v20-P3：git+gh 进 kit（部署期 CLI 操作；运行时镜像不装）
 # 构建上下文 = solutions/magpie-gw（方案根）
 COPY docker-compose.yml /kit/
 COPY caddy/ /kit/caddy/

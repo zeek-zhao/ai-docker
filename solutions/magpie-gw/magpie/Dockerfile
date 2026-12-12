@@ -45,7 +45,8 @@ FROM ${UPSTREAM_IMAGE}
 USER root
 COPY --from=plugins-build /out/plugins /opt/magpie-seed/plugins
 COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie
+# v20-P3（备份优化方案五）：/data 预建并归 1000:1000 —— 数据卷挂载点权限保障（升级 recreate 数据不丢）
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie /data && chown 1000:1000 /data
 # 卷：官方约定 /config（settings.json、gateway keys、插件运行时 Bun 均落此；容器重建即丢——D6 接受）
 VOLUME ["/config"]
 ENV MAGPIE_WEB_ADDR=0.0.0.0:3430

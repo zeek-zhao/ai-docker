@@ -74,11 +74,6 @@ jobs:
         run: npx --yes bats --filter "^S[2-5]" solutions/devbox-stack/tests/config.bats
       - name: 上游基座就绪等待（magpie:stable）
         run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/magpie:stable" 1800
-      - name: 内联构建网关镜像（gw 逻辑镜像，免跨工作流依赖）
-        run: |
-          docker build solutions/magpie-gw -f solutions/magpie-gw/gw/Dockerfile \
-            --build-arg BASE_IMAGE=ghcr.io/${{ github.repository_owner }}/magpie:stable \
-            -t magpie-gw:e2e
       - name: e2e 阶段① config（fixture values）
         run: |
           mkdir -p /tmp/stack-e2e/values /tmp/stack-e2e/work
@@ -90,7 +85,7 @@ jobs:
           test "$(stat -c %a /tmp/stack-e2e/work/.env)" = "600"
       - name: e2e 阶段② deploy（真实 compose 栈 + 健康门禁）
         run: |
-          sed -i 's#^MAGPIE_RUNTIME_IMAGE=.*#MAGPIE_RUNTIME_IMAGE=magpie-gw:e2e#' /tmp/stack-e2e/work/.env
+          sed -i "s#^MAGPIE_RUNTIME_IMAGE=.*#MAGPIE_RUNTIME_IMAGE=ghcr.io/${{ github.repository_owner }}/magpie:stable#" /tmp/stack-e2e/work/.env
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
             -v /tmp/stack-e2e/work:/tmp/stack-e2e/work -w /tmp/stack-e2e/work \
             -e KIT_IMAGE=devbox-stack:kit devbox-stack:kit deploy

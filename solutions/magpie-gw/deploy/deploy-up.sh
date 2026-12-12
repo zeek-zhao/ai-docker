@@ -130,22 +130,22 @@ if [ ! -s generated/help.html ]; then
   echo "[help] 已生成占位/渲染 help.html"
 fi
 
-# ── magpie 运行时镜像（E2-A1 唯一产出名 magpie-gw）────────────────────────
-# 规范路径：ghcr.io/zeek-zhao/magpie-gw:gw（CI magpie-gw-build 推送，compose 默认）。
-# 仅当 registry 不可达（离线网关站）时本地兜底构建 magpie-gw:local：
+# ── magpie 运行时镜像（v20-P3：magpie:stable 唯一规范名；gw 一体镜像下线）────
+# 规范路径：ghcr.io/zeek-zhao/magpie:stable（mirror-sync CI 维护；v20-P3 起 gw 一体镜像下线）。
+# 仅当 registry 不可达（离线网关站）时本地兜底构建 magpie:local：
 #   基座 = $MAGPIE_IMAGE（magpie 副本）+ git 身份网关（D7-4：gh 归宿主，不入镜像）。
 # 已存在则跳过；升级重建见 docs/upgrade-strategy.md。
-if ! docker pull -q "ghcr.io/zeek-zhao/magpie-gw:gw" >/dev/null 2>&1; then
-  echo "[image] registry 不可达 → 本地兜底构建 magpie-gw:local"
+if ! docker pull -q "ghcr.io/zeek-zhao/magpie:stable" >/dev/null 2>&1; then
+  echo "[image] registry 不可达 → 本地兜底构建 magpie:local"
   MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2- || true)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
   GN="${GIT_USER_NAME:-zeek.zhao}"; GE="${GIT_USER_EMAIL:-zeek.zhao/zeek.zhao@foxmail.com}"
   printf 'FROM %s\nUSER root\nARG GN\nARG GE\nRUN set -eux; if command -v apk >/dev/null 2>&1; then apk add --no-cache git ca-certificates; else apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*; fi && git config --system user.name "${GN}" && git config --system user.email "${GE}"\n' "$MIMG" \
-    | docker build --build-arg GN="${GN}" --build-arg GE="${GE}" -t magpie-gw:local - >/dev/null 2>&1 \
-    && echo "MAGPIE_RUNTIME_IMAGE=magpie-gw:local" >> "$ENVF" \
-    && echo "[build] magpie-gw:local（git 身份网关 ${GN}）" \
+    | docker build --build-arg GN="${GN}" --build-arg GE="${GE}" -t magpie:local - >/dev/null 2>&1 \
+    && echo "MAGPIE_RUNTIME_IMAGE=magpie:local" >> "$ENVF" \
+    && echo "[build] magpie:local（git 身份网关 ${GN}）" \
     || echo "[WARN] 本地兜底构建失败（离线且无镜像缓存，容器将无法启动）"
 else
-  echo "[image] ghcr.io/zeek-zhao/magpie-gw:gw 已就绪"
+  echo "[image] ghcr.io/zeek-zhao/magpie:stable 已就绪"
 fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
