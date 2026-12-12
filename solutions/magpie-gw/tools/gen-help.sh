@@ -116,7 +116,7 @@ ${TESTS_HTML}        </ul>
 <h2>5. 本页访问控制</h2>
 <p>/help 含面板 Key 等敏感信息，已启用 HTTP Basic 认证（账号 <code>${HUSER}</code> / 密码即本页登录密码；登录对与唯一来源见备份配置 <code>credentials.help_password</code> 与 <code>usage.help_login</code>，复查⑥）。</p>
 <p><a href="/">← 打开控制台面板</a></p>
-</body></html>
+<p style="color:#b45309;margin-top:14px">⚠ 局域网入口（主机IP:8000）当前宿主防火墙未对外放行（仅宿主本机可用）；外部访问请使用「TS 域名」或「TS IPv4」入口。</p></body></html>
 HTML
 chmod 644 deploy/generated/help.html
 echo "[gen-help] 已生成 deploy/generated/help.html（常用直达 ${i} 条；服务清单 ${N} 个；来源 $CFG）"

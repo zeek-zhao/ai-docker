@@ -53,6 +53,7 @@ HOST_IP="$(v lan_ip 2>/dev/null || true)"
 WEB_PORT="$(v web_port 2>/dev/null || echo 8000)"
 TS_NAME=$(v node_name); [ -n "$TS_NAME" ] || TS_NAME=magpie-ts
 TS_IP=$(v ts_ipv4 2>/dev/null || true)
+TS_IP="${TS_IP#https://}"; TS_IP="${TS_IP#http://}"
 TS_CT="$(docker ps --format '{{.Names}}' | grep -E 'magpie.*ts|ts.*magpie' | head -1)"
 TS_JSON="$(docker exec "${TS_CT:-magpie-gw-ts}" tailscale status --json 2>/dev/null || true)"
 TS_FQDN="$(printf '%s' "$TS_JSON" | python3 -c "import json,sys;d=json.load(sys.stdin);print((d.get('Self',{}).get('DNSName') or '').rstrip('.') or '')" 2>/dev/null || true)"
@@ -131,7 +132,7 @@ meta:
 access:
   ts_ipv4:  https://${TS_IP}               # Tailscale IPv4（主）
   ts_name:  https://${TS_NAME}             # Tailscale 短域名（MagicDNS 短名；tailnet 内解析）
-  lan:      https://${HOST_IP}:${WEB_PORT} # 局域网共享（网段 10.22.67.0/24；自签证书，浏览器首次需信任）
+  lan:      https://${HOST_IP}:${WEB_PORT} # 局域网共享（网段 10.22.67.0/24；自签证书首次需信任；**当前宿主防火墙未对外放行 8000，外部主机不可达，仅宿主本机可用——如需局域网共享请运维放行**）
   scheme: https-only                        # 全部入口仅 HTTPS
   cert: caddy-internal-ca                   # 自签（Caddy internal CA），首次访问浏览器信任一次
 

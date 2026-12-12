@@ -12,8 +12,16 @@
 	admin off
 	# 裸 IP 访问（如 https://10.22.67.213:8000）客户端不发 SNI，
 	# 指定默认回落证书，否则握手报 internal error
+	on_demand_tls {
+		ask http://127.0.0.1:8080/tls-ask
+	}
 	default_sni {$LAN_IP:10.22.67.213}
 	fallback_sni {$LAN_IP:10.22.67.213}
+}
+
+# on-demand 询问端点（仅 netns 内部；宿主不映射）
+http://:8080 {
+	respond /tls-ask "ok" 200
 }
 
 # ── /help 密码门 + 静态页（v20-P2 · 唯一源渲染）─────────────────────────────
@@ -38,13 +46,13 @@
 }
 
 # ── 入口 :8000（LAN 共享；v3 移除 127.0.0.1:8000 站点，本机统一走 LAN 口径）──
-https://10.22.67.213:8000 {
-	tls internal
+:8000 {	# catch-all（任意 SNI/Host/IP 全命中；手动万能证书兜底——caddy 对部分 IP 站点名误启 ACME 的怪癖根治）
+	tls /etc/caddy/certs/wildcard.crt /etc/caddy/certs/wildcard.key	# 万能自签证书（SAN=全部入口名+通配；无 SNI/任意 Host 握手必成）
 	import help_page
 	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle_path /magpie/* {
 		reverse_proxy 127.0.0.1:3430 {
-			header_up Host {$PANEL_HOST:10.22.67.213:8000}
+			header_up Host magpie-ts	# 面板统一以 magpie-ts 身份反代（绕开 magpie 对「自身 base Host」忽略 ?k= 的行为 → 全入口 303 置 cookie）
 		}
 	}
 	handle /magpie {
@@ -63,7 +71,7 @@ https://10.22.67.213:8000 {
 	}
 	handle {
 		reverse_proxy 127.0.0.1:3430 {
-			header_up Host {$PANEL_HOST:10.22.67.213:8000}
+			header_up Host magpie-ts	# 面板统一以 magpie-ts 身份反代（绕开 magpie 对「自身 base Host」忽略 ?k= 的行为 → 全入口 303 置 cookie）
 		}
 	}
 }
@@ -72,14 +80,14 @@ https://10.22.67.213:8000 {
 
 
 # ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
-https://100.127.230.24, https://magpie-ts, https://*.{$TS_DNS_SUFFIX:tail0b7621.ts.net} {	# 通配 FQDN：兼容旧长域名书签（Host 仍由 header_up 改写）
+:443 {	# TS catch-all（同上）
 	import help_page
-	tls internal
+	tls /etc/caddy/certs/wildcard.crt /etc/caddy/certs/wildcard.key	# 万能自签证书（SAN=全部入口名+通配；无 SNI/任意 Host 握手必成）
 	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
 	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle_path /magpie/* {
 		reverse_proxy 127.0.0.1:3430 {
-			header_up Host {$PANEL_HOST:10.22.67.213:8000}
+			header_up Host magpie-ts	# 面板统一以 magpie-ts 身份反代（绕开 magpie 对「自身 base Host」忽略 ?k= 的行为 → 全入口 303 置 cookie）
 		}
 	}
 	handle /magpie {
@@ -99,7 +107,7 @@ https://100.127.230.24, https://magpie-ts, https://*.{$TS_DNS_SUFFIX:tail0b7621.
 	# 面板（默认页）
 	handle {
 		reverse_proxy 127.0.0.1:3430 {
-			header_up Host {$PANEL_HOST:10.22.67.213:8000}
+			header_up Host magpie-ts	# 面板统一以 magpie-ts 身份反代（绕开 magpie 对「自身 base Host」忽略 ?k= 的行为 → 全入口 303 置 cookie）
 		}
 	}
 }
