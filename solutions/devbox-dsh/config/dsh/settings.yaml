@@ -6,7 +6,7 @@ llm-pi-ai:
       displayName: Magpie
       apiKeyEnv: MAGPIE_GATEWAY_KEY
       api: openai-completions
-      baseURL: http://127.0.0.1:3425/v1
+      baseURL: {{MAGPIE_GW_URL}}/v1
       models:
       - id: our-free-model/deepseek-v4.1-flash-free
         name: Deepseek V4 1 Flash Free · Our Free Model
@@ -43,7 +43,7 @@ llm-pi-ai:
       displayName: Magpie · Responses
       apiKeyEnv: MAGPIE_GATEWAY_KEY
       api: openai-responses
-      baseURL: http://127.0.0.1:3425/v1
+      baseURL: {{MAGPIE_GW_URL}}/v1
       models:
       - id: our-free-model/deepseek-v4.1-flash-free
         name: Deepseek V4 1 Flash Free · Our Free Model

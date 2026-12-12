@@ -7,7 +7,7 @@ name: devbox-dsh-build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - "solutions/devbox-dsh/**"
       - "solutions/layered-image-build/**"
@@ -45,10 +45,10 @@ jobs:
         run: |
 
           npx --yes bats solutions/layered-image-build/tests/engine.bats
-      - name: compose config 校验（三容器编排）
+      - name: compose config 校验（两容器编排，v20 D2）
         run: |
           cd solutions/devbox-dsh
-          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=devbox-ts:ci MAGPIE_IMAGE=magpie:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
+          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=devbox-ts:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
           docker compose -f docker-compose.yml -p devbox-dsh config --quiet
 
   build:
@@ -68,7 +68,10 @@ jobs:
       - name: 构建 dsh（共享引擎，FROM devbox:ssh digest 固定；命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash solutions/devbox-dsh/scripts/build.sh
+        run: |
+          # feature 分支只落内容标签，不抢占 main 滚动别名（ALIAS_PUSH 门禁）
+          _alias=0; [ "$GITHUB_REF" = "refs/heads/main" ] && _alias=1
+          ALIAS_PUSH=$_alias bash solutions/devbox-dsh/scripts/build.sh
       - name: 谱系校验
         run: bash solutions/layered-image-build/scripts/verify.sh devbox-dsh all
       - name: Tag retention（每 family 保留最新 3 个）

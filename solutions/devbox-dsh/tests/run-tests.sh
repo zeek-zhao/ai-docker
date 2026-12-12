@@ -13,7 +13,7 @@ docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "容器 $C 未运行";
 
 # 待执行用例（默认 smoke + vpn + ts-lan）
 CASES=("$@")
-if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats mounts.bats entry-matrix.bats magpie.bats dsh.bats policy.bats v13-seeding-watermark.bats v17-dsh-bridge.bats); fi
+if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats ts-lan.bats mounts.bats entry-matrix.bats gw.bats dsh.bats policy.bats v13-seeding-watermark.bats v17-dsh-bridge.bats); fi
 for f in "${CASES[@]}"; do
   [ -f "$HERE/$f" ] || { echo "用例不存在: $HERE/$f"; exit 1; }
 done
@@ -24,8 +24,7 @@ docker exec "$C" bash -c "command -v chown >/dev/null && chown -R ${DEV_USER:-de
 # /tests 可能残留为同名文件（早期误拷），先清理再建目录
 docker exec "$C" sh -c 'rm -rf /tests && mkdir -p /tests'
 for f in "${CASES[@]}"; do docker cp "$HERE/$f" "$C:/tests/$f"; done
-# MG6 面板升级自动化脚本随用例带入（真实机跑 magpie.bats 且 env 就绪时使用；缺 playwright 仍显式 SKIP）
-[ -f "$HERE/magpie-panel-update.mjs" ] && docker cp "$HERE/magpie-panel-update.mjs" "$C:/tests/"
+# v20 D2：MG 面板升级用例与 magpie-panel-update.mjs 已随内嵌 magpie 移除（面板运维归 magpie-gw 栈）
 
 # bats 在 nvm node bin 下，exec 非登录 shell 需显式补 PATH
 # v9 修复：docker exec 默认不透传宿主环境变量，原写法 DEVBOX_BURL/VPN_EXIT_IP/RUN_SKIP_CASES

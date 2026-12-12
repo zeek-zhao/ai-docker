@@ -80,6 +80,31 @@ start_dsh() {
     #   为普通目录/不存在），整目录 cp -an 在容器重建场景下实测多次漏 settings.yaml；
     #   迁移落定后对共享 home 显式补种。settings.yaml 属密钥基准 600。
     #   （R38C：显式逐文件写法——通配循环在 boot 实测未命中，不再依赖 glob）
+    # v20 D2（E4）：skel 种子的网关地址渲染——{{MAGPIE_GW_URL}} 占位符按启动 env 落值
+    #   （远端 magpie-gw 栈时由 kit values 注入；默认回环 = 兼容模式）。容器层文件幂等可重写。
+    _gw_tpl="/etc/skel/.dsh/settings.yaml"
+    if [ -f "$_gw_tpl" ] && grep -q "{{MAGPIE_GW_URL}}" "$_gw_tpl" 2>/dev/null; then
+      sed -i "s|{{MAGPIE_GW_URL}}|${MAGPIE_GW_URL:-http://127.0.0.1:3425}|g" "$_gw_tpl"
+      log "v20 网关渲染：settings.yaml baseURL → ${MAGPIE_GW_URL:-http://127.0.0.1:3425}/v1"
+    fi
+    # 存量 home 一次性迁移：字面回环地址 → 当前网关地址（仅远端模式且值不同时改写）
+    if _is_gw_mode 2>/dev/null && [ -f "$_dsh_shared/settings.yaml" ] \
+        && grep -q "http://127.0.0.1:3425/v1" "$_dsh_shared/settings.yaml" 2>/dev/null; then
+      sed -i "s|http://127.0.0.1:3425/v1|${MAGPIE_GW_URL%/}/v1|g" "$_dsh_shared/settings.yaml"
+      chown "$DEV_USER:$DEV_USER" "$_dsh_shared/settings.yaml" 2>/dev/null || true
+      log "v20 网关迁移：存量 settings.yaml baseURL → ${MAGPIE_GW_URL}/v1"
+    fi
+    # v20 E4 D4：provider baseURL 存量迁移（cordis.patch.yml；settings.yaml 已被
+    #   dsh 0.2.2 改名 .imported，provider 实际注册在 patch 层——回环字面量 → gw）
+    if _is_gw_mode 2>/dev/null; then
+      for _pf in /home/dev/.dsh/profiles/*/cordis.patch.yml /etc/skel/.dsh/profiles/*/cordis.patch.yml; do
+        [ -f "$_pf" ] || continue
+        grep -q "http://127.0.0.1:3425/v1" "$_pf" 2>/dev/null || continue
+        sed -i "s|http://127.0.0.1:3425/v1|${MAGPIE_GW_URL%/}/v1|g" "$_pf"
+        chown "$DEV_USER:$DEV_USER" "$_pf" 2>/dev/null || true
+        log "v20 网关迁移：provider baseURL → ${MAGPIE_GW_URL}/v1 ($_pf)"
+      done
+    fi
     for _name in settings.yaml; do
       _sf="/etc/skel/.dsh/$_name"
       _dst="$_dsh_shared/$_name"

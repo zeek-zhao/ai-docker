@@ -1,0 +1,32 @@
+# =============================================================================
+# Dockerfile.tools —— devbox-dsh 工具层（v20 · E4 D1）
+#   内容：Chromium（Chrome 稳定版 deb）+ playwright-core（/opt/e2e 烘焙）+ 冒烟
+#   FROM devbox:ssh（digest 固定；引擎 from_external 解析）——dsh 层 FROM 本层。
+#   注意：/opt/mcp-servers 为运行时 bind 挂载（compose），烘焙依赖必须落
+#   /opt/e2e/node_modules（不受挂载覆盖）。
+# =============================================================================
+ARG SSH_REF
+
+FROM ${SSH_REF}
+
+ARG NPM_REGISTRY="https://registry.npmjs.org"
+ARG CHROME_DEB_URL="https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+
+# Chromium（Chrome 官方 deb；依赖自动解决；mv 沉淀 /var/lib/apt/lists 清零）
+RUN set -eux; \
+    _try=0; until curl -fsSL --retry 4 --retry-delay 3 -o /tmp/chrome.deb "$CHROME_DEB_URL"; do \
+      _try=$((_try+1)); [ "$_try" -ge 4 ] && { echo "chrome deb 下载失败（$CHROME_DEB_URL）" >&2; exit 1; }; sleep 5; done; \
+    apt-get update -qq && apt-get install -y --no-install-recommends /tmp/chrome.deb; \
+    rm -f /tmp/chrome.deb; rm -rf /var/lib/apt/lists/*; \
+    google-chrome --version
+
+# playwright-core 烘焙（/opt/e2e；e2e-browser.mjs 的 import 路径与此对齐）
+RUN set -eux; mkdir -p /opt/e2e; cd /opt/e2e; \
+    npm init -y >/dev/null; \
+    npm install playwright-core --registry "$NPM_REGISTRY" --no-audit --no-fund; \
+    node -e "const pw=require('/opt/e2e/node_modules/playwright-core'); if(!pw.chromium) throw new Error('playwright-core 加载失败')"
+
+COPY tools/build/smoke-browser.mjs /opt/e2e/smoke-browser.mjs
+
+# 构建期冒烟：headless about:blank（D1 验收动作①的镜像内闭环）
+RUN node /opt/e2e/smoke-browser.mjs

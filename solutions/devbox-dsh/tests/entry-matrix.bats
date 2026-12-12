@@ -57,6 +57,12 @@ chk_dsh() {
   case "$c2" in 401|302|308) ;; *) { printf "%s\n" "DSH 未认证应 401/302 → $c2" >&2; return 1; };; esac
 }
 chk_magpie() {
+  # v20 D2：gw 模式下先探 gw 可达性，不可达 skip（CI 沙箱无 gw 栈，不谎报失败）
+  local gw="${MAGPIE_GW_URL:-http://127.0.0.1:3425}" pc
+  case "$gw" in ""|http://127.0.0.1:3425|http://localhost:3425) : ;; *)
+    pc=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 "${MAGPIE_PANEL_BASE:-https://127.0.0.1:8000}/magpie/" 2>/dev/null || true)
+    [ "$pc" != "000" ] || skip "magpie-gw 不可达（${MAGPIE_PANEL_BASE:-https://127.0.0.1:8000}）；SKIP 不谎报" ;;
+  esac
   local c; c=$(curl -skL --max-time 20 -b "$JAR" -o /dev/null -w '%{http_code}' "$1/magpie/")
   # v14: magpie 面板自带 k 门禁——仅会话 cookie 时 302/401 合法；k 兑换→200 由 smoke B3.3 覆盖
   case "$c" in 200|302|401) ;; *) { printf "%s\n" "Magpie /magpie/（带会话）→ $c" >&2; return 1; };; esac
@@ -77,7 +83,7 @@ chk_magpie() {
 @test "M1-dsh     Given DSH When localhost+会话 Then 200/401 链" { chk_dsh "$BASE"; }
 @test "M1-magpie  Given Magpie When localhost+会话 Then 200" { chk_magpie "$BASE"; }
 @test "M1-mcp     Given MCP 网关 When localhost:3425/v1 Then models 应答" {
-  curl -skf --max-time 10 http://127.0.0.1:3425/healthz >/dev/null 2>&1 || skip "magpie 网关未启用（ENABLE_MAGPIE=0）"
+  curl -skf --max-time 10 "${MAGPIE_GW_URL:-http://127.0.0.1:3425}/healthz" >/dev/null 2>&1 || skip "magpie 网关不可达（未启用或 gw 栈缺席）"
   local body; body=$(curl -sk --max-time 10 http://127.0.0.1:3425/v1/models)
   echo "$body" | grep -q '"data"' || { printf "%s\n" "MCP /v1/models 无 data 字段" >&2; return 1; }
 }

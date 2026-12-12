@@ -84,11 +84,15 @@ build_one() {
     layered_log "${layer}" "BUILD+PUSH OK ${tag}"
   fi
 
-  # 滚动别名（内容标签已就绪才推）
-  docker pull -q "${tag}" >/dev/null 2>&1 || true
-  docker tag "${tag}" "${IMAGE_FULL}:${layer}"
-  docker push "${IMAGE_FULL}:${layer}"
-  layered_log "${layer}" "ALIAS OK"
+  # 滚动别名（内容标签已就绪才推；ALIAS_PUSH=0 时跳过——feature 分支构建只落内容标签，不抢占 main 别名）
+  if [ "${ALIAS_PUSH:-1}" = "1" ]; then
+    docker pull -q "${tag}" >/dev/null 2>&1 || true
+    docker tag "${tag}" "${IMAGE_FULL}:${layer}"
+    docker push "${IMAGE_FULL}:${layer}"
+    layered_log "${layer}" "ALIAS OK"
+  else
+    layered_log "${layer}" "ALIAS SKIP（ALIAS_PUSH=0，feature 分支）"
+  fi
 
   # 末层时间戳快照（精确到分；保留策略见 tag-retention.sh KEEP=3）
   _last="$(layered_chain | tail -1)"

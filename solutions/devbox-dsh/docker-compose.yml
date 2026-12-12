@@ -1,5 +1,5 @@
 # =============================================================================
-# docker-compose.yml —— DevBox 一键编排（v14 · RF refactor/ts-magpie-arch）
+# docker-compose.yml —— DevBox 一键编排（v20 · E4 D2：magpie 面板/网关改走 magpie-gw 栈）
 # 文档编号：BD-002 · 版本：v14.0 · 2026-12-07 · 维护人：zeek.zhao
 #
 # v14 架构（RF-000 决策 D1–D13）：
@@ -48,50 +48,8 @@ services:
       retries: 3
       start_period: 30s
 
-  # ── Magpie 独立容器（nightly 自研镜像；不发布宿主端口）───────────────────────
-  magpie:
-    image: ${MAGPIE_IMAGE:-ghcr.io/zeek-zhao/magpie:stable}   # v15 stable 通道（复核 2.5：弃 latest 滚动）；digest 锁定见 mirrors.lock.json
-    # 共享 devbox-ts netns（D6 不变：仍独立容器/镜像/数据卷）——DSH/Caddy 经 127.0.0.1 回环访问网关，
-    # 免跨容器 gateway key 鉴权（DSH MCP 客户端不带 key；loopback 豁免与 v13 行为等价）
-    network_mode: "service:devbox-ts"
-    container_name: ${DEVBOX_NAME:-devbox}-magpie
-    # v6.5：与 devbox 统一运行身份（uid/gid=1000=dev），共享 data/.dsh 不再产生 root 属主漂移；
-    #   首次切换前须将 magpie-data 卷属主迁到 1000:1000（redeploy-clean.sh / 迁移命令见 docs/mounts.md）
-    user: "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"
-    restart: unless-stopped
-    depends_on:
-      devbox-ts:
-        condition: service_started
-    # v6.5：入口改走目录挂载（单文件 bind mount 在 git 更新后会因 inode 更换而陈旧，
-    #   2026-12-09 实测旧入口缺 settings.yaml 恢复逻辑导致 Agents 页 agent 消失）
-    entrypoint: ["sh", "/opt/magpie-glue/docker-entrypoint.sh"]
-    environment:
-      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"       # 与 devbox 共用凭证（values 渲染；留空随机持久化）
-      MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}"
-      MAGPIE_PROVIDERS: "${MAGPIE_PROVIDERS:-}"   # v15 T2：上游模型供应商种子，如 zhipu=sk-xxx（仅本地 .env，不入仓库）
-      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
-      MAGPIE_TRUST_PROXY: "1"
-      MAGPIE_ALLOW_IPS: "${MAGPIE_ALLOW_IPS:-172.16.0.0/12,127.0.0.0/8}" # 网关跨容器来源放行（compose 网段浮动） # 网关跨容器来源放行（devbox→magpie:3425）
-      NPM_REGISTRY: "${NPM_REGISTRY:-}"
-      MAGPIE_CONSOLE_AUTO: "${ENABLE_CONSOLE:-0}"  # v19 R39：=1 时入口自启 our-free-model 托管控制台（18900/18990，与 services.console 开关同源）
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}"
-      TZ: "${TZ:-Asia/Shanghai}"
-      LANG: zh_CN.UTF-8
-    volumes:
-      - magpie-data:/data                         # HOME=MAGPIE_HOME=/data：state+插件全落此卷（D6）
-      - magpie-config:/config                     # v6.5：/config 显式命名卷并以 1000 属主化（原匿名卷属主 65532，uid 统一后不可写）
-      - ./data/.dsh:/data/.dsh                    # v17：DSH home 经宿主 bind 共享，magpie 才能检测并纳管 DSH（Agents 页默认可见）
-      - ./data:/mnt/devdata                       # v17：hub router 在 magpie 容器内跑 stdio MCP，filesystem/memory 落宿主持久目录
-      - ./magpie:/opt/magpie-glue:ro               # v6.5：入口整目录挂载（inode 常青，git 更新即生效）
-      - ./mcp-servers:/opt/mcp-servers:ro         # v17：MCP server 脚本（sqlite-launch.mjs 等）供 router 直启
-    healthcheck:
-      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
+  # v20 D2（E4）：内嵌 magpie 容器已移除——面板/网关全部改走 magpie-gw 栈
+  #   （kit values: magpie_gw.{url,usage_key,panel_base}；见 45-gw.sh 探测逻辑）。
 
   # ── devbox 主容器（共享 devbox-ts 网络栈）───────────────────────────────────
   devbox:
@@ -108,8 +66,6 @@ services:
     depends_on:
       devbox-ts:
         condition: service_healthy                # D5：先入网
-      magpie:
-        condition: service_healthy   # T3: DSH 起来前网关必就绪                # D5：再 Magpie
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:${WEB_PORT:-8000}/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ] || { code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:${WEB_PORT:-8000}/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]; }"]
       interval: 30s
@@ -133,12 +89,13 @@ services:
       MAGICDNS_SUFFIX: "${MAGICDNS_SUFFIX:-}"     # MagicDNS 后缀；卡 3 FQDN 拼装（70-tailscale 回退）
       WB_CONFIG_DIR: "${WB_CONFIG_DIR:-/run/wb-config}"
       ENABLE_DSH: "${ENABLE_DSH:-1}"
-      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-1}"        # 控制 Caddy /magpie 路由开关（503 兜底）；magpie 容器始终拉起
+      MAGPIE_GW_URL: "${MAGPIE_GW_URL:-http://127.0.0.1:3425}"     # v20 D2：DSH provider 网关 API 基址（kit values 渲染）
+      ENABLE_MAGPIE: "${ENABLE_MAGPIE:-1}"        # Caddy /magpie 路由开关（45-gw 置 enabled 标记；SERVICES.md 文案）
       DSH_PUBLIC_URL: "${DSH_PUBLIC_URL:-}"
-      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"       # 透传给 SERVICES.md 渲染与链接生成（面板本体在 magpie 容器）
-      MAGPIE_GATEWAY_KEY: "${MAGPIE_GATEWAY_KEY:-}" # DSH apiKeyEnv 认证 magpie 网关（magpie 容器同名 env）
-      MAGPIE_WEB_URL: "${MAGPIE_WEB_URL:-}"
-      ENABLE_MAGPIE_BACKUP: "${ENABLE_MAGPIE_BACKUP:-0}"
+      MAGPIE_GATEWAY_KEY: "${MAGPIE_GW_USAGE_KEY:-${MAGPIE_GATEWAY_KEY:-}}"   # v20 D2：网关 usage key（kit values）；旧变量名兜底
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"   # v20 E4 D5：gw 面板 web key（/magpie/?k= 渲染用；kit values credentials.magpie_web_key）
+      MAGPIE_PANEL_BASE: "${MAGPIE_PANEL_BASE:-https://127.0.0.1:8000}"        # v20 D2：Caddy /magpie、/console 上游（kit values 渲染）
+      MAGPIE_API_BASE: "${MAGPIE_API_BASE:-${MAGPIE_GW_URL:-http://127.0.0.1:3425}}"   # v20 E4 D5：Caddy /v1/* 网关上游（gw 模式=gw url；兼容模式回落回环 3425）
       ENABLE_MARKET_BACKUP: "${ENABLE_MARKET_BACKUP:-0}"
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
       SOURCE_POLICY: "${SOURCE_POLICY:-}"
@@ -146,24 +103,18 @@ services:
       GH_PROXY: "${GH_PROXY:-}"
       HTTP_PROXY: "${HTTP_PROXY:-}"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10,magpie}"
+      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,.local,100.64.0.0/10}"
       MARKET_BACKUP_INTERVAL: "${MARKET_BACKUP_INTERVAL:-86400}"
       LANG: zh_CN.UTF-8
     volumes:
       - ./data:/home/dev/data
       - ${MEDIA_DIR:-./data/media}:/home/dev/files/media   # v6.5：媒体目录入 filebrowser 根（/file-share 可见）
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
-      # v6.5：目录级挂载取代 8 个单文件 bind（单文件挂载在 git 更新后因 inode 更换而陈旧，
-      #   曾致 60-dsh/magpie 入口旧逻辑生效；目录挂载内容常青）
-      - ./entrypoint.d:/usr/local/bin/entrypoint.d:ro
-      - ./tools/runtime:/usr/local/share/devbox/tools/runtime:ro
-      - ./tools/runtime/magpie-backup.sh:/usr/local/bin/magpie-backup.sh:ro   # v14 卷路径修正部署即生效
-      - ./tools/runtime/gen-services-md.sh:/usr/local/bin/gen-services-md.sh:ro   # root 密码回落读取持久化凭证
-      - ./tools/runtime/magpie-restore.sh:/usr/local/bin/magpie-restore.sh:ro
+      # v20 E4（分层镜像自包含策略）：代码/配置一律随镜像（内容寻址 tag）交付，
+      #   不再 bind 挂载 entrypoint.d、tools/runtime、Caddyfile——
+      #   目录挂载会遮蔽镜像内基线模块全集（v20 曾致 90-smoke 顶层探测 crash 循环）。
+      #   仅保留运行数据与持久安装目录。
       - ./mcp-servers:/opt/mcp-servers   # v16：MCP servers（stdio）持久安装（gitignore，bun add 维护）
-      - ./config/vpn/Caddyfile:/opt/devbox/config/vpn/Caddyfile:ro   # v14: magpie 上游 127.0.0.1，部署即生效
-      # v14：magpie 容器卷只读挂入（备份/还原与源策略检查读配置；还原需宿主临时 rw）
-      - magpie-data:/mnt/magpie-data:ro
 
   # ── TS 孤儿设备清理（手动触发，D12）────────────────────────────────────────
   # 用法：docker compose -p devbox --profile ts-cleanup run --rm ts-cleanup <目标名可选>
@@ -194,5 +145,3 @@ networks:
 
 volumes:
   tailscale-state: {}   # devbox-ts 身份（节点密钥）持久化
-  magpie-data: {}       # magpie 配置/插件持久卷
-  magpie-config: {}     # v6.5：/config 持久卷（uid 统一后属主 1000）

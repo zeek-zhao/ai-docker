@@ -92,6 +92,25 @@ mp_img = g('images','magpie') or lock('magpie')
 if ts_img: lines.append(f"TS_IMAGE={ts_img}")
 if mp_img: lines.append(f"MAGPIE_IMAGE={mp_img}")
 
+# v20 D2/E4：Magpie 独立化（magpie-gw 栈）——DSH provider 走外部网关
+gw_url = g('gateway', 'url')
+gw_key = g('gateway', 'usage_key')
+if gw_url:
+    lines.append(f"MAGPIE_GW_URL={gw_url}")
+if gw_key:
+    lines.append(f"MAGPIE_GW_USAGE_KEY={gw_key}")
+# v20 E4 D5：容器用户密码——values credentials.dev_password 固定下发（否则 10-base 每次随机生成）
+_dev_pw = g('credentials', 'dev_password')
+if _dev_pw:
+    lines.append(f"DEV_PASSWORD={_dev_pw}")
+# v20 E4 D5：gw 面板 web key——/magpie/?k= 卡片渲染（gen-services-md / gen-homepage-yaml 兜底 env）
+_mweb = g('credentials', 'magpie_web_key')
+if _mweb:
+    lines.append(f"MAGPIE_WEB_KEY={_mweb}")
+# v20 D2/E4：面板基址——gw 模式（非回环 url）= gw url；兼容模式 = 旧 caddy 同 netns 入口
+_loopback = ("", "http://127.0.0.1:3425", "http://localhost:3425")
+lines.append(f"MAGPIE_PANEL_BASE={gw_url if gw_url and gw_url not in _loopback else 'https://127.0.0.1:8000'}")
+
 open(sys.argv[2], 'w').write(
     f"# 由 detect-env.sh 于 {__import__('datetime').datetime.now().astimezone().isoformat(timespec='seconds')}"
     f" 从 deploy-state.yaml 生成（勿手改）\n" + "\n".join(lines) + "\n")

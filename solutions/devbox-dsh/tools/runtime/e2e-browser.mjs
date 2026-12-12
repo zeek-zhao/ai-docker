@@ -1,14 +1,14 @@
 // =============================================================================
 // e2e-browser.mjs —— 浏览器全链路验收（RF-005 M4，固定用例表）
-// 运行：bun /opt/e2e/e2e-browser.mjs [entry ...]   （缺省跑全部入口）
-// 依赖：/opt/mcp-servers/node_modules/playwright-core + /usr/bin/chromium（镜像烘焙）
+// 运行：node /opt/e2e/e2e-browser.mjs [entry ...]   （缺省跑全部入口）
+// 依赖：/opt/e2e/node_modules/playwright-core + /usr/bin/google-chrome（v20 D1 tools 层烘焙）
 // 用例（每入口全量）：B1 登录→首页三卡 | B2 /term/ | B3 /file-share/ | B4 /dsh/
 //   B5 /magpie/?k= | B6 /console/ 登录后可达 | B7 /sso-ticket 需登录（JSON）
 //   B8 SSO 跨入口换票免登（首入口登录→余入口 ticket 换 Cookie）
 //   B9–B11 RF-007 桥接/权限（容器内文件断言，每入口跑一次记首入口）
 // 输出：逐用例 PASS/FAIL 表 + 退出码（全绿 0）
 // =============================================================================
-import { chromium } from "/opt/mcp-servers/node_modules/playwright-core/index.mjs";
+import { chromium } from "/opt/e2e/node_modules/playwright-core/index.mjs";
 import { readFileSync, statSync, existsSync } from "node:fs";
 import { execSync } from "node:child_process";
 
@@ -40,10 +40,10 @@ const rec = (entry, id, name, ok, note = "") => {
 };
 
 function chromePath() {
-  for (const p of ["/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser"]) {
+  for (const p of ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"]) {
     try { readFileSync(p); return p; } catch {}
   }
-  return "/usr/bin/chromium";
+  return "/usr/bin/google-chrome";
 }
 const browser = await chromium.launch({
   executablePath: chromePath(),

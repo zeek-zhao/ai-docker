@@ -14,7 +14,7 @@
 services:
   devbox-ts:
     ports: !override
-      - "${WEB_PORT:?WEB_PORT 必须显式指定（期望 8000）}:8080"
+      - "${WEB_PORT:?WEB_PORT 必须显式指定}:${WEB_PORT:?WEB_PORT 必须显式指定}"   # v15：容器内 Caddy 监听=$WEB_PORT，宿主/容器同端口直映
       - "${SSH_PORT:-127.0.0.1:2222}:22"
 
   devbox:
@@ -22,4 +22,3 @@ services:
       - ${WB_WORKSPACE_DIR:?必须显式指定工作目录}:/workspace:rw
       - ${WB_HOST_BROWSE_DIR:?必须显式指定浏览目录（禁止 /）}:/home/dev/workbuddy:ro
       - ${DEVBOX_CONFIG_DIR:-./config}:/run/wb-config:ro
-      - magpie-data:/mnt/magpie-data:ro
