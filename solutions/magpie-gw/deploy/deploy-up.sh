@@ -68,8 +68,18 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
     echo "[WARN] 备份配置缺 credentials.help_password → 已生成本地临时密码（deploy/help-password.local）；请尽快跑 tools/make-backup.sh 固化到备份仓" >&2
   fi
   echo "HELP_USER=help" >> "$ENVF"  # bcrypt 哈希（复用本地 caddy 镜像；离线可用——镜像已 pull）
-  HELP_HASH="$(docker run --rm -i "${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}" caddy hash-password --plaintext "$HELP_PW" 2>/dev/null)" \
-    || { echo "[FATAL] caddy hash-password 失败（镜像不可用？）" >&2; exit 1; }
+  # bcrypt 每次哈希带随机 salt：同一密码每次算出的 hash 都不同 → env 变化 → caddy 无谓 Recreate。
+  # 因此 hash 必须缓存：密码与缓存一致时复用旧 hash，密码真正变化时才重算。
+  HPF=help-password.local; HSHF=help-hash.local
+  CACHED_PW="$(cat "$HPF" 2>/dev/null)"; CACHED_HASH="$(cat "$HSHF" 2>/dev/null)"
+  if [ -n "$CACHED_HASH" ] && [ "$CACHED_PW" = "$HELP_PW" ]; then
+    HELP_HASH="$CACHED_HASH"
+  else
+    HELP_HASH="$(docker run --rm -i "${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}" caddy hash-password --plaintext "$HELP_PW" 2>/dev/null)" \
+      || { echo "[FATAL] caddy hash-password 失败（镜像不可用？）" >&2; exit 1; }
+    printf '%s\n' "$HELP_PW" > "$HPF" && chmod 600 "$HPF"
+    printf '%s\n' "$HELP_HASH" > "$HSHF" && chmod 600 "$HSHF"
+  fi
   echo "HELP_HASH=$(printf '%s' "$HELP_HASH" | sed 's/\$/\$\$/g')" >> "$ENVF"   # compose env-file 会插值 $VAR → bcrypt 的 $2a$14$ 必须转义为 $$
   # 面板可信任 Host（v20-P2）：magpie 拒绝陌生 Host 头（IP 直连 401 根因）→
   # 面板反代固定 Host=完整 MagicDNS FQDN（唯一配置源 access.ts_name 剥 scheme；快照缺失时探测现网）
@@ -149,8 +159,10 @@ for VOLV in magpie-gw-data magpie-gw-config; do
     sh -c "chown -R '${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}' /d 2>/dev/null || chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d" || \
     echo "[WARN] 卷属主初始化失败（${VGOL}），若容器因 Permission denied 重启请手工 chown" >&2
 done
+# 无参数时默认 up -d（不能用 ${@:-up -d}：空 $@ 时默认值并成单个词，docker 收到 "compose up -d" 整体报 unknown docker command）
+if [ "$#" -eq 0 ]; then set -- up -d; fi
 CF_ABS="$(pwd)/docker-compose.yml"
-docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "${@:-up -d}"
+docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "$@"
 sleep 3
 # 陈旧 service.lock 会让 our-free-model standalone 拒绝按需拉起（2026-12-10 实测根因）：
 # 容器重建后锁内 pid 已不属于 standalone 进程，须清除让其重新拉起

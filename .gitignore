@@ -72,3 +72,12 @@ solutions/*/layered/state/
 
 # v20-P1：deploy-up 运行时渲染产物
 solutions/devbox-ssh/.ts-serve.runtime.json
+
+# magpie-gw 部署产物（敏感：含快照 key/help 密码，绝不入库）
+solutions/magpie-gw/deploy/config-from-backup.yaml
+solutions/magpie-gw/deploy/backup-latest-local.yaml
+solutions/magpie-gw/deploy/help-password.local
+solutions/magpie-gw/deploy/help-hash.local
+solutions/magpie-gw/deploy/deploy-state.yaml
+solutions/magpie-gw/deploy/generated/
+solutions/magpie-gw/deploy/deploy/
