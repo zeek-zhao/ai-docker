@@ -28,7 +28,27 @@ WEB_KEY="${WEB_KEY:-$(ask "面板登录 web_key（回车=自动生成）" "$(gen
 GK_DEPLOY="${GK_DEPLOY:-$(ask "网关 Key·部署测试（回车=自动生成 deploy-）" "$(genkey deploy)")}"
 GK_USAGE="${GK_USAGE:-$(ask "网关 Key·正常使用主 Key（回车=自动生成 usage-）" "$(genkey usage)")}"
 GK_DEV="${GK_DEV:-$(ask "网关 Key·开发（回车=自动生成 dev-）" "$(genkey dev)")}"
-LAN_IP="${LAN_IP:-$(ask "局域网入口 IP（LAN :8000 发布地址）" "$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | head -1 | cut -d' ' -f2)")}"
+# ── LAN IP 自动推断（docker-in-docker：kit 容器自身的 IP ≠ 宿主 LAN IP）──────
+# 探测链：① 借 docker.sock 起临时 --network host 容器，在宿主网络栈里查默认路由 src
+#         ② host 栈 hostname -I 取首个非 docker 网段地址
+#         ③ 兜底：kit 容器自身 IP（WARN：多半不是宿主 LAN IP，请手动确认）
+detect_host_lan_ip() {
+  local img ip
+  for img in "${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" "alpine:3.19"; do
+    ip="$(docker run --rm --network host --entrypoint sh "$img" \
+        -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+    [ -n "$ip" ] && { echo "$ip"; return 0; }
+  done
+  for img in "${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" "alpine:3.19"; do
+    ip="$(docker run --rm --network host --entrypoint sh "$img" \
+        -c 'hostname -I' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
+    [ -n "$ip" ] && { echo "$ip"; return 0; }
+  done
+  ip="$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | head -1 | cut -d' ' -f2)"
+  [ -n "$ip" ] && { echo "[WARN] LAN IP 推断只拿到 kit 容器自身 IP（$ip）——多半不是宿主 LAN IP，请手动确认" >&2; echo "$ip"; return 0; }
+  echo ""
+}
+LAN_IP="${LAN_IP:-$(ask "局域网入口 IP（LAN :8000 发布地址；回车=自动推断）" "$(detect_host_lan_ip)")}"
 TS_HOSTNAME="${TS_HOSTNAME:-$(ask "Tailscale 节点名" "magpie-ts")}"
 MAGPIE_VER="${MAGPIE_VER:-$(ask "magpie 镜像 tag（stable=最新稳定版）" "stable")}"
 PROXY="${PROXY:-$(ask "HTTP 代理（可选，回车跳过）" "")}"
@@ -58,13 +78,14 @@ tailscale:
   ts_ipv4: ""
 magpie:
   channel: stable
-  gateway_key_deploy: "${GK_DEPLOY}"
-  gateway_key_usage: "${GK_USAGE}"
-  gateway_key_dev: "${GK_DEV}"
-  web_key: "${WEB_KEY}"
   redact: "1"
   console: "2"
   providers: ""
+credentials:
+  web_key: "${WEB_KEY}"
+  gateway_key_deploy: "${GK_DEPLOY}"
+  gateway_key_usage: "${GK_USAGE}"
+  gateway_key_dev: "${GK_DEV}"
 backup:
   repo: "${BACKUP_REPO}"
   branch: main
@@ -104,6 +125,12 @@ chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
 # 镜像内以 root 写文件，宿主机普通用户须可读写（实测缺陷②）
 chmod -R a+rwX "$WORK" 2>/dev/null || chmod -R 777 "$WORK" || true   # 宿主普通用户须可读写（实测缺陷②；busybox 兜底 777）
 cd "$WORK"
+# DRYRUN=1：只生成配置并退出（CI/验证用；不启动服务）
+if [ -n "$DRYRUN" ]; then
+  echo "[DRYRUN] 配置生成完毕，跳过启动 —— deploy/deploy-state.yaml 如下："
+  cat "$WORK/deploy/deploy-state.yaml"
+  exit 0
+fi
 echo "==== 配置完成，启动服务 ===="
 # kit 内 /work ↔ 宿主目录路径不同：相对 bind（./magpie、./caddy）必须按宿主真实路径解析，
 # 否则 docker daemon 会在宿主根创建空的 /work/…（实测缺陷⑩：容器内 glue/Caddyfile 全空）
