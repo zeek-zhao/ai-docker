@@ -48,6 +48,11 @@ img = g('images')
 lines.append(f"DEVBOX_IMAGE={img.get('devbox') or 'ghcr.io/zeek-zhao/devbox-dsh:dsh'}")   # v19：空值兜底默认 DSH 应用层
 if img.get('tailscale'): lines.append(f"TS_IMAGE={img['tailscale']}")
 if img.get('magpie'):    lines.append(f"MAGPIE_IMAGE={img['magpie']}")
+# v20-P1：E4 D3 遗留 gap 补齐——gateway 段（外部 magpie-gw 网关）渲染；url 空 = 兼容模式（回环 3425）
+_gw_url = g('gateway','url')
+if _gw_url:
+    lines.append(f"MAGPIE_GW_URL={_gw_url}")
+    lines.append(f"MAGPIE_GW_USAGE_KEY={g('gateway','usage_key')}")
 lock_path = sys.argv[2]
 if not img.get('tailscale') and os.path.exists(lock_path):
     lk = json.load(open(lock_path))
@@ -59,4 +64,20 @@ if not img.get('tailscale') and os.path.exists(lock_path):
         elif e.get("tag"):            lines.append(f"{key}={repo}:{e['tag']}")
 print("\n".join(lines))
 PY
+if [ "${1:-}" = "up" ]; then
+  docker compose -p devbox --env-file "$ENVF" "$@"
+  _rc=$?
+  _cname="${DEVBOX_NAME:-devbox}-ts"
+  if docker exec "$_cname" tailscale status --peers=false >/dev/null 2>&1; then
+    docker exec "$_cname" tailscale serve reset >/dev/null 2>&1 || true
+    if docker exec "$_cname" tailscale serve --bg "http://127.0.0.1:${WEB_PORT:-8000}" >/dev/null 2>&1; then
+      echo "[deploy-up] tailscale serve: https://<node>.${MAGICDNS_SUFFIX:-tailnet} -> http://127.0.0.1:${WEB_PORT:-8000}"
+    else
+      echo "[deploy-up] WARN: tailscale serve 设置失败（CLI 语法或 tailnet 不可达），TS 443 域名入口暂不可用" >&2
+    fi
+  else
+    echo "[deploy-up] WARN: devbox-ts 未就绪，跳过 serve 设置（容器 healthy 后可手动执行）" >&2
+  fi
+  exit $_rc
+fi
 exec docker compose -p devbox --env-file "$ENVF" "$@"

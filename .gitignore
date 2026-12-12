@@ -69,3 +69,6 @@ develop/devbox/local/.ts-node-name
 .buildctx/
 .build-state/
 solutions/*/layered/state/
+
+# v20-P1：deploy-up 运行时渲染产物
+solutions/devbox-ssh/.ts-serve.runtime.json

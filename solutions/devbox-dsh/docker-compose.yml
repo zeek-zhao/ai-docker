@@ -35,6 +35,8 @@ services:
       - TS_EXTRA_ARGS=--accept-dns=false
     volumes:
       - tailscale-state:/var/lib/tailscale        # 身份持久化：重建不变 100.x（验收项）
+    # v20-P1：TS_SERVE_CONFIG 文件机制在 tailscale 1.104.x 已失效（键格式/TCP 段变更），
+    #   serve 443→Caddy($WEB_PORT) 改由 deploy-up.sh 部署后钩子以 CLI 设置（配置持久化于 tailscale-state 卷）。
     networks:
       - devbox-net
     # D1/D3：sidecar 共享网络栈模式下端口必须发布在持有网络栈的服务上
