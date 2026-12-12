@@ -10,31 +10,33 @@ services:
   gerrit:
     instances:
       - id: site-a
-        host: "gerrit-ci.invalid"
-        user: "ciuser"
+        base_url: "https://gerrit-ci.invalid"
+        instance_name: "gerrit-ci"
+        username: "ciuser"
         http_password: "ci-pass-gerrit"
         verify_ssl: false
   atlassian:
     instances:
       - id: site-a
-        site_url: "https://jira-ci.invalid"
-        user_email: "ci-ci.invalid@example.invalid"
-        api_token: "ci-pass-atlassian"
+        jira_base_url: "https://jira-ci.invalid"
+        confluence_base_url: "https://conf-ci.invalid"
+        email: "ci-ci.invalid@example.invalid"
+        pat: "ci-pass-atlassian"
   github:
     instances:
       - id: site-a
-        github_url: "https://github-ci.invalid"
-        github_token: "ghp_cifix0000000000000000000000000001"
+        base_url: "https://github-ci.invalid"
+        pat: "ghp_cifix0000000000000000000000000001"
         enabled_toolsets: ["repos", "issues"]
         read_only: true
   jenkins:
     instances:
       - id: site-a
-        jenkins_url: "https://jenkins-a-ci.invalid"
+        base_url: "https://jenkins-a-ci.invalid"
         username: "ciuser"
         api_token: "ci-pass-jenkins-a"
       - id: site-b
-        jenkins_url: "https://jenkins-b-ci.invalid"
+        base_url: "https://jenkins-b-ci.invalid"
         username: "ciuser"
         api_token: "ci-pass-jenkins-b"
 

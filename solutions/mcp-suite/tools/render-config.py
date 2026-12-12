@@ -65,7 +65,7 @@ def main():
 
     listen_port = listen
     programs, routes = [], []
-    for ep in endpoints:
+    for idx, ep in enumerate(endpoints):
         name, inst_id = ep["service"], ep.get("instance", "default")
         spec = services.get(name)
         if not spec:
@@ -74,8 +74,10 @@ def main():
         inst = next((i for i in instances if (i.get("id", "default") == inst_id or i is spec)), None)
         if inst is None:
             raise SystemExit(f"服务 {name} 无实例 {inst_id}")
-        port = int(ep["port"])
-        transport = ep.get("transport", "streamable-http")
+        port = int(ep.get("port", listen))
+        transport = {"streamable-http": "streamableHttp", "streamablehttp": "streamableHttp",
+                     "sse": "sse", "ws": "ws", "stdio": "stdio"}.get(
+            str(ep.get("transport", "streamable-http")).lower(), "streamableHttp")
         route = ep.get("route", f"/mcp/{name}" if inst_id == "default" else f"/mcp/{name}-{inst_id}")
 
         cfg = {"configVersion": 1, "services": {name: service_section(name, spec, inst)}}
@@ -90,17 +92,21 @@ def main():
         cmd = LAUNCHERS[name]
         program_id = f"mcp-{rel}"
         env = f'MCP_SUITE_CONFIG="{cpath}"'
+        gw_port = 9001 + idx
+        gw_cmd = f"/usr/local/bin/supergateway --stdio '{cmd}' --outputTransport {transport} --port {gw_port} --baseUrl http://127.0.0.1:{gw_port}"
         programs.append(
             f'[program:{program_id}]\n'
-            f'command=/usr/local/bin/supergateway --stdio "{cmd}" --outputTransport {transport} '
-            f'--port {port} --baseUrl http://127.0.0.1:{port}\n'
+            f'command=bash -c "exec {gw_cmd}"\n'
             f'environment={env}\n'
             f'directory=/opt/mcp/{name}\n'
             f'user=mcp\nautostart=true\nautorestart=true\nstartretries=5\n'
             f'stdout_logfile=/var/log/mcp-suite/{program_id}.log\n'
             f'stderr_logfile=/var/log/mcp-suite/{program_id}.err.log\n'
         )
-        routes.append(f"  handle {route}/* {{ reverse_proxy 127.0.0.1:{port} }}\n  handle {route} {{ reverse_proxy 127.0.0.1:{port} }}\n")
+        # supergateway streamableHttp 端点固定挂 /mcp：外部路由剥前缀改写到 /mcp
+        routes.append(
+            f"  handle {route}/* {{\n    rewrite * /mcp\n    reverse_proxy 127.0.0.1:{gw_port}\n  }}\n"
+            f"  handle {route} {{\n    rewrite * /mcp\n    reverse_proxy 127.0.0.1:{gw_port}\n  }}\n")
 
     caddy_prog = (
         '[program:caddy]\n'

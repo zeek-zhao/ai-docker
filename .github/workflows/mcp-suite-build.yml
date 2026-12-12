@@ -68,7 +68,8 @@ jobs:
       - name: Run final container (CI fixture)
         run: |
           docker rm -f mcp-suite-ci >/dev/null 2>&1 || true
-          docker run -d --name mcp-suite-ci \
+          docker run -d --name mcp-suite-ci -p 18888:8888 \
+            -e MCP_SUITE_CONFIG_FILE=/etc/mcp-suite/mcp-suite.yaml \
             -v "$PWD/solutions/mcp-suite/tests/fixtures/mcp-suite.ci.yaml:/etc/mcp-suite/mcp-suite.yaml:ro" \
             --tmpfs /run/mcp-suite:uid=10001,gid=10001,mode=0700 \
             "${{ steps.tag.outputs.final }}"
