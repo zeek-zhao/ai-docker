@@ -122,6 +122,8 @@ for t in make-backup.sh test-models.sh test-mcp.sh; do
   cp "$KIT/tools/$t" "$WORK/tools/" 2>/dev/null || true
 done
 chmod +x "$WORK/deploy/deploy-up.sh" "$WORK/tools/"*.sh 2>/dev/null || true
+# 缺陷⑭：kit 以 root 写宿主目录，上一轮的 root 属主产物会让宿主用户无法覆盖——每轮把整树归还宿主 UID
+chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
 # 镜像内以 root 写文件，宿主机普通用户须可读写（实测缺陷②）
 chmod -R a+rwX "$WORK" 2>/dev/null || chmod -R 777 "$WORK" || true   # 宿主普通用户须可读写（实测缺陷②；busybox 兜底 777）
 cd "$WORK"
@@ -131,6 +133,9 @@ if [ -n "${DRYRUN:-}" ]; then
   cat "$WORK/deploy/deploy-state.yaml"
   exit 0
 fi
+# 缺陷⑭：本轮写入后再归还一次（含 STATE/证书等）
+chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
+
 echo "==== 配置完成，启动服务 ===="
 # kit 内 /work ↔ 宿主目录路径不同：相对 bind（./magpie、./caddy）必须按宿主真实路径解析，
 # 否则 docker daemon 会在宿主根创建空的 /work/…（实测缺陷⑩：容器内 glue/Caddyfile 全空）
