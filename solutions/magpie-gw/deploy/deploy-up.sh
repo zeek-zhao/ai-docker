@@ -212,6 +212,16 @@ for VOLV in magpie-gw-data magpie-gw-config; do
 done
 # 无参数时默认 up -d（不能用 ${@:-up -d}：空 $@ 时默认值并成单个词，docker 收到 "compose up -d" 整体报 unknown docker command）
 if [ "$#" -eq 0 ]; then set -- up -d; fi
+
+# ts 容器 auth 失败自检（invalid key 排查引导，2026-12-12 实测 tskey-api- 误当 authkey 用）
+if [ "${1:-}" = "up" ]; then
+  sleep 4
+  if docker logs magpie-gw-ts 2>&1 | grep -q "invalid key"; then
+    echo "[提示] magpie-gw-ts 登录失败（invalid key）——检查 deploy/deploy-state.yaml 里 authkey：" >&2
+    echo "       必须是 tskey-auth- 开头的 Auth key（admin → Settings → Keys → Generate auth key，勾 Reusable）；" >&2
+    echo "       tskey-api- 是管理 API key，不能登录节点。改好后重跑: bash deploy/deploy-up.sh up -d" >&2
+  fi
+fi
 CF_ABS="$(pwd)/docker-compose.yml"
 docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "$@"
 sleep 3
