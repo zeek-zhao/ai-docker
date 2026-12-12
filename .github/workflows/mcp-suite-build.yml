@@ -31,7 +31,7 @@ env:
   IMAGE_NAME: ${{ github.repository_owner }}/mcp-suite
 jobs:
   build:
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Checkout ai-mcp (launcher 源，上下文)
@@ -59,7 +59,7 @@ jobs:
           echo "final=$(cd solutions/mcp-suite/layered/state 2>/dev/null && cat final_tag 2>/dev/null || bash solutions/layered-image-build/scripts/hash.sh mcp-suite final)" >> "$GITHUB_OUTPUT"
   test:
     needs: build
-    runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Resolve final tag
