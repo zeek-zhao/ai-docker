@@ -38,13 +38,16 @@ CERT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/gen
 mkdir -p "$CERT_DIR"
 if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   _lan="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  # 缺陷⑬：busybox hostname -I 可能无输出/含 IPv6——回落 ip -4 global 取首个并去掩码
+  [ -n "$_lan" ] || _lan="$(ip -4 addr show scope global 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)"
   _fq="$(awk '$1 !~ /^100\./{print $1; exit}' /run/devbox/dsh/ts-hosts 2>/dev/null || true)"
   [ -n "$_fq" ] || _fq="devbox-unknown.ts.net"
+  echo "[cert] lan=${_lan:-none} fq=${_fq}"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
     -keyout "$CERT_DIR/wildcard.key" -out "$CERT_DIR/wildcard.crt" \
     -days 825 -nodes -subj "/CN=magpie-gw" \
-    -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1},IP:100.127.230.24,IP:100.121.76.60,IP:127.0.0.1" 2>/dev/null \
-    || { echo "[FATAL] 生成 TLS 证书失败（openssl）" >&2; exit 1; }
+    -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1},IP:100.127.230.24,IP:100.121.76.60,IP:127.0.0.1" 2>"$CERT_DIR/openssl-err.log" \
+    || { echo "[FATAL] 生成 TLS 证书失败（openssl）——错误详情：" >&2; cat "$CERT_DIR/openssl-err.log" >&2 2>/dev/null; exit 1; }
   chmod 600 "$CERT_DIR/wildcard.key"
   echo "TLS_CERT=fresh（SAN: magpie-ts/localhost/${_fq}/${_lan}/TS-IP/127.0.0.1）"
 else
