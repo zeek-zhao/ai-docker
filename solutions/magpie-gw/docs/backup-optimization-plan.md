@@ -197,8 +197,23 @@ usage: ...
 - [ ] gw/Dockerfile 与 build-gw job 已删；compose 用 magpie:stable 正常运行；
 - [ ] verify-gw all 保持全绿；keys 轮换后 DSH 侧链路正常。
 
+## 11. 实施结果（2026-12-12 · 全部完成）
+
+| 项 | 结果 | 提交 |
+|---|---|---|
+| 方案五 gw 下线 | gw/Dockerfile+build-gw job 删除；compose 回 magpie:stable；213 就地升级 healthy；数据卷 magpie-gw-data 保留（/data，升级不丢数据） | b287dc9 |
+| 方案一 清单式备份 | deploy-state.yaml 重构（meta/access/services 5 条目/credentials）；make-backup 动态渲染 url_* 三入口；快照 1546 实测推送 | 61f337b |
+| 方案二 help 账号 | 双因子（help/025c…）；Caddy basic_auth；帮助页含账号；verify 带凭据实测 200/无凭据 401 | 61f337b |
+| 方案四 tools/tailscale | lib.sh .dev.vars 可选化；create-node v2（Self=TS IP 匹配 API addresses 防误删、服务端改名漂移自动 rename、同名清理精确 FQDN 前缀）；mk 链接 tools/ | 5d59ae1 |
+| 方案三 TS 持久化 | compose TS_HOSTNAME=magpie-ts（recreate 不漂移）；create-node 接入 deploy-up/reset；api_key 三级渲染（框架→快照→现网）；magpie-ts(stale) 清除+rename 收敛 | 5d59ae1 |
+| 问题清单 | #1/#3/#5/#8 随一至四完成；#2 keys 轮换、#6 installer 适配、#4 create-node 单元 bats 待办 | — |
+| 终验 | verify-gw all PASS=18 FAIL=0（BASE=:443 口径）；bats backup.bats 6/6 | — |
+
+事故记录：初版提交误入库真实凭证（8e60d85）→ 9139b15 安全下架+gitignore+本地清理；过程详见 docs/过程记录.md。待用户确认：gw keys/help_password 轮换排期。
+
 ## 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1 | 2026-12-12 | 初稿（待审核） |
+| v1.1 | 2026-12-12 | §11 实施结果落盘：方案一~五全部完成，verify 18 绿 |
