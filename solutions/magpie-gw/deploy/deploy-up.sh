@@ -49,7 +49,8 @@ if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
     -days 825 -nodes -subj "/CN=magpie-gw" \
     -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1},IP:100.127.230.24,IP:100.121.76.60,IP:127.0.0.1" 2>&1 \
     || { echo "[FATAL] 生成 TLS 证书失败（openssl），错误见上方输出" >&2
-         echo "  常见原因: generated/ 内有 root 属主残留 → docker run --rm -v <部署目录>:/work alpine:3.19 sh -c 'chown -R \$(id -u):\$(id -g) /work' 后重试" >&2
+         echo "  常见原因: generated/ 内有 root 属主残留 → 用下面命令归权（--user 保证 chown 成宿主 UID，单/双引号都安全）：
+         docker run --rm --user "$(id -u):$(id -g)" -v <部署目录>:/work alpine:3.19 sh -c 'chown -R $(id -u):$(id -g) /work && chmod -R u+rwX /work'" >&2
          exit 1; }
   chmod 600 "$CERT_DIR/wildcard.key"
   echo "TLS_CERT=fresh（SAN: magpie-ts/localhost/${_fq}/${_lan}/TS-IP/127.0.0.1）"
