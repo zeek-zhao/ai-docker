@@ -92,8 +92,12 @@ services:
         condition: service_started
     environment:
       CADDY_GATEWAY_KEYS: "${CADDY_GATEWAY_KEYS:-}"  # 三把 Key「|」分隔（deploy/usage/dev），任一命中放行
+      HELP_USER: "${HELP_USER:-help}"                # /help 密码门（唯一源=备份配置 credentials.help_password）
+      HELP_HASH: "${HELP_HASH:?HELP_HASH 必填——由 deploy-up.sh 从备份配置密码 bcrypt 渲染}"
+      PANEL_HOST: "${PANEL_HOST:-}"                       # 面板可信任 Host（上游 header_up 固定；IP 直连 401 根因修复）
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/generated/help.html:/srv/help/index.html:ro   # 相对=compose 文件目录（方案根）；gen-help 产出于 deploy/generated   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:

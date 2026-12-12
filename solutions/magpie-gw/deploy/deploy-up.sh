@@ -52,6 +52,35 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   done
   # 备份仓 token（2026-12-10 批示②：注入 magpie 容器，gh CLI 直接可用）
   [ -f backup.env ] && grep -E '^GH_TOKEN=' backup.env >> "$ENVF" || true
+  # /help 密码门（v20-P2 · 唯一源=备份配置 credentials.help_password）：
+  #   优先级：deploy/config-from-backup.yaml（fetch-config 产出） > deploy/backup-latest-local.yaml（make-backup 本地产）
+  #   均缺失 → 生成本地随机密码并落 deploy/help-password.local（WARN 提示跑 make-backup.sh 固化）
+  HELP_PW=""
+  for CF in config-from-backup.yaml backup-latest-local.yaml; do
+    if [ -f "$CF" ]; then
+      HELP_PW="$(awk '/^credentials:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+help_password:/{sub(/^.*help_password:[[:space:]]*"?/,"");sub(/".*$/,"");print;exit}' "$CF")"
+      [ -n "$HELP_PW" ] && { echo "HELP_PW_SRC=$CF" >&2; break; }
+    fi
+  done
+  if [ -z "$HELP_PW" ]; then
+    HELP_PW="$(openssl rand -hex 8 2>/dev/null || (cat /proc/sys/kernel/random/uuid | tr -d '-' | cut -c1-16))"
+    printf '%s\n' "$HELP_PW" > help-password.local && chmod 600 help-password.local
+    echo "[WARN] 备份配置缺 credentials.help_password → 已生成本地临时密码（deploy/help-password.local）；请尽快跑 tools/make-backup.sh 固化到备份仓" >&2
+  fi
+  echo "HELP_USER=help" >> "$ENVF"  # bcrypt 哈希（复用本地 caddy 镜像；离线可用——镜像已 pull）
+  HELP_HASH="$(docker run --rm -i "${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}" caddy hash-password --plaintext "$HELP_PW" 2>/dev/null)" \
+    || { echo "[FATAL] caddy hash-password 失败（镜像不可用？）" >&2; exit 1; }
+  echo "HELP_HASH=$(printf '%s' "$HELP_HASH" | sed 's/\$/\$\$/g')" >> "$ENVF"   # compose env-file 会插值 $VAR → bcrypt 的 $2a$14$ 必须转义为 $$
+  # 面板可信任 Host（v20-P2）：magpie 拒绝陌生 Host 头（IP 直连 401 根因）→
+  # 面板反代固定 Host=完整 MagicDNS FQDN（唯一配置源 access.ts_name 剥 scheme；快照缺失时探测现网）
+  PANEL_HOST=""
+  for _cf in config-from-backup.yaml backup-latest-local.yaml; do
+    [ -f "$_cf" ] || continue
+    PANEL_HOST="$(awk '/^access:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+ts_name:/{v=$2; gsub(/https?:\/\//,"",v); sub(/[[:space:]]*#.*$/,"",v); gsub(/"/,"",v); print v; exit}' "$_cf")"
+    [ -n "$PANEL_HOST" ] && break
+  done
+  [ -n "$PANEL_HOST" ] || PANEL_HOST="$(state_get2 tailscale node_name).$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('MagicDNSSuffix',''))" 2>/dev/null || echo local)"
+  echo "PANEL_HOST=$PANEL_HOST" >> "$ENVF"
 } > "$ENVF"
 
 # ── 硬校验 ─────────────────────────────────────────────────────────────────
@@ -79,6 +108,16 @@ if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   sed -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF" > "$CF.tmp" \
     && cat "$CF.tmp" > "$CF" && rm -f "$CF.tmp"   # inode 就地写：sed -i 换 inode 会破坏已建容器的文件 bind mount（实测缺陷⑩）
   echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST}"
+fi
+
+# ── /help 静态页就绪检查（bind mount 单文件：宿主缺失会被 docker 建成目录）────
+if [ ! -s generated/help.html ]; then
+  mkdir -p generated
+  if [ -f tools/gen-help.sh ] && [ -f deploy/config-from-backup.yaml ]; then
+    bash tools/gen-help.sh >/dev/null 2>&1 || true
+  fi
+  [ -s generated/help.html ] || printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：请在宿主执行 tools/fetch-config.sh && tools/gen-help.sh 后重建 caddy 容器。</p></body></html>\n' > generated/help.html
+  echo "[help] 已生成占位/渲染 help.html"
 fi
 
 # ── magpie 运行时镜像（E2-A1 唯一产出名 magpie-gw）────────────────────────
