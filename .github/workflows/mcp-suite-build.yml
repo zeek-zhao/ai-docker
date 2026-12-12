@@ -1,0 +1,81 @@
+# =============================================================================
+# mcp-suite-build —— mcp-suite 分层镜像构建 + 测试（IMG-LAYER-002 引擎驱动）
+# 缓存口径：层内容寻址 tag（<层>-<hash12>）已存在于 GHCR 即 SKIP（Dockerfile/args/launcher
+# 未变 → hash 不变 → 直接命中，连构建都不跑；变了 → 只重建该层与 final）。
+# 测试：构建后拉起 final 容器（CI 假凭证 fixture，非指纹形态）→ BATS 断言容器存活/
+#       /healthz/路由 404/每端点 MCP initialize + tools/list 握手（只读；业务级读测试
+#       需真实站点凭证，归部署侧人工验收，不进 CI）。
+# 分支策略：feat/mcp-suite 开发分支只落内容 tag（ALIAS_PUSH=0）；main 才滚动别名。
+# =============================================================================
+name: mcp-suite-build
+on:
+  push:
+    branches: [main, feat/mcp-suite]
+    paths:
+      - "solutions/mcp-suite/**"
+      - "solutions/layered-image-build/**"
+      - ".github/workflows/mcp-suite-build.yml"
+  workflow_dispatch:
+    inputs:
+      ai_mcp_ref:
+        description: "ai-mcp 源 ref（launcher 版本）"
+        default: main
+      force:
+        description: "FORCE=1 越过 hash SKIP"
+        default: "0"
+permissions:
+  contents: read
+  packages: write
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/mcp-suite
+jobs:
+  build:
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout ai-mcp (launcher 源，上下文)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/ai-mcp
+          ref: ${{ inputs.ai_mcp_ref || 'main' }}
+          token: ${{ secrets.GH_PAT }}
+          path: solutions/mcp-suite/layered/context/ai-mcp
+      - name: Login ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build layered image (hash SKIP = 缓存)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALIAS_PUSH: ${{ github.ref == 'refs/heads/main' && '1' || '0' }}
+          FORCE: ${{ inputs.force || '0' }}
+        run: bash solutions/mcp-suite/scripts/build.sh all
+      - name: Final image tag
+        id: tag
+        run:
+          echo "final=$(cd solutions/mcp-suite/layered/state 2>/dev/null && cat final_tag 2>/dev/null || bash solutions/layered-image-build/scripts/hash.sh mcp-suite final)" >> "$GITHUB_OUTPUT"
+  test:
+    needs: build
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve final tag
+        id: tag
+        run: echo "final=$(bash solutions/layered-image-build/scripts/hash.sh mcp-suite final)" >> "$GITHUB_OUTPUT"
+      - name: Run final container (CI fixture)
+        run: |
+          docker rm -f mcp-suite-ci >/dev/null 2>&1 || true
+          docker run -d --name mcp-suite-ci \
+            -v "$PWD/solutions/mcp-suite/tests/fixtures/mcp-suite.ci.yaml:/etc/mcp-suite/mcp-suite.yaml:ro" \
+            --tmpfs /run/mcp-suite:uid=10001,gid=10001,mode=0700 \
+            "${{ steps.tag.outputs.final }}"
+      - name: BATS 冒烟（存活/健康/路由/MCP 握手/工具清单）
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null 2>&1 || npm install -g bats >/dev/null 2>&1
+          bats solutions/mcp-suite/tests/mcp-suite.bats
+      - name: Cleanup
+        if: always()
+        run: docker rm -f mcp-suite-ci >/dev/null 2>&1 || true
