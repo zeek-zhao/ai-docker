@@ -102,24 +102,26 @@ EOF
   chmod 600 "$STATE"
 }
 
-# ── 配置准备（唯一源链）───────────────────────────────────────────────────
+# ── 配置准备（唯一源链，v20-P2 一份化：deploy/config.yaml 软链入口）────────
 prepare_config(){
+  source "$(cd "$(dirname "$0")/../.." && pwd)/common/config-lib.sh" 2>/dev/null || \
+    source "$(cd "$(dirname "$0")/../../.." && pwd)/common/config-lib.sh" 2>/dev/null || true
   if [ "$CFG_MODE" = backup ]; then
-    echo "[1/4] 配置源=备份仓快照：拉取最新 → 格式校验"
-    if "$FETCH" >/dev/null 2>&1 && "$VALIDATE" deploy/config-from-backup.yaml >/dev/null 2>&1; then
-      echo "      快照校验通过 → restore-state（安全字段保留现网值）"
-      restore_state deploy/config-from-backup.yaml || return 1
+    echo "[1/4] 配置源=备份仓快照：拉取最新 → 格式校验（落 deploy/remote-config.yaml 并软链）"
+    if "$FETCH" >/dev/null 2>&1 && "$VALIDATE" "$(cfg_resolve 2>/dev/null || echo deploy/remote-config.yaml)" >/dev/null 2>&1; then
+      echo "      快照校验通过 → config.yaml 已软链快照（help_password 保留现网值）"
+      "$GENHELP" >/dev/null 2>&1 || true
     else
-      echo "      快照缺失或校验不通过 → 回退 fresh（以现网 state 重新生成）"
+      echo "      快照缺失或校验不通过 → 回退 fresh（以现网 config 重建）"
       CFG_MODE=fresh
     fi
   fi
   if [ "$CFG_MODE" = fresh ]; then
-    echo "[1/4] 配置源=现网 state（fresh 重建）"
-    if [ -f deploy/config-from-backup.yaml ]; then
-      "$GENHELP" >/dev/null 2>&1 && echo "      help 页已按现有快照刷新"
+    echo "[1/4] 配置源=现网 config（fresh 重建）"
+    if [ -n "$(cfg_resolve 2>/dev/null || true)" ]; then
+      "$GENHELP" >/dev/null 2>&1 && echo "      help 页已按现有 config 刷新"
     else
-      echo "      （无快照：help 页维持现网内容；跑 tools/make-backup.sh 固化唯一源）"
+      echo "      （无 config：help 页维持现网内容；跑 tools/make-backup.sh 固化唯一源）"
     fi
   fi
 }

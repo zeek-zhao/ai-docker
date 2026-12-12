@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
 # =============================================================================
 # gen-help.sh —— 从唯一配置源生成 /help 静态页（v2 · v20-P3 备份优化方案一/二）
-# 输入：deploy/config-from-backup.yaml（唯一源本地副本；fetch-config.sh 产出；v4 服务清单式）
+# 输入：deploy/config.yaml（v20-P2 一份化软链入口；v4/v5 服务清单式）
 # 输出：deploy/generated/help.html（Caddy 静态服务：/srv/help/index.html）
 # 结构：常用直达（access 三地址 for 循环）+ 服务清单（services 条目 for 循环渲染：
 #       三入口 URL + 凭证正下方含用途注释 + 测试方法）+ curl 示例 + 自检速查
-# 用法: gen-help.sh [--config <yaml>]（默认 deploy/config-from-backup.yaml）
+# 用法: gen-help.sh [--config <yaml>]（默认 deploy/config.yaml——v20-P2 一份化软链入口）
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# 依赖串联（批示 §5）：缺快照时自动拉取，不再让用户手动补顺序
-if [ ! -f deploy/config-from-backup.yaml ]; then
-  echo "[gen-help] 缺 deploy/config-from-backup.yaml → 自动执行 fetch-config.sh"
-  bash "$(dirname "$0")/fetch-config.sh" "$@"
-fi
-CFG="${2:-deploy/config-from-backup.yaml}"
+# v20-P3⑤（2026-12-13 批示）：/help 生成与备份下载彻底解耦——只读本地配置，
+# 缺失时渲染骨架占位页并正常退出（不再自动 fetch、不再 FATAL）。
+CFG="${2:-}"
 [ "${1:-}" = "--config" ] && CFG="${2:-$CFG}"
-[ -f "$CFG" ] || { echo "[FATAL] 缺少 $CFG（先跑 tools/fetch-config.sh）" >&2; exit 1; }
+if [ -z "$CFG" ]; then
+  # shellcheck disable=SC1091
+  source "$(cd ../.. && pwd)/common/config-lib.sh" 2>/dev/null && CFG="$(cfg_resolve || true)"
+fi
+CFG="${CFG:-deploy/config.yaml}"
+if [ ! -f "$CFG" ]; then
+  echo "[gen-help] WARN: 尚无 $CFG（fetch-config.sh 或 install 生成后重跑本脚本）——渲染骨架占位页"
+  mkdir -p deploy/generated
+  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：deploy/config.yaml 就绪后，在宿主执行 tools/gen-help.sh，再 bash deploy/deploy-up.sh up -d --force-recreate magpie-gw-caddy。</p></body></html>\n' > deploy/generated/help.html
+  chmod 644 deploy/generated/help.html
+  exit 0
+fi
 
 cfg_get() { # <key> <section>
   local key="$1" sec="$2" cur="" val=""

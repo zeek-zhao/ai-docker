@@ -12,8 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
-source "$(dirname "$0")/../common/backup-lib.sh"
-OUT=deploy/config-from-backup.yaml
+source "$(dirname "$0")/../../../common/backup-lib.sh"
+OUT=deploy/remote-config.yaml   # v20-P2 一份化：远端来源物理文件；消费入口=软链 deploy/config.yaml
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"
 BRANCH="${BACKUP_BRANCH:-main}"
 DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
@@ -22,7 +22,8 @@ mkdir -p deploy
 if [ "${1:-}" = "--file" ]; then
   [ -n "${2:-}" ] && [ -f "$2" ] || { echo "用法: fetch-config.sh --file <本地yaml>" >&2; exit 1; }
   cp "$2" "$OUT" && chmod 600 "$OUT"
-  echo "[fetch] 已使用本地备份文件 → $OUT"
+  ln -sfn "$(basename "$OUT")" deploy/config.yaml
+  echo "[fetch] 已使用本地备份文件 → $OUT（软链 deploy/config.yaml 已就位）"
   exit 0
 fi
 
@@ -45,4 +46,5 @@ fi
 bk_download_file "$REPO" "$BRANCH" "${DIR_IN_REPO}/${LATEST}" "$OUT" \
   || { echo "[FATAL] 快照内容下载失败（$LATEST）" >&2; exit 1; }
 chmod 600 "$OUT"
-echo "[fetch] 快照 $LATEST → $OUT（$(wc -l < "$OUT") 行；repo=${REPO}@${BRANCH}）"
+ln -sfn "$(basename "$OUT")" deploy/config.yaml
+echo "[fetch] 快照 $LATEST → $OUT（$(wc -l < "$OUT") 行；repo=${REPO}@${BRANCH}；软链 deploy/config.yaml 已就位）"

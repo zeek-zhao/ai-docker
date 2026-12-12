@@ -81,3 +81,9 @@ solutions/magpie-gw/deploy/help-hash.local
 solutions/magpie-gw/deploy/deploy-state.yaml
 solutions/magpie-gw/deploy/generated/
 solutions/magpie-gw/deploy/deploy/
+
+# v20-P2 一份化本地产物（真实 keys，不入库）
+solutions/magpie-gw/deploy/config.yaml
+solutions/magpie-gw/deploy/local-config.yaml
+solutions/magpie-gw/deploy/remote-config.yaml
+solutions/magpie-gw/deploy/backup-latest-local.yaml

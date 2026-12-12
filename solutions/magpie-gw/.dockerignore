@@ -1,6 +1,6 @@
 # 私有文件严禁打进 kit 镜像（2026-12-12 批示）
 deploy/deploy-state.yaml
 deploy/*.local
-deploy/config-from-backup.yaml
+deploy/config*.yaml
 deploy/backup-latest-local.yaml
 deploy/generated/

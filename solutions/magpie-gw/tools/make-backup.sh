@@ -14,11 +14,12 @@ v(){ grep -E "^[[:space:]]*$1:" "$STATE" | head -1 | sed -E "s/^[[:space:]]*$1:[
 # help 密码（v20-P2 · /help Basic 门唯一来源）：优先现用密码（help-password.local）→ 旧快照 → 新生成；
 # 骨架 credentials.help_password 非空时以其为准（轮换入口：改骨架→清空 help-password.local→跑本脚本）
 _help_password(){
-  local sp; sp=$(v help_password || true)
+  local sp; sp=$(v credentials.help_password 2>/dev/null || true)
+  case "$sp" in 见*) sp="" ;; esac
   if [ -n "$sp" ]; then rm -f "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local"; echo "$sp"; return; fi
   if [ -f "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local" ]; then local cur; cur=$(tr -d "[:space:]" < "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local"); [ -n "$cur" ] && { echo "$cur"; return; }; fi
   local latest prev lp
-  latest=$(ls -1 "${MAGPIE_GW_LOCALDIR:-deploy}/config-from-backup.yaml" "${MAGPIE_GW_LOCALDIR:-deploy}/backup-latest-local.yaml" 2>/dev/null | head -1 || true)
+  latest=$(ls -1 "${MAGPIE_GW_LOCALDIR:-deploy}/config.yaml" "${MAGPIE_GW_LOCALDIR:-deploy}/backup-latest-local.yaml" 2>/dev/null | head -1 || true)
   if [ -n "$latest" ] && [ -f "$latest" ]; then
     prev=$(awk '/^credentials:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+help_password:/{sub(/^.*help_password:[[:space:]]*"?/,"");sub(/".*$/,"");print;exit}' "$latest")
     [ -n "$prev" ] && { echo "$prev"; return; }
@@ -28,7 +29,7 @@ _help_password(){
   echo "$lp"
 }
 cred(){ # <name> → credentials.<name> 值（骨架唯一凭证源；骨架空时按名回落运行态来源）
-  local val; val=$(v "$1" || true)
+  local val; val=$(v "credentials.$1" 2>/dev/null || true)
   if [ -z "$val" ] && [ "$1" = "help_password" ]; then val=$(_help_password); fi
   printf '%s' "$val"
 }
@@ -36,7 +37,7 @@ BACKUP_REPO="${BACKUP_REPO:-zeek-zhao/backup}"; BACKUP_BRANCH="${BACKUP_BRANCH:-
 # 2026-12-12 批示：token 与推送逻辑公共化 → common/backup-lib.sh（本文件只做快照渲染）
 GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"
 # shellcheck disable=SC1091
-source "$(dirname "$0")/../common/backup-lib.sh"
+source "$(dirname "$0")/../../../common/backup-lib.sh"
 TOKEN="$(bk_token_resolve)"
 [ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/gw-deploy.env / $GH_TOKEN_FILE）" >&2; exit 1; }
 
@@ -46,12 +47,12 @@ trap 'rm -f "$OUT"' EXIT
 
 # ── 现网事实探测（动态生成层的输入）──────────────────────────────────────────
 # 主机出网 IP（用户口径）：config lan_ip 手工值优先 → 默认路由源地址（能访问外网的地址）→ hostname -I 兜底
-HOST_IP="$(v lan_ip 2>/dev/null || true)"
+HOST_IP="$(v meta.lan_ip 2>/dev/null || true)"
 [ -n "$HOST_IP" ] && [ "$HOST_IP" != "auto" ] || HOST_IP=$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}')
 [ -n "$HOST_IP" ] || HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
-WEB_PORT="$(v web_port 2>/dev/null || echo 8000)"
-TS_NAME=$(v node_name); [ -n "$TS_NAME" ] || TS_NAME=magpie-ts
-TS_IP=$(v ts_ipv4 2>/dev/null || true)
+WEB_PORT="$(v meta.web_port 2>/dev/null || echo 8000)"
+TS_NAME=$(v tailscale.node_name 2>/dev/null || true); [ -n "$TS_NAME" ] || TS_NAME=magpie-ts
+TS_IP=$(v tailscale.ts_ipv4 2>/dev/null || true)
 TS_IP="${TS_IP#https://}"; TS_IP="${TS_IP#http://}"
 TS_CT="$(docker ps --format '{{.Names}}' | grep -E 'magpie.*ts|ts.*magpie' | head -1)"
 TS_JSON="$(docker exec "${TS_CT:-magpie-gw-ts}" tailscale status --json 2>/dev/null || true)"
@@ -59,7 +60,7 @@ TS_FQDN="$(printf '%s' "$TS_JSON" | python3 -c "import json,sys;d=json.load(sys.
 [ -z "$TS_FQDN" ] && { TS_FQDN="$TS_NAME"; echo "[WARN] 无法探测 MagicDNS FQDN，ts_name 回落节点名 $TS_NAME"; }
 if [ -z "$TS_IP" ] || [ "$TS_IP" = "auto" ]; then
   TS_IP="$(printf '%s' "$TS_JSON" | python3 -c "import json,sys;d=json.load(sys.stdin);print((d.get('Self',{}).get('TailscaleIPs') or [''])[0] or '')" 2>/dev/null || true)"
-  [ -z "$TS_IP" ] && TS_IP=$(v ts_ipv4 2>/dev/null || true)
+  [ -z "$TS_IP" ] && TS_IP=$(v tailscale.ts_ipv4 2>/dev/null || true)
 fi
 WEB_KEY="$(cred web_key)"; GK_U="$(cred gateway_key_usage)"
 
@@ -118,14 +119,16 @@ render_services(){ # 输出 services: yaml 段（含 url_* 渲染）
 
 cat > "$OUT" <<EOF
 # =============================================================================
-# magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，tools/make-backup.sh v4 服务清单式）
+# magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，tools/make-backup.sh v5 服务清单式+deploy 段）
 # 结构：自动生成（meta）+ 手工维护（access/services 配置项/credentials）+ 动态生成（url_* 三入口拼接）
 # 用途：本文件即「如何访问 magpie-gw 服务」的唯一完整说明；含真实凭据，备份仓须私有
 # =============================================================================
 meta:
   host: ${HOST_S}
   generated: "$(date '+%F')"
-  generator: make-backup.sh v4
+  generator: make-backup.sh v5
+  lan_ip: ${HOST_IP}       # 部署端 Caddyfile 渲染输入
+  web_port: ${WEB_PORT}    # 部署端宿主发布端口
 
 # ── 访问原料（地址拼接输入；主访问口径：TS IPv4）────────────────────────────
 access:
@@ -160,6 +163,21 @@ tailscale:
   node_name: ${TS_NAME}
   ts_ipv4: ${TS_IP}
 
+# ── 部署参数（v20-P2 配置一份化：快照即完整部署配置；敏感项凭备份仓私有性保护）──
+deploy:
+  authkey: "$(v deploy.authkey 2>/dev/null || true)"          # TS 节点预授权 key（tskey-auth-…，可空）
+  ts_api_key: "$(v deploy.ts_api_key 2>/dev/null || true)"    # TS Admin API key（固定名保障）
+  http_proxy: "$(v deploy.http_proxy 2>/dev/null || true)"
+  https_proxy: "$(v deploy.https_proxy 2>/dev/null || true)"
+  images:
+    magpie: "$(v deploy.images.magpie 2>/dev/null || true)"
+    caddy: "$(v deploy.images.caddy 2>/dev/null || true)"
+    npm_registry: "$(v deploy.images.npm_registry 2>/dev/null || true)"
+  magpie:
+    providers: "$(v deploy.magpie.providers 2>/dev/null || true)"
+    console: "$(v deploy.magpie.console 2>/dev/null || true)"
+    redact: "$(v deploy.magpie.redact 2>/dev/null || true)"
+
 # ── 快速用法 ───────────────────────────────────────────────────────────────
 usage:
   panel_full: "https://${TS_IP}/?k=${WEB_KEY}（完整可点击面板 URL，key 已拼接）"
@@ -182,19 +200,21 @@ if [ "${DRY_RUN:-0}" = "1" ]; then
   echo "[DRY_RUN] 跳过推送；渲染结果见 deploy/backup-latest-local.yaml（服务清单 ${N} 条）"
 else
 bk_push_file "${BACKUP_REPO}" "${BACKUP_BRANCH}" "${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml" "$OUT" \
-  "backup(magpie-gw): ${HOST_S} ${STAMP}（v4 服务清单式）" >/dev/null \
+  "backup(magpie-gw): ${HOST_S} ${STAMP}（v5 服务清单式+deploy 段）" >/dev/null \
   && echo "已推送备份：${BACKUP_REPO} → ${BACKUP_DIR_IN_REPO}/${HOST_S}-${STAMP}.yaml（branch ${BACKUP_BRANCH}）"
 fi
 
 # 本地副本（v20-P2）：deploy-up 渲染 HELP_HASH 的回落读取源（唯一源仍是备份仓，此为同内容本地镜像）
 mkdir -p "${MAGPIE_GW_LOCALDIR:-deploy}" && cp "$OUT" "${MAGPIE_GW_LOCALDIR:-deploy}/backup-latest-local.yaml" && chmod 600 "${MAGPIE_GW_LOCALDIR:-deploy}/backup-latest-local.yaml"
-# 同步 help_password 到 config-from-backup.yaml（fetch 链的本地等价物；保证消费端一致）
-if grep -q 'help_password' deploy/backup-latest-local.yaml && [ -f deploy/config-from-backup.yaml ]; then
+# 同步 help_password 到 deploy/config.yaml（v20-P2 一份化：本地入口跟随软链写实际文件）
+if [ -f deploy/config.yaml ]; then
   HP_NEW="$(grep -E '^[[:space:]]+help_password:' deploy/backup-latest-local.yaml | head -1 | sed -E 's/^.*help_password:[[:space:]]*"?//; s/".*$//')"
-  if [ -n "${HP_NEW:-}" ] && ! grep -qE "^[[:space:]]+help_password:" deploy/config-from-backup.yaml; then
+  HP_CUR="$(grep -E '^[[:space:]]+help_password:' deploy/config.yaml | head -1 | sed -E 's/^.*help_password:[[:space:]]*"?//; s/".*$//')"
+  if [ -n "${HP_NEW:-}" ] && [ -z "${HP_CUR:-}" ]; then
     awk -v hp="  help_password: \"$HP_NEW\"" '/^credentials:/{print; print hp; next} /^  mcp_key:/&&done!=1{print; done=1; next} {print}' \
-      deploy/config-from-backup.yaml > deploy/config-from-backup.yaml.tmp \
-      && mv deploy/config-from-backup.yaml.tmp deploy/config-from-backup.yaml
+      deploy/config.yaml > deploy/config.yaml.tmp \
+      && mv deploy/config.yaml.tmp deploy/config.yaml \
+      && echo "已同步 help_password → deploy/config.yaml"
   fi
 fi
 echo "本地副本：${MAGPIE_GW_LOCALDIR:-deploy}/backup-latest-local.yaml（服务清单 ${N} 条）"

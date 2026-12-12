@@ -15,12 +15,13 @@ RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories
 
 
 # 构建上下文 = solutions/magpie-gw（方案根）
-COPY docker-compose.yml /kit/
-COPY caddy/ /kit/caddy/
-COPY deploy/ /kit/deploy/
-COPY tools/ /kit/tools/
-COPY magpie/ /kit/magpie/
-COPY deploy-kit/installer/ /kit/installer/
+# 构建上下文 = 仓库根（2026-12-13 批示：common 提升至仓库顶层，全方案共用）
+COPY solutions/magpie-gw/docker-compose.yml /kit/
+COPY solutions/magpie-gw/caddy/ /kit/caddy/
+COPY solutions/magpie-gw/deploy/ /kit/deploy/
+COPY solutions/magpie-gw/tools/ /kit/tools/
+COPY solutions/magpie-gw/magpie/ /kit/magpie/
+COPY solutions/magpie-gw/deploy-kit/installer/ /kit/installer/
 COPY common/ /kit/common/
 RUN chmod +x /kit/installer/install.sh
 WORKDIR /work

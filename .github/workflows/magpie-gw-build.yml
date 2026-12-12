@@ -140,7 +140,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: solutions/magpie-gw
+          context: .   # 2026-12-13 批示：common 提升至仓库顶层，kit 构建上下文=仓库根
           file: solutions/magpie-gw/deploy-kit/Dockerfile
           push: true
           tags: |

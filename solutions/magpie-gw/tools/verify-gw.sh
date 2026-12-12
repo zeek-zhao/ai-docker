@@ -2,17 +2,21 @@
 # =============================================================================
 # verify-gw.sh —— magpie-gw 独立验证脚本（v1.0 · 2026-12-12）
 # 只证明 magpie-gw 自身服务对外正常（不依赖、不关联 DevBox/DSH）。
-# 唯一配置源：deploy/config-from-backup.yaml（备份仓快照本地副本，tools/fetch-config.sh 产出）。
+# 唯一配置源：deploy/config.yaml（软链入口；物理 = remote-config.yaml 备份拉取 / local-config.yaml 本地生成）。
 # 判据：服务「有输入输出」即通过（页面有内容 / 模型有回复 / MCP 有 capabilities）。
 # 用法:
 #   verify-gw.sh                # 打印动态 help（端点清单由配置生成）
 #   verify-gw.sh all            # 全部验证并汇总 PASS/FAIL
 #   verify-gw.sh <reach|panel|gateway|model|mcp|help> [...]
-#   选项: --config <yaml>（默认 deploy/config-from-backup.yaml）
+#   选项: --config <yaml>（默认按 cfg_resolve 解析 deploy/config.yaml）
 # =============================================================================
 set -uo pipefail
-cd "$(dirname "$0")/.."
-CFG=deploy/config-from-backup.yaml
+GW_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # 方案根
+# 一份化（v20-P2）：默认走 common/config-lib.sh 的 cfg_resolve（deploy/config.yaml 软链入口）
+source "$GW_DIR/../../common/config-lib.sh" 2>/dev/null || \
+  source "$GW_DIR/../common/config-lib.sh" 2>/dev/null || true
+cd "$GW_DIR"
+CFG="$(cfg_resolve 2>/dev/null || true)"
 MODE=all
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -21,7 +25,7 @@ while [ $# -gt 0 ]; do
     *) echo "未知参数: $1" >&2; exit 1 ;;
   esac
 done
-[ -f "$CFG" ] || { echo "[FATAL] 缺少 $CFG（先跑 tools/fetch-config.sh）" >&2; exit 1; }
+[ -n "$CFG" ] && [ -f "$CFG" ] || { echo "[FATAL] 缺少 deploy/config.yaml（A: bash tools/fetch-config.sh 备份拉取；B: kit install 全新生成）" >&2; exit 1; }
 
 cfg_get() { local key="$1" sec="$2" cur="" val=""
   while IFS= read -r line; do
