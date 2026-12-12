@@ -70,8 +70,8 @@ if [ "${1:-}" = "up" ]; then
   _cname="${DEVBOX_NAME:-devbox}-ts"
   if docker exec "$_cname" tailscale status --peers=false >/dev/null 2>&1; then
     docker exec "$_cname" tailscale serve reset >/dev/null 2>&1 || true
-    if docker exec "$_cname" tailscale serve --bg "http://127.0.0.1:${WEB_PORT:-8000}" >/dev/null 2>&1; then
-      echo "[deploy-up] tailscale serve: https://<node>.${MAGICDNS_SUFFIX:-tailnet} -> http://127.0.0.1:${WEB_PORT:-8000}"
+    if docker exec "$_cname" tailscale serve --bg "http://127.0.0.1:${SERVE_UPSTREAM_PORT:-18081}" >/dev/null 2>&1; then
+      echo "[deploy-up] tailscale serve: https://<node>.${MAGICDNS_SUFFIX:-tailnet} -> http://127.0.0.1:${SERVE_UPSTREAM_PORT:-18081}（Caddy serve 明文回源口）"
     else
       echo "[deploy-up] WARN: tailscale serve 设置失败（CLI 语法或 tailnet 不可达），TS 443 域名入口暂不可用" >&2
     fi
