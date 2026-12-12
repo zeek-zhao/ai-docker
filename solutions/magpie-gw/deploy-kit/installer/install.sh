@@ -139,8 +139,33 @@ chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
 echo "==== 配置完成，启动服务 ===="
 # kit 内 /work ↔ 宿主目录路径不同：相对 bind（./magpie、./caddy）必须按宿主真实路径解析，
 # 否则 docker daemon 会在宿主根创建空的 /work/…（实测缺陷⑩：容器内 glue/Caddyfile 全空）
-MAGPIE_HOST_WORK="${HOST_WORK:-$WORK}" MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
-  ./deploy/deploy-up.sh up -d
+if MAGPIE_HOST_WORK="${HOST_WORK:-$WORK}" MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
+  ./deploy/deploy-up.sh up -d; then
+  _up_ok=1
+else
+  _up_ok=0
+fi
+# 缺陷⑭：无论启动成败，先把产物归还宿主 UID
+chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
+cat <<EOF
+
+==== 运行指引 ====
+栈状态/日志：
+  docker compose -p magpie-gw ps            # 三容器健康状态
+  docker logs -f magpie-gw-caddy            # 网关日志
+日常操作（宿主直接跑，依赖 docker/openssl）：
+  bash ~/.magpie-gw/deploy/deploy-up.sh up -d      # 启动/重建
+  bash ~/.magpie-gw/deploy/redeploy-gw.sh upgrade  # 改配置后仅重建 magpie
+  bash ~/.magpie-gw/deploy/redeploy-gw.sh reset    # 推倒重来（保留数据卷）
+  bash ~/.magpie-gw/tools/verify-gw.sh all         # 全量自检（应 PASS=18）
+访问入口（web_key 见 deploy/deploy-state.yaml）：
+  https://<LAN_IP>:8000/?k=<web_key>   ·  https://<TS_IP>:443/?k=<web_key>（自签证书需信任一次）
+  帮助页: https://<任一入口>/help（密码见备份仓 help_password）
+EOF
+if [ "$_up_ok" != 1 ]; then
+  echo "[提示] 容器内自动启动未完成——请在宿主直接运行: bash ~/.magpie-gw/deploy/deploy-up.sh up -d"
+  echo "       （若报 Permission denied: docker run --rm -v ~/.magpie-gw:/work alpine:3.19 sh -c 'chown -R \$(id -u):\$(id -g) /work')"
+fi
 sleep 6
 # our-free-model 插件 upstream 缺陷补丁（2026-12-11 214 实测：attach 模式 403/404）
 if docker exec magpie-gw true 2>/dev/null; then
