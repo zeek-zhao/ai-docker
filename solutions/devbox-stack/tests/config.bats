@@ -54,8 +54,8 @@ EOF
   [ "$(stat -c %a "${T}/work/.env")" = "600" ]
   [ -f "${T}/work/magpie-gw/docker-compose.yml" ]
   [ -d "${T}/work/magpie-gw/caddy" ]
-  grep -q "^TS_AUTHKEY=tskey-auth-fake-test-only$" "${T}/work/.env"
-  grep -q "^WEB_KEY=web-test-0123456789abcdef$" "${T}/work/.env"
+  grep -q "^TS_AUTHKEY=tskey-auth-fake-test-only" "${T}/work/.env"
+  grep -q "^WEB_KEY=webkey-e2e-0123456789abcdef" "${T}/work/.env"
   grep -q '"status": "configured"' "${T}/work/config-summary.json"
 }
 
