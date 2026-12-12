@@ -33,7 +33,8 @@ state_get2() {
 strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; echo "$v"; }
 
 # ── TLS 万能证书（SAN=全部入口名；无通配避免 on-demand permission 限制）──────
-CERT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/generated"
+# 缺陷⑫：line10 已 cd 脚本目录后，BASH_SOURCE 相对路径 ./deploy/... 会二次相对解析 → 先 readlink -f 绝对化
+CERT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated"
 mkdir -p "$CERT_DIR"
 if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   _lan="$(hostname -I 2>/dev/null | awk '{print $1}')"
