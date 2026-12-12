@@ -39,21 +39,38 @@ ck_nonempty() { # $1 描述 $2 值
 }
 
 TS4="$(cfg_get ts_ipv4 access)";    TSN="$(cfg_get ts_name access)";   LAN="$(cfg_get lan access)"
-PANEL="$(cfg_get panel_ts_ipv4 services)"
 WEBK="$(cfg_get web_key credentials)"; GKP="$(cfg_get gateway_key_usage credentials)"
+HUSR="$(cfg_get help_user credentials)"
 HPWD="$(cfg_get help_password credentials)"
 NODE="$(cfg_get node_name tailscale)"; PLAN="$(cfg_get https_lan ports)"
 
 ck_url "access.ts_ipv4"  "$TS4"
 ck_url "access.ts_name"  "$TSN"
 ck_url "access.lan"      "$LAN"
-[ -n "$PANEL" ] && [[ "$PANEL" == *\?k=* ]] || FAILS+=("services.panel_ts_ipv4: 缺失或未拼 key（须含 ?k=）")
 ck_nonempty "credentials.web_key" "$WEBK"
 ck_nonempty "credentials.gateway_key_usage" "$GKP"
+[ -n "$HUSR" ] || FAILS+=("credentials.help_user: 缺失（v20-P3 方案二：/help 账号须进唯一源）")
 ck_nonempty "tailscale.node_name" "$NODE"
 case "$NODE" in *placeholder*) FAILS+=("tailscale.node_name: 为占位值（$NODE）");; esac
 [ -n "$PLAN" ] || FAILS+=("ports.https_lan: 缺失")
 [[ "$PLAN" =~ ^[0-9]+$ ]] || FAILS+=("ports.https_lan: 非数字（$PLAN）")
+
+# ── services 条目校验（v4 服务清单式：每条目 id/path/test；有 url 的条目 url_ts_ipv4 须 https）──
+N_SVC=0
+while IFS= read -r -d $'\x01' blk; do
+  [ -n "$blk" ] || continue
+  N_SVC=$((N_SVC+1))
+  sid="$(grep -oE '^  - id:.*' <<<"$blk" | head -1 | sed -E 's/^  - id:[[:space:]]*//; s/"//g')"
+  stest="$(awk -F'test:' '/test:/{print $2; exit}' <<<"$blk" | sed -E 's/^[[:space:]]*//; s/^"//; s/"$//')"
+  u4="$(awk -F'url_ts_ipv4:' '/url_ts_ipv4:/{print $2; exit}' <<<"$blk" | sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//')"
+  [ -n "$sid" ] || FAILS+=("services[#$N_SVC].id: 缺失")
+  [ -n "$stest" ] || FAILS+=("services.${sid}.test: 缺失（每条目须带测试方法）")
+  if [ -n "$u4" ]; then
+    ck_url "services.${sid}.url_ts_ipv4" "$u4"
+    [ "$sid" != "panel" ] || [[ "$u4" == *\?k=* ]] || FAILS+=("services.panel.url_ts_ipv4: 未拼 key（须含 ?k=）")
+  fi
+done < <(awk -v RS='  - id:' 'NR>1{printf "  - id:%s\x01", $0}' < <(awk '/^services:/{f=1;next} /^[^ #]/{f=0} f' "$F"))
+[ "$N_SVC" -ge 1 ] || FAILS+=("services: 无条目（v4 服务清单式须 ≥1 条）")
 if [ -n "$HPWD" ]; then
   [ "${#HPWD}" -ge 8 ] || WARNS+=("credentials.help_password: 长度不足 8（弱密码）")
 else
@@ -62,7 +79,7 @@ fi
 
 echo "== 校验目标: $F"
 echo "   access: ts_ipv4=$TS4 ts_name=$TSN lan=$LAN"
-echo "   node=$NODE panel_port=$PLAN web_key=${#WEBK}字符 usage_key=${#GKP}字符 help_password=${#HPWD}字符"
+echo "   node=$NODE panel_port=$PLAN web_key=${#WEBK}字符 usage_key=${#GKP}字符 help_user=$HUSR help_password=${#HPWD}字符 服务条目=$N_SVC"
 if [ "${#WARNS[@]}" -gt 0 ]; then for w in "${WARNS[@]}"; do echo "   [WARN] $w"; done; fi
 if [ "${#FAILS[@]}" -gt 0 ]; then
   for f in "${FAILS[@]}"; do echo "   [FAIL] $f"; done

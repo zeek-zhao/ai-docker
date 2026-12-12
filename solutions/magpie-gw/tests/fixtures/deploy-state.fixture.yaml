@@ -1,0 +1,98 @@
+# =============================================================================
+# magpie-gw 部署 state + 服务清单骨架（v4 · v20-P3 备份优化方案一/二；仅本地，严禁入库）
+# 结构：meta（手工）→ access（手工：地址原料）→ services（手工：服务清单条目，urls 由
+#       make-backup.sh for 循环渲染）→ credentials（手工：唯一凭证源）→ tailscale/images
+# 恢复背景：E2 kit 本地复现因 compose 项目名冲突重建了生产容器，deploy-state 丢失；
+#           usage 网关 Key 从 /data/caller-keys.json（deploy-seed）原值恢复；web/deploy/dev 为重建值。
+meta:
+  host: ci-runner
+  lan_ip: 203.0.113.10
+  web_port: 8000
+  debug_lan_ports: "0"
+  updated: "2026-12-12"
+
+access:
+  ts_name: magpie-ts            # 固定节点名（v20-P3 方案三持久化；渲染时展开 MagicDNS FQDN）
+  ts_ipv4: "100.64.0.2"     # auto=make-backup 渲染时从现网探测
+  scheme: https
+
+# ── 服务清单（每个服务一个条目；配置项手工维护，urls[] 由 make-backup 渲染生成）──
+# 条目字段：id/desc/path（URL 路径，{xxx}=凭证引用替换）/raw_port（netns 内原始端口）/
+#           container/docker（容器名与宿主归属）/credentials（条目凭证，where=用途注释）/test（测试方法）
+services:
+  - id: panel
+    desc: Magpie 面板（?k= 免输 key 直达）
+    path: "/?k={web_key}"
+    raw_port: 3430
+    container: magpie-gw
+    docker: "213 宿主 · compose 栈 solutions/magpie-gw（netns= magpie-gw-ts）"
+    credentials:
+      - {name: web_key, ref: credentials.web_key, where: "面板登录 Key（?k= 已拼入 URL）"}
+    test: "浏览器打开任一 urls → 面板渲染；curl -sk -o /dev/null -w '%{http_code}' <url> → 200"
+  - id: gateway
+    desc: OpenAI 兼容网关 /v1
+    path: /v1
+    raw_port: 3425
+    container: magpie-gw
+    docker: "同 panel"
+    credentials:
+      - {name: gateway_key_usage, ref: credentials.gateway_key_usage, where: "Authorization: Bearer（远端 DSH MAGPIE_GATEWAY_KEY 同值）"}
+    test: "curl -sk -H 'Authorization: Bearer <key>' <url>/models → 200 + JSON 模型列表"
+  - id: mcp
+    desc: MCP Hub 端点
+    path: /mcp/magpie/hub
+    raw_port: 3425
+    container: magpie-gw
+    docker: "同 panel"
+    credentials:
+      - {name: gateway_key_usage, ref: credentials.gateway_key_usage, where: "Bearer 认证（可加 ?tools=on-demand）"}
+    test: "curl -sk <url> → 200（认证挑战）"
+  - id: help
+    desc: 帮助页（HTTP Basic 认证）
+    path: /help/
+    raw_port: 8080
+    container: caddy
+    docker: "同 panel"
+    credentials:
+      - {name: help_user, ref: credentials.help_user, where: "/help Basic 账号"}
+      - {name: help_password, ref: credentials.help_password, where: "/help Basic 密码"}
+    test: "curl -sk -u '<help_user>:<help_password>' <url> → 200；无凭据 → 401"
+  - id: pi_cli
+    desc: pi CLI（provider=magpie，无独立 URL）
+    path: "-"
+    raw_port: "-"
+    container: "-"
+    docker: "客户端侧（容器内 ~/.pi/agent/models.json 指向网关）"
+    credentials:
+      - {name: gateway_key_usage, ref: credentials.gateway_key_usage, where: "provider magpie 的 API Key"}
+    test: "pi -p --provider magpie --model our-free-model/kilo-auto/free 'hi'"
+
+# ── 全局凭证（唯一凭证源；条目 credentials 以 ref 引用此处的值）─────────────────
+credentials:
+  web_key: "fixture-web-key-0123456789abcdef012345"
+  gateway_key_deploy: "fixture-deploy-key"
+  gateway_key_usage: "fixture-usage-key-0123456789abcdef0123"
+  gateway_key_dev: "fixture-dev-key"
+  help_user: help
+  help_password: ""            # 空=沿用现有（deploy/help-password.local / 旧快照）；轮换时填新值并清空 help-password.local
+  mcp_key: "见面板-设置-MCP"
+  providers: "见面板-供应商"    # 模型供应商 Key（如 zhipu sk-…）面板录入
+
+tailscale:
+  node_name: magpie-ts
+  authkey: "fixture-tskey-auth"   # 占位：设备已登录（state 卷持久），不再消耗
+  ts_ipv4: "100.64.0.2"
+
+magpie:
+  channel: stable
+  console: "1"
+  redact: "1"
+  providers: ""
+
+images:
+  ts_image: ""
+  magpie_image: ""
+  caddy_image: ""
+  npm_registry: ""
+  http_proxy: ""
+  https_proxy: ""

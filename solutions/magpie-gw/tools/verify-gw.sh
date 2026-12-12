@@ -37,8 +37,9 @@ cfg_get() { local key="$1" sec="$2" cur="" val=""
 TS4="$(cfg_get ts_ipv4 access)";  TSN="$(cfg_get ts_name access)";  LAN="$(cfg_get lan access)"
 PANEL="$(cfg_get panel_ts_ipv4 services)"; GKEY="$(cfg_get gateway_key_usage credentials)"
 HPWD="$(cfg_get help_password credentials)"
+HUSER="$(cfg_get help_user credentials)"; [ -n "$HUSER" ] || HUSER=help   # v20-P3 方案二：账号进唯一源
 BASE="$TS4"   # 业务探测统一走 TS IPv4 主口径
-HPASS=(-u "help:${HPWD:-}")
+HPASS=(-u "${HUSER}:${HPWD:-}")
 HAVE_PWD=1; [ -n "$HPWD" ] || HAVE_PWD=0
 
 PASS=0; FAIL=0
@@ -58,7 +59,7 @@ magpie-gw 验证脚本（唯一配置源: $CFG）
     面板(带key) $PANEL
     网关      $BASE/v1（Bearer usage key ${#GKEY} 字符）
     MCP hub   $BASE/mcp/magpie/hub
-    help 页   $BASE/help/（Basic: help / ${HPWD:+<备份配置 help_password>}${HPWD:-<缺失，仅测 401>}）
+    help 页   $BASE/help/（Basic: ${HUSER} / ${HPWD:+<备份配置 help_password>}${HPWD:-<缺失，仅测 401>}）
 
   子命令：
     reach     遍历三地址 × 服务路径可达性（状态码表）

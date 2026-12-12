@@ -37,12 +37,12 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   echo "TS_NODE_NAME=$(strip_q "$(state_get2 node_name tailscale)")"
   echo "TS_AUTHKEY=$(strip_q "$(state_get2 authkey tailscale)")"
   # 三把网关 Key（v3 · 2026-12-10 批示）：deploy=部署测试 usage=正常使用 dev=开发
-  GK_D="$(strip_q "$(state_get2 gateway_key_deploy magpie)")"
-  GK_U="$(strip_q "$(state_get2 gateway_key_usage magpie)")"
-  GK_V="$(strip_q "$(state_get2 gateway_key_dev magpie)")"
+  GK_D="$(strip_q "$(state_get2 gateway_key_deploy credentials)")"
+  GK_U="$(strip_q "$(state_get2 gateway_key_usage credentials)")"
+  GK_V="$(strip_q "$(state_get2 gateway_key_dev credentials)")"
   echo "MAGPIE_GATEWAY_KEY=${GK_U}"          # 主 Key（magpie 网关/远端 DSH 种入）
   echo "CADDY_GATEWAY_KEYS=${GK_D}|${GK_U}|${GK_V}"   # Caddy 入口任一命中即放行
-  echo "MAGPIE_WEB_KEY=$(strip_q "$(state_get2 web_key magpie)")"
+  echo "MAGPIE_WEB_KEY=$(strip_q "$(state_get2 web_key credentials)")"
   echo "MAGPIE_PROVIDERS=$(strip_q "$(state_get2 providers magpie)")"
   echo "MAGPIE_CONSOLE_AUTO=$(strip_q "$(state_get2 console magpie 2>/dev/null || echo 1)")"
   echo "MAGPIE_REDACT=$(strip_q "$(state_get2 redact magpie)")"
@@ -67,7 +67,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
     printf '%s\n' "$HELP_PW" > help-password.local && chmod 600 help-password.local
     echo "[WARN] 备份配置缺 credentials.help_password → 已生成本地临时密码（deploy/help-password.local）；请尽快跑 tools/make-backup.sh 固化到备份仓" >&2
   fi
-  echo "HELP_USER=help" >> "$ENVF"  # bcrypt 哈希（复用本地 caddy 镜像；离线可用——镜像已 pull）
+  echo "HELP_USER=$(strip_q "$(state_get2 help_user credentials 2>/dev/null || echo help)")" >> "$ENVF"  # v20-P3 方案二：账号进唯一源（bcrypt 复用本地 caddy 镜像）
   # bcrypt 每次哈希带随机 salt：同一密码每次算出的 hash 都不同 → env 变化 → caddy 无谓 Recreate。
   # 因此 hash 必须缓存：密码与缓存一致时复用旧 hash，密码真正变化时才重算。
   HPF=help-password.local; HSHF=help-hash.local

@@ -69,7 +69,7 @@ jobs:
           SKIP_LIVE: '1'
         run: |
           mkdir -p tests/out
-          npx --yes bats tests/compose.bats tests/render.bats | tee tests/out/ci-report.txt
+          npx --yes bats tests/compose.bats tests/render.bats tests/backup.bats | tee tests/out/ci-report.txt
           grep -q '^ok' tests/out/ci-report.txt
       - name: 上传测试报告
         uses: actions/upload-artifact@v4

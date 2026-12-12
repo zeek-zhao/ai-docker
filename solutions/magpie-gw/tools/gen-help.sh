@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # =============================================================================
-# gen-help.sh —— 从唯一配置源生成 /help 静态页（v1.0 · 2026-12-12）
-# 输入：deploy/config-from-backup.yaml（唯一源本地副本；fetch-config.sh 产出）
+# gen-help.sh —— 从唯一配置源生成 /help 静态页（v2 · v20-P3 备份优化方案一/二）
+# 输入：deploy/config-from-backup.yaml（唯一源本地副本；fetch-config.sh 产出；v4 服务清单式）
 # 输出：deploy/generated/help.html（Caddy 静态服务：/srv/help/index.html）
-# 内容：常用直达（access 段三地址 for 循环）+ 服务入口（services 段）+ curl 示例
+# 结构：常用直达（access 三地址 for 循环）+ 服务清单（services 条目 for 循环渲染：
+#       三入口 URL + 凭证正下方含用途注释 + 测试方法）+ curl 示例 + 自检速查
 # 用法: gen-help.sh [--config <yaml>]（默认 deploy/config-from-backup.yaml）
 # =============================================================================
 set -euo pipefail
@@ -26,12 +27,12 @@ cfg_get() { # <key> <section>
 esc_html() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
 
 TS4="$(cfg_get ts_ipv4 access)"; TSN="$(cfg_get ts_name access)"; LAN="$(cfg_get lan access)"
-PANEL="$(cfg_get panel_ts_ipv4 services)"; GW="$(cfg_get gateway_v1 services)"; MCP="$(cfg_get mcp_hub services)"
 USAGE_KEY="$(cfg_get gateway_key_usage credentials)"
+HUSER="$(cfg_get help_user credentials)"; [ -n "$HUSER" ] || HUSER=help
 
 [ -n "$TS4" ] && [ -n "$LAN" ] || { echo "[FATAL] 配置缺 access 段（先 validate）" >&2; exit 1; }
 
-# ── 常用直达（for 循环：名称|地址，条目增删只改备份配置，脚本自动跟随）─────────
+# ── 常用直达（for 循环：名称|地址）─────────────────────────────────────────
 LINKS_HTML=""
 i=0
 while IFS='|' read -r n u; do
@@ -44,22 +45,64 @@ IP 直连|${TS4}
 域名地址|${TSN}
 EOF
 
+# ── 服务清单（v4 结构：条目 for 循环；url_*/credentials/test 渲染进帮助页）───
+SVCS_HTML=""
+TESTS_HTML=""
+N=0
+SVC_RAW="$(awk '/^services:/{f=1;next} /^[^ #]/{f=0} f' "$CFG")"
+while IFS= read -r -d $'\x01' blk; do
+  [ -n "$blk" ] || continue
+  N=$((N+1))
+  sid=$(grep -oE '^  - id:.*' <<<"$blk" | head -1 | sed -E 's/^  - id:[[:space:]]*//; s/"//g')
+  sdesc=$(awk -F'desc:' '/desc:/{print $2; exit}' <<<"$blk" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//')
+  stest=$(awk -F'test:' '/test:/{print $2; exit}' <<<"$blk" | sed -E 's/^[[:space:]]*//; s/^"//; s/"$//')
+  SVC_HTML=""
+  while IFS= read -r uline; do
+    [[ "$uline" =~ url_ ]] || continue
+    uk="${uline%%:*}"; uk="${uk##* }"
+    uv=$(sed -E "s/^[[:space:]]+${uk}:[[:space:]]*\"//; s/\"[[:space:]]*$//" <<<"$uline")
+    [ -n "$uv" ] || continue
+    case "$uk" in
+      url_ts_name) un="TS 域名";; url_ts_ipv4) un="TS IPv4";; url_lan) un="局域网";; *) un="$uk";;
+    esac
+    SVC_HTML+="                <li><b>${un}</b>：<code>$(printf '%s' "$uv" | esc_html)</code> <a href=\"$(printf '%s' "$uv" | esc_html)\">打开 ↗</a></li>\n"
+  done <<<"$blk"
+  CRED_HTML=""
+  while IFS= read -r cline; do
+    [[ "$cline" =~ ^[[:space:]]+-\ [a-z_]+: ]] || continue
+    cn="$(sed -E 's/^[[:space:]]+-\ ([a-z_]+):.*/\1/' <<<"$cline")"
+    cv="$(sed -E 's/^[[:space:]]+-\ [a-z_]+:[[:space:]]*"?//; s/"?[[:space:]]*#.*$//; s/[[:space:]]*$//' <<<"$cline")"
+    cwhere="$(sed -nE 's/^.*#[[:space:]]*//p' <<<"$cline")"
+    [ -n "$cv" ] || continue
+    CRED_HTML+="                <li><code>$(printf '%s' "$cv" | esc_html)</code> —— ${cwhere:-$(printf '%s' "$cn" | esc_html)}</li>\n"
+  done <<<"$blk"
+  [ -n "$stest" ] && TESTS_HTML+="            <li><b>${sid}</b>：$(printf '%s' "$stest" | esc_html)</li>\n"
+  SVC_HTML+="            <li style=\"list-style:none;margin-top:6px\"><b>凭证</b>：
+              <ul>
+${CRED_HTML}              </ul>
+            </li>"
+  SVCS_HTML+="        <li style=\"margin:14px 0\">
+          <b>${N}. ${sid}</b> —— ${sdesc}
+          <ul>
+${SVC_HTML}
+          </ul>
+        </li>"
+done < <(printf '%s' "$SVC_RAW" | awk -v RS='  - id:' 'NR>1{printf "  - id:%s\x01", $0}')
+
 mkdir -p deploy/generated
 cat > deploy/generated/help.html <<HTML
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><title>magpie-gw 使用说明</title>
-<style>body{font-family:system-ui;max-width:860px;margin:40px auto;padding:0 20px;line-height:1.8}
+<style>body{font-family:system-ui;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.8}
 code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:6px;overflow:auto}
-.meta{color:#888;font-size:13px}</style></head><body>
+.meta{color:#888;font-size:13px}ul ul{margin:4px 0}</style></head><body>
 <h1>magpie-gw 使用说明</h1>
-<p class="meta">本页由唯一配置源自动生成（tools/gen-help.sh · $(date +%F)）——地址/服务变更只需更新备份配置后重跑。</p>
+<p class="meta">本页由唯一配置源自动生成（tools/gen-help.sh v2 · $(date +%F)）——地址/服务/凭证变更只需更新备份配置后重跑。</p>
 <h2>1. 常用直达（${i} 条）</h2>
 <ul>
 ${LINKS_HTML}        </ul>
-<h2>2. 服务入口</h2>
+<h2>2. 服务清单（${N} 个服务）</h2>
 <ul>
-            <li><b>控制台面板</b>：<code>$(printf '%s' "$PANEL" | esc_html)</code></li>
-            <li><b>OpenAI 兼容网关</b>：<code>$(printf '%s' "$GW" | esc_html)</code></li>
-            <li><b>MCP hub</b>：<code>$(printf '%s' "$MCP" | esc_html)</code></li>
+${SVCS_HTML}
         </ul>
 <h2>3. 模型调用示例（Bearer 用 usage 网关 Key）</h2>
 <pre>curl -sk -H 'Authorization: Bearer &lt;usage_key&gt;' ${TS4}/v1/models
@@ -67,10 +110,13 @@ ${LINKS_HTML}        </ul>
 curl -sk -X POST ${TS4}/v1/chat/completions \\
   -H 'Authorization: Bearer &lt;usage_key&gt;' -H 'Content-Type: application/json' \\
   -d '{"model":"our-free-model/kilo-auto/free","messages":[{"role":"user","content":"hi"}]}'</pre>
-<h2>4. 本页访问控制</h2>
-<p>/help 含面板 Key 等敏感信息，已启用 HTTP Basic 密码门（密码见备份配置 <code>credentials.help_password</code>，唯一来源）。</p>
+<h2>4. 服务自检速查</h2>
+<ul>
+${TESTS_HTML}        </ul>
+<h2>5. 本页访问控制</h2>
+<p>/help 含面板 Key 等敏感信息，已启用 HTTP Basic 认证（账号 <code>${HUSER}</code> / 密码见备份配置 <code>credentials.help_password</code>，唯一来源）。</p>
 <p><a href="/">← 打开控制台面板</a></p>
 </body></html>
 HTML
 chmod 644 deploy/generated/help.html
-echo "[gen-help] 已生成 deploy/generated/help.html（常用直达 ${i} 条；来源 $CFG）"
+echo "[gen-help] 已生成 deploy/generated/help.html（常用直达 ${i} 条；服务清单 ${N} 个；来源 $CFG）"
