@@ -1,0 +1,12 @@
+# mcp-suite · atlassian 插件层：独立 venv，锁 mcp-atlassian==0.23.1（0.x 升级需重新验证）
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG MCP_ATLASSIAN_VERSION=0.23.1
+COPY context/ai-mcp/mcp-atlassian/launcher.py /opt/mcp/atlassian/launcher.py
+RUN set -eux; \
+    python3 -m venv /opt/mcp/atlassian/venv; \
+    /opt/mcp/atlassian/venv/bin/pip install --no-cache-dir "mcp-atlassian==${MCP_ATLASSIAN_VERSION}"; \
+    mkdir -p /opt/mcp/atlassian/var/tmp; \
+    find /opt/mcp/atlassian -name '__pycache__' -type d -prune -exec rm -rf {} +; \
+    find /opt/mcp/atlassian -name '*.pyc' -delete; \
+    chown -R 10001:10001 /opt/mcp/atlassian

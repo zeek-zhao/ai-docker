@@ -1,0 +1,20 @@
+# mcp-suite · final 层：聚合 4 插件层 + Caddy + supervisor + 渲染入口（独立服务，固定容器名 mcp-suite）
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG RUNTIME_REF
+# 插件内容由引擎在构建前从 4 个插件层镜像导出到上下文 plugins/（见 build-layer.sh extra_from 循环）
+COPY plugins/ /opt/mcp/
+COPY tools/ /opt/mcp-suite/tools/
+COPY entrypoint.sh /opt/mcp-suite/entrypoint.sh
+COPY config/mcp-suite.example.yaml /opt/mcp-suite/config/mcp-suite.example.yaml
+RUN set -eux; \
+    apt-get update; apt-get install -y --no-install-recommends caddy; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*; \
+    chmod +x /opt/mcp-suite/entrypoint.sh; \
+    mkdir -p /run/mcp-suite/rendered /var/log/mcp-suite /var/lib/caddy; \
+    chown -R 10001:10001 /opt/mcp /run/mcp-suite /var/log/mcp-suite /var/lib/caddy; \
+    printf 'ok\n' > /opt/mcp-suite/.built
+USER 10001
+EXPOSE 8888
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/bin/tini", "--", "/opt/mcp-suite/entrypoint.sh"]

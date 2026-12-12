@@ -1,0 +1,61 @@
+# =============================================================================
+# mcp-suite · CI 冒烟 fixture —— 非指纹形态假值（launcher 模板指纹校验通过），
+# 站点均为不可达域（ci.invalid），CI 只断言连接建立与协议握手，不做真实读。
+# =============================================================================
+meta:
+  listen: 8888
+  image: ""                      # 镜像引用由 CI/部署注入
+
+services:
+  gerrit:
+    instances:
+      - id: site-a
+        host: "gerrit-ci.invalid"
+        user: "ciuser"
+        http_password: "ci-pass-gerrit"
+        verify_ssl: false
+  atlassian:
+    instances:
+      - id: site-a
+        site_url: "https://jira-ci.invalid"
+        user_email: "ci-ci.invalid@example.invalid"
+        api_token: "ci-pass-atlassian"
+  github:
+    instances:
+      - id: site-a
+        github_url: "https://github-ci.invalid"
+        github_token: "ghp_cifix0000000000000000000000000001"
+        enabled_toolsets: ["repos", "issues"]
+        read_only: true
+  jenkins:
+    instances:
+      - id: site-a
+        jenkins_url: "https://jenkins-a-ci.invalid"
+        username: "ciuser"
+        api_token: "ci-pass-jenkins-a"
+      - id: site-b
+        jenkins_url: "https://jenkins-b-ci.invalid"
+        username: "ciuser"
+        api_token: "ci-pass-jenkins-b"
+
+endpoints:
+  - name: gerrit-site-a
+    service: gerrit
+    instance: site-a
+    path: /mcp/gerrit-site-a
+  - name: atlassian-site-a
+    service: atlassian
+    instance: site-a
+    path: /mcp/atlassian-site-a
+  - name: github-site-a
+    service: github
+    instance: site-a
+    path: /mcp/github-site-a
+  - name: jenkins-site-a
+    service: jenkins
+    instance: site-a
+    path: /mcp/jenkins-site-a
+  - name: jenkins-site-b
+    service: jenkins
+    instance: site-b
+    path: /mcp/jenkins-site-b

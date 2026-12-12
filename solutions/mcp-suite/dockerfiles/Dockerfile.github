@@ -1,0 +1,18 @@
+# mcp-suite · github 插件层：官方二进制（SHA256 校验）+ launcher.mjs
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG GITHUB_MCP_VERSION=v2.1.0
+COPY context/ai-mcp/mcp-github/launcher.mjs /opt/mcp/github/launcher.mjs
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in amd64) asset=x86_64 ;; arm64) asset=arm64 ;; *) echo "unsupported arch $arch"; exit 2 ;; esac; \
+    base="https://github.com/github/github-mcp-server/releases/download/${GITHUB_MCP_VERSION}"; \
+    curl -fsSL --retry 4 --retry-delay 3 -o "/tmp/github-mcp-server_Linux_${asset}.tar.gz" "$base/github-mcp-server_Linux_${asset}.tar.gz"; \
+    curl -fsSL --retry 4 --retry-delay 3 -o /tmp/checksums.txt "$base/github-mcp-server_${GITHUB_MCP_VERSION#v}_checksums.txt"; \
+    grep "github-mcp-server_Linux_${asset}.tar.gz" /tmp/checksums.txt | (cd /tmp && sha256sum -c -); \
+    mkdir -p /opt/mcp/github/bin /opt/mcp/github/var/tmp; \
+    tar -xzf "/tmp/github-mcp-server_Linux_${asset}.tar.gz" -C /opt/mcp/github/bin github-mcp-server; \
+    chmod +x /opt/mcp/github/bin/github-mcp-server; \
+    rm -f "/tmp/github-mcp-server_Linux_${asset}.tar.gz" /tmp/checksums.txt; \
+    chown -R 10001:10001 /opt/mcp/github; \
+    /opt/mcp/github/bin/github-mcp-server --version

@@ -1,0 +1,22 @@
+# =============================================================================
+# mcp-suite · 独立服务编排（容器名固定 mcp-suite，不依赖任何其他服务）
+# 端口全部跟 YAML（meta.listen）；宿主侧映射由 deploy-up.sh 从 YAML 渲染注入，不写死。
+# =============================================================================
+services:
+  mcp-suite:
+    image: ${MCP_SUITE_IMAGE:?MCP_SUITE_IMAGE 必须显式指定（内容 tag 或别名）}
+    container_name: mcp-suite
+    restart: unless-stopped
+    ports:
+      - "${MCP_SUITE_LISTEN:?MCP_SUITE_LISTEN 由 deploy-up.sh 从 YAML meta.listen 注入}:${MCP_SUITE_LISTEN}"
+    volumes:
+      - "${MCP_SUITE_CONFIG_FILE:?统一 YAML 绝对路径（备份仓取用）}:/etc/mcp-suite/mcp-suite.yaml:ro"
+      - mcp-suite-logs:/var/log/mcp-suite
+    tmpfs:
+      - /run/mcp-suite:uid=10001,gid=10001,mode=0700
+    environment:
+      MCP_SUITE_CONFIG_FILE: /etc/mcp-suite/mcp-suite.yaml
+    stop_grace_period: 30s
+
+volumes:
+  mcp-suite-logs: {}

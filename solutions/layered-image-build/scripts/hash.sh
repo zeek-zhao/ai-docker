@@ -50,6 +50,13 @@ elif [ -n "${FROM_LAYER}" ]; then
   FROM_TAG="$(layered_content_tag "${FROM_LAYER}")"
   printf '%s' "${FROM_TAG}" | sha256sum | awk '{print $1"  from-tag:'"${FROM_LAYER}"'"}' >> "${tmp}"
 fi
+# ③.5 extra_from（多上游 COPY --from：本方案层内容 tag / 外部引用@digest 进哈希）
+while IFS= read -r xk; do
+  [ -n "${xk}" ] || continue
+  xv="$(layered_extra_from_value "${LAYER}" "${xk}")"
+  xref="$(extra_from_ref "${LAYER}" "${xv}")"
+  printf '%s' "${xref}" | sha256sum | awk '{print $1"  extra-from:'"${xk}"':'"${xv}"'"}' >> "${tmp}"
+done < <(layered_extra_from_keys "${LAYER}")
 # ④ copy_entries
 while IFS= read -r e; do
   [ -n "${e}" ] || continue

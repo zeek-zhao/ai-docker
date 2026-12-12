@@ -1,0 +1,12 @@
+# mcp-suite · jenkins 插件层：独立 node_modules（npm install 按 ARG 版本，支持参数化升版）
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG JENKINS_MCP_VERSION=1.0.3
+COPY context/ai-mcp/mcp-jenkins/launcher.mjs /opt/mcp/jenkins/launcher.mjs
+RUN set -eux; \
+    mkdir -p /opt/mcp/jenkins; \
+    cd /opt/mcp/jenkins; \
+    npm init -y >/dev/null; \
+    npm install --omit=dev --no-audit --no-fund "jenkins-mcp-server@${JENKINS_MCP_VERSION}"; \
+    npm cache clean --force; rm -rf /root/.npm /tmp/*; \
+    chown -R 10001:10001 /opt/mcp/jenkins

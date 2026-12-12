@@ -107,6 +107,31 @@ layered_copy_entries() { # layered_copy_entries <层>  → copy_entries 列表�
 }
 
 layered_from_layer() { layered_scalar "$1" from_layer; }
+layered_extra_from_keys() { # <层> → extra_from 映射的 ARG 名列表（映射序）
+  awk -v sec="$1" '
+    /^[A-Za-z_][0-9A-Za-z_]*:/ { insec = ($0 ~ "^"sec":") }
+    insec && /^  extra_from:/ { ef=1; next }
+    insec && ef && /^  [a-zA-Z_]+:/ { ef=0 }
+    insec && ef && /^    [A-Za-z_][0-9A-Za-z_]*:/ { sub(/^    /,""); sub(/:.*/,""); print }
+  ' "${LAYERS_YAML}"
+}
+layered_extra_from_value() { # <层> <arg> → 目标（本方案层名，或含 / 的外部镜像引用）
+  awk -v sec="$1" -v key="$2" '
+    /^[A-Za-z_][0-9A-Za-z_]*:/ { insec = ($0 ~ "^"sec":") }
+    insec && /^  extra_from:/ { ef=1; next }
+    insec && ef && /^  [a-zA-Z_]+:/ { ef=0 }
+    insec && ef && $0 ~ "^    "key": *" { sub("^    "key": *",""); gsub(/ +#.*$/,""); gsub(/^"/,""); gsub(/[",]$/,""); gsub(/[ \t]+$/,""); print; exit }
+  ' "${LAYERS_YAML}"
+}
+extra_from_ref() { # extra_from_ref <层> <目标> → FROM/COPY--from 完整引用（本方案层→内容 tag；外部→@digest 固定）
+  local layer="$1" v="$2" d
+  case "${v}" in
+    */*)
+      d="$(external_digest "${v}")" || { echo "[lib][FATAL] extra_from 外部上游不可达: ${v}" >&2; return 1; }
+      printf '%s@%s\n' "${v}" "${d}" ;;
+    *)  printf '%s\n' "$(layered_content_tag "${v}")" ;;
+  esac
+}
 layered_from_arg()   { layered_scalar "$1" from_arg; }
 layered_from_external() { layered_scalar "$1" from_external; }   # 如 devbox:ssh
 layered_dockerfile() { layered_scalar "$1" dockerfile; }
