@@ -24,10 +24,11 @@ setup() {
     _tries=$((_tries + 1)); [ "$_tries" -ge 3 ] && break; sleep 2
   done
   # 入口地址：M2 LAN / M3 TS（缺 env 则置空，用例内 skip）
+  # 注意：bats setup 在 errexit 语义下执行，`[ -n ] && x=y` 短路为假时会让 setup 整体失败
   LAN_BASE=""
-  [ -n "${WB_LAN_IP:-}" ] && LAN_BASE="http://${WB_LAN_IP}:${PORT}"
+  if [ -n "${WB_LAN_IP:-}" ]; then LAN_BASE="http://${WB_LAN_IP}:${PORT}"; fi
   TS_BASE=""
-  [ -n "${WB_TS_IP:-}" ] && TS_BASE="http://${WB_TS_IP}:${PORT}"
+  if [ -n "${WB_TS_IP:-}" ]; then TS_BASE="http://${WB_TS_IP}:${PORT}"; fi
 }
 teardown() { rm -f "$JAR"; }
 

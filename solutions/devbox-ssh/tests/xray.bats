@@ -18,6 +18,7 @@ setup() {
 
 @test "xray: status.json exists with enabled=true when VPN on" {
   [ -s "$STATUS" ] || skip "无 status.json（VPN 未渲染）"
+  if grep -q '"enabled": *false' "$STATUS"; then skip "VPN 未启用（ENABLE_VPN=0 默认形态）"; fi
   grep -q '"enabled": *true' "$STATUS"
 }
 

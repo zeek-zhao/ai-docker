@@ -91,14 +91,22 @@ jobs:
         run: |
           # 不发布宿主端口：runner 端口冲突会让容器在 start 前异步死亡（logs 为空）；
           # 探活走容器内 127.0.0.1， bats 也 exec 容器内执行，无需 -p。
+          # ENABLE_TLS=0：与 E3 本地验收基线一致（bats v4 语义按 http 跑；
+          #   TLS 形态由 https 专项用例 skip 与部署面 e2e 覆盖）。
           docker run -d --name devbox-ssh-ci \
-            -e WEB_PORT=8000 \
+            -e WEB_PORT=8000 -e ENABLE_TLS=0 -e LAN_IP=10.22.67.213 \
             ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/devbox:ssh
+          code=""
           for i in $(seq 1 30); do
             code="$(docker exec devbox-ssh-ci sh -c 'wget -q -S -O /dev/null http://127.0.0.1:8000/ 2>&1 | head -1' | grep -oE '^[^ ]+' || true)"
             [ -n "$code" ] && break
             sleep 2
           done
+          if [ -z "$code" ]; then
+            echo "::error::冒烟探活失败（60s 内容器内 :8000 无响应）"
+            docker logs devbox-ssh-ci 2>&1 | tail -80
+            exit 1
+          fi
           docker ps --filter name=devbox-ssh-ci --filter status=running | grep -q devbox-ssh-ci || { docker logs devbox-ssh-ci | tail -50; exit 1; }
       - name: bats 全量（smoke/sshd/ttyd/caddy/filebrowser/homepage/xray/mounts/entry-matrix/san/policy/base-image/layer-config）
         env:

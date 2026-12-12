@@ -18,12 +18,12 @@ setup() {
   [ -s "$CFG/services.yaml" ]
 }
 
-@test "homepage: cards contain 终端/文件/系统/VPN" {
+@test "homepage: cards contain 终端/文件/系统（VPN 卡已随 v20 剥离）" {
   local S="$CFG/services.yaml"
+  [ -s "$S" ] || skip "无对外链路（LAN_IP/TS 均未提供），链路卡不渲染"
   grep -q '终端' "$S"
   grep -q '文件' "$S"
   grep -q '系统' "$S"
-  grep -qi 'VPN' "$S"
 }
 
 @test "homepage: no dsh/magpie/console leftovers in rendered config" {
