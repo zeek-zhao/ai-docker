@@ -21,7 +21,7 @@ env:
   IMAGE: devbox   # 复用既有 devbox 包（与 v20 层共存，tag 前缀 v21-*）
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -98,9 +98,14 @@ jobs:
       - name: 构建 deploy-kit（上下文=仓库根，COPY common/）
         run: |
           _sha="$(git rev-parse --short=8 HEAD)"
-          docker build -f solutions/devbox-ssh/deploy-kit/Dockerfile \
+          if ! docker build -f solutions/devbox-ssh/deploy-kit/Dockerfile \
             -t "${REG_FULL}/devbox-ssh:kit-${_sha}" \
-            -t "${REG_FULL}/devbox-ssh:kit" .
+            -t "${REG_FULL}/devbox-ssh:kit" . > /tmp/kitbuild.log 2>&1; then
+            tail -80 /tmp/kitbuild.log > build-failure.log || true
+            git config user.name "ci-log-bot"; git config user.email "zeek.zhao@foxmail.com"
+            git add build-failure.log && git commit -m "ci: deploy-kit build 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
+            tail -20 /tmp/kitbuild.log; exit 1
+          fi
           docker push "${REG_FULL}/devbox-ssh:kit-${_sha}"
           docker push "${REG_FULL}/devbox-ssh:kit"
           echo "### devbox-ssh:kit 构建推送 ✅（${_sha}）" >> "$GITHUB_STEP_SUMMARY"
