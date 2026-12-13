@@ -61,7 +61,7 @@ jobs:
       - name: 解析 base 层锁定 tag（layers.yaml 单一来源）
         id: base
         run: |
-          _tag="$(python3 -c "import yaml;print(yaml.safe_load(open('solutions/devbox-ssh-v21/layered/config/layers.yaml'))['layers']['base']['build_args']['BASE_LAYER_TAG'])")"
+          _tag="$(python3 -c "import yaml;print(yaml.safe_load(open('solutions/devbox-ssh-v21/layered/config/layers.yaml'))['app']['args']['BASE_LAYER_TAG'])")"
           echo "tag=$_tag" >> "$GITHUB_OUTPUT"
       - name: 构建 app 层（devbox-ssh-v21）
         run: |
