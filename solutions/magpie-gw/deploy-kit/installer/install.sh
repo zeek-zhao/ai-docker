@@ -110,9 +110,12 @@ PYE
   fi
   if [ -n "${DRYRUN:-}" ]; then echo "[DRYRUN] 升级模式：物料就绪，跳过启动"; exit 0; fi
 # ── 卷属主预置（v20-P4.2p：命名卷首建为 root，magpie 以 MAGPIE_UID 运行会 mkdir 被拒）──
+MAGPIE_UID="${MAGPIE_UID:-$(id -u)}"; MAGPIE_GID="${MAGPIE_GID:-$(id -g)}"
+echo "[vol] 预置卷属主 ${MAGPIE_UID}:${MAGPIE_GID}"
 for _v in magpie-gw-data magpie-gw-config; do
   docker volume create "magpie-gw_${_v}" >/dev/null 2>&1 || true
-  docker run --rm -u 0 -v "magpie-gw_${_v}:/d" alpine sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d 2>/dev/null || true"
+  docker run --rm -u 0 -v "magpie-gw_${_v}:/d" alpine sh -c "chown -R ${MAGPIE_UID}:${MAGPIE_GID} /d" \
+    || echo "[vol][WARN] ${_v} 属主预置失败——手工: docker run --rm -u 0 -v magpie-gw_${_v}:/d alpine chown -R ${MAGPIE_UID}:${MAGPIE_GID} /d" >&2
 done
   echo "[up] 启动/更新栈 …"
   MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" \
@@ -345,7 +348,9 @@ if [ -n "${DRYRUN:-}" ]; then
 fi
 
 # ── ⑦ Tailscale API 固定名保障：同名旧节点先删再启动 ─────────────────────────
-if [ -n "${TS_API_KEY_IN:-}" ] && [ -n "${TS_HOSTNAME:-}" ]; then
+if docker volume inspect magpie-gw_magpie-gw-ts-state >/dev/null 2>&1; then
+  echo "[ts-api] 检测到 ts-state 卷（节点身份保留）——跳过同名清理，IP 保持不变"
+elif [ -n "${TS_API_KEY_IN:-}" ] && [ -n "${TS_HOSTNAME:-}" ]; then
   echo "[ts-api] 检查同名节点（hostname=${TS_HOSTNAME}）…"
   if python3 - "$TS_API_KEY_IN" "$TS_HOSTNAME" <<'PYTS'
 import sys, json, base64, urllib.request
@@ -375,9 +380,12 @@ PYTS
   fi
 fi
 # ── 卷属主预置（v20-P4.2p：命名卷首建为 root，magpie 以 MAGPIE_UID 运行会 mkdir 被拒）──
+MAGPIE_UID="${MAGPIE_UID:-$(id -u)}"; MAGPIE_GID="${MAGPIE_GID:-$(id -g)}"
+echo "[vol] 预置卷属主 ${MAGPIE_UID}:${MAGPIE_GID}"
 for _v in magpie-gw-data magpie-gw-config; do
   docker volume create "magpie-gw_${_v}" >/dev/null 2>&1 || true
-  docker run --rm -u 0 -v "magpie-gw_${_v}:/d" alpine sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d 2>/dev/null || true"
+  docker run --rm -u 0 -v "magpie-gw_${_v}:/d" alpine sh -c "chown -R ${MAGPIE_UID}:${MAGPIE_GID} /d" \
+    || echo "[vol][WARN] ${_v} 属主预置失败——手工: docker run --rm -u 0 -v magpie-gw_${_v}:/d alpine chown -R ${MAGPIE_UID}:${MAGPIE_GID} /d" >&2
 done
 echo "==== 配置完成，启动服务 ===="
 if MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" \
@@ -448,7 +456,7 @@ WK_LINE="$(grep -E '^  web_key:' "$CFG" | head -1 | sed -E 's/^.*web_key:[[:spac
 HW_LINE="${MAGPIE_HOST_WORK:-<宿主工作目录（本机 $PWD）>}"
 LAN_LINE="$(grep -E '^  lan_ip:' "$CFG" | head -1 | sed -E 's/^.*lan_ip:[[:space:]]*"?//; s/".*$//')"
 LAN_LINE="${LAN_LINE:-${LAN_IP:-<LAN_IP>}}"
-TSN_LINE="${TS_HOSTNAME}"
+TSN_LINE="${TSFQDN:-${TS_HOSTNAME}}"
 HP_LINE="$(grep -E '^  help_password:' "$CFG" | head -1 | sed -E 's/^.*help_password:[[:space:]]*"?//; s/".*$//')"
 cat <<EOF
 
