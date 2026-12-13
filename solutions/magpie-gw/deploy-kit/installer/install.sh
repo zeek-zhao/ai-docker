@@ -37,14 +37,17 @@ genpw(){ openssl rand -hex 8 2>/dev/null || (cat /proc/sys/kernel/random/uuid | 
 # ── ② 权限自检自愈（批示⑦：最前面处理，避免中途报错）─────────────────────────
 mkdir -p "$WORK" 2>/dev/null || true
 if [ ! -w "$WORK" ]; then
-  echo "[perm] $WORK 当前不可写（属主非本进程用户）——尝试 docker 自愈 …"
-  if docker info >/dev/null 2>&1; then
-    docker run --rm -v "${WORK}:/w" "$KIT_IMAGE" -c \
-      sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /w && chmod -R u+rwX /w" \
+  echo "[perm] $WORK 当前不可写（属主非本进程用户）——尝试自愈 …"
+  if sudo -n chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null; then
+    echo "[perm] 已归权（宿主 sudo）"
+  elif docker info >/dev/null 2>&1; then
+    # stdin 管道形态：ENTRYPOINT=bash 从 stdin 读脚本——不传任何 flag（企业 wrapper 会吞 -c/--entrypoint）
+    echo 'chown -R '"${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"' /w && chmod -R u+rwX /w' | \
+      docker run --rm -i -v "${WORK}:/w" "$KIT_IMAGE" \
       && echo "[perm] 已归权（root 容器代执行）" \
       || { echo "[FATAL] 自动归权失败。请在宿主手工执行其一：" >&2
            echo "  sudo chown -R \$(id -u):\$(id -g) $WORK" >&2
-           echo "  docker run --rm -v $WORK:/w \$KIT_IMAGE -c 'chown -R 1000:1000 /w'" >&2
+           echo "  echo 'chown -R 1000:1000 /w && chmod -R u+rwX /w' | docker run --rm -i -v $WORK:/w $KIT_IMAGE" >&2
            exit 1; }
   else
     echo "[FATAL] 无法访问 docker（docker.sock 未挂载？）且 $WORK 不可写。" >&2
@@ -103,15 +106,13 @@ check_authkey(){ case "$1" in
 
 # ── ④ LAN IP 探测（显式 sh -c；kit 镜像已装 iproute2）─────────────────────────
 detect_host_lan_ip() {
-  local img ip
-  for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host "$img" -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
-    [ -n "$ip" ] && { echo "$ip"; return 0; }
-  done
-  for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host "$img" -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
-    [ -n "$ip" ] && { echo "$ip"; return 0; }
-  done
+  # v20-P4 终修：全程本地命令（ip/hostname），不借 docker run——企业 wrapper 会吞 -c/--entrypoint 等 flag。
+  # 容器形态要求 --network host（README 部署命令已强制），此时容器 IP 即宿主 IP；宿主直跑同理。
+  local ip
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+  [ -n "$ip" ] && { echo "$ip"; return 0; }
+  ip="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
+  [ -n "$ip" ] && { echo "$ip"; return 0; }
   return 1   # 失败不打印占位 —— 由调用方强制追问（批示④）
 }
 if [ "$MODE" = backup ]; then
