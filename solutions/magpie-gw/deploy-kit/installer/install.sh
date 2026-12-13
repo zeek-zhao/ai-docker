@@ -9,7 +9,8 @@
 #      用 docker.sock 以 root chown 自愈，无 docker.sock 或失败则给出 sudo 指引。
 #   ③ 凭据 yaml-only（用户批示②）：GitHub PAT 不再写 env/文件，只进
 #      config.yaml 的 deploy.gh_token；fetch/make-backup 经 backup-lib 直读 yaml。
-'#   ④ LAN IP 探测修复（.214/213 根因，v20-P4 终修）：kit 镜像 #   docker run kit <任意命令> 直达目标命令（entrypoint 语义不再依赖）；探测命令 IMAGE 后跟 sh -c=bash + CMD=install.sh，' #   docker run kit <任意命令> 直达目标命令（entrypoint 语义不再依赖）；探测命令 IMAGE 后跟 sh -c
+#   ④ LAN IP 探测与 docker run 根治（.214/213，v20-P4 终修）：kit 镜像 ENTRYPOINT=bash + CMD=install.sh，
+#      docker run kit <任意命令> 直达目标命令；所有 docker run 均为裸 IMAGE CMD 形态
 #      是 install.sh，缺 sh 会把 -c 当 install 参数）；kit 镜像加装 iproute2；
 #      探测失败必须人工填写（不再放空进配置）。
 #   ⑤ TS 持久化（用户批示①c）：不在配置阶段单独拉起 TS；ts-state 命名卷
