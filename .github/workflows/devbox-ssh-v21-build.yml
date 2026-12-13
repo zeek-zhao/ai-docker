@@ -67,7 +67,7 @@ jobs:
         run: |
           _sha="$(git rev-parse --short=8 HEAD)"
           docker build -f solutions/devbox-ssh-v21/Dockerfile.app \
-            --build-arg BASE_LAYER_TAG="${REG_FULL}/${IMAGE}:${{ steps.base.outputs.tag }}" \
+            --build-arg BASE_LAYER_TAG="${{ steps.base.outputs.tag }}" \   # tag 输出已是完整 digest ref，不再加前缀
             -t "${REG_FULL}/${IMAGE}:v21-app-${_sha}" solutions/devbox-ssh-v21
           docker push "${REG_FULL}/${IMAGE}:v21-app-${_sha}"
           echo "sha_tag=v21-app-${_sha}" >> "$GITHUB_OUTPUT" && echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:v21-app-${_sha}" >> "$GITHUB_ENV"
