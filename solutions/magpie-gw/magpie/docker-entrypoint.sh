@@ -18,6 +18,24 @@ SEED_PKG="/opt/magpie-seed/plugins/package.json"
 MAGPIE_BIN="$(command -v magpie || echo /magpie)"
 [ -x "$MAGPIE_BIN" ] || { echo "[magpie][FATAL] 找不到 magpie 可执行" >&2; exit 1; }
 
+# v20-P4.3（用户批示②）：root 先把数据卷权限改成传入的 MAGPIE_UID/GID，再放数据（增量：属主已对则跳过）
+if [ "$(id -u)" = "0" ] && [ -n "${MAGPIE_UID:-}" ]; then
+  _want="${MAGPIE_UID}:${MAGPIE_GID:-${MAGPIE_UID}}"
+  _cur="$(stat -c '%u:%g' "$MAGPIE_HOME" 2>/dev/null || echo '')"
+  if [ -n "$_cur" ] && [ "$_cur" != "$_want" ]; then
+    echo "[magpie] 数据卷属主 $_cur → $_want（chown -R）"
+    chown -R "$_want" "$MAGPIE_HOME" 2>/dev/null || echo "[magpie][WARN] chown 失败（继续；如功能受限请手工 chown 卷）" >&2
+  fi
+fi
+
+# v20-P4.3（用户批示①）：构建期烘焙插件整树拷贝（卷空才拷，本地升级不被覆盖）——运行时零下载
+_BAKED=/opt/magpie-baked/.config/magpie
+if [ -d "$_BAKED/plugins" ] && [ ! -e "$MAGPIE_HOME/.config/magpie/plugins.yml" ]; then
+  echo "[magpie] 烘焙插件就位（免下载）"
+  mkdir -p "$MAGPIE_HOME/.config/magpie"
+  cp -a "$_BAKED/plugins" "$MAGPIE_HOME/.config/magpie/plugins" 2>/dev/null || true
+  [ -f "$_BAKED/plugins.yml" ] && cp -a "$_BAKED/plugins.yml" "$MAGPIE_HOME/.config/magpie/plugins.yml" || true
+fi
 mkdir -p "$MAGPIE_HOME/plugins"
 
 # 种子插件：逐个 plugin add（magpie 自装自注册，走容器代理与 npm 镜像）；已在列表的跳过

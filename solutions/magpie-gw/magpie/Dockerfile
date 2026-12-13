@@ -45,6 +45,19 @@ FROM ${UPSTREAM_IMAGE}
 USER root
 COPY --from=plugins-build /out/plugins /opt/magpie-seed/plugins
 COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# v20-P4.3（用户批示）：构建期烘焙插件——临时 HOME 里 plugin add 真实注册（plugins.yml+plugins/），
+# 运行时整树拷贝零下载；每个插件 fail-soft（60s 超时），烘焙失败自动回退运行时下载兜底。
+RUN set -eu; mkdir -p /opt/magpie-baked; \
+    export HOME=/opt/magpie-baked; \
+    if [ -f /opt/magpie-seed/plugins/package.json ]; then \
+      sed -n 's/^\s*"\([^"]*\)":.*/\1/p' /opt/magpie-seed/plugins/package.json | while IFS= read -r _p; do \
+        [ -n "$_p" ] || continue; \
+        echo "[bake] plugin add $_p"; \
+        timeout 60 /magpie plugin add "$_p" >/dev/null 2>&1 \
+          || echo "[bake][WARN] $_p 烘焙失败（运行时兜底下载）"; \
+      done; \
+    fi; \
+    du -sh /opt/magpie-baked 2>/dev/null || true
 # v20-P3（备份优化方案五）：/data 预建并归 1000:1000 —— 数据卷挂载点权限保障（升级 recreate 数据不丢）
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie /data && chown 1000:1000 /data
 # 卷：官方约定 /config（settings.json、gateway keys、插件运行时 Bun 均落此；容器重建即丢——D6 接受）
