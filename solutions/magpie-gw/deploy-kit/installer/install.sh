@@ -38,12 +38,12 @@ mkdir -p "$WORK" 2>/dev/null || true
 if [ ! -w "$WORK" ]; then
   echo "[perm] $WORK 当前不可写（属主非本进程用户）——尝试 docker 自愈 …"
   if docker info >/dev/null 2>&1; then
-    docker run --rm -v "${WORK}:/w" --entrypoint sh "$KIT_IMAGE" \
+    docker run --rm -v "${WORK}:/w" --entrypoint "$KIT_IMAGE" sh \
       sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /w && chmod -R u+rwX /w" \
       && echo "[perm] 已归权（root 容器代执行）" \
       || { echo "[FATAL] 自动归权失败。请在宿主手工执行其一：" >&2
            echo "  sudo chown -R \$(id -u):\$(id -g) $WORK" >&2
-           echo "  docker run --rm -v $WORK:/w \$KIT_IMAGE --entrypoint sh -c 'chown -R 1000:1000 /w'" >&2
+           echo "  docker run --rm -v $WORK:/w \--entrypoint \$KIT_IMAGE sh -c 'chown -R 1000:1000 /w'" >&2
            exit 1; }
   else
     echo "[FATAL] 无法访问 docker（docker.sock 未挂载？）且 $WORK 不可写。" >&2
@@ -104,11 +104,11 @@ check_authkey(){ case "$1" in
 detect_host_lan_ip() {
   local img ip
   for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host --entrypoint sh "$img" -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+    ip="$(docker run --rm --network host --entrypoint "$img" sh -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
     [ -n "$ip" ] && { echo "$ip"; return 0; }
   done
   for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host --entrypoint sh "$img" -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
+    ip="$(docker run --rm --network host --entrypoint "$img" sh -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
     [ -n "$ip" ] && { echo "$ip"; return 0; }
   done
   return 1   # 失败不打印占位 —— 由调用方强制追问（批示④）
@@ -409,11 +409,11 @@ cat <<EOF
     https://${TSN_LINE}/v1（Bearer gateway_key_usage）
     https://${TSN_LINE}/mcp/magpie/hub
 ■ 日常运维（宿主机直接跑，镜像内工具形态）：
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} --entrypoint bash /kit/deploy/deploy-up.sh up -d   # 启动/重建
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} --entrypoint bash /kit/tools/verify-gw.sh all    # 全量自检（应 PASS=18）
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} --entrypoint bash /kit/tools/quality-check.sh    # 重新质检
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} --entrypoint bash /kit/tools/make-backup.sh      # 推备份仓
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} --entrypoint bash /kit/installer/install.sh      # 升级模式（改配置后刷新物料）
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/deploy/deploy-up.sh up -d   # 启动/重建
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/tools/verify-gw.sh all    # 全量自检（应 PASS=18）
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/tools/quality-check.sh    # 重新质检
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/tools/make-backup.sh      # 推备份仓
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/installer/install.sh      # 升级模式（改配置后刷新物料）
 EOF
 if [ "${_up_all_healthy:-0}" != 1 ]; then
   echo "[提示] 部署未完全就绪（容器未全 healthy）——重跑升级模式即可：上方 install 命令"
