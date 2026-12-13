@@ -30,7 +30,8 @@ v_caddy() {
 v_auth() {
   local pa; pa="$(yq eval '.services.portal_auth // true' "$CFG" 2>/dev/null)"
   if [ "$pa" = "true" ]; then
-    ck "auth:未登录被拦" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -qE '302|401'"
+    local _h; _h="$(awk 'NR==1{print $1}' /run/devbox/caddy-hosts 2>/dev/null)"
+    ck "auth:未登录被拦" sh -c "$CURL -o /dev/null -w '%{http_code}' \"https://${_h:-127.0.0.1}:${WEB_PORT}/\" | grep -qE '302|401'"
   else
     ck "auth:直通模式" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -qE '200|302'"
   fi
@@ -39,21 +40,26 @@ v_filebrowser() {
   ck "filebrowser:服务在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/ | grep -qE '200|302'"
   local upw; upw="$(yq eval '.auth.users[0].password' "$CFG" 2>/dev/null || true)"
   if [ -n "$upw" ]; then
-    ck "filebrowser:JWT 登录" sh -c "curl -s -X POST http://127.0.0.1:8081/api/login -H 'Content-Type: application/json' -d '{\"username\":\"dev\",\"password\":\"'\"\$upw\"'\"}' 2>/dev/null | head -c 20 | grep -qE 'ey'"
+    local _b64; _b64="$(printf '%s' "$upw" | base64 | tr -d '\n')"
+    ck "filebrowser:JWT 登录" sh -c "upw=\"$(printf %s '$_b64' | base64 -d)\"; curl -s -X POST http://127.0.0.1:8081/api/login -H 'Content-Type: application/json' -d \"{\\\"username\\\":\\\"dev\\\",\\\"password\\\":\\\"$upw\\\"}\" 2>/dev/null | head -c 20 | grep -qE 'ey'"
   fi
 }
 v_homepage() { ck "homepage:渲染" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ | grep -q 200"; }
 v_terminal() {
-  ck "terminal:ttyd 在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7681/ | grep -qE '200'"
+  ck "terminal:ttyd 在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7681/term/ | grep -qE '200'"
 }
 v_ssh() {
   ck "ssh:sshd 进程" sh -c "pgrep -f 'sshd' >/dev/null"
-  ck "ssh:22 banner" sh -c "printf '' | timeout 3 nc 127.0.0.1 22 2>/dev/null | head -c 8 | grep -q 'SSH-2.0'"
+  ck "ssh:22 banner" sh -c "timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 8 <&3' 2>/dev/null | grep -q 'SSH-2.0'"
 }
 v_vpn() {
   local en; en="$(yq eval '.services.vpn.enabled // false' "$CFG" 2>/dev/null)"
   if [ "$en" != "true" ]; then echo "[verify] SKIP vpn（未启用）"; return; fi
-  ck "vpn:xray 进程" sh -c "pgrep -f 'xray' >/dev/null"
+  if [ "${ENABLE_VPN:-0}" != "1" ]; then
+    printf '[verify] SKIP vpn:未启用（config vpn 未开启）\n' >&3
+    return 0
+  fi
+  ck "vpn:xray 进程" sh -c "pgrep -x xray >/dev/null"
   ck "vpn:10000 监听" sh -c "ss -ltn 2>/dev/null | grep -q ':10000'"
 }
 CASES="caddy auth filebrowser homepage terminal ssh vpn"

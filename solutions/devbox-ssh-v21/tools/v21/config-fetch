@@ -7,10 +7,12 @@
 # =============================================================================
 set -euo pipefail
 REPO="${CONFIG_REPO:-}"; BRANCH="${CONFIG_BRANCH:-main}"; CPATH="${CONFIG_PATH:-}"; OUT="${DEVBOX_CONFIG:-/etc/devbox/config.yaml}"
-while getopts "r:b:p:o:" opt; do case "$opt" in
-  r) REPO="$OPTARG";; b) BRANCH="$OPTARG";; p) CPATH="$OPTARG";; o) OUT="$OPTARG";; *) exit 1;; esac; done
-_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/backup-lib.sh"
-[ -f "$_LIB" ] || _LIB="$(dirname "$(dirname "$(readlink -f "$0")")")/lib/backup-lib.sh"
+while [ $# -gt 0 ]; do case "$1" in
+  -r|--repo) REPO="${2:-}"; shift 2;; -b|--branch) BRANCH="${2:-}"; shift 2;;
+  -p|--path) CPATH="${2:-}"; shift 2;; -o|--out) OUT="${2:-}"; shift 2;;
+  *) echo "[config-fetch] 未知参数：$1"; exit 1;; esac; done
+_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/backup-lib.sh"   # tools/v21/../.. = 方案根/lib
+[ -f "$_LIB" ] || _LIB="$(dirname "$(dirname "$(dirname "$(readlink -f "$0")")")")/lib/backup-lib.sh"
 # shellcheck source=/dev/null
 source "$_LIB"
 [ -n "$REPO" ] || { echo "[config-fetch] 错误：备份仓库未指定（-r repo 或 CONFIG_REPO）"; exit 1; }

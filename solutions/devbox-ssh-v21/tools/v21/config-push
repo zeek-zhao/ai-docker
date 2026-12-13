@@ -6,9 +6,11 @@
 # =============================================================================
 set -euo pipefail
 REPO="${CONFIG_REPO:-}"; BRANCH="${CONFIG_BRANCH:-main}"; CPATH="${CONFIG_PATH:-}"; LOCAL="${DEVBOX_CONFIG:-/etc/devbox/config.yaml}"; MSG="devbox-ssh-v21: 更新唯一配置源"
-while getopts "r:b:p:f:m:" opt; do case "$opt" in
-  r) REPO="$OPTARG";; b) BRANCH="$OPTARG";; p) CPATH="$OPTARG";; f) LOCAL="$OPTARG";; m) MSG="$OPTARG";; *) exit 1;; esac; done
-_LIB="$(dirname "${BASH_SOURCE[0]}")/../lib/backup-lib.sh"
+while [ $# -gt 0 ]; do case "$1" in
+  -r|--repo) REPO="${2:-}"; shift 2;; -b|--branch) BRANCH="${2:-}"; shift 2;;
+  -p|--path) CPATH="${2:-}"; shift 2;; -f|--file) LOCAL="${2:-}"; shift 2;;
+  -m|--message) MSG="${2:-}"; shift 2;; *) echo "[config-push] 未知参数：$1"; exit 1;; esac; done
+_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/backup-lib.sh"   # tools/v21/../.. = 方案根/lib
 # shellcheck source=/dev/null
 source "$_LIB"
 [ -n "$REPO" ] && [ -n "$CPATH" ] && [ -f "$LOCAL" ] || { echo "[config-push] 用法：需 -r repo -p path -f local"; exit 1; }

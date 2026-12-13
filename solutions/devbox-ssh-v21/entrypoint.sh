@@ -63,4 +63,12 @@ main() {
   wait_forever        # 90-smoke：wait CADDY_PID 前台守护
 }
 
+# 运维/初始化路由（在配置检查之前：init 自身负责生成唯一配置源，其余透传）
+case "${1:-}" in
+  init) shift; exec /usr/local/share/devbox/tools/v21/init "$@" ;;
+  config-push|devbox-config-push) shift; exec /usr/local/share/devbox/tools/v21/config-push "$@" ;;
+  config-fetch|devbox-config-fetch) shift; exec /usr/local/share/devbox/tools/v21/config-fetch "$@" ;;
+  sh|bash|devbox-verify|verify) exec "$@" ;;
+esac
+
 main "$@"

@@ -164,6 +164,9 @@ start_caddy() {
 # v19 合并：devbox-ssh 基线 = devbox 增量主体 + 本文件 TLS SAN 幂等段（devbox-ssh 特有改进）
 # 顺序（D12 时序实证）：Caddy 先监听 → dsh/magpie 在反代就绪后启动 → wait 前台守护
 CADDY_CONF="/etc/devbox/caddy/Caddyfile"
+# v21-M3 修复：模板就位（镜像内模板 → /etc/devbox/caddy/；{$WEB_PORT:8000} 由 Caddy 运行时 env 解析）
+mkdir -p /etc/devbox/caddy
+[ -f "$CADDY_CONF" ] || cp /usr/local/share/devbox/config/vpn/Caddyfile "$CADDY_CONF"
 if [ "${ENABLE_TLS:-1}" = "1" ]; then
   mkdir -p /run/devbox /var/lib/devbox/tls
   # 自签证书对（CN=devbox）：tls internal 按需签发无法处理无域名（IP 访问）站点（握手 550 internal error 实测），
@@ -201,7 +204,7 @@ if [ "${ENABLE_TLS:-1}" = "1" ]; then
       -subj "/CN=devbox" -addext "subjectAltName=$_san_want" >/dev/null 2>&1
     chmod 600 /var/lib/devbox/tls/key.pem
   fi
-  sed "s|^:{[$]WEB_PORT:8000} {|&\n\ttls /var/lib/devbox/tls/cert.pem /var/lib/devbox/tls/key.pem|" "$CADDY_CONF" > /run/devbox/Caddyfile.gen   # v15：[$] 匹配字面 $，避免 \$WEB_PORT 展开成 \8000 触发 sed Invalid back reference
+  cp "$CADDY_CONF" /run/devbox/Caddyfile.gen   # v21-M3：模板已内置 tls 指令（证书路径固定），无需运行时 sed 注入（bash/sed 转义地狱终止）
   # v21：config hosts 多站点地址行（gw 同款形态；空列表回落 :PORT 通配）
   if [ -n "${CADDY_HOSTS:-}" ]; then
     _site_list=""
@@ -214,7 +217,25 @@ if [ "${ENABLE_TLS:-1}" = "1" ]; then
     done
     IFS="$_ifs2"
     if [ -n "$_site_list" ]; then
-      sed -i "0,/^:{[$]WEB_PORT:8000} {/s|^:{[$]WEB_PORT:8000} {|$_site_list {|" /run/devbox/Caddyfile.gen
+      WEB_PORT="$WEB_PORT" CADDY_HOSTS="$_site_list" python3 - <<'PYGEN'
+import os
+p='/run/devbox/Caddyfile.gen'
+ls=open(p).read().split('\n')
+site=':{$WEB_PORT:'+os.environ['WEB_PORT']+'}'
+hosts=[h.strip().replace('https://','').replace('http://','') for h in os.environ['CADDY_HOSTS'].split(',') if h.strip()]
+hosts=[h.split(':')[0] if ':' in h and not h.endswith(']') else h for h in hosts]   # v21-M3：裸地址+统一端口（带 scheme/端口的 config 值归一化；Caddy 裸地址+tls 文件指令=无 ACME）
+newline=', '.join(('*.ts.net:'+os.environ['WEB_PORT']) if h.startswith('*') else h+':'+os.environ['WEB_PORT'] for h in hosts if h)
+out=[]
+done=False
+for l in ls:
+    if not done and l.startswith(site):
+        out.append(newline+' {   # v21：config hosts 多站点（gw 同款形态）')
+        done=True
+    else:
+        out.append(l)
+open(p,'w').write('\n'.join(out))
+PYGEN
+printf '%s\n' "${CADDY_HOSTS%%,*}" > /run/devbox/caddy-hosts 2>/dev/null || true   # v21：verify 用 hosts 首地址
       log "Caddy 站点地址（config hosts）：$_site_list"
     fi
   fi

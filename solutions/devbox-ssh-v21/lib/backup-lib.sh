@@ -44,9 +44,13 @@ bk_pick_latest() {     # bk_pick_latest <json> <prefix> <suffix>；按文件名�
 }
 
 bk_download_file() {   # bk_download_file <repo> <branch> <path-in-repo> <outfile>
-  local repo="$1" branch="$2" path="$3" out="$4"
-  bk_api GET "/repos/${repo}/contents/${path}?ref=${branch}" \
-    | python3 -c 'import json,sys,base64; d=json.load(sys.stdin); sys.stdout.write(base64.b64decode(d["content"]).decode("utf-8"))' > "${out}.tmp"
+  # v21-M2 修复：命令替换捕 body + 显式错误传播（原管道失败被后续 mv 掩盖，函数恒 0）
+  local repo="$1" branch="$2" path="$3" out="$4" _body
+  _body="$(bk_api GET "/repos/${repo}/contents/${path}?ref=${branch}")" \
+    || { echo "[bk] API 下载失败（repo/path/branch 不存在或 token 无效）：${repo}@${branch}:${path}" >&2; return 2; }
+  printf '%s' "$_body" | python3 -c 'import json,sys,base64; d=json.load(sys.stdin); c=d.get("content") or sys.exit("GitHub API 响应无 content（路径是目录？）"); sys.stdout.write(base64.b64decode(c).decode("utf-8"))' \
+    > "${out}.tmp" || { echo "[bk] 响应解析失败：${repo}:${path}" >&2; rm -f "${out}.tmp"; return 2; }
+  [ -s "${out}.tmp" ] || { echo "[bk] 下载内容为空：${repo}@${branch}:${path}" >&2; rm -f "${out}.tmp"; return 2; }
   mv "${out}.tmp" "$out"
 }
 
@@ -54,9 +58,9 @@ bk_push_file() {       # bk_push_file <repo> <branch> <path-in-repo> <localfile>
   # blob → tree → commit → ref（原子、不动其他文件）；输出提交 sha
   local repo="$1" branch="$2" path="$3" localfile="$4" msg="$5"
   local branch_sha b64 blob tree commit
-  branch_sha="$(bk_api GET "/repos/${repo}/branches/${branch}" | python3 -c "import json,sys;print(json.load(sys.stdin)['commit']['sha'])")"
+  branch_sha="$(bk_api GET "/repos/${repo}/branches/${branch}" | python3 -c "import json,sys;print(json.load(sys.stdin)['commit']['sha'])")" || { echo "[bk] 读取分支失败：${repo}@${branch}" >&2; return 2; }
   b64="$(base64 -w0 "$localfile")"
-  blob="$(bk_api POST "/repos/${repo}/git/blobs" "{\"content\":\"${b64}\",\"encoding\":\"base64\"}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
+  blob="$(bk_api POST "/repos/${repo}/git/blobs" "{\"content\":\"${b64}\",\"encoding\":\"base64\"}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")" || { echo "[bk] 创建 blob 失败" >&2; return 2; }
   tree="$(bk_api POST "/repos/${repo}/git/trees" "{\"base_tree\":\"${branch_sha}\",\"tree\":[{\"path\":\"${path}\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"${blob}\"}]}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
   commit="$(bk_api POST "/repos/${repo}/git/commits" "{\"message\":\"${msg}\",\"tree\":\"${tree}\",\"parents\":[\"${branch_sha}\"]}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
   bk_api PATCH "/repos/${repo}/git/refs/heads/${branch}" "{\"sha\":\"${commit}\"}" >/dev/null
