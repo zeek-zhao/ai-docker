@@ -44,27 +44,43 @@ bk_pick_latest() {     # bk_pick_latest <json> <prefix> <suffix>；按文件名�
 }
 
 bk_download_file() {   # bk_download_file <repo> <branch> <path-in-repo> <outfile>
-  # v21-M2 修复：命令替换捕 body + 显式错误传播（原管道失败被后续 mv 掩盖，函数恒 0）
-  local repo="$1" branch="$2" path="$3" out="$4" _body
-  _body="$(bk_api GET "/repos/${repo}/contents/${path}?ref=${branch}")" \
-    || { echo "[bk] API 下载失败（repo/path/branch 不存在或 token 无效）：${repo}@${branch}:${path}" >&2; return 2; }
-  printf '%s' "$_body" | python3 -c 'import json,sys,base64; d=json.load(sys.stdin); c=d.get("content") or sys.exit("GitHub API 响应无 content（路径是目录？）"); sys.stdout.write(base64.b64decode(c).decode("utf-8"))' \
-    > "${out}.tmp" || { echo "[bk] 响应解析失败：${repo}:${path}" >&2; rm -f "${out}.tmp"; return 2; }
-  [ -s "${out}.tmp" ] || { echo "[bk] 下载内容为空：${repo}@${branch}:${path}" >&2; rm -f "${out}.tmp"; return 2; }
-  mv "${out}.tmp" "$out"
+  # v21-M6 重写：git 链路（213 出站代理对 api.github.com 写路径 404，读 git 免凭证可用）
+  local repo="$1" branch="$2" path="$3" out="$4" _work
+  _work="$(mktemp -d)"
+  if git clone -q --depth 1 --branch "$branch" "https://github.com/${repo}.git" "$_work/r" 2>/dev/null \
+     && [ -f "$_work/r/${path}" ]; then
+    cp "$_work/r/${path}" "$out"; rm -rf "$_work"; return 0
+  fi
+  rm -rf "$_work"
+  echo "[bk] git 拉取失败：${repo}@${branch}:${path}" >&2; return 2
 }
 
 bk_push_file() {       # bk_push_file <repo> <branch> <path-in-repo> <localfile> <message>
-  # blob → tree → commit → ref（原子、不动其他文件）；输出提交 sha
+  # v21-M6 重写：git clone→commit→push（写凭证 GIT_PUSH_CRED=user:token env）；
+  # 凭证缺失或推送失败 → 落本地快照 /var/lib/devbox/backup-snapshot/ 并返回 local-snapshot（不阻塞部署）
   local repo="$1" branch="$2" path="$3" localfile="$4" msg="$5"
-  local branch_sha b64 blob tree commit
-  branch_sha="$(bk_api GET "/repos/${repo}/branches/${branch}" | python3 -c "import json,sys;print(json.load(sys.stdin)['commit']['sha'])")" || { echo "[bk] 读取分支失败：${repo}@${branch}" >&2; return 2; }
-  b64="$(base64 -w0 "$localfile")"
-  blob="$(bk_api POST "/repos/${repo}/git/blobs" "{\"content\":\"${b64}\",\"encoding\":\"base64\"}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")" || { echo "[bk] 创建 blob 失败" >&2; return 2; }
-  tree="$(bk_api POST "/repos/${repo}/git/trees" "{\"base_tree\":\"${branch_sha}\",\"tree\":[{\"path\":\"${path}\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"${blob}\"}]}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
-  commit="$(bk_api POST "/repos/${repo}/git/commits" "{\"message\":\"${msg}\",\"tree\":\"${tree}\",\"parents\":[\"${branch_sha}\"]}" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")"
-  bk_api PATCH "/repos/${repo}/git/refs/heads/${branch}" "{\"sha\":\"${commit}\"}" >/dev/null
-  printf '%s' "$commit"
+  local _snap _work
+  _snap="/var/lib/devbox/backup-snapshot/$(printf '%s' "${repo}/${path}" | tr '/' '_')"
+  mkdir -p "$(dirname "$_snap")"; cp "$localfile" "$_snap"
+  if [ -z "${GIT_PUSH_CRED:-}" ]; then
+    echo "[bk] 无推送凭证（GIT_PUSH_CRED=user:token），配置已落本地快照：${_snap}" >&2
+    printf 'local-snapshot'; return 0
+  fi
+  _work="$(mktemp -d)"
+  if ! git clone -q --depth 1 --branch "$branch" "https://github.com/${repo}.git" "$_work/r" 2>/dev/null; then
+    git init -q "$_work/r" && git -C "$_work/r" checkout -q -b "$branch"
+  fi
+  mkdir -p "$_work/r/$(dirname "$path")"; cp "$localfile" "$_work/r/${path}"
+  if ( cd "$_work/r" \
+       && git add -A -- "$path" \
+       && ( git diff --cached --quiet || git -c user.name=devbox-v21 -c user.email=devbox-v21@local commit -qm "$msg" ) \
+       && git push -q "https://${GIT_PUSH_CRED}@github.com/${repo}.git" "HEAD:refs/heads/${branch}" ); then
+    local _cid; _cid="$(git -C "$_work/r" rev-parse HEAD 2>/dev/null || printf 'git-pushed')"
+    rm -rf "$_work"; printf '%s' "$_cid"
+    return 0
+  fi
+  rm -rf "$_work"
+  echo "[bk] git 推送失败（已留本地快照 ${_snap}）" >&2; printf 'local-snapshot'; return 0
 }
 
 bk_host_short() {      # 主机短名：HOST_SHORT_NAME env > 宿主网络栈 hostname（--uts host）> 本机 hostname -s
