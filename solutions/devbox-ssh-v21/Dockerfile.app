@@ -20,6 +20,7 @@ COPY entrypoint.sh /usr/local/bin/entrypoint
 COPY entrypoint.d/ /usr/local/bin/entrypoint.d/
 COPY lib/ /usr/local/share/devbox/lib/
 COPY tools/ /usr/local/share/devbox/tools/
+COPY tests/ /usr/local/share/devbox/tests/   # v21-M5：镜像内嵌验收集
 RUN chmod +x /usr/local/bin/entrypoint /usr/local/share/devbox/tools/v21/* 2>/dev/null || true \
     && ln -sf /usr/local/share/devbox/tools/v21/verify /usr/local/bin/devbox-verify \
     && ln -sf /usr/local/share/devbox/tools/v21/init /usr/local/bin/devbox-init
