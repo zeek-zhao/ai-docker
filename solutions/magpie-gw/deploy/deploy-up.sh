@@ -77,8 +77,8 @@ export HELP_REPORT_MOUNT="${MAGPIE_GEN_DIR%/}/quality-report.html"   # 质检报
 mkdir -p "$CERT_DIR"
 if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   rm -f "$CERT_DIR/openssl-err.log" "$CERT_DIR/wildcard.crt" "$CERT_DIR/wildcard.key" 2>/dev/null || true
-  _lan="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  [ -n "$_lan" ] || _lan="$(ip -4 addr show scope global 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)"
+  _lan="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"   # busybox hostname 无 -I：rc!=0 纯噪音，兜底在下
+  [ -n "${_lan:-}" ] || _lan="$(ip -4 addr show scope global 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1 || true)"
   # FQDN/TS-IP 探测：优先 magpie-gw-ts 容器（独立 TS 节点）；devbox ts-hosts 共享 netns 遗留路径次之
   _tsip="$(docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | head -1 || true)"
   _fq="$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' || true)"
@@ -171,7 +171,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   echo "PANEL_HOST=$PANEL_HOST" >> "$ENVF"
   # 复查③④：Caddyfile 占位 env（default_sni / FQDN 通配后缀）
   LAN_IP="$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}')"
-  [ -n "$LAN_IP" ] || LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  [ -n "${LAN_IP:-}" ] || LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
   echo "LAN_IP=$LAN_IP" >> "$ENVF"
   TS_DNS_SUFFIX="$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('MagicDNSSuffix','') or '')" 2>/dev/null || true)"
   echo "TS_DNS_SUFFIX=$TS_DNS_SUFFIX" >> "$ENVF"
