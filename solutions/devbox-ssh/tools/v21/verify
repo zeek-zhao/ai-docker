@@ -31,7 +31,8 @@ v_auth() {
   local pa; pa="$(yq eval '.services.portal_auth // true' "$CFG" 2>/dev/null)"
   if [ "$pa" = "true" ]; then
     local _h; _h="$(awk 'NR==1{print $1}' /run/devbox/caddy-hosts 2>/dev/null)"
-    ck "auth:未登录被拦" sh -c "$CURL -o /dev/null -w '%{http_code}' \"https://${_h:-127.0.0.1}:${WEB_PORT}/\" | grep -qE '302|401'"
+    # auth-gate 语义：未授权连接 TCP 层拒绝（curl 000）；已授权/localhost 放行 200。判据=非 200。
+    ck "auth:未登录被拦" sh -c "! $CURL -o /dev/null -w '%{http_code}' \"https://${_h:-127.0.0.1}:${WEB_PORT}/\" | grep -q '^200$'"
   else
     ck "auth:直通模式" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -qE '200|302'"
   fi

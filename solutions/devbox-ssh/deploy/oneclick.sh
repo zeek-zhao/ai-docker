@@ -6,12 +6,12 @@
 #   bash deploy/oneclick.sh --mode local --stop-old
 #   bash deploy/oneclick.sh --mode backup --backup-repo owner/devbox-backup \
 #        --backup-path devbox-ssh/config.yaml
-# 可选: --web-port 8000（默认 8000）  --ssh-publish 0.0.0.0:2222（默认不发布）
+# 可选: --web-port 8000（默认 8443；宿主 8000 已被 magpie-gw 占用，gw 下线后可改 8000）  --ssh-publish 0.0.0.0:2222（默认不发布）
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE="${DEVBOX_IMAGE:-ghcr.io/${REG_OWNER:-$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#.*[:/]([^/]+)/ai-docker.*#\1#')}/devbox:v21}"
-WEB_PORT=8000; SSH_PUBLISH=""; MODE=""; STOP_OLD=0; B_REPO=""; B_PATH=""; B_BRANCH=main
+WEB_PORT=8443; SSH_PUBLISH=""; MODE=""; STOP_OLD=0; B_REPO=""; B_PATH=""; B_BRANCH=main
 NONINT="${NONINTERACTIVE:-0}"
 say(){ printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 die(){ printf '\033[1;31m[oneclick] %s\033[0m\n' "$*" >&2; exit 1; }
@@ -61,7 +61,7 @@ fi
 docker run --rm $TTY -e GH_TOKEN="${GH_TOKEN:-}" -v "$GEN:/out" "$IMAGE" \
   bash -c "/usr/local/share/devbox/tools/v21/init $INIT_ARGS"
 # 以配置实际 web_port 为准（backup 模式端口来自仓，避免 compose 参数错位）
-_cfg_port="$(awk '/web_port/{print $NF; exit}' "$GEN/config.yaml")"
+_cfg_port="$(awk '/web_port/{print $NF; exit}' "$GEN/config.yaml" 2>/dev/null || true)"
 case "$_cfg_port" in ''|*[!0-9]*) ;; *) WEB_PORT="$_cfg_port";; esac
 
 # ---- 3. compose up ----

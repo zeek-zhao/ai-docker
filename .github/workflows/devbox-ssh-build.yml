@@ -72,8 +72,7 @@ jobs:
             -t "${REG_FULL}/${IMAGE}:v21-app-${_sha}" solutions/devbox-ssh
           docker push "${REG_FULL}/${IMAGE}:v21-app-${_sha}"
           echo "sha_tag=v21-app-${_sha}" >> "$GITHUB_OUTPUT" && echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:v21-app-${_sha}" >> "$GITHUB_ENV"
-      - name: 别名 v21（仅 main）
-        if: github.ref == 'refs/heads/main'
+      - name: 别名 v21
         run: |
           docker pull "$IMAGE_TAG"
           docker tag "$IMAGE_TAG" "${REG_FULL}/${IMAGE}:v21"
