@@ -29,27 +29,18 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$CFG" ] && [ -f "$CFG" ] || { echo "[FATAL] 缺少 deploy/config.yaml（A: bash tools/fetch-config.sh 备份拉取；B: kit install 全新生成）" >&2; exit 1; }
 
-cfg_get() { local key="$1" sec="$2" cur="" val=""
-  while IFS= read -r line; do
-    line="${line%%#*}"; line="${line%$'\r'}"
-    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
-    if [[ "$line" =~ ^([A-Za-z0-9]+):[[:space:]]*$ ]]; then cur="${BASH_REMATCH[1]}"; continue; fi
-    if [ "$cur" = "$sec" ] && [[ "$line" =~ ^[[:space:]]+${key}:[[:space:]]*\"?([^\"#]*) ]]; then
-      val="${BASH_REMATCH[1]}"; val="${val% }"; val="$(printf "%s" "$val" | sed "s/[[:space:]]*$//")"; echo "$val"; return
-    fi
-  done < "$CFG"
-}
+# v20-P4：cfg_get common.统一走/config-lib.sh 点路径版（本地旧版 sec 形态在 set -u 下 $2 unbound，已删）
 
-TS4="$(cfg_get ts_ipv4 access)";  TSN="$(cfg_get ts_name access)";  LAN="$(cfg_get lan access)"
+TS4="$(cfg_get access.ts_ipv4)";  TSN="$(cfg_get access.ts_name)";  LAN="$(cfg_get access.lan)"
 # v20-P3：TS IPv4 动态解析优先（节点 recreate/IP 变化时快照值滞后 → 000 误报），失败回落快照
 _TSH="$(printf '%s' "$TSN" | sed -E 's#^https?://##; s#/.*$##')"
 _D4="$(getent hosts "$_TSH" 2>/dev/null | awk '{print $1; exit}')"
 # TS 入口口径=Caddyfile :443 站点（TLS internal）；:8000 仅 LAN 站点（host=LAN IP）——
 # 用 :8000 打 TS IP 会落 caddy 无匹配兜底（200 空响应），gateway/model/mcp/help 全部误判（2026-12-12 实测踩坑）
 [ -n "$_D4" ] && TS4="https://$_D4"
-PANEL="$(cfg_get panel_ts_ipv4 services)"; GKEY="$(cfg_get gateway_key_usage credentials)"
-HPWD="$(cfg_get help_password credentials)"
-HUSER="$(cfg_get help_user credentials)"; [ -n "$HUSER" ] || HUSER=help   # v20-P3 方案二：账号进唯一源
+PANEL="$(cfg_get access.ts_ipv4)"; GKEY="$(cfg_get credentials.gateway_key_usage)"   # v20-P4：cfg_get 点路径单参（旧倒序两参 API 已废）
+HPWD="$(cfg_get credentials.help_password)"
+HUSER="$(cfg_get credentials.help_user)"; [ -n "$HUSER" ] || HUSER=help   # v20-P3 方案二：账号进唯一源
 BASE="$TS4"   # 业务探测统一走 TS IPv4 主口径
 HPASS=(-u "${HUSER}:${HPWD:-}")
 HAVE_PWD=1; [ -n "$HPWD" ] || HAVE_PWD=0
@@ -102,11 +93,11 @@ fi
 # ── panel：面板 URL（含 key）打开有内容 ────────────────────────────────────
 if [ "$MODE" = "panel" ] || [ "$MODE" = "all" ]; then
   echo "== panel"
-  TSN_RAW="$(cfg_get ts_name access)"
+  TSN_RAW="$(cfg_get access.ts_name)"
   # magpie 面板为 cookie 会话型（/?k= → 303 置 cookie → / 返回 SPA），curl 无法完整模拟浏览器会话；
   # 此处判定「面板服务在线」：上游 magpie:3430 存活（303 挑战）+ 经 Caddy 面板路径非 5xx。真实渲染体验归浏览器验收。
-  UP=$(docker exec magpie-gw-caddy sh -c "wget -q -O /dev/null -S --timeout=6 \"http://127.0.0.1:3430/?k=$(cfg_get web_key credentials)\" 2>&1 | head -1" | tr -d '\r')
-  C=$(code -L "$TSN_RAW/?k=$(cfg_get web_key credentials)")
+  UP=$(docker exec magpie-gw-caddy sh -c "wget -q -O /dev/null -S --timeout=6 \"http://127.0.0.1:3430/?k=$(cfg_get credentials.web_key)\" 2>&1 | head -1" | tr -d '\r')
+  C=$(code -L "$TSN_RAW/?k=$(cfg_get credentials.web_key)")
   if printf '%s' "$UP" | grep -q ' 303 ' && [ "$C" != "000" ] && [ "${C:-9}" -lt 500 ] 2>/dev/null; then
     ok "面板服务在线（上游 magpie:3430 → $UP；经 Caddy 域名入口 → $C；会话渲染归浏览器验收）"
   else bad "面板（上游=$UP 经Caddy=$C）→ 服务判定失败"; fi

@@ -227,7 +227,7 @@ services:
     docker: "docker exec magpie-gw printenv MAGPIE_GATEWAY_KEY"
     credentials:
       - 网关Key: "${GK_USAGE}"   # DSH 侧 MAGPIE_GATEWAY_KEY 同值
-    test: "curl -sk -H 'Authorization: Bearer ${GK_USAGE}' https://${TS_HOSTNAME}/v1/models"
+    test: "curl -sk -H \"Authorization: Bearer \$GK_USAGE\" https://${TS_HOSTNAME}/v1/models   # 运行时变量：quality-check export
   - id: mcp-hub
     desc: "MCP Hub 端点（Bearer gateway_key，可加 ?tools=on-demand）"
     url_ts_name: "https://${TS_HOSTNAME}/mcp/magpie/hub"
@@ -237,7 +237,7 @@ services:
     docker: "docker exec magpie-gw printenv MAGPIE_GATEWAY_KEY"
     credentials:
       - 网关Key: "${GK_USAGE}"   # 同网关
-    test: "curl -sk -H 'Authorization: Bearer ${GK_USAGE}' https://${TS_HOSTNAME}/mcp/magpie/hub"
+    test: "curl -sk -H \"Authorization: Bearer \$GK_USAGE\" https://${TS_HOSTNAME}/mcp/magpie/hub   # 运行时变量：quality-check export
   - id: help
     desc: "本帮助页（help_password Basic 门）"
     url_ts_name: "https://${TS_HOSTNAME}/help/"
@@ -246,7 +246,7 @@ services:
     docker: "-"
     credentials:
       - 帮助密码: "${HELP_PW}"
-    test: "无凭据 401；带凭据 200"
+    test: "curl -sk -o /dev/null -w '%{http_code}' https://${TS_HOSTNAME}/help/ | grep -q 401 && curl -sk -u help:\$HPW -o /dev/null -w '%{http_code}' https://${TS_HOSTNAME}/help/ | grep -q 200   # 运行时变量：quality-check export
 ports:
   https_lan: 8000
   https_ts: 443

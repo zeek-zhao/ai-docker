@@ -32,6 +32,10 @@ cfg_dir(){
 
 # cfg_resolve → 按优先级解析出实际可读的配置文件路径；都没有则 return 1
 cfg_resolve(){
+  # MAGPIE_GW_WORK 优先（v20-P4：WORK 口径唯一源；kit 外宿主调用必传）
+  if [ -n "${MAGPIE_GW_WORK:-}" ] && [ -f "$MAGPIE_GW_WORK/config.yaml" ]; then
+    printf '%s' "$MAGPIE_GW_WORK/config.yaml"; return 0
+  fi
   local d f
   d=$(cfg_dir)
   for f in "$d/config.yaml" "$d/local-config.yaml" "$d/remote-config.yaml"; do

@@ -99,10 +99,11 @@ services:
       TS_DNS_SUFFIX: "${TS_DNS_SUFFIX:-}"                 # FQDN 通配后缀占位（复查③）
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./deploy/generated/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
-      - ./deploy/generated/wildcard.key:/etc/caddy/certs/wildcard.key:ro
+      - ${MAGPIE_GEN_DIR}/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
+      - ${MAGPIE_GEN_DIR}/wildcard.key:/etc/caddy/certs/wildcard.key:ro
       # v20-P4：generated 归 WORK 根；路径由 deploy-up 以 HELP_MOUNT 注入绝对路径（compose 相对基准不可靠）
-      - ${HELP_MOUNT:?HELP_MOUNT 需由 deploy-up 注入（指向 WORK/generated/index.html）}:/srv/help/index.html:ro   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
+      - ${HELP_MOUNT:?HELP_MOUNT 需由 deploy-up 注入（指向 WORK/generated/help.html）}:/srv/help/index.html:ro   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
+      - ${HELP_REPORT_MOUNT:-/tmp/magpie-gw-empty.html}:/srv/help/quality-report.html:ro   # 质检报告（deploy-up 收尾生成）
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:
