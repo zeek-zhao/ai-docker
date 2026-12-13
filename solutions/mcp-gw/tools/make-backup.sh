@@ -35,5 +35,6 @@ STAMP=$(date +%Y%m%d-%H%M)
 NAME="${BPREFIX}-${HOST}-${STAMP}.yaml"
 [ -n "$(bk_token_resolve)" ] || { echo "[FATAL] 缺少备份仓 token（GH_TOKEN/GITHUB_TOKEN/BK_TOKEN_FILE）" >&2; exit 1; }
 
-bk_push_file "$REPO" "" "${BDIR}/${NAME}" "$YAML" "backup: mcp-gw v3 配置快照 ${NAME}"
+# 分支显式 main（空串会 404 致 JSONDecodeError）
+bk_push_file "$REPO" "main" "${BDIR}/${NAME}" "$YAML" "backup: mcp-gw v3 配置快照 ${NAME}"
 echo "[backup] 已推送 ${REPO}/${BDIR}/${NAME}"
