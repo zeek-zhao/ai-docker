@@ -9,7 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # v20-P2 一份化：唯一配置源=软链入口 deploy/config.yaml（MAGPIE_GW_STATE 保留兼容 bats/CI fixture 指向）
-CONF="${MAGPIE_GW_STATE:-deploy/config.yaml}"
+kit_autowire 2>/dev/null || true   # v20-P4.2i：裸跑自适配（验收 D5）
+CONF="${MAGPIE_GW_WORK:+$MAGPIE_GW_WORK/}config.yaml"
+[ -f "$CONF" ] || CONF="${MAGPIE_GW_STATE:-deploy/config.yaml}"
 [ -f "$CONF" ] || { echo "缺少 $CONF（唯一配置源）。两种来源任选其一：" >&2; echo "  A) 备份数据：bash tools/fetch-config.sh" >&2; echo "  B) 全新生成：kit install（或 bash tools/fetch-config.sh --file <本地yaml>）" >&2; exit 1; }
 v(){ grep -E "^[[:space:]]*$1:" "$CONF" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
 # help 密码（v20-P2 · /help Basic 门唯一来源）：优先现用密码（help-password.local）→ 旧快照 → 新生成；

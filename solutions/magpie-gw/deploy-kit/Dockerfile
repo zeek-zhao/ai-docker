@@ -23,7 +23,7 @@ COPY solutions/magpie-gw/tools/ /kit/tools/
 COPY solutions/magpie-gw/magpie/ /kit/magpie/
 COPY solutions/magpie-gw/deploy-kit/installer/ /kit/installer/
 COPY common/ /kit/common/
-RUN chmod +x /kit/installer/install.sh
+RUN chmod +x /kit/installer/*.sh /kit/deploy/*.sh /kit/tools/*.sh 2>/dev/null || true; chmod +x /kit/installer/install.sh   # v20-P4.2i：全量执行位兜底（验收 D9：quality-check 644 → Permission denied）
 WORKDIR /work
 
 # v20-P4 终修（2026-12-13）：ENTRYPOINT 固定为 bash，install 走 CMD——任何 docker run kit <cmd> 直达目标命令；

@@ -272,3 +272,23 @@ detect_host_work(){
   fi
   return 1
 }
+
+# ── kit_autowire：kit 容器裸跑自适配（v20-P4.2i 统一入口，验收 D5 根治）──────
+#   deploy-up/verify-gw/quality-check/make-backup/install 五入口头部统一调用。
+#   自动：WORK 定位（/work/config.yaml）、GEN_DIR、宿主 UID/GID（bind 挂载下
+#   stat /work 即宿主属主，验收 D4 实证 root 产物会让宿主拒绝覆盖）、宿主 WORK。
+#   输出走 stderr（不打染工具 stdout 断言）。幂等：已设 env 不覆盖。
+kit_autowire(){
+  if [ -f /work/config.yaml ] && [ -z "${MAGPIE_GW_WORK:-}" ]; then
+    export MAGPIE_GW_WORK=/work
+    export MAGPIE_GEN_DIR="${MAGPIE_GEN_DIR:-/work/generated}"
+    [ -n "${MAGPIE_UID:-}" ] || export MAGPIE_UID="$(stat -c %u /work 2>/dev/null || echo 1000)"
+    [ -n "${MAGPIE_GID:-}" ] || export MAGPIE_GID="$(stat -c %g /work 2>/dev/null || echo 1000)"
+    echo "[env] 裸跑自适配：WORK=/work GEN=$MAGPIE_GEN_DIR UID=$MAGPIE_UID GID=$MAGPIE_GID" >&2
+  fi
+  if [ -n "${MAGPIE_GW_WORK:-}" ] && [ -z "${MAGPIE_HOST_WORK:-}" ] \
+     && { [ -f /kit/deploy/deploy-up.sh ] || [ -f /kit/tools/verify-gw.sh ]; }; then
+    if _hw="$(detect_host_work 2>/dev/null)"; then export MAGPIE_HOST_WORK="$_hw"; fi
+  fi
+  return 0
+}

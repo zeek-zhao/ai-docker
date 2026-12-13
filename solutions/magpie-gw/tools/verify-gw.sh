@@ -17,6 +17,7 @@ GW_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # 方案根
 source "$GW_DIR/../../common/config-lib.sh" 2>/dev/null || \
   source "$GW_DIR/common/config-lib.sh" 2>/dev/null || \
   source /kit/common/config-lib.sh 2>/dev/null || true
+kit_autowire 2>/dev/null || true   # v20-P4.2i：裸跑自适配（验收 D5）
 cd "$GW_DIR"
 CFG="$(cfg_resolve 2>/dev/null || true)"
 MODE=all

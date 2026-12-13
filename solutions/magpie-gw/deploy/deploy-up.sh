@@ -16,7 +16,7 @@
 set -euo pipefail
 # v20-P4.2h：ERR trap——set -e 静默塌陷的永久根治（用户机实证：卡在配置源打印后无声退出）。
 # 任何命令失败立即打印 文件/行号/函数链/rc 再退出，排障从「猜」变「看行号」。
-trap_err_report(){ local rc=$?; echo "[FATAL] $0 第 ${BASH_LINENO[0]:-?} 行退出 rc=$rc（函数: ${FUNCNAME[1]:-main}）" >&2; exit "$rc"; }
+trap_err_report(){ echo "[WARN] $0 第 ${BASH_LINENO[0]:-?} 行命令失败 rc=$?（函数: ${FUNCNAME[1]:-main}；set +e 区仅记录不退出）" >&2; }
 trap 'trap_err_report' ERR
 cd "$(dirname "$0")"
 GW_ROOT="$(cd .. && pwd)"          # 方案目录根（cwd=deploy/ 时 ../ 即方案根）
@@ -37,19 +37,7 @@ source "$_cfg_lib"
 #   教训（用户机实证）：直接跑 /kit/deploy/deploy-up.sh 时容器内不知道 /work
 #   对应宿主哪里 → cfg_resolve FATAL。install.sh 的三级探测下沉到
 #   common/config-lib.sh 的 detect_host_work()，此处与 install 共用。
-if [ -f /work/config.yaml ] && [ -z "${MAGPIE_GW_WORK:-}" ]; then
-  export MAGPIE_GW_WORK=/work
-  export MAGPIE_GEN_DIR="${MAGPIE_GEN_DIR:-/work/generated}"
-  echo "[env] 裸跑自适配：MAGPIE_GW_WORK=/work GEN_DIR=$MAGPIE_GEN_DIR"
-fi
-if [ -f /kit/deploy/deploy-up.sh ] && [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -n "${MAGPIE_GW_WORK:-}" ]; then
-  if _hw="$(detect_host_work)"; then
-    export MAGPIE_HOST_WORK="$_hw"
-    echo "[host] 宿主 WORK=$MAGPIE_HOST_WORK（detect_host_work）"
-  else
-    echo "[host][WARN] 宿主 WORK 探测失败——若挂载源报 not a directory，请显式加 -e MAGPIE_HOST_WORK=\"\$PWD\"" >&2
-  fi
-fi
+kit_autowire   # v20-P4.2i：统一自适配（WORK/GEN_DIR/宿主 UID/宿主 WORK），实现见 config-lib
 
 # ── ① 配置解析（一份化）──────────────────────────────────────────────────────
 # config.yaml 缺失 → 尝试旧态迁移 → 仍缺失则显式 FATAL（永不进入「读不存在文件」路径）

@@ -78,7 +78,8 @@ done
 if [ -n "$AUTHKEY" ]; then
   ${TS_SUDO} "${TS_CLI[@]}" up --hostname="$NAME" --authkey="$AUTHKEY"
 else
-  ${TS_SUDO} "${TS_CLI[@]}" up --hostname="$NAME"
+  # 已注册节点改名：tailscale set 增量修改（up 会要求 mention all non-default flags 而被拒，验收 D6 实证）
+  ${TS_SUDO} "${TS_CLI[@]}" set --hostname="$NAME" || ${TS_SUDO} "${TS_CLI[@]}" up --hostname="$NAME" --reset
 fi
 echo "节点 ${NAME} 注册完成"
 "${TS_CLI[@]}" ip -4

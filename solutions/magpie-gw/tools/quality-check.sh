@@ -11,6 +11,7 @@ for _c in "$SELF/../common" "$SELF/../../common" "$SELF/../../../common" /kit/co
   [ -f "$_c/config-lib.sh" ] && source "$_c/config-lib.sh" && break
 done
 type cfg_resolve >/dev/null 2>&1 || { echo "[FATAL] config-lib.sh 不可用（common/ 未随镜像/目录就位）" >&2; exit 1; }
+kit_autowire   # v20-P4.2i：裸跑自适配（验收 D5）
 CFG="$(cfg_resolve 2>/dev/null)" || { echo "[FATAL] 未找到 config.yaml（先完成 install/迁移）" >&2; exit 1; }
 GEN_DIR="${MAGPIE_GEN_DIR:-$(dirname "$CFG")/generated}"; mkdir -p "$GEN_DIR"
 OUT="$GEN_DIR/quality-report.html"

@@ -139,5 +139,5 @@ ${TESTS_HTML}        </ul>
 <p><a href="/">← 打开控制台面板</a></p>
 <p style="color:#b45309;margin-top:14px">⚠ 局域网入口（主机IP:8000）当前宿主防火墙未对外放行（仅宿主本机可用）；外部访问请使用「TS 域名」或「TS IPv4」入口。</p></body></html>
 HTML
-chmod 644 deploy/generated/help.html
+chmod 644 "${MAGPIE_GEN_DIR:-/work/generated}/help.html"   # v20-P4.2i：绝对路径（裸跑 cwd 非方案根，验收 D7 实证）
 echo "[gen-help] 已生成 ${GEN_DIR}/help.html（常用直达 ${i} 条；服务清单 ${N} 个；来源 $CFG）"
