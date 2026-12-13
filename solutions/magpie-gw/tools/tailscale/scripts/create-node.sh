@@ -34,12 +34,27 @@ SELF_API_NAME=$(printf '%s' "$DEVS" | jq -r --arg ip "$SELF_IP" \
   '.devices[]? | select((.addresses // []) | index($ip)) | .name' | head -1)
 
 # 1a) 服务端名漂移修复：本地自称 NAME 但服务端 FQDN 是 <NAME>-N（注册时同名被服务端改名）
-#     → Admin API rename 回目标名（v20-P3 增补；旧版只比 Self.HostName 会误判"无需重建"）
+#     → 先删除 tailnet 同名僵尸节点（否则 rename API 409 名字冲突），再 rename 回目标名
+#     （v20-P4.2 顺序修正：rename→delete 顺序曾导致 rename 被旧节点占名拒绝）
 SELF_SUFFIX="${SELF_API_NAME#*.}"   # tail0b7621.ts.net
-if [ -n "$SELF_DID" ] && [ "$SELF_NAME" = "$NAME" ] && [ "${SELF_API_NAME%%.*}" != "$NAME" ]; then
+_needs_rename=0
+if [ -n "$SELF_DID" ] && [ "$SELF_NAME" = "$NAME" ] && [ "${SELF_API_NAME%%.*}" != "$NAME" ]; then _needs_rename=1; fi
+if [ "$_needs_rename" = "1" ]; then
+  OLD_IDS0="$(printf '%s' "$DEVS" | jq -r --arg n "${NAME}." --arg ip "$SELF_IP" \
+    '.devices[]? | select((.name | ascii_downcase | startswith($n)) and ((.addresses // []) | index($ip) | not)) | .id')"
+  for id in $OLD_IDS0; do
+    echo "删除同名旧节点（rename 前置）: $id"
+    ts_api DELETE "/device/$id" >/dev/null
+  done
+  [ -n "$OLD_IDS0" ] && sleep 15
   echo "服务端名漂移：$SELF_API_NAME → 改名回 ${NAME}.${SELF_SUFFIX}"
   ts_api POST "/device/$SELF_DID/name" "{\"name\":\"${NAME}.${SELF_SUFFIX}\"}" >/dev/null
   sleep 8   # 等 DNS 传播
+  # rename 成功即完成目标（节点已在 tailnet、名字已归位）——继续走 up 会因本地已有 state
+  # 触发 "requires mentioning all non-default flags" 报错（up 仅适用于全新 state 注册）
+  echo "节点 ${NAME} 改名完成"
+  "${TS_CLI[@]}" ip -4
+  exit 0
 fi
 
 # 1b) 本机服务端名已就位：复用

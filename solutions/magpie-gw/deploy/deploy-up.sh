@@ -188,6 +188,11 @@ fi
 #   {{LAN_IP}}  ← meta.lan_ip；{{TS_IPV4}}/{{TS_HOST}} ← tailscale 实际值
 #   首次部署 ts 未起时先单独拉起 ts 取 IP，再渲染并整体 up；SKIP_UP 时永不走容器路径
 CF="../caddy/Caddyfile"   # 脚本自身 cd 到 deploy/；Caddyfile 在方案根 caddy/（相对须带 ..，实测缺陷⑪）
+# v20-P4.2：CF_OUT 产出无条件化（有占位→渲染；无占位→原样复制）——MAGPIE_CADDYFILE 必须恒有值，
+# 否则 compose 挂载源回落相对路径，kit docker.sock 部署下 dockerd 会把容器内路径当宿主目录建出来而崩溃。
+_gen_dir="${MAGPIE_GEN_DIR:-../generated}"; mkdir -p "$_gen_dir"
+CF_OUT="$_gen_dir/Caddyfile"; CF_OUT="$(cd "$(dirname "$CF_OUT")" && pwd)/$(basename "$CF_OUT")"
+export MAGPIE_CADDYFILE="$CF_OUT"
 if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
   LAN_IP="$(sget meta lan_ip)"
   CF_ABS="$(cd .. && pwd)/docker-compose.yml"
@@ -207,24 +212,33 @@ if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
     echo "[render] 无 authkey/SKIP_UP：TS 段用配置静态值 ip=${TIP:-none} host=${THOST:-none}"
   fi
   # 缺陷⑯：OS hostname≠TS 机器名（重名自动加 -1）——以 tailscale status 的 DNSName 为准
-  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' | awk -F. '{print $1}')"
-  [ -n "$THOST" ] || THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)"
-  _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//')"
+  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' | awk -F. '{print $1}') || true)"
+  [ -n "$THOST" ] || THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts) || true)"
+  _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//') || true)"
   [ -n "${_tsfqdn:-}" ] || _tsfqdn="${THOST}.ts.net"
   echo "[ts] 实际机器名=${THOST} FQDN=${_tsfqdn}（如需固定名字请到 admin → Machines 删除旧节点后重跑）"
-  sed -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF" > "$CF.tmp" \
-    && cat "$CF.tmp" > "$CF" && rm -f "$CF.tmp"   # inode 就地写：sed -i 换 inode 会破坏已建容器的文件 bind mount（实测缺陷⑩）
-  echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST}"
+  sed -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF" > "$CF_OUT" \
+    || { echo "[render][WARN] Caddyfile 产物覆盖失败（容器 root 产物？），沿用现有产物" >&2; }
+  echo "[render] Caddyfile: LAN=${LAN_IP} TS=${TIP} host=${THOST} → $CF_OUT"
+else
+  cp "$CF" "$CF_OUT"   # 无占位（已渲染过的镜像内模板）：原样复制仍走宿主可见产物路径
+  echo "[render] Caddyfile 无占位，原样外化 → $CF_OUT"
+fi
+# v20-P4.2d：glue 入口目录复制到 generated/magpie（容器形态 IO，宿主化转换在 compose 调用前统一做）——
+# kit 场景镜像内 /kit/magpie 对宿主 dockerd 不可见，bind 源必须落 WORK 产物区
+if [ -d "$GW_ROOT/magpie" ]; then
+  mkdir -p "${MAGPIE_GEN_DIR%/}/magpie"
+  cp -f "$GW_ROOT"/magpie/* "${MAGPIE_GEN_DIR%/}/magpie/" 2>/dev/null || true
 fi
 
 # ── /help 静态页生成（v3 ⑤：只读本地 config.yaml，与备份下载彻底解耦）──────────
-mkdir -p generated
+_gen_dir="${MAGPIE_GEN_DIR:-../generated}"; mkdir -p "$_gen_dir"
 _help_is_placeholder=0
-if [ ! -s generated/help.html ] || grep -q "帮助页尚未生成" generated/help.html 2>/dev/null; then
+if [ ! -s "${_gen_dir%/}/index.html" ] || grep -q "帮助页尚未生成" "${_gen_dir%/}/index.html" 2>/dev/null; then
   _help_is_placeholder=1
 fi
-if [ -f ../tools/gen-help.sh ] && cfg_resolve >/dev/null 2>&1; then
-  if _gh_out="$(bash ../tools/gen-help.sh 2>&1)"; then
+if [ -f "$GW_ROOT/tools/gen-help.sh" ] && cfg_resolve >/dev/null 2>&1; then
+  if _gh_out="$(bash "$GW_ROOT/tools/gen-help.sh" 2>&1)"; then
     _help_is_placeholder=0
   else
     echo "[help][WARN] gen-help 失败（下方输出）——继续用占位页" >&2
@@ -238,7 +252,7 @@ else
   echo "[help] help.html 已生成/刷新"
   # bind 单文件 inode 钉死：栈已在跑时须 recreate caddy 才能吃到新页
   docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'magpie-gw-caddy' && \
-    docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$(cd .. && pwd)/docker-compose.yml" up -d --force-recreate magpie-gw-caddy >/dev/null 2>&1 || true
+    docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$GW_ROOT/docker-compose.yml" up -d --force-recreate magpie-gw-caddy >/dev/null 2>&1 || true
 fi
 
 # ── magpie 运行时镜像（v20-P3：magpie:stable 唯一规范名；gw 一体镜像下线）────
@@ -269,6 +283,18 @@ fi
 
 # ── 启动 + 启动后幂等 seed ─────────────────────────────────────────────────
 cd ..   # compose 文件在方案目录根
+# v20-P4.2：docker.sock（kit）部署时 bind 源必须是宿主视角路径——容器内 /work/** 对宿主 dockerd
+# 不可见（会被当目录自动创建→"not a directory"）。compose 调用前把挂载 env 统一转宿主形态；
+# IO 此前已全部完成，此后不再引用容器形态路径。
+if [ -n "${MAGPIE_HOST_WORK:-}" ]; then
+  _hp(){ case "$1" in /work/*) printf '%s%s' "${MAGPIE_HOST_WORK%/}" "${1#/work}";; *) printf '%s' "$1";; esac; }
+  export MAGPIE_GEN_DIR="$(_hp "$MAGPIE_GEN_DIR")"
+  export HELP_MOUNT="$(_hp "$HELP_MOUNT")"
+  export HELP_REPORT_MOUNT="$(_hp "$HELP_REPORT_MOUNT")"
+  export MAGPIE_CADDYFILE="$(_hp "${MAGPIE_CADDYFILE:-}")"
+  export MAGPIE_GLUE_MOUNT="$(_hp "${MAGPIE_GEN_DIR%/}/magpie")"   # ①中已复制到 generated/magpie；此处仅做宿主路径转换
+  echo "[host] compose 挂载源已宿主化：GEN=$MAGPIE_GEN_DIR CADDY=$MAGPIE_CADDYFILE HELP=$HELP_MOUNT"
+fi
 # 镜像内无 /data 时命名卷首次创建默认 root 属主 → 容器循环重启；首启前确保卷存在并归权
 for VOLV in magpie-gw-data magpie-gw-config; do
   VGOL="${COMPOSE_PROJECT:-magpie-gw}_${VOLV}"
@@ -283,6 +309,8 @@ if [ "$#" -eq 0 ]; then
 fi
 
 # ts 容器 auth 失败自检（invalid key 排查引导，2026-12-12 实测 tskey-api- 误当 authkey 用）
+# v20-P4.2f：横幅区关闭 set -e（config-lib 缺键/管道 SIGPIPE 等任何非致命失败都不再让脚本静默塌陷；rc 归口尾部 exit 0）
+set +e
 if [ "${1:-}" = "up" ] && [ -n "$TS_AUTHKEY_V" ]; then
   sleep 4
   if docker logs magpie-gw-ts 2>&1 | grep -q "invalid key"; then
@@ -311,14 +339,18 @@ if [ -f ../tools/quality-check.sh ]; then
   MAGPIE_GW_WORK="$MAGPIE_GW_WORK" MAGPIE_GEN_DIR="$MAGPIE_GEN_DIR" bash ../tools/quality-check.sh >/dev/null 2>&1 || true
 fi
 touch "$HELP_REPORT_MOUNT" 2>/dev/null || true
+# v20-P4.2e：产物属主统一（kit 容器 root 写 / 宿主 jenkins 写混用会互相拒绝覆盖）
+if [ -n "${MAGPIE_UID:-}" ] && [ -d "${MAGPIE_GEN_DIR%/}" ]; then
+  chown -R "${MAGPIE_UID}:${MAGPIE_GID:-${MAGPIE_UID}}" "${MAGPIE_GEN_DIR%/}" 2>/dev/null || true
+fi
 
 # ── 部署完成：打印实际访问入口与凭据（缺陷⑰；④：_tsfqdn 无条件兜底）──────────
 if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
-  _lan="$(sget meta lan_ip)"
-  _wk="$(sg2 web_key credentials magpie)"
+  _lan="$(sget meta lan_ip 2>/dev/null || true)"; _lan="$(strip_q "$_lan" 2>/dev/null || printf '%s' "$_lan")"   # 缺键时不因 set -e 静默退出（横幅塌陷 rc1 根因）
+  _wk="$(sg2 web_key credentials magpie 2>/dev/null || true)"
   _tsip="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1 || true)"
   if [ -z "${_tsfqdn:-}" ]; then
-    _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//')"
+    _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//') || true)"
     [ -n "$_tsfqdn" ] || _tsfqdn="$(strip_q "$(cfg_get access.ts_name tailscale.node_name 2>/dev/null || true)")"; _tsfqdn="${_tsfqdn#https://}"; _tsfqdn="${_tsfqdn%%/*}"
     [ -n "$_tsfqdn" ] || _tsfqdn="<ts-name>.ts.net"
   fi
@@ -340,3 +372,5 @@ if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
 ========================================================
 EOF
 fi
+
+exit 0

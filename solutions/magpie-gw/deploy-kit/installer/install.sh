@@ -57,6 +57,20 @@ if [ ! -w "$WORK" ]; then
 fi
 mkdir -p "$WORK/generated"
 
+# v20-P4.2：宿主 WORK 探测——docker.sock 部署时 bind 源按宿主视角解析，
+# kit 容器内的 /work/** 对 dockerd 不可见（会被当目录自动创建→崩溃）。MAGPIE_HOST_WORK env 显式优先。
+# v20-P4.2c：宿主 WORK 三级探测——①env ②docker.sock 按 ancestor 反查本容器（唯一实例时可靠）
+#   ③mountinfo root 字段（bind 的 $4=相对底层设备的路径，跨挂载点时缺前缀，仅作兜底）。
+#   注意本环境容器 HOSTNAME=/etc/hostname 均为宿主名（daemon 特殊配置），docker inspect "$HOSTNAME" 会 404。
+if [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -S /var/run/docker.sock ] && command -v docker >/dev/null 2>&1; then
+  _hw="$(docker ps -q --filter ancestor="$KIT_IMAGE" 2>/dev/null | head -1 \
+        | xargs -r docker inspect --format '{{range .Mounts}}{{if eq .Destination "/work"}}{{.Source}}{{end}}{{end}}' 2>/dev/null | head -1)" || _hw=""
+  if [ -n "$_hw" ]; then export MAGPIE_HOST_WORK="$_hw"; echo "[host] 宿主 WORK=$MAGPIE_HOST_WORK（docker.sock 反查）"; fi
+fi
+if [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -r /proc/self/mountinfo ]; then
+  _hw="$(grep ' /work ' /proc/self/mountinfo | awk '{print $4}' | grep '^/' | head -1)"
+  if [ -n "$_hw" ]; then export MAGPIE_HOST_WORK="$_hw"; echo "[host][WARN] 宿主 WORK=$MAGPIE_HOST_WORK（mountinfo 兜底，跨挂载点可能缺前缀——建议 run 命令显式加 -e MAGPIE_HOST_WORK=\"\$PWD\"）"; fi
+fi
 # ── 模式判定（升级模式免交互）───────────────────────────────────────────────
 CFG="$WORK/config.yaml"
 MODE="${MODE:-}"
@@ -64,11 +78,39 @@ if [ -f "$CFG" ]; then
   echo "==== magpie-gw 升级模式：检测到 $CFG，跳过交互 ===="
   echo "[refresh] 刷新帮助页 …"
   MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/gen-help.sh" 2>&1 | tail -2 || true
+  # v20-P4.2：升级模式也同步 env 凭据到 config（authkey 轮换/TS_API_KEY 新增不必手改 yaml）
+  if [ -n "${TS_AUTHKEY:-}" ]; then
+    _cur="$(_get deploy authkey 2>/dev/null || true)"
+    if [ "$_cur" != "$TS_AUTHKEY" ]; then
+      if grep -q '^deploy:' "$CFG" && grep -q '^  authkey:' "$CFG"; then
+        sed -i "s|^  authkey:.*|  authkey: \"$TS_AUTHKEY\"|" "$CFG" && echo "[cfg] deploy.authkey 已按 env 更新"
+      else
+python3 - "$CFG" "$TS_AUTHKEY" <<'PYE' 2>/dev/null || echo "[cfg][WARN] authkey 写入失败（yaml 结构不符），请手补 deploy.authkey" >&2
+import sys
+p,k=sys.argv[1],sys.argv[2]; s=open(p).read()
+ok=0
+if 'deploy:' in s and 'authkey:' not in s:
+    s=s.replace('deploy:', 'deploy:' + chr(10) + '  authkey: "' + k + '"', 1); ok=1; open(p,"w").write(s)
+sys.exit(0 if ok else 1)
+PYE
+      fi
+    fi
+  fi
+  if [ -n "${TS_API_KEY:-}" ]; then
+    _curk="$(_get deploy ts_api_key 2>/dev/null || true)"
+    if [ "$_curk" != "$TS_API_KEY" ]; then
+      if grep -q '^  ts_api_key:' "$CFG"; then
+        sed -i "s|^  ts_api_key:.*|  ts_api_key: \"$TS_API_KEY\"|" "$CFG" && echo "[cfg] deploy.ts_api_key 已按 env 更新"
+      else
+        sed -i "s|^deploy:|deploy:\n  ts_api_key: \"$TS_API_KEY\"|" "$CFG" && echo "[cfg] deploy.ts_api_key 已新增"
+      fi
+    fi
+  fi
   if [ -n "${DRYRUN:-}" ]; then echo "[DRYRUN] 升级模式：物料就绪，跳过启动"; exit 0; fi
   echo "[up] 启动/更新栈 …"
   MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" \
     MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
-    bash "$KIT/deploy/deploy-up.sh" up -d || { echo "[提示] 启动失败——回查命令见上方输出" >&2; exit 1; }
+    MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/deploy/deploy-up.sh" up -d || { echo "[提示] 启动失败——回查命令见上方输出" >&2; exit 1; }
   echo "==== 升级完成（config.yaml 未改动）===="
   exit 0
 fi

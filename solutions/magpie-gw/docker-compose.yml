@@ -73,7 +73,7 @@ services:
     volumes:
       - magpie-gw-data:/data                     # HOME=MAGPIE_HOME=/data：state+插件+caller-keys
       - magpie-gw-config:/config
-      - ./magpie:/opt/magpie-glue:ro             # 与 devbox 共用的 glue 入口（serve --web 模式）
+      - ${MAGPIE_GLUE_MOUNT:-./magpie}:/opt/magpie-glue:ro   # glue 入口（deploy-up 宿主化注入；回落=LAN git 树相对）
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]
       interval: 30s
@@ -98,7 +98,7 @@ services:
       LAN_IP: "${LAN_IP:-}"                               # Caddyfile default_sni 占位（复查④：出网 IP env 化）
       TS_DNS_SUFFIX: "${TS_DNS_SUFFIX:-}"                 # FQDN 通配后缀占位（复查③）
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${MAGPIE_CADDYFILE:-./caddy/Caddyfile}:/etc/caddy/Caddyfile:ro   # deploy-up 渲染后注入绝对路径（kit/宿主双形态；回落=LAN git 树相对）
       - ${MAGPIE_GEN_DIR}/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
       - ${MAGPIE_GEN_DIR}/wildcard.key:/etc/caddy/certs/wildcard.key:ro
       # v20-P4：generated 归 WORK 根；路径由 deploy-up 以 HELP_MOUNT 注入绝对路径（compose 相对基准不可靠）

@@ -10,8 +10,8 @@
 FROM docker:27-cli
 # apk 双源容错：国内网络优先 aliyun，失败回落官方（213 出海慢实测）
 RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
-    && (apk add --no-cache bash curl python3 openssl git iproute2 \
-    || (sed -i 's|mirrors.aliyun.com|dl-cdn.alpinelinux.org|g' /etc/apk/repositories && apk add --no-cache bash curl python3 openssl git iproute2))   # bash/python3/openssl 为 install.sh 与 deploy-up 依赖；git 拉取快照；iproute2=ts-attach 脚本依赖（v20-P4·方案四，2026-12-13 批示）；gh 依 D7-4 归宿主
+    && (apk add --no-cache bash curl python3 openssl git iproute2 jq \
+    || (sed -i 's|mirrors.aliyun.com|dl-cdn.alpinelinux.org|g' /etc/apk/repositories && apk add --no-cache bash curl python3 openssl git iproute2 jq))   # bash/python3/openssl 为 install.sh 与 deploy-up 依赖；git 拉取快照；iproute2=ts-attach 脚本依赖（v20-P4·方案四，2026-12-13 批示）；gh 依 D7-4 归宿主
 
 
 # 构建上下文 = solutions/magpie-gw（方案根）
