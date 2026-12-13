@@ -223,7 +223,12 @@ if [ ! -s generated/help.html ] || grep -q "帮助页尚未生成" generated/hel
   _help_is_placeholder=1
 fi
 if [ -f ../tools/gen-help.sh ] && cfg_resolve >/dev/null 2>&1; then
-  bash ../tools/gen-help.sh >/dev/null 2>&1 && _help_is_placeholder=0
+  if _gh_out="$(bash ../tools/gen-help.sh 2>&1)"; then
+    _help_is_placeholder=0
+  else
+    echo "[help][WARN] gen-help 失败（下方输出）——继续用占位页" >&2
+    printf '%s\n' "$_gh_out" | tail -3 >&2
+  fi
 fi
 if [ "$_help_is_placeholder" = 1 ]; then
   printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：deploy/config.yaml 就绪后在宿主执行 tools/gen-help.sh，再重建 caddy 容器（bash deploy/deploy-up.sh up -d --force-recreate magpie-gw-caddy）。</p></body></html>\n' > generated/help.html

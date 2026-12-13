@@ -105,8 +105,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:
-      # 复查⑦：:80 提示页已下线 → 探 :8000 TLS 面（--no-check-certificate 实测可用；303 跟随到 200）
-      test: ["CMD-SHELL", "wget -q --spider --no-check-certificate https://127.0.0.1:8000/ || exit 1"]
+      # 复查⑦：:80 提示页已下线 → 探 :8000 TLS 面；2xx/3xx/401 均判健康（401=未带 web_key 的面板响应，服务在线）
+      test: ["CMD-SHELL", "wget -S --spider --no-check-certificate https://127.0.0.1:8000/ 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|3[0-9][0-9]|401)' || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

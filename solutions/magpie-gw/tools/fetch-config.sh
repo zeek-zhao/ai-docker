@@ -31,6 +31,12 @@ mkdir -p deploy
 if [ "${1:-}" = "--file" ]; then
   [ -n "${2:-}" ] && [ -f "$2" ] || { echo "用法: fetch-config.sh --file <本地yaml>" >&2; exit 1; }
   cp "$2" "$OUT" && chmod 600 "$OUT"
+  # v20-P3③：--file 分支同样做空凭据落位校验（与下载分支一致）
+  if grep -qE '^  web_key: *(""|)[[:space:]]*(#.*)?$' "$OUT" || ! grep -q '^  gateway_key_usage:' "$OUT"; then
+    rm -f "$OUT"
+    echo "[FATAL] 快照缺 web_key/gateway_key_usage（空凭据快照，拒绝落位）——文件已丢弃，未动软链" >&2
+    exit 1
+  fi
   ln -sfn "$(basename "$OUT")" deploy/config.yaml
   echo "[fetch] 已使用本地备份文件 → $OUT（软链 deploy/config.yaml 已就位）"
   exit 0
@@ -55,5 +61,11 @@ fi
 bk_download_file "$REPO" "$BRANCH" "${DIR_IN_REPO}/${LATEST}" "$OUT" \
   || { echo "[FATAL] 快照内容下载失败（$LATEST）" >&2; exit 1; }
 chmod 600 "$OUT"
+# v20-P3③：落位校验——空凭据快照拒绝软链（防止污染唯一源）
+if grep -qE '^  web_key: *(""|)[[:space:]]*(#.*)?$' "$OUT" || ! grep -q '^  gateway_key_usage:' "$OUT"; then
+  rm -f "$OUT"
+  echo "[FATAL] 快照缺 web_key/gateway_key_usage（空凭据快照，拒绝落位）——文件已丢弃，未动软链" >&2
+  exit 1
+fi
 ln -sfn "$(basename "$OUT")" deploy/config.yaml
 echo "[fetch] 快照 $LATEST → $OUT（$(wc -l < "$OUT") 行；repo=${REPO}@${BRANCH}；软链 deploy/config.yaml 已就位）"

@@ -66,10 +66,21 @@ if [ -z "$MODE" ]; then
 fi
 case "$MODE" in 1|backup) MODE=backup ;; 2|fresh) MODE=fresh ;; *) echo "[FATAL] MODE 只支持 backup|fresh（输入：$MODE）" >&2; exit 1 ;; esac
 
+# ── 全程执行日志（v20-P3 用户批示：部署每个环节失败可见可回查）──────────────
+mkdir -p "$WORK/deploy"
+LOGF="$WORK/deploy/install-$(date '+%Y%m%d-%H%M%S').log"
+exec > >(tee "$LOGF") 2>&1
+echo "[log] 本次安装日志：$LOGF（部署结束后可整档回查）"
+
 # 物料先落位（两路共用：fetch/生成都要 tools/deploy-up）
 mkdir -p "$WORK/deploy" "$WORK/caddy" "$WORK/tools" "$WORK/common" "$WORK/magpie"
 cp -a "$KIT/tools/." "$WORK/tools/" 2>/dev/null || true
-mkdir -p "$WORK/common" && cp -a "$KIT/common/." "$WORK/common/" 2>/dev/null || true   # common 拷贝前必须 mkdir（缺则静默失败，e2e 实证）
+mkdir -p "$WORK/common"   # common 拷贝前必须 mkdir（缺则静默失败，e2e 实证）
+# v20-P3：common/ 在仓根（跨方案共享）；宿主直跑时 KIT=方案根 → 向上探一级
+for _cdir in "$KIT/common" "$KIT/../../common" /kit/common; do
+  [ -f "$_cdir/backup-lib.sh" ] && cp -a "$_cdir/." "$WORK/common/" && break
+done
+[ -f "$WORK/common/backup-lib.sh" ] || echo "[WARN] common/backup-lib.sh 未随物料落位（fetch/make-backup 将不可用）" >&2
 cp -a "$KIT/deploy/." "$WORK/deploy/" 2>/dev/null || true
 cp -a "$KIT/caddy/." "$WORK/caddy/" 2>/dev/null || true
 cp -a "$KIT/magpie/." "$WORK/magpie/" 2>/dev/null || true
@@ -87,12 +98,32 @@ check_authkey(){ case "$1" in
   tskey-api-*) echo "[FATAL] 你填的是 API key（tskey-api-…），节点登录需要 Auth key（tskey-auth-）；admin → Settings → Keys → Generate auth key（勾 Reusable）" >&2; exit 1 ;;
   *) echo "[警告] authkey 前缀不是 tskey-auth-，请确认来源" >&2 ;; esac; }
 
+# LAN IP 自动推断（v20-P3② 公共化：路径 A/B 共用；docker-in-docker 下容器 IP ≠ 宿主 LAN IP）
+detect_host_lan_ip() {
+  local img ip
+  for img in "${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" "alpine:3.19"; do
+    ip="$(docker run --rm --network host --entrypoint "$img" -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+    [ -n "$ip" ] && { echo "$ip"; return 0; }
+  done
+  for img in "${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" "alpine:3.19"; do
+    ip="$(docker run --rm --network host --entrypoint "$img" -c 'hostname -I' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
+    [ -n "$ip" ] && { echo "$ip"; return 0; }
+  done
+  echo "[WARN] LAN IP 三级推断失败（docker run --network host 均不可用）——横幅将以占位符提示，请手动编辑 deploy/config.yaml 的 meta.lan_ip" >&2
+  echo ""
+}
+
 if [ "$MODE" = backup ]; then
   # ── 路径 A：使用备份数据 ────────────────────────────────────────────────
   echo "---- 路径 A：拉取备份仓快照 ----"
+  # v20-P3④：仓与路径显式确认（回车=默认），避免静默写默认仓
+  BACKUP_REPO="${BACKUP_REPO:-$(ask "备份仓 owner/repo（回车=默认）" "zeek-zhao/backup")}" || BACKUP_REPO="zeek-zhao/backup"
+  BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-$(ask "仓内目录（回车=默认 magpie-gw）" "magpie-gw")}" || BACKUP_DIR_IN_REPO="magpie-gw"
+  [ -n "$BACKUP_DIR_IN_REPO" ] || { echo "[FATAL] 仓内目录必填（防误推仓根）" >&2; exit 1; }
+  echo "      拉取目标：${BACKUP_REPO}@main:${BACKUP_DIR_IN_REPO}/"
   RESTORE_ARGS=()
   [ -n "${RESTORE_FILE:-}" ] && RESTORE_ARGS=(--file "$RESTORE_FILE")
-  if ! (cd "$WORK" && GH_TOKEN="${BACKUP_TOKEN:-}" bash tools/fetch-config.sh "${RESTORE_ARGS[@]}"); then
+  if ! (cd "$WORK" && GH_TOKEN="${BACKUP_TOKEN:-}" BACKUP_REPO="$BACKUP_REPO" BACKUP_DIR_IN_REPO="$BACKUP_DIR_IN_REPO" bash tools/fetch-config.sh "${RESTORE_ARGS[@]}"); then
     echo "[FATAL] 快照拉取失败。常见原因：" >&2
     echo "  1) kit 容器内无法探测宿主短名 → 加 -e HOST_SHORT_NAME=<宿主短名>（如 RSZ-ED-SVR146）" >&2
     echo "  2) 指定本地快照 → 加 -e RESTORE_FILE=/data/<快照>.yaml（挂载进容器）" >&2
@@ -122,6 +153,7 @@ PY
   TS_AUTHKEY="${TS_AUTHKEY:-$(_get deploy authkey)}"
   TS_API_KEY_IN="${TS_API_KEY_IN:-$(_get deploy ts_api_key)}"
   PROXY="${PROXY:-$(_get deploy http_proxy)}"
+  LAN_IP="${LAN_IP:-$(detect_host_lan_ip 2>/dev/null || true)}"   # v20-P3②：快照 lan_ip 缺失时按宿主探测回填
   check_authkey "$TS_AUTHKEY"
   [ -n "$TS_AUTHKEY" ] || TS_AUTHKEY="$(ask "Tailscale authkey（快照未带；回车=跳过 TS 容器仅面板/网关）" "")"
   check_authkey "$TS_AUTHKEY"
@@ -136,22 +168,7 @@ else
   [ -n "$GK_USAGE" ]   || GK_USAGE="$(genkey usage)"
   [ -n "$GK_DEV" ]     || GK_DEV="$(genkey dev)"
   [ -n "$HELP_PW" ]    || HELP_PW="$(genpw)"
-  # LAN IP 自动推断（docker-in-docker：kit 容器自身 IP ≠ 宿主 LAN IP；三级探测链）
-  detect_host_lan_ip() {
-    local img ip
-    for img in "${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" "alpine:3.19"; do
-      ip="$(docker run --rm --network host entrypoint "$img" -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
-      [ -n "$ip" ] && { echo "$ip"; return 0; }
-    done
-    for img in "${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" "alpine:3.19"; do
-      ip="$(docker run --rm --network host entrypoint "$img" -c 'hostname -I' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
-      [ -n "$ip" ] && { echo "$ip"; return 0; }
-    done
-    ip="$(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | head -1 | cut -d' ' -f2)"
-    [ -n "$ip" ] && { echo "[WARN] LAN IP 推断只拿到 kit 容器自身 IP（$ip）——请手动确认" >&2; echo "$ip"; return 0; }
-    echo ""
-  }
-  LAN_IP="${LAN_IP:-$(ask "局域网入口 IP（回车=自动推断）" "$(detect_host_lan_ip)")}"
+  LAN_IP="${LAN_IP:-$(ask "局域网入口 IP（回车=自动推断宿主）" "$(detect_host_lan_ip)")}"
   TS_HOSTNAME="$(ask "Tailscale 节点名" "$TS_HOSTNAME")"
   TS_API_KEY_IN="$(ask "Tailscale Admin API key（可选；回车=不做固定名保障）" "${TS_API_KEY_IN:-${TS_API_KEY:-}}")" || TS_API_KEY_IN=""
   MAGPIE_VER="$(ask "magpie 镜像 tag" "stable")"
@@ -193,13 +210,41 @@ access:
 services:
   - id: panel
     desc: "magpie 控制台面板（web_key 登录）"
-    path: "/"
-    raw_port: "-"
-    container: "-"
-    docker: "docker ps | grep magpie-gw"
+    url_ts_name: "https://${TS_HOSTNAME}/?k=${WEB_KEY}"
+    url_ts_ipv4: "https://<TS_IP>/?k=${WEB_KEY}"
+    url_lan:     "https://${LAN_IP}:8000/?k=${WEB_KEY}"
+    docker: "docker exec magpie-gw printenv MAGPIE_WEB_KEY"
     credentials:
-      - web_key: "${WEB_KEY}"   # 面板登录
-    test: "浏览器打开任一入口，输入 web_key"
+    test: "curl -sk -o /dev/null -w '%{http_code}' https://${TS_HOSTNAME}/  # 200/303 即在线"
+  - id: gateway
+    desc: "OpenAI 兼容网关 /v1（Bearer gateway_key）"
+    url_ts_name: "https://${TS_HOSTNAME}/v1/models"
+    url_ts_ipv4: "https://<TS_IP>/v1/models"
+    url_lan:     "https://${LAN_IP}:8000/v1/models"
+    raw_port: 3425
+    docker: "docker exec magpie-gw printenv MAGPIE_GATEWAY_KEY"
+    credentials:
+      - 网关Key: "${GK_USAGE}"   # DSH 侧 MAGPIE_GATEWAY_KEY 同值
+    test: "curl -sk -H 'Authorization: Bearer ${GK_USAGE}' https://${TS_HOSTNAME}/v1/models"
+  - id: mcp-hub
+    desc: "MCP Hub 端点（Bearer gateway_key，可加 ?tools=on-demand）"
+    url_ts_name: "https://${TS_HOSTNAME}/mcp/magpie/hub"
+    url_ts_ipv4: "https://<TS_IP>/mcp/magpie/hub"
+    url_lan:     "https://${LAN_IP}:8000/mcp/magpie/hub"
+    raw_port: 3425
+    docker: "docker exec magpie-gw printenv MAGPIE_GATEWAY_KEY"
+    credentials:
+      - 网关Key: "${GK_USAGE}"   # 同网关
+    test: "curl -sk -H 'Authorization: Bearer ${GK_USAGE}' https://${TS_HOSTNAME}/mcp/magpie/hub"
+  - id: help
+    desc: "本帮助页（help_password Basic 门）"
+    url_ts_name: "https://${TS_HOSTNAME}/help/"
+    url_ts_ipv4: "https://<TS_IP>/help/"
+    url_lan:     "https://${LAN_IP}:8000/help/"
+    docker: "-"
+    credentials:
+      - 帮助密码: "${HELP_PW}"   # 备份仓与 deploy/config.yaml credentials.help_password 同值
+    test: "无凭据 401；带凭据 200"
 ports:
   https_lan: 8000
   https_ts: 443
@@ -212,6 +257,8 @@ credentials:
   gateway_key_dev: "${GK_DEV}"
   help_user: "${HELP_USER}"
   help_password: "${HELP_PW}"
+  mcp_key: 见面板-设置-MCP
+  providers: 见面板-供应商
 tailscale:
   node_name: ${TS_HOSTNAME}
   ts_ipv4: ""
@@ -249,12 +296,46 @@ if [ -n "${DRYRUN:-}" ]; then
 fi
 chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
 
+# ── ⑦ Tailscale API 固定名保障（v20-P3 用户批示）：同名旧节点先删再启动 ────────
+if [ -n "${TS_API_KEY_IN:-}" ] && [ -n "${TS_HOSTNAME:-}" ]; then
+  echo "[ts-api] 检查同名节点（hostname=${TS_HOSTNAME}）…"
+  if python3 - "$TS_API_KEY_IN" "$TS_HOSTNAME" <<'PYTS'
+import sys, json, base64, urllib.request
+key, host = sys.argv[1], sys.argv[2]
+auth = 'Basic ' + base64.b64encode((key + ':').encode()).decode()
+def api(url, method='GET'):
+    r = urllib.request.Request(url, method=method)
+    r.add_header('Authorization', auth)
+    return urllib.request.urlopen(r, timeout=20)
+doc = json.load(api('https://api.tailscale.com/api/v2/tailnet/-/devices'))
+def _same(d):
+    h = (d.get('hostname') or '').lower()
+    dns = ((d.get('dnsName') or '').split('.')[0] or '').lower()
+    return host.lower() in (h, dns)
+hits = [d for d in doc.get('devices', []) if _same(d)]
+if not hits:
+    print("[ts-api] 无同名节点，直接启动")
+else:
+    for d in hits:
+        api('https://api.tailscale.com/api/v2/device/' + d['id'], 'DELETE')
+        print("[ts-api] 已删除同名旧节点：", d.get('hostname'), d['id'])
+PYTS
+  then
+    sleep 3   # 服务端删除生效窗口
+  else
+    echo "[ts-api][WARN] 同名清理未完成（key 无效/网络不通）——继续启动；如遇注册冲突请检查 api key" >&2
+  fi
+fi
+
 echo "==== 配置完成，启动服务 ===="
 if MAGPIE_HOST_WORK="${HOST_WORK:-$WORK}" MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
   ./deploy/deploy-up.sh up -d; then
   _up_ok=1
 else
   _up_ok=0
+  echo "[HOOK] deploy-up 失败（exit 非 0）——完整日志：$LOGF" >&2
+  grep -iE 'error|fatal|denied|not found|no such|failed' "$LOGF" 2>/dev/null | tail -8 >&2 || true
+  echo "  常见原因：ghcr 未 login（docker login ghcr.io -u <user> -p <PAT>）；config.yaml 软链断；docker.sock 权限" >&2
 fi
 chown -R "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}" "$WORK" 2>/dev/null || true
 
@@ -264,7 +345,7 @@ if [ "$_up_ok" = 1 ]; then
   _exp=(magpie-gw magpie-gw-caddy); [ -n "$TS_AUTHKEY" ] && _exp+=(magpie-gw-ts)
   _up_all_healthy=1
   for c in "${_exp[@]}"; do
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    for i in $(seq 1 36); do   # v20-P3①：180s（magpie seed 启动实测 1-2 分钟）
       st="$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null || echo starting)"
       [ "$st" = healthy ] && break
       sleep 5

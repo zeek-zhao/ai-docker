@@ -72,6 +72,8 @@ if [ -z "$TS_IP" ] || [ "$TS_IP" = "auto" ]; then
   [ -z "$TS_IP" ] && TS_IP=$(v tailscale.ts_ipv4 2>/dev/null || true)
 fi
 WEB_KEY="$(cred web_key)"; GK_U="$(cred gateway_key_usage)"
+# v20-P3③：空凭据拒绝渲染（曾致 213 唯一源被空快照污染）
+[ -n "$WEB_KEY" ] && [ -n "$GK_U" ] || { echo "[FATAL] 唯一源缺 web_key/gateway_key_usage（拒绝生成空凭据快照）——先 bash deploy/deploy-up.sh 刷新 deploy/config.yaml，或核对软链指向" >&2; exit 1; }
 
 # ── services 条目解析 + for 循环渲染（动态生成层）────────────────────────────
 # 条目字段提取（awk 单遍切条目）：id/desc/path/raw_port/container/docker/test + credentials refs
