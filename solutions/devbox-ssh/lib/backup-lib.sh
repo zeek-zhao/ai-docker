@@ -47,7 +47,10 @@ bk_download_file() {   # bk_download_file <repo> <branch> <path-in-repo> <outfil
   # v21-M6 重写：git 链路（213 出站代理对 api.github.com 写路径 404，读 git 免凭证可用）
   local repo="$1" branch="$2" path="$3" out="$4" _work
   _work="$(mktemp -d)"
-  if git clone -q --depth 1 --branch "$branch" "https://github.com/${repo}.git" "$_work/r" 2>/dev/null \
+  # 容器内直连 github.com 读私有仓必须带凭证；宿主代理场景免凭证亦可
+  local _c="https://github.com/${repo}.git"
+  [ -n "${GIT_PUSH_CRED:-}" ] && _c="https://${GIT_PUSH_CRED}@github.com/${repo}.git"
+  if git clone -q --depth 1 --branch "$branch" "$_c" "$_work/r" 2>/dev/null \
      && [ -f "$_work/r/${path}" ]; then
     cp "$_work/r/${path}" "$out"; rm -rf "$_work"; return 0
   fi
@@ -67,7 +70,9 @@ bk_push_file() {       # bk_push_file <repo> <branch> <path-in-repo> <localfile>
     printf 'local-snapshot'; return 0
   fi
   _work="$(mktemp -d)"
-  if ! git clone -q --depth 1 --branch "$branch" "https://github.com/${repo}.git" "$_work/r" 2>/dev/null; then
+  local _c="https://github.com/${repo}.git"
+  [ -n "${GIT_PUSH_CRED:-}" ] && _c="https://${GIT_PUSH_CRED}@github.com/${repo}.git"
+  if ! git clone -q --depth 1 --branch "$branch" "$_c" "$_work/r" 2>/dev/null; then
     git init -q "$_work/r" && git -C "$_work/r" checkout -q -b "$branch"
   fi
   mkdir -p "$_work/r/$(dirname "$path")"; cp "$localfile" "$_work/r/${path}"
