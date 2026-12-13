@@ -43,7 +43,7 @@ if [ ! -w "$WORK" ]; then
   elif docker info >/dev/null 2>&1; then
     # stdin 管道形态：ENTRYPOINT=bash 从 stdin 读脚本——不传任何 flag（企业 wrapper 会吞 -c/--entrypoint）
     echo 'chown -R '"${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"' /w && chmod -R u+rwX /w' | \
-      docker run --rm -i -v "${WORK}:/w" "$KIT_IMAGE" \
+      timeout 15 docker run --rm -i -v "${WORK}:/w" "$KIT_IMAGE" \
       && echo "[perm] 已归权（root 容器代执行）" \
       || { echo "[FATAL] 自动归权失败。请在宿主手工执行其一：" >&2
            echo "  sudo chown -R \$(id -u):\$(id -g) $WORK" >&2
