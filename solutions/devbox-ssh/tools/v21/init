@@ -81,6 +81,7 @@ UUID_VPN="${SETV[vpn_uuid]:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uu
 HOSTS_DEFAULT="${SETV[hosts]:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 HOSTS="$(ask '站点地址列表（逗号分隔，IP/域名/通配；空=端口通配）' "$HOSTS_DEFAULT")"
 WEB_PORT="${SETV[web_port]:-$(ask '对外页面端口' '8443')}"
+case "$WEB_PORT" in ''|*[!0-9]*) echo "[init] 端口必须为数字，收到「$WEB_PORT」——回退默认 8443" >&2; WEB_PORT=8443;; esac
 SSH_BIND="${SETV[ssh_bind]:-$(ask 'SSH 对外绑定（host:port，空=不发布）' '')}"
 OUT="${OUT:-$(ask '本地配置文件路径' './devbox-config.yaml')}"
 SSH_PUBKEY="${SETV[ssh_pubkey]:-$(ask 'SSH 公钥（可选，给了则关闭密码登录）' '')}"
