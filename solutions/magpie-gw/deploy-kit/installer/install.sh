@@ -43,7 +43,7 @@ if [ ! -w "$WORK" ]; then
       && echo "[perm] 已归权（root 容器代执行）" \
       || { echo "[FATAL] 自动归权失败。请在宿主手工执行其一：" >&2
            echo "  sudo chown -R \$(id -u):\$(id -g) $WORK" >&2
-           echo "  docker run --rm -v $WORK:/w \--entrypoint \$KIT_IMAGE sh -c 'chown -R 1000:1000 /w'" >&2
+           echo "  docker run --rm -v $WORK:/w --entrypoint \$KIT_IMAGE sh -c 'chown -R 1000:1000 /w'" >&2
            exit 1; }
   else
     echo "[FATAL] 无法访问 docker（docker.sock 未挂载？）且 $WORK 不可写。" >&2
