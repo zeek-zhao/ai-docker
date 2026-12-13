@@ -2,7 +2,7 @@
 # =============================================================================
 # gen-help.sh —— 从唯一配置源生成 /help 静态页（v2 · v20-P3 备份优化方案一/二）
 # 输入：deploy/config.yaml（v20-P2 一份化软链入口；v4/v5 服务清单式）
-# 输出：deploy/generated/help.html（Caddy 静态服务：/srv/help/index.html）
+# 输出：${MAGPIE_GEN_DIR:-WORK/generated}/index.html（Caddy 静态服务：/srv/help/index.html；v20-P4 generated 归 WORK 根）
 # 结构：常用直达（access 三地址 for 循环）+ 服务清单（services 条目 for 循环渲染：
 #       三入口 URL + 凭证正下方含用途注释 + 测试方法）+ curl 示例 + 自检速查
 # 用法: gen-help.sh [--config <yaml>]（默认 deploy/config.yaml——v20-P2 一份化软链入口）
@@ -25,9 +25,9 @@ fi
 CFG="${CFG:-deploy/config.yaml}"
 if [ ! -f "$CFG" ]; then
   echo "[gen-help] WARN: 尚无 $CFG（fetch-config.sh 或 install 生成后重跑本脚本）——渲染骨架占位页"
-  mkdir -p deploy/generated
-  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：deploy/config.yaml 就绪后，在宿主执行 tools/gen-help.sh，再 bash deploy/deploy-up.sh up -d --force-recreate magpie-gw-caddy。</p></body></html>\n' > deploy/generated/help.html
-  chmod 644 deploy/generated/help.html
+  mkdir -p "${MAGPIE_GEN_DIR:-/tmp/magpie-gw-gen}"
+  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：config.yaml 就绪后重跑 install（升级模式）自动生成。</p></body></html>\n' > "${GEN_DIR}/help.html"
+  chmod 644 "${MAGPIE_GEN_DIR:-/tmp/magpie-gw-gen}/help.html"
   exit 0
 fi
 
@@ -44,11 +44,14 @@ cfg_get() { # <key> <section>
 }
 esc_html() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
 
+GEN_DIR="${MAGPIE_GEN_DIR:-$(dirname "$(cfg_resolve 2>/dev/null || echo .)")/generated}"   # v20-P4：generated 归 WORK 根
+mkdir -p "$GEN_DIR"
 TS4="$(cfg_get ts_ipv4 access)"; TSN="$(cfg_get ts_name access)"; LAN="$(cfg_get lan access)"
 USAGE_KEY="$(cfg_get gateway_key_usage credentials)"
 HUSER="$(cfg_get help_user credentials)"; [ -n "$HUSER" ] || HUSER=help
 
-[ -n "$TS4" ] && [ -n "$LAN" ] || { echo "[FATAL] 配置缺 access 段（先 validate）" >&2; exit 1; }
+[ -n "$LAN" ] || { echo "[WARN] 配置缺 access.lan —— 页面入口将以占位渲染（首次部署后回填）" >&2; }
+# v20-P4：TS IPv4 允许为空（首部署尚未回填）——占位渲染，不 FATAL（用户批示：校验放宽）
 
 # ── 常用直达（for 循环：名称|地址）─────────────────────────────────────────
 LINKS_HTML=""
@@ -107,8 +110,8 @@ ${SVC_HTML}
         </li>"
 done < <(printf '%s' "$SVC_RAW" | awk -v RS='  - id:' 'NR>1{printf "  - id:%s\x01", $0}')
 
-mkdir -p deploy/generated
-cat > deploy/generated/help.html <<HTML
+mkdir -p "$GEN_DIR"
+cat > "${GEN_DIR}/help.html" <<HTML
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><title>magpie-gw 使用说明</title>
 <style>body{font-family:system-ui;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.8}
 code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:6px;overflow:auto}
@@ -137,4 +140,4 @@ ${TESTS_HTML}        </ul>
 <p style="color:#b45309;margin-top:14px">⚠ 局域网入口（主机IP:8000）当前宿主防火墙未对外放行（仅宿主本机可用）；外部访问请使用「TS 域名」或「TS IPv4」入口。</p></body></html>
 HTML
 chmod 644 deploy/generated/help.html
-echo "[gen-help] 已生成 deploy/generated/help.html（常用直达 ${i} 条；服务清单 ${N} 个；来源 $CFG）"
+echo "[gen-help] 已生成 ${GEN_DIR}/help.html（常用直达 ${i} 条；服务清单 ${N} 个；来源 $CFG）"

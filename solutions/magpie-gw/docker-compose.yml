@@ -101,7 +101,8 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/generated/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
       - ./deploy/generated/wildcard.key:/etc/caddy/certs/wildcard.key:ro
-      - ./deploy/generated/help.html:/srv/help/index.html:ro   # 相对=compose 文件目录（方案根）；gen-help 产出于 deploy/generated   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
+      # v20-P4：generated 归 WORK 根；路径由 deploy-up 以 HELP_MOUNT 注入绝对路径（compose 相对基准不可靠）
+      - ${HELP_MOUNT:?HELP_MOUNT 需由 deploy-up 注入（指向 WORK/generated/index.html）}:/srv/help/index.html:ro   # gen-help.sh 产出（先跑 gen-help 再 up caddy）
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:

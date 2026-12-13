@@ -7,10 +7,15 @@
 # =============================================================================
 # 需调用方先设置：BK_TOKEN_FILE（默认 $HOME/.config/magpie-gw/backup.token）
 BK_TOKEN_FILE="${BK_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"
+# 自动加载同目录 config-lib（cfg_get 供 yaml token 源；加载失败由 type 守卫回落）
+_CL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-lib.sh"
+[ -f "$_CL" ] && source "$_CL"
 
 bk_token_resolve() {   # 输出 token；找不到输出空
   if [ -n "${GH_TOKEN:-}" ]; then printf '%s' "$GH_TOKEN"
   elif [ -n "${GITHUB_TOKEN:-}" ]; then printf '%s' "$GITHUB_TOKEN"
+  elif type cfg_get >/dev/null 2>&1 && [ -n "$(cfg_get deploy.gh_token 2>/dev/null || true)" ]; then
+    printf '%s' "$(cfg_get deploy.gh_token)"          # v20-P4②：yaml-only 唯一来源（config.yaml deploy.gh_token）
   elif [ -f deploy/gw-deploy.env ]; then grep -E '^GH_TOKEN=' deploy/gw-deploy.env 2>/dev/null | head -1 | cut -d= -f2-
   elif [ -f "$BK_TOKEN_FILE" ]; then cat "$BK_TOKEN_FILE"
   else printf ''; fi

@@ -176,6 +176,7 @@ tailscale:
 
 # ── 部署参数（v20-P2 配置一份化：快照即完整部署配置；敏感项凭备份仓私有性保护）──
 deploy:
+  gh_token: "$(v deploy.gh_token 2>/dev/null || true)"        # v20-P4②：GitHub PAT 随快照走（换机恢复免 env）
   authkey: "$(v deploy.authkey 2>/dev/null || true)"          # TS 节点预授权 key（tskey-auth-…，可空）
   ts_api_key: "$(v deploy.ts_api_key 2>/dev/null || true)"    # TS Admin API key（固定名保障）
   http_proxy: "$(v deploy.http_proxy 2>/dev/null || true)"

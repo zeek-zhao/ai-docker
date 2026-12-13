@@ -62,6 +62,7 @@ strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; ec
 # ── TLS 万能证书（SAN=全部入口名；无通配避免 on-demand permission 限制）──────
 MAGPIE_GEN_DIR="${MAGPIE_GEN_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated}"   # v20-P4：generated 归 WORK 根（镜像内调用方传 $WORK/generated）
 CERT_DIR="$MAGPIE_GEN_DIR"
+export HELP_MOUNT="${MAGPIE_GEN_DIR%/}/index.html"   # v20-P4：help 页挂载源（compose ${HELP_MOUNT:?} 必填，export 传入 compose）
 mkdir -p "$CERT_DIR"
 if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   rm -f "$CERT_DIR/openssl-err.log" "$CERT_DIR/wildcard.crt" "$CERT_DIR/wildcard.key" 2>/dev/null || true
