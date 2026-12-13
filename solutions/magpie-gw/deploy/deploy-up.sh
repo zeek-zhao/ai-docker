@@ -60,9 +60,10 @@ sg2(){ # <key> <new_section> <old_section>
 strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; echo "$v"; }
 
 # ── TLS 万能证书（SAN=全部入口名；无通配避免 on-demand permission 限制）──────
-MAGPIE_GEN_DIR="${MAGPIE_GEN_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated}"   # v20-P4：generated 归 WORK 根（镜像内调用方传 $WORK/generated）
+export MAGPIE_GEN_DIR="${MAGPIE_GEN_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated}"   # v20-P4：generated 归 WORK 根（镜像内调用方传 $WORK/generated）；export 供 compose 插值（cert 挂载）
 CERT_DIR="$MAGPIE_GEN_DIR"
-export HELP_MOUNT="${MAGPIE_GEN_DIR%/}/index.html"   # v20-P4：help 页挂载源（compose ${HELP_MOUNT:?} 必填，export 传入 compose）
+export HELP_MOUNT="${MAGPIE_GEN_DIR%/}/help.html"   # gen-help 产物名 help.html（compose 挂载为 /srv/help/index.html）
+export HELP_REPORT_MOUNT="${MAGPIE_GEN_DIR%/}/quality-report.html"   # 质检报告（deploy-up 收尾生成；compose 挂载）   # v20-P4：help 页挂载源（compose ${HELP_MOUNT:?} 必填，export 传入 compose）
 mkdir -p "$CERT_DIR"
 if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   rm -f "$CERT_DIR/openssl-err.log" "$CERT_DIR/wildcard.crt" "$CERT_DIR/wildcard.key" 2>/dev/null || true
@@ -231,7 +232,7 @@ if [ -f ../tools/gen-help.sh ] && cfg_resolve >/dev/null 2>&1; then
   fi
 fi
 if [ "$_help_is_placeholder" = 1 ]; then
-  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：deploy/config.yaml 就绪后在宿主执行 tools/gen-help.sh，再重建 caddy 容器（bash deploy/deploy-up.sh up -d --force-recreate magpie-gw-caddy）。</p></body></html>\n' > generated/help.html
+  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：config.yaml 就绪后在宿主执行 tools/gen-help.sh，再重建 caddy 容器（bash deploy/deploy-up.sh up -d --force-recreate caddy）。</p></body></html>\n' > "${MAGPIE_GEN_DIR%/}/index.html"
   echo "[help] 帮助页未生成，已落占位页" >&2
 else
   echo "[help] help.html 已生成/刷新"
@@ -304,6 +305,12 @@ docker exec "${COMPOSE_PROJECT:-magpie-gw}" sh -c '
   fi' >/dev/null 2>&1 || true
 docker exec "${COMPOSE_PROJECT:-magpie-gw}" magpie gateway-key add deploy-seed --key \
   "$(grep '^MAGPIE_GATEWAY_KEY=' "$ENVF" | cut -d= -f2-)" >/dev/null 2>&1 || true
+
+# v20-P4：质检报告生成（失败不阻塞；保证挂载文件存在）
+if [ -f ../tools/quality-check.sh ]; then
+  MAGPIE_GW_WORK="$MAGPIE_GW_WORK" MAGPIE_GEN_DIR="$MAGPIE_GEN_DIR" bash ../tools/quality-check.sh >/dev/null 2>&1 || true
+fi
+touch "$HELP_REPORT_MOUNT" 2>/dev/null || true
 
 # ── 部署完成：打印实际访问入口与凭据（缺陷⑰；④：_tsfqdn 无条件兜底）──────────
 if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
