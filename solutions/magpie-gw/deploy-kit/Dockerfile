@@ -25,4 +25,7 @@ COPY solutions/magpie-gw/deploy-kit/installer/ /kit/installer/
 COPY common/ /kit/common/
 RUN chmod +x /kit/installer/install.sh
 WORKDIR /work
-ENTRYPOINT ["/kit/installer/install.sh"]
+
+# v20-P4 终修（2026-12-13）：ENTRYPOINT 固定为 bash，install 走 CMD——任何 docker run kit <cmd> 直达目标命令；
+# 兼容官方 docker 与企业 wrapper（--entrypoint 语义不一致）的双环境根治方案
+CMD ["bash", "/kit/installer/install.sh"]

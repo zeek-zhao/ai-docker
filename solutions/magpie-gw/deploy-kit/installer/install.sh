@@ -9,7 +9,7 @@
 #      用 docker.sock 以 root chown 自愈，无 docker.sock 或失败则给出 sudo 指引。
 #   ③ 凭据 yaml-only（用户批示②）：GitHub PAT 不再写 env/文件，只进
 #      config.yaml 的 deploy.gh_token；fetch/make-backup 经 backup-lib 直读 yaml。
-#   ④ LAN IP 探测修复（.214 根因）：探测命令显式 sh -c（kit 镜像 ENTRYPOINT
+'#   ④ LAN IP 探测修复（.214/213 根因，v20-P4 终修）：kit 镜像 #   docker run kit <任意命令> 直达目标命令（entrypoint 语义不再依赖）；探测命令 IMAGE 后跟 sh -c=bash + CMD=install.sh，' #   docker run kit <任意命令> 直达目标命令（entrypoint 语义不再依赖）；探测命令 IMAGE 后跟 sh -c
 #      是 install.sh，缺 sh 会把 -c 当 install 参数）；kit 镜像加装 iproute2；
 #      探测失败必须人工填写（不再放空进配置）。
 #   ⑤ TS 持久化（用户批示①c）：不在配置阶段单独拉起 TS；ts-state 命名卷
@@ -38,12 +38,12 @@ mkdir -p "$WORK" 2>/dev/null || true
 if [ ! -w "$WORK" ]; then
   echo "[perm] $WORK 当前不可写（属主非本进程用户）——尝试 docker 自愈 …"
   if docker info >/dev/null 2>&1; then
-    docker run --rm -v "${WORK}:/w" --entrypoint "$KIT_IMAGE" sh \
+    docker run --rm -v "${WORK}:/w" "$KIT_IMAGE" sh \
       sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /w && chmod -R u+rwX /w" \
       && echo "[perm] 已归权（root 容器代执行）" \
       || { echo "[FATAL] 自动归权失败。请在宿主手工执行其一：" >&2
            echo "  sudo chown -R \$(id -u):\$(id -g) $WORK" >&2
-           echo "  docker run --rm -v $WORK:/w --entrypoint \$KIT_IMAGE sh -c 'chown -R 1000:1000 /w'" >&2
+           echo "  docker run --rm -v $WORK:/w \$KIT_IMAGE sh -c 'chown -R 1000:1000 /w'" >&2
            exit 1; }
   else
     echo "[FATAL] 无法访问 docker（docker.sock 未挂载？）且 $WORK 不可写。" >&2
@@ -104,11 +104,11 @@ check_authkey(){ case "$1" in
 detect_host_lan_ip() {
   local img ip
   for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host --entrypoint "$img" sh -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+    ip="$(docker run --rm --network host "$img" sh -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
     [ -n "$ip" ] && { echo "$ip"; return 0; }
   done
   for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host --entrypoint "$img" sh -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
+    ip="$(docker run --rm --network host "$img" sh -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
     [ -n "$ip" ] && { echo "$ip"; return 0; }
   done
   return 1   # 失败不打印占位 —— 由调用方强制追问（批示④）
@@ -409,11 +409,11 @@ cat <<EOF
     https://${TSN_LINE}/v1（Bearer gateway_key_usage）
     https://${TSN_LINE}/mcp/magpie/hub
 ■ 日常运维（宿主机直接跑，镜像内工具形态）：
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/deploy/deploy-up.sh up -d   # 启动/重建
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/tools/verify-gw.sh all    # 全量自检（应 PASS=18）
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/tools/quality-check.sh    # 重新质检
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/tools/make-backup.sh      # 推备份仓
-    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock --entrypoint ${KIT_IMAGE} bash /kit/installer/install.sh      # 升级模式（改配置后刷新物料）
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} bash /kit/deploy/deploy-up.sh up -d   # 启动/重建
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} bash /kit/tools/verify-gw.sh all    # 全量自检（应 PASS=18）
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} bash /kit/tools/quality-check.sh    # 重新质检
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} bash /kit/tools/make-backup.sh      # 推备份仓
+    docker run --rm -v "$WORK":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} bash /kit/installer/install.sh      # 升级模式（改配置后刷新物料）
 EOF
 if [ "${_up_all_healthy:-0}" != 1 ]; then
   echo "[提示] 部署未完全就绪（容器未全 healthy）——重跑升级模式即可：上方 install 命令"
