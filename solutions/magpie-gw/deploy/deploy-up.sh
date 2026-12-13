@@ -157,7 +157,7 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   else
     HELP_HASH="$(docker run --rm -i "${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}" caddy hash-password --plaintext "$HELP_PW" 2>/dev/null)" \
       || { echo "[FATAL] caddy hash-password 失败（镜像不可用？）" >&2; exit 1; }
-    cfg_set deploy.help_hash_bcrypt "$HELP_HASH" 2>/dev/null || echo "[WARN] hash 缓存写回 config.yaml 失败（每次重算，不影响正确性）" >&2
+    cfg_set deploy.help_hash_bcrypt "$HELP_HASH" 2>/dev/null || { _e="$(cfg_set deploy.help_hash_bcrypt "$HELP_HASH" 2>&1 >/dev/null | head -2)"; echo "[WARN] hash 缓存写回 config.yaml 失败（不影响正确性，原因如下）\n${_e:-原因未捕获：检查 $MAGPIE_GW_WORK/config.yaml 权限/属主}" >&2; }
   fi
   echo "HELP_HASH=$(printf '%s' "$HELP_HASH" | sed 's/\$/\$\$/g')" >> "$ENVF"   # compose env-file 会插值 $VAR → bcrypt 的 $2a$14$ 必须转义为 $$
   # 面板可信任 Host（v20-P2）：magpie 拒绝陌生 Host 头（IP 直连 401 根因）→
@@ -222,9 +222,9 @@ if grep -q '{{TS_IPV4}}' "$CF" 2>/dev/null; then
     echo "[render] 无 authkey/SKIP_UP：TS 段用配置静态值 ip=${TIP:-none} host=${THOST:-none}"
   fi
   # 缺陷⑯：OS hostname≠TS 机器名（重名自动加 -1）——以 tailscale status 的 DNSName 为准
-  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' | awk -F. '{print $1}') || true)"
-  [ -n "$THOST" ] || THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts) || true)"
-  _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//') || true)"
+  THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' | awk -F. '{print $1}')" || true
+  [ -n "$THOST" ] || THOST="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" hostname 2>/dev/null || echo magpie-ts)" || true
+  _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//')" || true
   [ -n "${_tsfqdn:-}" ] || _tsfqdn="${THOST}.ts.net"
   echo "[ts] 实际机器名=${THOST} FQDN=${_tsfqdn}（如需固定名字请到 admin → Machines 删除旧节点后重跑）"
   sed -e "s|{{LAN_IP}}|${LAN_IP}|g" -e "s|{{TS_IPV4}}|${TIP}|g" -e "s|{{TS_HOST}}|${THOST}|g" "$CF" > "$CF_OUT" \
@@ -331,6 +331,19 @@ if [ "${1:-}" = "up" ] && [ -n "$TS_AUTHKEY_V" ]; then
 fi
 CF_ABS="$(pwd)/docker-compose.yml"
 docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "$@"
+# v20-P4.2k：magpie 首启（下载/生成数据、装载插件）可能数分钟不监听 3430——
+# 不等就绪就质检/横幅会 502；最多等 180s，超时不阻塞（质检仍会如实报 FAIL）
+_wait_up(){
+  local i c
+  for i in $(seq 1 90); do
+    c="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-caddy" wget -q -T 2 -O /dev/null http://127.0.0.1:3430/ 2>/dev/null; echo $?)"
+    [ "$c" = "0" ] && { echo "[wait] magpie 上游就绪（${i}x2s）"; return 0; }
+    sleep 2
+  done
+  echo "[wait][WARN] magpie 上游 180s 未就绪——首启可能仍在装载，稍后 docker logs magpie-gw --tail 30 查看进度" >&2
+  return 1
+}
+_wait_up || true
 sleep 3
 # 陈旧 service.lock 会让 our-free-model standalone 拒绝按需拉起（2026-12-10 实测根因）：
 # 容器重建后锁内 pid 已不属于 standalone 进程，须清除让其重新拉起
@@ -360,7 +373,7 @@ if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
   _wk="$(sg2 web_key credentials magpie 2>/dev/null || true)"
   _tsip="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale ip -4 2>/dev/null | head -1 || true)"
   if [ -z "${_tsfqdn:-}" ]; then
-    _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//') || true)"
+    _tsfqdn="$(docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//')" || true
     [ -n "$_tsfqdn" ] || _tsfqdn="$(strip_q "$(cfg_get access.ts_name tailscale.node_name 2>/dev/null || true)")"; _tsfqdn="${_tsfqdn#https://}"; _tsfqdn="${_tsfqdn%%/*}"
     [ -n "$_tsfqdn" ] || _tsfqdn="<ts-name>.ts.net"
   fi

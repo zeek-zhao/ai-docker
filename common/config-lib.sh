@@ -112,9 +112,10 @@ cfg_get(){
 
 # cfg_set <dot.path> <value> —— 就地写值（python3+yaml 优先；失败打印手工指引）
 cfg_set(){
-  local p="$1" val="$2" f
+  local p="$1" val="$2" f _e
   f=$(cfg_resolve) || { echo "cfg_set: 无配置文件可写" >&2; return 1; }
-  if python3 - "$f" "$p" "$val" <<'PY' 2>/dev/null; then
+  if python3 - "$f" "$p" "$val" <<'PY' 2>/tmp/cfgset-err.$$; then
+
 import sys, yaml
 path, dotted, value = sys.argv[1], sys.argv[2], sys.argv[3]
 doc = yaml.safe_load(open(path)) or {}
@@ -127,7 +128,18 @@ yaml.safe_dump(doc, open(path, 'w'), allow_unicode=True, sort_keys=False, defaul
 PY
     return 0
   fi
-  echo "cfg_set: python3+PyYAML 不可用，请手工把 $p 设置为 $val（文件 $f）" >&2
+  _e="$(head -c 300 /tmp/cfgset-err.$$ 2>/dev/null)"; rm -f /tmp/cfgset-err.$$ 2>/dev/null
+  # v20-P4.2k：无 python3/PyYAML 时降级 sed 就地写（仅支持 a.b 两段键；失败才报手工指引）
+  local sec key
+  sec="${p%%.*}"; key="${p#*.}"
+  if [ "$sec" != "$p" ] && grep -q "^${sec}:" "$f"; then
+    if grep -qE "^  ${key}:" "$f"; then
+      sed -i "s|^  ${key}:.*|  ${key}: \"${val}\"|" "$f" && return 0
+    elif sed -i "/^${sec}:/a\  ${key}: \"${val}\"" "$f" && grep -qE "^  ${key}:" "$f"; then
+      return 0
+    fi
+  fi
+  echo "cfg_set: python3+PyYAML 不可用${_e:+（$$_e）}，且 sed 降级未成功——请手工把 $p 设置为 $val（文件 $f）" >&2
   return 1
 }
 
