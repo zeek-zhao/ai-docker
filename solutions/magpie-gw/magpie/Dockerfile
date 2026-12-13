@@ -59,7 +59,8 @@ RUN set -eu; mkdir -p /opt/magpie-baked; \
     fi; \
     du -sh /opt/magpie-baked 2>/dev/null || true
 # v20-P3（备份优化方案五）：/data 预建并归 1000:1000 —— 数据卷挂载点权限保障（升级 recreate 数据不丢）
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie /data && chown 1000:1000 /data
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie /data && chown 1000:1000 /data \
+ && (command -v apk >/dev/null 2>&1 && apk add --no-cache gosu || (apt-get update -qq && apt-get install -y -qq --no-install-recommends gosu && rm -rf /var/lib/apt/lists/*))
 # 卷：官方约定 /config（settings.json、gateway keys、插件运行时 Bun 均落此；容器重建即丢——D6 接受）
 VOLUME ["/config"]
 ENV MAGPIE_WEB_ADDR=0.0.0.0:3430

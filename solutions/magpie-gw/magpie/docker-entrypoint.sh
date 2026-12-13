@@ -27,6 +27,14 @@ if [ "$(id -u)" = "0" ] && [ -n "${MAGPIE_UID:-}" ]; then
     chown -R "$_want" "$MAGPIE_HOME" 2>/dev/null || echo "[magpie][WARN] chown 失败（继续；如功能受限请手工 chown 卷）" >&2
   fi
 fi
+# v20-P4.5（方案A）：root 完成属主自修后立即降权重跑自身——root 窗口最小化
+if [ "$(id -u)" = "0" ] && [ -n "${MAGPIE_UID:-}" ] && command -v gosu >/dev/null 2>&1; then
+  _wuid="${MAGPIE_UID}"; _wgid="${MAGPIE_GID:-${MAGPIE_UID}}"
+  if [ "$_wuid" != "0" ]; then
+    echo "[magpie] 降权至 ${_wuid}:${_wgid} 继续启动"
+    exec gosu "${_wuid}:${_wgid}" "$0" "$@"
+  fi
+fi
 
 # v20-P4.3（用户批示①）：构建期烘焙插件整树拷贝（卷空才拷，本地升级不被覆盖）——运行时零下载
 _BAKED=/opt/magpie-baked/.config/magpie

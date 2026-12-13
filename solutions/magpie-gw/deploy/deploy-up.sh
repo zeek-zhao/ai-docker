@@ -265,8 +265,22 @@ else
     docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$GW_ROOT/docker-compose.yml" up -d --force-recreate magpie-gw-caddy >/dev/null 2>&1 || true
 fi
 
+# ── 镜像更新检测（v20-P4.5：本地已有 stable 时对比 registry digest，有更新提示拉取）──
+MAGPIE_STABLE_IMG="ghcr.io/zeek-zhao/magpie:stable"; SKIP_PULL=0
+if docker image inspect "$MAGPIE_STABLE_IMG" >/dev/null 2>&1 && [ -t 0 ]; then
+  _local="$(docker image inspect "$MAGPIE_STABLE_IMG" --format '{{index .RepoDigests 0}}' 2>/dev/null | cut -d@ -f2)"
+  _remote="$(docker manifest inspect -v "$MAGPIE_STABLE_IMG" 2>/dev/null | grep -m1 '"digest"' | sed 's/.*"digest": *"//;s/".*//')"
+  if [ -n "$_local" ] && [ -n "$_remote" ] && [ "$_local" != "$_remote" ]; then
+    printf '[image] 检测到镜像更新（本地 %s… ≠ registry %s…）\n' "${_local:7:16}" "${_remote:7:16}" >&2
+    printf '[image] 是否拉取新版？[y/N] ' >&2; read -r _ans || _ans=n
+    case "$_ans" in y|Y|yes|YES) docker pull -q "$MAGPIE_STABLE_IMG" >/dev/null 2>&1 && echo "[image] 已拉取新版" || echo "[WARN] 拉取失败，沿用本地版" >&2;; *) SKIP_PULL=1; echo "[image] 沿用本地版（本次不拉取）" >&2;; esac
+  fi
+fi
+
 # ── magpie 运行时镜像（v20-P3：magpie:stable 唯一规范名；gw 一体镜像下线）────
-if ! docker pull -q "ghcr.io/zeek-zhao/magpie:stable" >/dev/null 2>&1; then
+if [ "$SKIP_PULL" = 1 ]; then
+  echo "[image] 按选择沿用本地 stable"
+elif ! docker pull -q "ghcr.io/zeek-zhao/magpie:stable" >/dev/null 2>&1; then
   echo "[image] registry 不可达 → 本地兜底构建 magpie:local"
   MIMG="$(grep '^MAGPIE_IMAGE=' "$ENVF" | cut -d= -f2- || true)"; MIMG="${MIMG:-ghcr.io/zeek-zhao/magpie:stable}"
   GN="${GIT_USER_NAME:-zeek.zhao}"; GE="${GIT_USER_EMAIL:-zeek.zhao/zeek.zhao@foxmail.com}"
@@ -306,12 +320,20 @@ if [ -n "${MAGPIE_HOST_WORK:-}" ]; then
   echo "[host] compose 挂载源已宿主化：GEN=$MAGPIE_GEN_DIR CADDY=$MAGPIE_CADDYFILE HELP=$HELP_MOUNT"
 fi
 # 镜像内无 /data 时命名卷首次创建默认 root 属主 → 容器循环重启；首启前确保卷存在并归权
+# v20-P4.5（方案B）：卷已存在也做属主增量修正——仅属主不符才 chown -R（防大卷慢卡）
+_WANT_UID="${MAGPIE_UID:-1000}"; _WANT_GID="${MAGPIE_GID:-${MAGPIE_UID:-1000}}"
 for VOLV in magpie-gw-data magpie-gw-config; do
   VGOL="${COMPOSE_PROJECT:-magpie-gw}_${VOLV}"
   docker volume inspect "$VGOL" >/dev/null 2>&1 || docker volume create "$VGOL" >/dev/null
-  docker run --rm -v "$VGOL:/d" "${INIT_IMAGE:-alpine:3.20}" \
-    sh -c "chown -R '${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}' /d 2>/dev/null || chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d" || \
-    echo "[WARN] 卷属主初始化失败（${VGOL}），若容器因 Permission denied 重启请手工 chown" >&2
+  _cur="$(docker run --rm -v "$VGOL:/d" "${INIT_IMAGE:-alpine:3.20}" stat -c '%u:%g' /d 2>/dev/null || echo '')"
+  if [ -n "$_cur" ] && [ "$_cur" = "${_WANT_UID}:${_WANT_GID}" ]; then
+    echo "[vol] ${VGOL} 属主已正确（${_cur}），跳过 chown"
+  else
+    docker run --rm -v "$VGOL:/d" "${INIT_IMAGE:-alpine:3.20}" \
+      sh -c "chown -R '${_WANT_UID}:${_WANT_GID}' /d 2>/dev/null || chown -R ${_WANT_UID}:${_WANT_GID} /d" && \
+      echo "[vol] ${VGOL} 属主修正 ${_cur:-未知} → ${_WANT_UID}:${_WANT_GID}" || \
+      echo "[WARN] 卷属主修正失败（${VGOL}）；仍 Permission denied 时用方案C：down -v 后重装（config.yaml 凭据无损）" >&2
+  fi
 done
 # 无参数时默认 up -d（不能用 ${@:-up -d}：空 $@ 时默认值并成单个词，docker 收到 "compose up -d" 整体报 unknown docker command）
 if [ "$#" -eq 0 ]; then

@@ -51,7 +51,7 @@ services:
     image: ${MAGPIE_RUNTIME_IMAGE:-ghcr.io/zeek-zhao/magpie:stable}   # 自研镜像（mirror-sync CI 维护 stable；v20-P3 gw 一体镜像下线）
     network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
     container_name: magpie-gw         # 同上：固定名
-    user: "${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000}"
+    # v20-P4.5（方案A）：root 启动自修卷属主后 gosu 降权；uid 经下方 environment 注入入口
     restart: unless-stopped
     depends_on:
       magpie-ts:
@@ -67,6 +67,8 @@ services:
       MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8,10.22.67.0/24"    # 纯 TS 口径：只放行 tailnet(100.64/10 CGNAT)与回环
       NPM_REGISTRY: "${NPM_REGISTRY:-}"
       MAGPIE_REDACT: "${MAGPIE_REDACT:-1}"             # 默认启用脱敏（内置默认规则；批示不改规则集）
+      MAGPIE_UID: "${MAGPIE_UID:-1000}"                # v20-P4.5 方案A：root 入口自修卷属主后 gosu 降权至此 uid
+      MAGPIE_GID: "${MAGPIE_GID:-1000}"
       GH_TOKEN: "${GH_TOKEN:-}"                        # 备份仓 PAT（deploy/backup.env；gh CLI 直接可用）
       HTTP_PROXY: "${HTTP_PROXY:-}"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
