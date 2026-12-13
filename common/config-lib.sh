@@ -252,3 +252,23 @@ YEOF
   echo "[cfg] 已从旧部署清单迁移生成 $f（awk 零依赖路径）"
   return 0
 }
+
+# ── detect_host_work：宿主 WORK 三级探测（v20-P4.2g 下沉共用）────────────────
+#   kit 容器内的 /work/** 对宿主 dockerd 不可见（bind 源按宿主视角解析）。
+#   ① MAGPIE_HOST_WORK env 显式优先 → ② docker.sock 按 ancestor 反查本容器挂载源
+#   （唯一实例时可靠）→ ③ mountinfo root 字段兜底（跨挂载点时可能缺前缀）。
+#   输出：宿主绝对路径（stdout）；非 0 = 探测失败。调用方自行 export。
+#   注意：容器 HOSTNAME=/etc/hostname 均为宿主名（daemon 特殊配置），inspect "$HOSTNAME" 会 404。
+detect_host_work(){
+  local img="${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" _hw=""
+  if [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -S /var/run/docker.sock ] && command -v docker >/dev/null 2>&1; then
+    _hw="$(docker ps -q --filter ancestor="$img" 2>/dev/null | head -1 \
+          | xargs -r docker inspect --format '{{range .Mounts}}{{if eq .Destination "/work"}}{{.Source}}{{end}}{{end}}' 2>/dev/null | head -1)" || _hw=""
+    if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
+  fi
+  if [ -r /proc/self/mountinfo ]; then
+    _hw="$(grep ' /work ' /proc/self/mountinfo | awk '{print $4}' | grep '^/' | head -1)"
+    if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
+  fi
+  return 1
+}

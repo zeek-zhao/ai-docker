@@ -25,6 +25,10 @@
 # 运行环境：magpie-gw-deploy-kit 镜像内（挂载 docker.sock 与目标目录 /work）
 # =============================================================================
 set -euo pipefail
+# v20-P4.2h：ERR trap——set -e 静默塌陷的永久根治（用户机实证：卡在配置源打印后无声退出）。
+# 任何命令失败立即打印 文件/行号/函数链/rc 再退出，排障从「猜」变「看行号」。
+trap_err_report(){ local rc=$?; echo "[FATAL] $0 第 ${BASH_LINENO[0]:-?} 行退出 rc=$rc（函数: ${FUNCNAME[1]:-main}）" >&2; exit "$rc"; }
+trap 'trap_err_report' ERR
 KIT=/kit; WORK=${WORK_DIR:-/work}
 [ -d "$KIT" ] || KIT="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"   # 宿主直跑：方案根
 [ -d "$KIT" ] || KIT="$(dirname "$0")/.."
@@ -57,19 +61,15 @@ if [ ! -w "$WORK" ]; then
 fi
 mkdir -p "$WORK/generated"
 
-# v20-P4.2：宿主 WORK 探测——docker.sock 部署时 bind 源按宿主视角解析，
-# kit 容器内的 /work/** 对 dockerd 不可见（会被当目录自动创建→崩溃）。MAGPIE_HOST_WORK env 显式优先。
-# v20-P4.2c：宿主 WORK 三级探测——①env ②docker.sock 按 ancestor 反查本容器（唯一实例时可靠）
-#   ③mountinfo root 字段（bind 的 $4=相对底层设备的路径，跨挂载点时缺前缀，仅作兜底）。
-#   注意本环境容器 HOSTNAME=/etc/hostname 均为宿主名（daemon 特殊配置），docker inspect "$HOSTNAME" 会 404。
-if [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -S /var/run/docker.sock ] && command -v docker >/dev/null 2>&1; then
-  _hw="$(docker ps -q --filter ancestor="$KIT_IMAGE" 2>/dev/null | head -1 \
-        | xargs -r docker inspect --format '{{range .Mounts}}{{if eq .Destination "/work"}}{{.Source}}{{end}}{{end}}' 2>/dev/null | head -1)" || _hw=""
-  if [ -n "$_hw" ]; then export MAGPIE_HOST_WORK="$_hw"; echo "[host] 宿主 WORK=$MAGPIE_HOST_WORK（docker.sock 反查）"; fi
-fi
-if [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -r /proc/self/mountinfo ]; then
-  _hw="$(grep ' /work ' /proc/self/mountinfo | awk '{print $4}' | grep '^/' | head -1)"
-  if [ -n "$_hw" ]; then export MAGPIE_HOST_WORK="$_hw"; echo "[host][WARN] 宿主 WORK=$MAGPIE_HOST_WORK（mountinfo 兜底，跨挂载点可能缺前缀——建议 run 命令显式加 -e MAGPIE_HOST_WORK=\"\$PWD\"）"; fi
+# v20-P4.2g：宿主 WORK 探测下沉共用——实现见 common/config-lib.sh detect_host_work()（三级：
+# ①env ②docker.sock ancestor 反查 ③mountinfo 兜底；容器 HOSTNAME=宿主名特殊配置见函数注释）。
+for _cand in "$KIT/../common/config-lib.sh" "$KIT/common/config-lib.sh"; do
+  [ -f "$_cand" ] && { # shellcheck disable=SC1090
+    source "$_cand"; break; }
+done
+if [ -z "${MAGPIE_HOST_WORK:-}" ] && _hw="$(detect_host_work)"; then
+  export MAGPIE_HOST_WORK="$_hw"
+  echo "[host] 宿主 WORK=$MAGPIE_HOST_WORK（detect_host_work）"
 fi
 # ── 模式判定（升级模式免交互）───────────────────────────────────────────────
 CFG="$WORK/config.yaml"
