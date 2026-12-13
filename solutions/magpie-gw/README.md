@@ -50,6 +50,18 @@ docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock 
 - `tools/make-backup.sh` 把本地配置推回备份仓，形成闭环；help 页生成只读本地配置，**不依赖备份下载**。
 - 旧 `gw-state.yaml`（无后缀 STATE）首次运行自动迁移为 `local-config.yaml` 并软链。
 
+### 2.1.1 配置 yaml-only（v20-P4，2026-12-12/13 批示）
+
+- **唯一配置文件 = `config.yaml`**：凭据（web/gateway key、GitHub PAT、TS authkey/api key、help 账号密码）与拓扑（access/services）全在一个 yaml；`gw-deploy.env` / `.env` / `deploy/config-from-backup.yaml` / `backup.token` 已全部退役。
+- 升级安装（`config.yaml` 已存在）零交互：自动 gen-help 刷新 + `deploy-up` 重建。
+- 备份快照自包含（含 gh_token），换机恢复 = `fetch-config.sh` 拉最新快照落 `config.yaml` 即可。
+- help 账号可改名（`credentials.help_user`，默认 help），密码首次随机生成并写回 yaml。
+
+### 2.1.2 质检报告（v20-P4）
+
+- `tools/quality-check.sh`：读 `config.yaml` 的 `services[].test` 逐条执行，产出 `generated/quality-report.html`（PASS/FAIL/SKIP + 输出摘要）。
+- install 与 deploy-up 横幅自动带质检报告链接（`https://<host>:8000/help/quality-report.html`）。
+
 ### 2.2 冷启动一键部署（全新机器）
 
 ```bash
