@@ -173,7 +173,7 @@ if [ "${ENABLE_TLS:-1}" = "1" ]; then
   # 故预生成固定证书对——文件指令形态对任意 IP 生效；证书落 /var/lib/devbox，容器 restart 间保持，避免浏览器重复信任。
   # SP-DVBOX-004 §5 san：SAN 需含 LAN_IP；SAN 变化（宿主换网段）才重签，未变绝不重签（mtime 幂等）
   _san_want="DNS:devbox,DNS:localhost,IP:127.0.0.1"
-  _lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  _lan_ip="${LAN_IP:-$(hostname -I 2>/dev/null | awk '{print $1}')}"   # 优先 config hosts[0]（宿主 IP；bridge 下 hostname -I 为容器 IP）
   if [ -n "$_lan_ip" ]; then _san_want="$_san_want,IP:$_lan_ip"; fi
   # v21：config hosts 列表并入 SAN（IP 项→IP:；域名项→DNS:），站点地址变更即重签（幂等比对不变）
   if [ -n "${CADDY_HOSTS:-}" ]; then

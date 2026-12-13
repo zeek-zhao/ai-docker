@@ -32,6 +32,7 @@ load_config() {
   SSH_BIND="$(cfg_yq '.network.ssh_bind' '')"          # 空=不发布 sshd 监听口（仅容器内必要端口仍由端口面决定）
   CADDY_HOSTS="$(cfg_hosts)"                            # Caddy 多站点地址列表（空=回落 :PORT 通配）
   TLS_MODE="$(cfg_yq '.network.tls.mode' 'self-signed')"
+  LAN_IP="$(cfg_yq '.network.hosts[0]' '')"                # 首个站点地址作为卡片/证书 SAN 的宿主 IP（m25715）
   # ---- 凭证（明文，备份仓为私有仓；hash 仅容器内派生） ----
   DEV_PASSWORD="$(cfg_yq '.auth.users[0].password' '')"
   DEV_SSH_PUBKEY="$(cfg_yq '.auth.users[0].ssh_pubkey' '')"

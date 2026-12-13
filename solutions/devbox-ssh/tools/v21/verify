@@ -45,7 +45,12 @@ v_filebrowser() {
     ck "filebrowser:JWT 登录" sh -c "upw=\"$(printf %s '$_b64' | base64 -d)\"; curl -s -X POST http://127.0.0.1:8081/api/login -H 'Content-Type: application/json' -d \"{\\\"username\\\":\\\"dev\\\",\\\"password\\\":\\\"$upw\\\"}\" 2>/dev/null | head -c 20 | grep -qE 'ey'"
   fi
 }
-v_homepage() { ck "homepage:渲染" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ | grep -q 200"; }
+v_homepage() {
+  ck "homepage:渲染" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ | grep -q 200"
+  ck "homepage:services 两层结构" sh -c "grep -q '^    - ' /opt/homepage/config/services.yaml 2>/dev/null"
+  ck "homepage:href 非 127" sh -c "! grep -q '127.0.0.1' /opt/homepage/config/services.yaml 2>/dev/null || grep -q '警告' /tmp/devbox-boot.log 2>/dev/null"
+  ck "homepage:页面含组名" sh -c "curl -s http://127.0.0.1:3000/ | grep -q 'DevBox'"
+}
 v_terminal() {
   ck "terminal:ttyd 在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7681/term/ | grep -qE '200'"
 }

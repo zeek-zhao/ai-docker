@@ -78,7 +78,7 @@ PW_DEV="$(ask_secret 'dev 密码（面板/FileBrowser/SSH 登录）' "$(gen_pw)"
 PW_ROOT="$(ask_secret 'root 密码' "$(gen_pw)")"
 PW_PORTAL="$(ask_secret 'portal 访问密码' "$(gen_pw)")"
 UUID_VPN="${SETV[vpn_uuid]:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || echo "$(gen_pw)-v21")}"
-HOSTS_DEFAULT="${SETV[hosts]:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
+HOSTS_DEFAULT="${SETV[hosts]:-$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)}"
 HOSTS="$(ask '站点地址列表（逗号分隔，IP/域名/通配；空=端口通配）' "$HOSTS_DEFAULT")"
 WEB_PORT="${SETV[web_port]:-$(ask '对外页面端口' '8443')}"
 case "$WEB_PORT" in ''|*[!0-9]*) echo "[init] 端口必须为数字，收到「$WEB_PORT」——回退默认 8443" >&2; WEB_PORT=8443;; esac

@@ -14,8 +14,8 @@
 FROM docker:27-cli
 # apk 双源容错：国内网络优先 aliyun，失败回落官方（213 出海慢实测）
 RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
-    && (apk add --no-cache bash curl python3 py3-yaml openssl git jq \
-    || (sed -i 's|mirrors.aliyun.com|dl-cdn.alpinelinux.org|g' /etc/apk/repositories && apk add --no-cache bash curl python3 py3-yaml openssl git jq))   # bash/python3+py3-yaml=install.sh 依赖；git=备份仓 fetch/push
+    && (apk add --no-cache bash curl python3 py3-yaml openssl git jq iproute2 \
+    || (sed -i 's|mirrors.aliyun.com|dl-cdn.alpinelinux.org|g' /etc/apk/repositories && apk add --no-cache bash curl python3 py3-yaml openssl git jq iproute2))   # bash/python3+py3-yaml=install.sh 依赖；git=备份仓 fetch/push；iproute2=init 站点 IP 探测
 
 # 构建上下文 = 仓库根（COPY common/ 需要）
 COPY solutions/devbox-ssh/docker-compose.yml /kit/
