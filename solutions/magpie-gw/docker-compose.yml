@@ -16,6 +16,9 @@ services:
   # ── Tailscale（节点名固定 magpie-ts；身份持久卷，重建不变）─────────────────
   magpie-ts:
     image: ${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}
+    dns:   # v20-P4.5：netns 级 DNS——musl 经 docker 内嵌 DNS(127.0.0.11) 的 AAAA 并发查询偶发超时（整机重启后必现）→ 直连公共 DNS 绕开（共享 netns 的 magpie/caddy 同步生效）
+      - 223.5.5.5
+      - 119.29.29.29
     container_name: magpie-gw-ts   # 固定名：整机唯一栈契约（kit deploy 与 deploy-up.sh 同名，禁止并发双栈）
     hostname: ${TS_HOSTNAME:-magpie-ts}                          # 用户批示：节点名固定 magpie-ts（全局唯一，勿与其他 TS 容器重名）
     restart: unless-stopped
