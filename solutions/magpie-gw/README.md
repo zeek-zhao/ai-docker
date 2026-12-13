@@ -22,13 +22,14 @@
 > 仅保留一键部署；原本地 `deploy.sh` 已删除（2026-12-10 v5 批示⑤）。
 
 ```bash
-docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
+docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock \
   -v <宿主部署目录>:/work \
+  -e MAGPIE_UID="$(id -u)" -e MAGPIE_GID="$(id -g)" \
   ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
 
-# 非交互（推荐）：仅两个必填环境变量
-docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <宿主部署目录>:/work \
-  -e TS_AUTHKEY=tskey-auth-... -e GH_TOKEN=github_pat_... \
+# 非交互（推荐）：仅两个必填环境变量（--network host 供容器内探测宿主 LAN IP）
+docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v <宿主部署目录>:/work \
+  -e MAGPIE_UID="$(id -u)" -e MAGPIE_GID="$(id -g)" -e TS_AUTHKEY=tskey-auth-... -e GH_TOKEN=github_pat_... \
   ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
 ```
 
@@ -53,8 +54,8 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <宿主部�
 
 ```bash
 mkdir -p ~/magpie-gw && cd ~/magpie-gw
-docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work \
-  -e TS_AUTHKEY=tskey-auth-... [-e GH_TOKEN=github_pat_...] \
+docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work \
+  -e MAGPIE_UID="$(id -u)" -e MAGPIE_GID="$(id -g)" -e TS_AUTHKEY=tskey-auth-... [-e GH_TOKEN=github_pat_...] \
   ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
 ```
 
