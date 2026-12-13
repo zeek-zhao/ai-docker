@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# =============================================================================
+# verify —— devbox-ssh v21 分服务自检（IMG-V21 §5 按服务测试）
+# 用法：verify [caddy|auth|filebrowser|homepage|terminal|ssh|vpn|all]
+#   容器内执行；读运行态（env 由 entrypoint 04-config 导出 / config.yaml 兜底解析）。
+#   每项 PASS/FAIL 打印并计数；all 汇总退出码（任一 FAIL → 1）。
+#   安装/启动成功后由 entrypoint 90-verify 自动调用 verify all。
+# =============================================================================
+set -uo pipefail
+CFG="${DEVBOX_CONFIG:-/etc/devbox/config.yaml}"
+WEB_PORT="${WEB_PORT:-$(yq eval '.network.web_port // 8443' "$CFG" 2>/dev/null || echo 8443)}"
+SCHEME="https"; CURL="curl -sk"
+PASS=0; FAIL=0; RESULTS=""
+ck() { # ck <名称> <命令…> —— 0 即 PASS
+  local name="$1"; shift
+  if "$@" >/dev/null 2>&1; then PASS=$((PASS+1)); RESULTS+="PASS ${name}\n"; echo "[verify] PASS ${name}";
+  else FAIL=$((FAIL+1)); RESULTS+="FAIL ${name}\n"; echo "[verify] FAIL ${name}"; fi
+}
+
+v_caddy() {
+  ck "caddy:面板登录页" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/login | grep -qE '200|302'"
+  local hosts
+  hosts="$(yq eval '.network.hosts // [] | .[]' "$CFG" 2>/dev/null | sed '/^--$/d' || true)"
+  local h n=0
+  for h in $hosts; do
+    n=$((n+1))
+    ck "caddy:host#${n}(${h})" sh -c "$CURL --resolve '${h}:${WEB_PORT}:127.0.0.1' -o /dev/null -w '%{http_code}' https://${h}:${WEB_PORT}/login | grep -qE '200|302'"
+  done
+}
+v_auth() {
+  local pa; pa="$(yq eval '.services.portal_auth // true' "$CFG" 2>/dev/null)"
+  if [ "$pa" = "true" ]; then
+    ck "auth:未登录被拦" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -qE '302|401'"
+  else
+    ck "auth:直通模式" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -qE '200|302'"
+  fi
+}
+v_filebrowser() {
+  ck "filebrowser:服务在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/ | grep -qE '200|302'"
+  local upw; upw="$(yq eval '.auth.users[0].password' "$CFG" 2>/dev/null || true)"
+  if [ -n "$upw" ]; then
+    ck "filebrowser:JWT 登录" sh -c "curl -s -X POST http://127.0.0.1:8081/api/login -H 'Content-Type: application/json' -d '{\"username\":\"dev\",\"password\":\"'\"\$upw\"'\"}' 2>/dev/null | head -c 20 | grep -qE 'ey'"
+  fi
+}
+v_homepage() { ck "homepage:渲染" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ | grep -q 200"; }
+v_terminal() {
+  ck "terminal:ttyd 在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7681/ | grep -qE '200'"
+}
+v_ssh() {
+  ck "ssh:sshd 进程" sh -c "pgrep -f 'sshd' >/dev/null"
+  ck "ssh:22 banner" sh -c "printf '' | timeout 3 nc 127.0.0.1 22 2>/dev/null | head -c 8 | grep -q 'SSH-2.0'"
+}
+v_vpn() {
+  local en; en="$(yq eval '.services.vpn.enabled // false' "$CFG" 2>/dev/null)"
+  if [ "$en" != "true" ]; then echo "[verify] SKIP vpn（未启用）"; return; fi
+  ck "vpn:xray 进程" sh -c "pgrep -f 'xray' >/dev/null"
+  ck "vpn:10000 监听" sh -c "ss -ltn 2>/dev/null | grep -q ':10000'"
+}
+CASES="caddy auth filebrowser homepage terminal ssh vpn"
+target="${1:-all}"
+[ "$target" = "all" ] || CASES="$target"
+for c in $CASES; do
+  case "$c" in
+    caddy) v_caddy;; auth) v_auth;; filebrowser) v_filebrowser;; homepage) v_homepage;;
+    terminal) v_terminal;; ssh) v_ssh;; vpn) v_vpn;;
+    *) echo "未知服务：$c（可选：$CASES all）"; exit 1;;
+  esac
+done
+echo "---------------- verify 汇总 ----------------"
+printf "$RESULTS"
+echo "PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" -eq 0 ] || exit 1

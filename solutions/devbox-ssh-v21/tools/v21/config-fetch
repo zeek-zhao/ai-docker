@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# =============================================================================
+# config-fetch —— v21 备份仓拉取唯一配置源（IMG-V21 · 复用 common/backup-lib.sh）
+# 用法：config-fetch [-r repo] [-b branch] [-p path] [-o out]
+#   token：GH_TOKEN / GITHUB_TOKEN env（docker run -e 挂入）；未给按 backup-lib 四级解析
+#   退出：0=成功；1=参数缺失；2=网络/API 失败；3=schema 校验失败
+# =============================================================================
+set -euo pipefail
+REPO="${CONFIG_REPO:-}"; BRANCH="${CONFIG_BRANCH:-main}"; CPATH="${CONFIG_PATH:-}"; OUT="${DEVBOX_CONFIG:-/etc/devbox/config.yaml}"
+while getopts "r:b:p:o:" opt; do case "$opt" in
+  r) REPO="$OPTARG";; b) BRANCH="$OPTARG";; p) CPATH="$OPTARG";; o) OUT="$OPTARG";; *) exit 1;; esac; done
+_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/backup-lib.sh"
+[ -f "$_LIB" ] || _LIB="$(dirname "$(dirname "$(readlink -f "$0")")")/lib/backup-lib.sh"
+# shellcheck source=/dev/null
+source "$_LIB"
+[ -n "$REPO" ] || { echo "[config-fetch] 错误：备份仓库未指定（-r repo 或 CONFIG_REPO）"; exit 1; }
+[ -n "$CPATH" ] || { echo "[config-fetch] 错误：配置文件路径未指定（-p path 或 CONFIG_PATH）"; exit 1; }
+echo "[config-fetch] 拉取 ${REPO}@${BRANCH}:${CPATH} → ${OUT}"
+bk_download_file "$REPO" "$BRANCH" "$CPATH" "$OUT" || { echo "[config-fetch] 拉取失败（网络/API）"; exit 2; }
+chmod 600 "$OUT" 2>/dev/null || true
+# 轻校验：可被 yq 解析且含 identity/network 顶层键
+command -v yq >/dev/null 2>&1 && {
+  yq eval '.identity' "$OUT" >/dev/null 2>&1 || { echo "[config-fetch] 校验失败：非合法 YAML"; exit 3; }
+  [ "$(yq eval 'has("network")' "$OUT")" = "true" ] || { echo "[config-fetch] 校验失败：缺 network 段"; exit 3; }
+}
+echo "[config-fetch] 完成：$OUT（$(wc -c < "$OUT") bytes）"

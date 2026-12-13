@@ -1,0 +1,19 @@
+# =============================================================================
+# layers.yaml —— devbox-ssh-v21 单层链（IMG-V21 · 复用 v20 分层引擎与 base 层产物）
+# 链：[app]；FROM 既有 devbox:base-<hash>（core→toolchain→base 三层不重建，方案见
+# solutions/devbox-ssh/layered/config/layers.yaml）。
+# 镜像名：GHCR devbox（复用既有 CI 关联包），v21 层 tag：v21-<hash>，滚动别名 :v21。
+# 构建引擎：solutions/layered-image-build/scripts/（hash/build-layer/verify/pull/retention）
+# =============================================================================
+version: 2
+
+solution: devbox-ssh-v21
+image: devbox
+chain: [app]
+
+app:                               # v21 部署面（唯一配置源 + 纯化入口 + 内嵌测试）
+  dockerfile: Dockerfile.app
+  from_arg: BASE_LAYER_TAG         # 引擎以 --build-arg 传入 base 层内容寻址 tag
+  args:
+    BASE_LAYER_TAG: "ghcr.io/zeek-zhao/devbox@sha256:0f460c9717f4112b5e7532045d40088aba838000735194fed0fa91825d8cb5fa"   # v20 base 层（ghcr base 滚动 tag digest，2026-12-12 构建产物）
+  copy_entries: []                 # 源即本方案目录（Dockerfile.app 内 COPY 相对 build context）
