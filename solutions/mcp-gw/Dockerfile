@@ -6,7 +6,7 @@
 #   final    : 聚合四站 + Caddy + tools + 入口
 # 版本锁与旧 mcp-suite 一致（继承验证过的组合）；网络下载全部带 retry（出海不稳）。
 # =============================================================================
-ARG USE_CN_MIRROR=1
+ARG USE_CN_MIRROR=0  # 默认官方源（CI 海外 runner 走 aliyun 会 TLS 失败）；213 本地构建显式传 --build-arg USE_CN_MIRROR=1
 
 # ---------- base ----------
 FROM ubuntu:24.04 AS base
