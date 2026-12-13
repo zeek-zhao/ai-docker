@@ -27,21 +27,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Login ghcr.io
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin  # GITHUB_TOKEN（workflow permissions packages:write，与 devbox-dsh 一致；GH_PAT 对新包 denied）
-
-      - name: Build
-        working-directory: solutions/mcp-gw
-        run: |
-          TAG="ghcr.io/${{ github.repository_owner }}/mcp-gw:final-$(date -u +%Y%m%d-%H%M)"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          docker build -t "$TAG" .
-
       - id: img
-        run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        run: echo "tag=ghcr.io/${{ github.repository_owner }}/mcp-gw:final-$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
 
-      - name: Push
-        run: docker push "$TAG"
+      - uses: docker/login-action@v3   # 2026-12-13：与 magpie-gw 同款（手动 docker login+push 对新包 blob HEAD 403）
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: solutions/mcp-gw
+          push: true
+          tags: ${{ steps.img.outputs.tag }}
 
   test:
     runs-on: ubuntu-latest
