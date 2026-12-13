@@ -13,14 +13,14 @@
 	# 裸 IP 访问（如 https://10.22.67.213:8000）客户端不发 SNI，
 	# 指定默认回落证书，否则握手报 internal error
 	on_demand_tls {
-		ask http://127.0.0.1:8080/tls-ask
+		ask http://127.0.0.1:8082/tls-ask
 	}
 	default_sni {$LAN_IP:10.22.67.213}
 	fallback_sni {$LAN_IP:10.22.67.213}
 }
 
 # on-demand 询问端点（仅 netns 内部；宿主不映射）
-http://:8080 {
+http://:8082 {
 	respond /tls-ask "ok" 200
 }
 
@@ -76,15 +76,9 @@ http://:8080 {
 	}
 }
 
-# ── HTTP :80 提示页已下线（v20-P3 复查⑦：宿主未映射 80、LAN 不可达，用途由 /help 承担）──
-
-
-# ── HTTPS :443 —— TS 唯一业务入口（R1/R5）：面板 + 网关 + /help 说明 ──────────
-:443 {	# TS catch-all（同上）
+http://:8080 {	# TS serve 明文后端（tailscaled 同 netns；serve --https=443 → http://127.0.0.1:8080）
 	import help_page
-	tls /etc/caddy/certs/wildcard.crt /etc/caddy/certs/wildcard.key	# 万能自签证书（SAN=全部入口名+通配；无 SNI/任意 Host 握手必成）
-	# OpenAI 兼容网关（模型调用）—— 入口强制 gateway_key（magpie 本体不强制）
-	@tskey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
+	@lankey not header_regexp Authorization "^Bearer ({$CADDY_GATEWAY_KEYS})$"
 	handle_path /magpie/* {
 		reverse_proxy 127.0.0.1:3430 {
 			header_up Host magpie-ts	# 面板统一以 magpie-ts 身份反代（绕开 magpie 对「自身 base Host」忽略 ?k= 的行为 → 全入口 303 置 cookie）
@@ -97,17 +91,22 @@ http://:8080 {
 		reverse_proxy 127.0.0.1:18990
 	}
 	handle /v1/* {
-		respond @tskey 401
+		respond @lankey 401
 		reverse_proxy 127.0.0.1:3425
 	}
 	handle /mcp/* {
-		respond @tskey 401
+		respond @lankey 401
 		reverse_proxy 127.0.0.1:3425
 	}
-	# 面板（默认页）
 	handle {
 		reverse_proxy 127.0.0.1:3430 {
 			header_up Host magpie-ts	# 面板统一以 magpie-ts 身份反代（绕开 magpie 对「自身 base Host」忽略 ?k= 的行为 → 全入口 303 置 cookie）
 		}
 	}
 }
+
+# ── HTTP :80 提示页已下线（v20-P3 复查⑦：宿主未映射 80、LAN 不可达，用途由 /help 承担）──
+
+
+# ── HTTPS :443 已由 tailscale serve 承担（v20-P4.2o：serve 443→http://127.0.0.1:8080 明文业务站；
+# caddy 与 tailscaled 在 netns 内抢 :443，caddy 直听 443 的旧形态退役）──

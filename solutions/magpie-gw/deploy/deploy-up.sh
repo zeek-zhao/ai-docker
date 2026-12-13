@@ -331,6 +331,8 @@ if [ "${1:-}" = "up" ] && [ -n "$TS_AUTHKEY_V" ]; then
 fi
 CF_ABS="$(pwd)/docker-compose.yml"
 docker compose -p "${COMPOSE_PROJECT:-magpie-gw}" --project-directory "${MAGPIE_HOST_WORK:-.}" -f "$CF_ABS" --env-file "$ENVF" "$@"
+# v20-P4.2m：ts 容器 recreate 后 tailscale serve 会丢（运行时态，不入卷）→ 幂等恢复 443→caddy 明文后端 8080
+docker exec "${COMPOSE_PROJECT:-magpie-gw}-ts" tailscale serve --bg --https=443 http://127.0.0.1:8080 >/dev/null 2>&1 || echo "[serve][WARN] serve 恢复失败（ts 未就绪？手工：docker exec ${COMPOSE_PROJECT:-magpie-gw}-ts tailscale serve --bg --https=443 http://127.0.0.1:8080）" >&2
 # v20-P4.2k：magpie 首启（下载/生成数据、装载插件）可能数分钟不监听 3430——
 # 不等就绪就质检/横幅会 502；最多等 180s，超时不阻塞（质检仍会如实报 FAIL）
 _wait_up(){
