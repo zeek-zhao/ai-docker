@@ -18,7 +18,7 @@ concurrency:
 
 env:
   REG_FULL: ghcr.io/${{ github.repository_owner }}
-  IMAGE: devbox   # 复用既有 devbox 包（与 v20 层共存，tag 前缀 v21-*）
+  IMAGE: devbox-ssh   # v21 独立包（方案名=镜像名；勿复用 v20 devbox 包，避免 tag 污染）
 
 permissions:
   contents: write
