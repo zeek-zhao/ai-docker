@@ -90,7 +90,7 @@ if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
     -keyout "$CERT_DIR/wildcard.key" -out "$CERT_DIR/wildcard.crt" \
     -days 825 -nodes -subj "/CN=magpie-gw" \
-    -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1},IP:100.127.230.24,IP:100.121.76.60${_san_ip_extra},IP:127.0.0.1" 2>&1 \
+    -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1}${_san_ip_extra},IP:127.0.0.1" 2>&1 \
     || { echo "[FATAL] 生成 TLS 证书失败（openssl），错误见上方输出" >&2
                   echo "  常见原因: generated/ 内有 root 属主残留 → 归权命令（用自有 kit 镜像，root 身份执行）："
          echo "    docker run --rm -v ${MAGPIE_GW_WORK:-~/.magpie-gw}:/work ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest sh -c \"chown -R 1000:1000 /work && chmod -R a+rwX /work\"" >&2

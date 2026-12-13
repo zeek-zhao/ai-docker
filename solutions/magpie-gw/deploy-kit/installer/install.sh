@@ -109,6 +109,11 @@ PYE
     fi
   fi
   if [ -n "${DRYRUN:-}" ]; then echo "[DRYRUN] 升级模式：物料就绪，跳过启动"; exit 0; fi
+# ── 卷属主预置（v20-P4.2p：命名卷首建为 root，magpie 以 MAGPIE_UID 运行会 mkdir 被拒）──
+for _v in magpie-gw-data magpie-gw-config; do
+  docker volume create "magpie-gw_${_v}" >/dev/null 2>&1 || true
+  docker run --rm -u 0 -v "magpie-gw_${_v}:/d" alpine sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d 2>/dev/null || true"
+done
   echo "[up] 启动/更新栈 …"
   MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" \
     MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
@@ -369,6 +374,11 @@ PYTS
     echo "[ts-api][WARN] 同名清理未完成（key 无效/网络不通）——继续启动；如遇注册冲突请检查 api key" >&2
   fi
 fi
+# ── 卷属主预置（v20-P4.2p：命名卷首建为 root，magpie 以 MAGPIE_UID 运行会 mkdir 被拒）──
+for _v in magpie-gw-data magpie-gw-config; do
+  docker volume create "magpie-gw_${_v}" >/dev/null 2>&1 || true
+  docker run --rm -u 0 -v "magpie-gw_${_v}:/d" alpine sh -c "chown -R ${MAGPIE_UID:-1000}:${MAGPIE_GID:-1000} /d 2>/dev/null || true"
+done
 echo "==== 配置完成，启动服务 ===="
 if MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" \
    MAGPIE_UID="${MAGPIE_UID:-1000}" MAGPIE_GID="${MAGPIE_GID:-1000}" \
@@ -391,6 +401,7 @@ if [ "$_up_ok" = 1 ]; then
     for i in $(seq 1 36); do   # 180s（magpie seed 启动实测 1-2 分钟）
       st="$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null || echo starting)"
       [ "$st" = healthy ] && break
+      [ $((i % 6)) = 0 ] && echo "[wait] $c 健康等待中 …$((i * 5))s" >&2
       sleep 5
     done
     [ "$st" = healthy ] || { _up_all_healthy=0; echo "[WARN] $c 未达 healthy（当前：$st）——docker logs $c 查看详情" >&2; }
