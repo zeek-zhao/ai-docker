@@ -282,7 +282,7 @@ fi
 # ── 方案三：TS 固定名保障（占用即删重建；幂等）────────────────────────────
 TS_NODE_NAME="$(sget tailscale node_name)"
 TS_API_KEY="$(strip_q "$(cfg_get deploy.ts_api_key tailscale.api_key 2>/dev/null || true)")"
-if [ -n "$TS_API_KEY" ] && ! [[ "$TS_API_KEY" == *CHANGE-ME* ]] && docker ps --format '{{.Names}}' | grep -q '^magpie-gw-ts$'; then
+if [ -n "$TS_API_KEY" ] && ! [[ "$TS_API_KEY" == *CHANGE-ME* ]] && docker ps --format '{{.Names}}' | grep -q '^magpie-gw-ts$' && ! docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | grep -q '^100\.'; then   # v20-P4.4 守卫：ts 已注册(有 100.x IP)时整段跳过——防止误删当前活节点（213 实证）
   export TS_API_KEY TS_AUTHKEY="$TS_AUTHKEY_V"
   if bash "$GW_ROOT/tools/tailscale/scripts/create-node.sh" --name "$TS_NODE_NAME" --container magpie-gw-ts; then
     echo "[ts] 固定名保障完成：$TS_NODE_NAME"

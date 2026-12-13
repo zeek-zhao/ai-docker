@@ -21,7 +21,7 @@ done
 [[ "$NAME" =~ ^[A-Za-z0-9]([A-Za-z0-9-])*$ ]] || { echo "错误：节点名只能包含字母、数字、连字符" >&2; exit 2; }
 
 TS_CLI=(tailscale)
-[ -n "$TARGET" ] && TS_CLI=(docker exec "$TARGET" tailscale)
+[ -n "$TARGET" ] && TS_CLI=(docker exec "$TARGET" tailscale); TS_SUDO="${TS_SUDO:-}"   # 显式默认空：容器内 root 无需 sudo（213 实证 sudo 挂死）
 
 # 1) 本机识别：以 TS IP 匹配 API addresses（v20-P3：status 的 Self.ID 与 API id 不同源，
 #    用它对比会永远不匹配 → 把自己当占用者删掉——2026-12-12 实测踩坑）
