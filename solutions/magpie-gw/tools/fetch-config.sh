@@ -21,12 +21,12 @@ done
 # shellcheck disable=SC1090
 source "$_LIB"
 type bk_token_resolve >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_LIB）" >&2; exit 1; }
-cd "$SCRIPT_DIR/.."   # 仓内=方案根；部署目录/容器内=部署根（OUT 相对该根的 deploy/）
-OUT=deploy/remote-config.yaml   # v20-P2 一份化：远端来源物理文件；消费入口=软链 deploy/config.yaml
+cd "$SCRIPT_DIR/.."   # 仓内=方案根；部署目录/容器内=部署根（OUT 相对该根；MAGPIE_GW_WORK 优先）
+OUT="${MAGPIE_GW_WORK:-.}/config.yaml"   # v20-P4⑥：单一 config.yaml（MAGPIE_GW_WORK=WORK 根；旧宿主形态=部署根）
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"
 BRANCH="${BACKUP_BRANCH:-main}"
 DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
-mkdir -p deploy
+mkdir -p "$(dirname "$OUT")"
 
 if [ "${1:-}" = "--file" ]; then
   [ -n "${2:-}" ] && [ -f "$2" ] || { echo "用法: fetch-config.sh --file <本地yaml>" >&2; exit 1; }
@@ -37,8 +37,7 @@ if [ "${1:-}" = "--file" ]; then
     echo "[FATAL] 快照缺 web_key/gateway_key_usage（空凭据快照，拒绝落位）——文件已丢弃，未动软链" >&2
     exit 1
   fi
-  ln -sfn "$(basename "$OUT")" deploy/config.yaml
-  echo "[fetch] 已使用本地备份文件 → $OUT（软链 deploy/config.yaml 已就位）"
+  echo "[fetch] 已使用本地备份文件 → $OUT"
   exit 0
 fi
 
@@ -67,5 +66,4 @@ if grep -qE '^  web_key: *(""|)[[:space:]]*(#.*)?$' "$OUT" || ! grep -q '^  gate
   echo "[FATAL] 快照缺 web_key/gateway_key_usage（空凭据快照，拒绝落位）——文件已丢弃，未动软链" >&2
   exit 1
 fi
-ln -sfn "$(basename "$OUT")" deploy/config.yaml
-echo "[fetch] 快照 $LATEST → $OUT（$(wc -l < "$OUT") 行；repo=${REPO}@${BRANCH}；软链 deploy/config.yaml 已就位）"
+echo "[fetch] 快照 $LATEST → $OUT（$(wc -l < "$OUT") 行；repo=${REPO}@${BRANCH}）"

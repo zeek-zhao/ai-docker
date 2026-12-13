@@ -16,10 +16,11 @@
 #
 # 全库 bash/awk 实现，零外部依赖（PyYAML 非必需）。
 # =============================================================================
-# cfg_dir：配置目录定位。显式 MAGPIE_GW_LOCALDIR 优先（容器内 kit 用）；否则按本库
+# cfg_dir：配置目录定位。显式 MAGPIE_GW_WORK 优先（v20-P4：WORK 根即配置根）；旧 MAGPIE_GW_LOCALDIR 兼容（容器内 kit 用）；否则按本库
 # 自身位置推导（仓顶层 common/ → ../solutions/magpie-gw/deploy），**不依赖调用方 cwd**
 #（教训：deploy-up.sh 会 cd 到 deploy/ 再 source，相对 'deploy' 会解析成 deploy/deploy）。
 cfg_dir(){
+  if [ -n "${MAGPIE_GW_WORK:-}" ]; then printf '%s' "$MAGPIE_GW_WORK"; return 0; fi
   if [ -n "${MAGPIE_GW_LOCALDIR:-}" ]; then printf '%s' "$MAGPIE_GW_LOCALDIR"; return 0; fi
   local lib
   lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -176,7 +177,8 @@ out['deploy'] = {
 }
 yaml.safe_dump(out, open(dst, 'w'), allow_unicode=True, sort_keys=False, default_flow_style=False)
 PY
-    cfg_link local && echo "[cfg] 已从旧部署清单迁移生成 $d/local-config.yaml 并软链 config.yaml"
+    mv -f "$d/local-config.yaml" "$f" 2>/dev/null || true   # v20-P4：单一 config.yaml（不再 local/remote 分身+软链）
+    echo "[cfg] 已从旧部署清单迁移生成 $f"
     return 0
   fi
   # ── awk 回落：逐键提取旧 STATE（两级结构），模板化输出新 schema（零 PyYAML 依赖）──
@@ -242,6 +244,7 @@ deploy:
 YEOF
   } > "$d/local-config.yaml"
   chmod 600 "$d/local-config.yaml" 2>/dev/null || true
-  cfg_link local && echo "[cfg] 已从旧部署清单迁移生成 $d/local-config.yaml（awk 零依赖路径）并软链 config.yaml"
+  mv -f "$d/local-config.yaml" "$f" 2>/dev/null || true        # v20-P4：单一 config.yaml
+  echo "[cfg] 已从旧部署清单迁移生成 $f（awk 零依赖路径）"
   return 0
 }

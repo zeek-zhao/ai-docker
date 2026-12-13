@@ -60,7 +60,8 @@ sg2(){ # <key> <new_section> <old_section>
 strip_q() { local v="$1"; v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"; echo "$v"; }
 
 # ── TLS 万能证书（SAN=全部入口名；无通配避免 on-demand permission 限制）──────
-CERT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated"
+MAGPIE_GEN_DIR="${MAGPIE_GEN_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)/generated}"   # v20-P4：generated 归 WORK 根（镜像内调用方传 $WORK/generated）
+CERT_DIR="$MAGPIE_GEN_DIR"
 mkdir -p "$CERT_DIR"
 if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   rm -f "$CERT_DIR/openssl-err.log" "$CERT_DIR/wildcard.crt" "$CERT_DIR/wildcard.key" 2>/dev/null || true
@@ -70,7 +71,7 @@ if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
   _tsip="$(docker exec magpie-gw-ts tailscale ip -4 2>/dev/null | head -1 || true)"
   _fq="$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*"\(.*\)"$/\1/' | sed 's/\.$//' || true)"
   [ -n "$_fq" ] || _fq="$(awk '$1 !~ /^100\./{print $1; exit}' /run/devbox/dsh/ts-hosts 2>/dev/null || true)"
-  [ -n "$_fq" ] || _fq="devbox-unknown.ts.net"
+  [ -n "$_fq" ] || _fq="$(sget tailscale node_name 2>/dev/null || echo magpie-ts)"   # v20-P4⑤：兜底=配置节点名（短域名 SAN），不再写死旧宿主名
   _san_ip_extra=""
   [ -n "${_tsip:-}" ] && _san_ip_extra=",IP:${_tsip}"
   echo "[cert] lan=${_lan:-none} fq=${_fq} ts_ip=${_tsip:-none}"
@@ -121,41 +122,39 @@ ENVF=$(mktemp /tmp/magpie-gw-env.XXXXXX); trap 'rm -f "$ENVF"' EXIT
   # /help 密码门（v20-P3 · 唯一源=config.yaml credentials.help_password）：
   #   优先级：deploy/config.yaml（软链入口，含 remote/local 两来源） > deploy/backup-latest-local.yaml
   #   均缺失 → 生成本地随机密码并落 deploy/help-password.local（WARN 提示跑 make-backup.sh 固化）
-  HELP_PW=""
-  for CF in "$(cfg_resolve 2>/dev/null || true)" backup-latest-local.yaml; do
-    [ -n "$CF" ] && [ -f "$CF" ] || continue
-    HELP_PW="$(awk '/^credentials:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+help_password:/{sub(/^.*help_password:[[:space:]]*"?/,"");sub(/".*$/,"");print;exit}' "$CF")"
-    case "$HELP_PW" in ""|见*) HELP_PW="" ;; *) break ;; esac   # 「见 deploy/help-password.local」指引文本视为未设置
-  done
+  # v20-P4⑥：密码唯一落点=config.yaml credentials.help_password（宿主不再出现 .local 文件）
+  HELP_PW="$(strip_q "$(cfg_get credentials.help_password 2>/dev/null || true)")"
+  case "$HELP_PW" in ""|见*) HELP_PW="" ;; esac   # 「见 xxx」指引文本视为未设置
   if [ -z "$HELP_PW" ]; then
     HELP_PW="$(openssl rand -hex 8 2>/dev/null || (cat /proc/sys/kernel/random/uuid | tr -d '-' | cut -c1-16))"
-    printf '%s\n' "$HELP_PW" > help-password.local && chmod 600 help-password.local
-    echo "[WARN] 备份配置缺 credentials.help_password → 已生成本地临时密码（deploy/help-password.local）；请尽快跑 tools/make-backup.sh 固化到备份仓" >&2
+    if cfg_set credentials.help_password "$HELP_PW" 2>/dev/null; then
+      echo "[WARN] 配置缺 credentials.help_password → 已生成并写回 config.yaml（建议跑 make-backup.sh 固化到备份仓）" >&2
+    else
+      echo "[FATAL] 配置缺 credentials.help_password 且自动写回失败（PyYAML 不可用）——请手工在 config.yaml credentials 段补 help_password" >&2
+      exit 1
+    fi
   fi
   echo "HELP_USER=$(sg2 help_user credentials magpie)" >> "$ENVF"  # v20-P3 方案二：账号进唯一源（bcrypt 复用本地 caddy 镜像）
   # bcrypt 每次哈希带随机 salt：同一密码每次算出的 hash 都不同 → env 变化 → caddy 无谓 Recreate。
   # 因此 hash 必须缓存：密码与缓存一致时复用旧 hash，密码真正变化时才重算。
-  HPF=help-password.local; HSHF=help-hash.local
-  CACHED_PW="$(cat "$HPF" 2>/dev/null || true)"; CACHED_HASH="$(cat "$HSHF" 2>/dev/null || true)"
+  # v20-P4⑥：bcrypt hash 缓存进 config.yaml deploy.help_hash_bcrypt（密码不变→hash 复用→caddy 不无谓 Recreate）
+  CACHED_HASH="$(strip_q "$(cfg_get deploy.help_hash_bcrypt 2>/dev/null || true)")"
+  CACHED_PW="$(strip_q "$(cfg_get credentials.help_password 2>/dev/null || true)")"
   if [ -n "$CACHED_HASH" ] && [ "$CACHED_PW" = "$HELP_PW" ]; then
     HELP_HASH="$CACHED_HASH"
   else
     HELP_HASH="$(docker run --rm -i "${CADDY_IMAGE:-ghcr.io/zeek-zhao/caddy:2}" caddy hash-password --plaintext "$HELP_PW" 2>/dev/null)" \
       || { echo "[FATAL] caddy hash-password 失败（镜像不可用？）" >&2; exit 1; }
-    printf '%s\n' "$HELP_PW" > "$HPF" && chmod 600 "$HPF" 2>/dev/null || true
-    printf '%s\n' "$HELP_HASH" > "$HSHF" && chmod 600 "$HSHF" 2>/dev/null || true
+    cfg_set deploy.help_hash_bcrypt "$HELP_HASH" 2>/dev/null || echo "[WARN] hash 缓存写回 config.yaml 失败（每次重算，不影响正确性）" >&2
   fi
   echo "HELP_HASH=$(printf '%s' "$HELP_HASH" | sed 's/\$/\$\$/g')" >> "$ENVF"   # compose env-file 会插值 $VAR → bcrypt 的 $2a$14$ 必须转义为 $$
   # 面板可信任 Host（v20-P2）：magpie 拒绝陌生 Host 头（IP 直连 401 根因）→
   # 面板反代固定 Host=完整 MagicDNS FQDN（唯一配置源 access.lan 剥 scheme；缺失时探测现网）
   PANEL_HOST=""
   _cfl="$(cfg_resolve 2>/dev/null || true)"
-  for _cf in "${_cfl:-__none__}" backup-latest-local.yaml; do
-    [ "$_cf" = "__none__" ] && continue
-    [ -f "$_cf" ] || continue
-    PANEL_HOST="$(awk '/^access:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+lan:/{v=$2; gsub(/https?:\/\//,"",v); sub(/[[:space:]]*#.*$/,"",v); gsub(/"/,"",v); print v; exit}' "$_cf")"
-    [ -n "$PANEL_HOST" ] && break
-  done
+  if [ -n "$_cfl" ] && [ -f "$_cfl" ]; then
+    PANEL_HOST="$(awk '/^access:/{f=1;next} /^[^[:space:]]/{f=0} f&&/^[[:space:]]+lan:/{v=$2; gsub(/https?:\/\//,"",v); sub(/[[:space:]]*#.*$/,"",v); gsub(/"/,"",v); print v; exit}' "$_cfl")"
+  fi
   [ -n "$PANEL_HOST" ] || PANEL_HOST="$(sget tailscale node_name).$(docker exec magpie-gw-ts tailscale status --json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('MagicDNSSuffix',''))" 2>/dev/null || echo local)"
   echo "PANEL_HOST=$PANEL_HOST" >> "$ENVF"
   # 复查③④：Caddyfile 占位 env（default_sni / FQDN 通配后缀）
@@ -287,7 +286,7 @@ if [ "${1:-}" = "up" ] && [ -n "$TS_AUTHKEY_V" ]; then
   if docker logs magpie-gw-ts 2>&1 | grep -q "invalid key"; then
     echo "[提示] magpie-gw-ts 登录失败（invalid key）——检查 deploy/config.yaml 的 deploy.authkey：" >&2
     echo "       必须是 tskey-auth- 开头的 Auth key（admin → Settings → Keys → Generate auth key，勾 Reusable）；" >&2
-    echo "       tskey-api- 是管理 API key，不能登录节点。改好后重跑: bash deploy/deploy-up.sh up -d" >&2
+    echo "       tskey-api- 是管理 API key，不能登录节点。改好 config.yaml 后重跑升级模式（install）或 deploy-up.sh up -d" >&2
   fi
 fi
 CF_ABS="$(pwd)/docker-compose.yml"
@@ -315,15 +314,21 @@ if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
     [ -n "$_tsfqdn" ] || _tsfqdn="$(strip_q "$(cfg_get access.ts_name tailscale.node_name 2>/dev/null || true)")"; _tsfqdn="${_tsfqdn#https://}"; _tsfqdn="${_tsfqdn%%/*}"
     [ -n "$_tsfqdn" ] || _tsfqdn="<ts-name>.ts.net"
   fi
+  _tsn="$(strip_q "$(cfg_get tailscale.node_name 2>/dev/null || true)")"; _tsn="${_tsn:-magpie-ts}"
   cat <<EOF
 
 ==== magpie-gw 部署完成 · 访问入口 ====
-  面板(局域网):  https://${_lan:-<LAN_IP>}:8000/?k=${_wk:-<web_key>}
-  面板(TS域名):  https://${_tsfqdn}:443/?k=${_wk:-<web_key>}
-  面板(TS IPv4): https://${_tsip:-<TS_IP>}:443/?k=${_wk:-<web_key>}（自签证书需信任一次）
-  帮助页:        https://${_lan:-<LAN_IP>}:8000/help   账号 help / 密码 ${HELP_PW:-<见 deploy/help-password.local>}
-  自检:          bash tools/verify-gw.sh all   （应 PASS=18 FAIL=0）
-  web_key 位置:  deploy/config.yaml（credentials.web_key） · help 密码源: ${HELP_PW_SRC:-deploy/help-password.local}
+  ■ 帮助页（推荐首选，含全部入口/凭据说明）：
+      局域网:      https://${_lan:-<LAN_IP>}:8000/help
+      TS 域名:     https://${_tsn}/help/
+      TS IPv4:     ${_tsip:+https://${_tsip}/help/}
+      账号: help / 密码: ${HELP_PW:-见 config.yaml credentials.help_password}
+  ■ 面板（web_key 登录）：
+      https://${_tsn}/?k=${_wk:-<web_key>}
+      https://${_lan:-<LAN_IP>}:8000/?k=${_wk:-<web_key>}（自签证书需信任一次）
+  ■ 质检报告：  https://${_lan:-<LAN_IP>}:8000/help/quality-report.html
+  ■ 自检:        docker run --rm -v <WORK>:/work -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest bash /kit/tools/verify-gw.sh all   （应 PASS=18 FAIL=0）
+  ■ 唯一配置:    <WORK>/config.yaml（全部凭据；help 密码源=credentials.help_password）
 ========================================================
 EOF
 fi
