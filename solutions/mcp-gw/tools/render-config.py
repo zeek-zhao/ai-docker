@@ -97,7 +97,7 @@ def main():
             os.chmod(cpath, 0o600)
 
             program_id = f"mcp-{rel}"
-            env = f'MCP_GW_CONFIG="{cpath}"'
+            env = f'MCP_SUITE_CONFIG="{cpath}"'  # launcher 契约（sites/ 沿用旧资产 MCP_SUITE_CONFIG）
             gw_cmd = (f"/usr/local/bin/supergateway --stdio '{LAUNCHERS[name]}' "
                       f"--outputTransport {transport} --port {gw_port} --baseUrl http://127.0.0.1:{gw_port}")
             programs.append(
@@ -127,9 +127,10 @@ def main():
         f.write(caddy_prog + "".join(programs))
 
     tls_line = "  tls internal\n" if scheme == "https" else ""
+    site = f"{scheme}://127.0.0.1:{listen}, {scheme}://localhost:{listen}"  # 裸 ":port" 无证书身份（TLS internal error）；127.0.0.1+localhost 双名签一张内部证书
     caddy = (
         '{\n  admin off\n}\n\n'
-        f':{listen} {{\n'
+        f'{site} {{\n'
         + tls_line
         + "".join(routes)
         + '  handle /healthz {\n    respond "ok" 200\n  }\n'

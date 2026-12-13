@@ -138,6 +138,8 @@ def main():
                 return record(tag, False, "initialize 无响应")
             if op == "initialize":
                 info = json.dumps(init, ensure_ascii=False)
+                if "error" in init and init.get("error"):
+                    return record(tag, False, f"initialize 返回错误: {json.dumps(init['error'], ensure_ascii=False)[:120]}")
                 ok = (not expect_contains) or expect_contains in info
                 return record(tag, ok, f"serverInfo={info[:120]}")
             if op == "tools_list":

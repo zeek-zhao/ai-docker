@@ -83,8 +83,14 @@ if [ "$OFF_LEGACY" = "1" ]; then
     docker volume rm mcp-suite_mcp-suite-logs 2>/dev/null || true
   fi
 fi
-echo "[deploy] ② 拉取镜像 $IMAGE"
-docker pull "$IMAGE" >/dev/null && echo "[deploy] 镜像就绪"
+echo "[deploy] ② 准备镜像 $IMAGE"
+if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "[deploy] 本地已有该镜像，跳过 pull"
+elif docker pull "$IMAGE" >/dev/null 2>&1; then
+  echo "[deploy] 镜像已拉取"
+else
+  echo "[deploy] ❌ 镜像不可用（本地无且远端拉取失败）" >&2; exit 1
+fi
 ENVF=$(mktemp); trap 'rm -f "$ENVF"' EXIT
 printf 'MCP_GW_IMAGE=%s\nMCP_GW_LISTEN=%s\nMCP_GW_CONFIG_FILE=%s\n' \
   "$IMAGE" "$LISTEN" "$CONFIG" > "$ENVF"
@@ -104,7 +110,7 @@ echo "[deploy] 容器健康：$ST"
 
 # ---------- ④ 测试 ----------
 echo "[deploy] ④ 按配置内嵌 tests 全量测试（容器内 verify）"
-if docker exec mcp-gw verify "$CONFIG"; then
+if docker exec mcp-gw verify /run/config/mcp-gw.yaml; then
   echo "[deploy] ✅ 部署完成：启动 + 测试全绿。建议推送快照：docker exec mcp-gw bash /opt/mcp-gw/tools/make-backup.sh $CONFIG（或在仓内 bash tools/make-backup.sh）"
 else
   echo "[deploy] ❌ 测试存在失败项，部署未通过（见上清单）" >&2

@@ -14,7 +14,7 @@ ARG USE_CN_MIRROR
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
     if [ "$USE_CN_MIRROR" = "1" ]; then \
-      sed -i 's|http://archive.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
+      sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
     fi; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
@@ -106,6 +106,7 @@ COPY --from=atlassian /opt/mcp/atlassian /opt/mcp/atlassian
 COPY --from=github    /opt/mcp/github    /opt/mcp/github
 COPY --from=jenkins   /opt/mcp/jenkins   /opt/mcp/jenkins
 COPY tools/ /opt/mcp-gw/tools/
+RUN ln -sf /opt/mcp-gw/tools/verify.sh /usr/local/bin/verify && chmod 0755 /opt/mcp-gw/tools/verify.sh
 COPY entrypoint.sh /opt/mcp-gw/entrypoint.sh
 COPY config/mcp-gw.example.yaml /opt/mcp-gw/config/mcp-gw.example.yaml
 RUN set -eux; \

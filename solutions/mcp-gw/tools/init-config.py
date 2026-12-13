@@ -72,8 +72,8 @@ def default_route(name, inst_id):
 
 
 def instance_tests(route):
-    """默认探针：路由 http 200（经 Caddy 反代到 supergateway /mcp）。"""
-    return [{"type": "http", "path": route, "expect_status": 200}]
+    """默认探针：mcp initialize 握手（streamableHttp 对 GET 返回 405 且随版本漂移，initialize 才是版本无关的功能探针）。"""
+    return [{"type": "mcp", "path": route, "op": "initialize"}]
 
 
 def validate_ready(doc):
@@ -151,6 +151,7 @@ def migrate(old_path, out_path):
         ep_map[key] = ep
 
     services = {}
+    port_cursor = [9100]  # 新栈端口自洽：全局实例序递增，不依赖旧端口值
     for name, spec in old_services.items():
         spec = copy.deepcopy(spec)
         raw_insts = spec.get("instances")
@@ -165,8 +166,9 @@ def migrate(old_path, out_path):
         for inst in insts:
             iid = str(inst.get("id", "main"))
             old_ep = ep_map.get((name, iid), {})
-            port = int(old_ep.get("port", 0)) or 9100 + len(new_insts) + 1
-            route = default_route(name, iid)
+            port_cursor[0] += 1
+            port = port_cursor[0]
+            route = str(old_ep.get("path") or default_route(name, iid))
             transport = str(old_ep.get("transport", "streamable-http"))
             inst["endpoint"] = {"port": port, "route": route, "transport": transport}
             inst["tests"] = instance_tests(route)
