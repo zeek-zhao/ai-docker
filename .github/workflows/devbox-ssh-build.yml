@@ -1,26 +1,24 @@
-name: devbox-ssh-build
+name: devbox-ssh-v21-build
 
 on:
   push:
     branches: [main, 'feat/**']
     paths:
-      - "solutions/devbox-ssh/**"
-      - "solutions/layered-image-build/**"
-      - ".github/workflows/devbox-ssh-build.yml"
+      - "solutions/devbox-ssh-v21/**"
+      - ".github/workflows/devbox-ssh-v21-build.yml"
   pull_request:
     paths:
-      - "solutions/devbox-ssh/**"
-      - "solutions/layered-image-build/**"
-      - ".github/workflows/devbox-ssh-build.yml"
+      - "solutions/devbox-ssh-v21/**"
+      - ".github/workflows/devbox-ssh-v21-build.yml"
   workflow_dispatch:
 
 concurrency:
-  group: devbox-ssh-${{ github.ref }}
+  group: devbox-ssh-v21-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   REG_FULL: ghcr.io/${{ github.repository_owner }}
-  IMAGE: devbox   # 复用既有 CI 关联包（devbox-ssh 包名被软删除锁占用）
+  IMAGE: devbox   # 复用既有 devbox 包（与 v20 层共存，tag 前缀 v21-*）
 
 permissions:
   contents: read
@@ -34,28 +32,19 @@ jobs:
       - name: Shell 语法检查
         run: |
           set -e
-          find solutions/devbox-ssh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
-      - name: 引擎单测（layered-image-build）
+          find solutions/devbox-ssh-v21 -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          bash -n solutions/devbox-ssh-v21/entrypoint.sh
+          for f in solutions/devbox-ssh-v21/entrypoint.d/*.sh solutions/devbox-ssh-v21/tools/v21/* solutions/devbox-ssh-v21/lib/*.sh; do bash -n "$f"; done
+      - name: BATS 用例解析（bats -c）
         run: |
-
-          npx --yes bats solutions/layered-image-build/tests/engine.bats
-      - name: BATS 用例解析（bats -c 全集）
-        run: |
-
-          cd solutions/devbox-ssh/tests
-          total=0
-          for f in *.bats; do
-            n="$(npx --yes bats -c "$f")"
-            echo "$f: $n"
-            total=$((total + n))
-          done
-          echo "总用例数: $total"
-          [ "$total" -ge 100 ]
+          n="$(npx --yes bats -c solutions/devbox-ssh-v21/tests/v21.bats)"
+          echo "v21.bats 用例数: $n"
+          [ "$n" -ge 3 ]
       - name: compose config 校验
         run: |
-          cd solutions/devbox-ssh
-          WEB_PORT=8000 SSH_PORT=127.0.0.1:2222 DEVBOX_IMAGE=devbox:ci \
-          docker compose -f docker-compose.yml -p devbox-ssh config --quiet
+          cd solutions/devbox-ssh-v21
+          WEB_PORT=8443 SSH_PUBLISH= DEVBOX_IMAGE=devbox:ci \
+          docker compose -f docker-compose.yml -p devbox-ssh-v21 config --quiet
 
   build:
     runs-on: ubuntu-latest
@@ -69,20 +58,28 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 编译 render-config
-        run: bash solutions/devbox-ssh/scripts/build-render.sh
-      - name: 构建 core→toolchain→base→ssh（共享引擎，内容寻址 tag + GHCR 推送，命中即 SKIP）
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: 解析 base 层锁定 tag（layers.yaml 单一来源）
+        id: base
         run: |
-          # feature 分支只落内容标签，不抢占 main 滚动别名（ALIAS_PUSH 门禁）
-          _alias=0; [ "$GITHUB_REF" = "refs/heads/main" ] && _alias=1
-          ALIAS_PUSH=$_alias bash solutions/devbox-ssh/scripts/build.sh   # 全链 core→toolchain→base→ssh
-      - name: 谱系校验
-        run: bash solutions/layered-image-build/scripts/verify.sh devbox-ssh all
-      # 保留策略：每个 family 仅保留最新 KEEP 个内容标签（滚动别名/时间戳快照豁免）
-      - name: Tag retention（每 family 保留最新 3 个）
-        env:
-          GITHUB_TOKEN: ${{ secrets.REGISTRY_PAT }}
+          _tag="$(python3 -c "import yaml;print(yaml.safe_load(open('solutions/devbox-ssh-v21/layered/config/layers.yaml'))['app']['args']['BASE_LAYER_TAG'])")"
+          echo "tag=$_tag" >> "$GITHUB_OUTPUT"
+      - name: 构建 app 层（devbox-ssh-v21）
+        # steps.base.outputs.tag 已是完整 digest ref，不再加前缀
         run: |
-          KEEP=3 APPLY=1 bash solutions/layered-image-build/scripts/tag-retention.sh devbox-ssh
+          _sha="$(git rev-parse --short=8 HEAD)"
+          docker build -f solutions/devbox-ssh-v21/Dockerfile.app \
+            --build-arg BASE_LAYER_TAG="${{ steps.base.outputs.tag }}" \
+            -t "${REG_FULL}/${IMAGE}:v21-app-${_sha}" solutions/devbox-ssh-v21
+          docker push "${REG_FULL}/${IMAGE}:v21-app-${_sha}"
+          echo "sha_tag=v21-app-${_sha}" >> "$GITHUB_OUTPUT" && echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:v21-app-${_sha}" >> "$GITHUB_ENV"
+      - name: 别名 v21（仅 main）
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker pull "$IMAGE_TAG"
+          docker tag "$IMAGE_TAG" "${REG_FULL}/${IMAGE}:v21"
+          docker push "${REG_FULL}/${IMAGE}:v21"
+      - name: 镜像内静态 bats（运行时用例自动 skip）
+        run: |
+          docker run --rm --entrypoint bats "$IMAGE_TAG" /usr/local/share/devbox/tests/v21.bats
+      - name: 摘要
+        run: echo "### devbox-ssh-v21 构建 ✅ $IMAGE_TAG" >> "$GITHUB_STEP_SUMMARY"
