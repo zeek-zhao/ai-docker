@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# =============================================================================
+# config-push —— v21 推送本地唯一配置源到备份仓并回读比对（本地 ≡ 远端）
+# 用法：config-push [-r repo] [-b branch] [-p path] [-f local] [-m message]
+#   推送后 bk_download_file 回读，sha256 双向比对；不一致则报错退出（幂等安全）。
+# =============================================================================
+set -euo pipefail
+REPO="${CONFIG_REPO:-}"; BRANCH="${CONFIG_BRANCH:-main}"; CPATH="${CONFIG_PATH:-}"; LOCAL="${DEVBOX_CONFIG:-/etc/devbox/config.yaml}"; MSG="devbox-ssh: 更新唯一配置源"
+while [ $# -gt 0 ]; do case "$1" in
+  -r|--repo) REPO="${2:-}"; shift 2;; -b|--branch) BRANCH="${2:-}"; shift 2;;
+  -p|--path) CPATH="${2:-}"; shift 2;; -f|--file) LOCAL="${2:-}"; shift 2;;
+  -m|--message) MSG="${2:-}"; shift 2;; *) echo "[config-push] 未知参数：$1"; exit 1;; esac; done
+_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/backup-lib.sh"   # tools/v21/../.. = 方案根/lib
+# shellcheck source=/dev/null
+source "$_LIB"
+[ -n "$REPO" ] && [ -n "$CPATH" ] && [ -f "$LOCAL" ] || { echo "[config-push] 用法：需 -r repo -p path -f local"; exit 1; }
+_sha_local="$(sha256sum "$LOCAL" | cut -d' ' -f1)"
+echo "[config-push] 推送 ${LOCAL} → ${REPO}@${BRANCH}:${CPATH}"
+_sha_commit="$(bk_push_file "$REPO" "$BRANCH" "$CPATH" "$LOCAL" "$MSG")"
+TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
+bk_download_file "$REPO" "$BRANCH" "$CPATH" "$TMP"
+_sha_remote="$(sha256sum "$TMP" | cut -d' ' -f1)"
+if [ "$_sha_local" = "$_sha_remote" ]; then
+  echo "[config-push] 一致性校验通过（sha256=${_sha_local:0:12}…，commit=${_sha_commit:0:12}…）——本地文件 ≡ 远端文件"
+else
+  echo "[config-push] 错误：推送后回读不一致！local=${_sha_local:0:12} remote=${_sha_remote:0:12}"; exit 4
+fi
