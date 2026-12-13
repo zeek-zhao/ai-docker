@@ -104,11 +104,11 @@ check_authkey(){ case "$1" in
 detect_host_lan_ip() {
   local img ip
   for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host --entrypoint "$img" --entrypoint sh -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
+    ip="$(docker run --rm --network host --entrypoint sh "$img" -c 'ip -4 route get 1.1.1.1 2>/dev/null' 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)"
     [ -n "$ip" ] && { echo "$ip"; return 0; }
   done
   for img in "$KIT_IMAGE" alpine:3.19; do
-    ip="$(docker run --rm --network host --entrypoint "$img" --entrypoint sh -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
+    ip="$(docker run --rm --network host --entrypoint sh "$img" -c 'hostname -i 2>/dev/null' 2>/dev/null | tr ' ' '\n' | grep -vE '^(172\.(1[6-9]|2[0-9]|3[01])\.|127\.)' | grep -E '^[0-9]+\.' | head -1)"
     [ -n "$ip" ] && { echo "$ip"; return 0; }
   done
   return 1   # 失败不打印占位 —— 由调用方强制追问（批示④）
