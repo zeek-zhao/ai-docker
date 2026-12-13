@@ -1,0 +1,21 @@
+# =============================================================================
+# mcp-gw · 部署编排（对外暴露最小化：唯一端口 8888 + 配置单文件 ro 挂载，零其他挂载）
+# =============================================================================
+services:
+  mcp-gw:
+    image: ${MCP_GW_IMAGE:?MCP_GW_IMAGE 必须显式指定（如 ghcr.io/zeek-zhao/mcp-gw:final-<hash>）}
+    container_name: mcp-gw
+    restart: unless-stopped
+    ports:
+      - "${MCP_GW_LISTEN:?MCP_GW_LISTEN 必须显式指定}:8888"
+    volumes:
+      - "${MCP_GW_CONFIG_FILE:?MCP_GW_CONFIG_FILE 必须显式指定}:/run/config/mcp-gw.yaml:ro"
+    environment:
+      MCP_GW_MODE: "${MCP_GW_MODE:-}"
+      BACKUP_REPO: "${BACKUP_REPO:-}"
+    healthcheck:
+      test: ["CMD", "sh", "-c", "curl -skf https://127.0.0.1:8888/healthz 2>/dev/null || curl -sf http://127.0.0.1:8888/healthz 2>/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s

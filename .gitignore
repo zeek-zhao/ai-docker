@@ -87,3 +87,7 @@ solutions/magpie-gw/deploy/config.yaml
 solutions/magpie-gw/deploy/local-config.yaml
 solutions/magpie-gw/deploy/remote-config.yaml
 solutions/magpie-gw/deploy/backup-latest-local.yaml
+
+# mcp-gw 部署外壳敏感物（solutions/mcp-gw/deploy/）：真实配置/备份快照/token 不入库
+solutions/mcp-gw/deploy/**
+!solutions/mcp-gw/deploy/.gitkeep
