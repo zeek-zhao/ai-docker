@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# tailscaled 常驻离线垫片（TS-04 测试专用，不入镜像）：有界存活 30s 自灭，防孤儿进程泄漏。
+LOG="${MOCK_TS_LOG:-/dev/null}"
+printf 'tailscaled %s\n' "$*" >> "$LOG"
+for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+  sleep 1
+done

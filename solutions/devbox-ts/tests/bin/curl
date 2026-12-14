@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# curl 离线垫片（KEY-03 测试专用，不入镜像）：记录请求 argv 后模拟不可达（exit 1）。
+# 记录路径由 MOCK_CURL_REC 指定（默认丢弃），用例据此断言 Authorization 头形态。
+REC="${MOCK_CURL_REC:-/dev/null}"
+printf 'curl %s\n' "$*" >> "$REC"
+exit 1

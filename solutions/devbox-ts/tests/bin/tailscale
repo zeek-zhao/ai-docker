@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# tailscale CLI 离线垫片（TS-04 测试专用，不入镜像）：记录调用、可编排 up 失败次数。
+# 入口实际调用形态为 `tailscale --socket=<path> up ...`（旗标先行），
+# 故按参数扫描定位子命令，不能只看 $1。
+# 失败编排：MOCK_TS_UP_FAILS_FILE 指向计数文件（>0 则本次 up 失败并自减）。
+LOG="${MOCK_TS_LOG:-/dev/null}"
+printf 'tailscale %s\n' "$*" >> "$LOG"
+for a in "$@"; do
+  case "$a" in
+    --*) ;;   # 全局/连接旗标（--socket= 等）跳过
+    up)
+      cf="${MOCK_TS_UP_FAILS_FILE:-}"
+      if [ -n "$cf" ] && [ -f "$cf" ]; then
+        n="$(cat "$cf" 2>/dev/null || echo 0)"
+        if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+          printf '%s' "$((n - 1))" > "$cf"
+          exit 1
+        fi
+      fi
+      exit 0 ;;
+    serve) exit 0 ;;
+    version) echo "1.106.4-mock" ;;
+  esac
+done
+exit 0
