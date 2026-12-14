@@ -69,7 +69,7 @@ jobs:
       - name: 镜像冒烟（render+verify 入口）
         run: |
           docker pull "${{ needs.build.outputs.tag }}"
-          docker run --rm --entrypoint "${{ needs.build.outputs.tag }}" \
+          docker run --rm "${{ needs.build.outputs.tag }}" \
             python3 /opt/mcp-gw/tools/render-config.py /opt/mcp-gw/config/mcp-gw.example.yaml /tmp/render
-          docker run --rm --entrypoint "${{ needs.build.outputs.tag }}" \
+          docker run --rm "${{ needs.build.outputs.tag }}" \
             python3 /opt/mcp-gw/tools/verify.py --help
