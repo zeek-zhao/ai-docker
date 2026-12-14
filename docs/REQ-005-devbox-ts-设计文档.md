@@ -4,9 +4,9 @@
 |---|---|
 | 文档编号 | REQ-005（全局需求序号表见 §1.6） |
 | 方案目录 | `solutions/devbox-ts/` |
-| 版本 | v1.1 |
+| 版本 | v1.2 |
 | 日期 | 2026-12-14 |
-| 状态 | 设计文档（归属形态 A 已由需求方拍板；本版按需求方拍板拆分规范重构为六要素：原始需求 / 实现方式 / 架构设计 / 测试方法 / 部署方式 / 备份方式；差距与待办独立成册 `docs/GAP-REQ-005-devbox-ts-差距与待办.md`。文中标注「待执行 / 待勘查 / 待确认」者尚未实施或未核实） |
+| 状态 | 设计文档（归属形态 A 已由需求方拍板；本版按需求方拍板拆分规范重构为六要素：原始需求 / 实现方式 / 架构设计 / 测试方法 / 部署方式 / 备份方式；差距与待办独立成册 `docs/GAP-REQ-005-devbox-ts-差距与待办.md`。文中标注「待执行 / 待勘查 / 待确认」者尚未实施或未核实；v1.2 新增「7 规范符合性」章，对齐 docs/20 统一设计规范） |
 | 维护人 | zeek.zhao |
 | 勘查基准 | 2026-12-14，仓库 `ai-docker-main`（main 工作区），`solutions/devbox-ts/` 全量 10 文件 + 宿主栈 `solutions/devbox-dsh/`、上游 `solutions/devbox-ssh/`、部署壳 `develop/devbox/local/`、共享库 `common/ts/`、流水线 `.github/workflows/devbox-ts-build.yml` 专项勘查；v1.1 增补备份链勘查（部署壳备份脚本、deploy-state tailscale 段、还原等级规范）；证据均附 file:line |
 
@@ -348,7 +348,82 @@ L3/L4 均须显式确认 + pre-restore 备份（docs/15 §4.1.3 破坏性显式�
 | ③ | `stop.sh:13` `BASE_DIR="$REPO_ROOT/solutions/devbox"`（v8 旧脚本）指向退役中目录（AGENTS.md §2.1），与现行两容器拓扑组合（`compose.local.yml:5-7` 引 devbox-dsh compose）的一致性未核 | 脚本 vs 名册漂移 | 停机/删卷入口可能作用于过期 compose 组合（GAP-09） |
 | ④ | TS 身份卷（tailscaled state）无独立备份/导出动作：备份壳只覆盖配置/凭据/缓存（`:44-47,:102`），无卷级快照；L3 删卷后节点历史与 serve CLI 配置不可恢复 | 卷为唯一持久化（§6.1） | 卷级备份是否立项属设计决策，待需求方拍板（GAP-10） |
 
-## 7 工程遗留问题
+## 7 规范符合性
+
+本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP-REQ-005-devbox-ts-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名指代。说明：本方案为 sidecar 形态，部署/还原/备份面由宿主栈（REQ-003 devbox-ssh、REQ-004 devbox-dsh）承担，相关检查项按「待整改（待评估）」判定并标注归属。
+
+### 7.1 镜像命名与 tag 通道
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 镜像名＝方案 ID（devbox-ts） | 符合 | layers image devbox-ts（`layered/config/layers.yaml`）＋registry 登记（`config/images-registry.yaml:236-238`） |
+| kit 镜像＝<方案名>-kit | 符合 | 本方案无 kit 形态，不涉及 |
+| 业务 tag 走 stable / stable-<yyyymmdd> 通道，禁 latest/时间戳/分支名 tag | 差距 | :ts 层别名作业务引用＋无 stable＋镜像与缓存混装（`registry:236-243`；deploy-state.example TS_IMAGE :ts）→ GAP-11（本版新增） |
+| PR 构建不推正式 tag | 符合 | PR 仅推内容 tag（非正式 tag；零 registry 写违例并入 GAP-12 判定） |
+| 推送在测试之后（先测后推） | 差距 | verify 于 push 后执行（`devbox-ts-build.yml:63-71`）→ GAP-12（本版新增） |
+| GC 已挂接且参数与 registry 登记一致 | 符合 | gc-tags KEEP=3 已挂接且 PR 跳过（`devbox-ts-build.yml:72-78`；KEEP 参数化收敛注记见 docs/20 遗留 #5） |
+
+### 7.2 一键部署与还原
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 部署面单入口 deploy-up.sh（init→up→verify→backup 四阶段） | 待整改 | sidecar 无独立部署面，随宿主栈 REQ-003/REQ-004 部署面拉起（本文 §5）→ T-16 域待评估 |
+| init 双模式（--backup-repo / --local） | 待整改 | 同上，随宿主栈 init 渲染链核定 → T-16 域待评估 |
+| restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 待整改 | 同上，随宿主栈 restore 契约覆盖范围核定 → T-16 域待评估 |
+| 配置来源链三层（显式 > 现配置 → 备份仓 → fresh） | 待整改 | 同上，随宿主栈来源链核定 → T-16 域待评估 |
+| 备份 path 固定契约（<方案>/config.yaml） | 待整改 | 同上，随宿主栈 path 契约核定 → T-16 域待评估 |
+| 方案文档族最小集＋验收闭环 | 待整改 | 方案 docs 族缺失 → GAP-08；验收域 → T-16 |
+
+### 7.3 流水线
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 一目录一工作流，文件名 <方案ID>-build.yml | 符合 | `.github/workflows/devbox-ts-build.yml` |
+| 触发白名单（branches 白名单＋paths 过滤） | 符合 | branches [main, feat/**]＋paths 过滤（`:4-15`） |
+| 红不入库（测试先于 push，PR 构建零 registry 写） | 差距 | PR 构建推内容 tag（零写违例，`:63-71`）→ GAP-12 |
+| 正式通道仅 stable（registry ci_read 三读取点） | 差距 | 无 stable 通道 → GAP-11 |
+| buildx registry cache（layer-<层名>-<hash12>） | 差距 | 无 buildx cache＋无 artifact 产物出口（`:63-78`）→ GAP-12 |
+| bats 统一入口 tests/run-tests.sh | 差距 | ts-lan.bats 实存 devbox-dsh/tests/，本方案无 tests/ 无统一入口 → GAP-02 |
+| 构建统一走分层引擎 common/layered-image-build（不复制引擎） | 符合 | `scripts/build.sh` 薄壳委托引擎，未复制引擎代码 |
+
+### 7.4 基础库
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| tools 三分区 build/ops/runtime | 符合 | tools/ 仅 runtime/ 2 件薄壳，无 build/ops 需求（随 GAP-08 方案自治补齐批次核定） |
+| 渲染/校验库唯一来源 common/config-lib.sh＋render-config.py | 待整改 | 上游下沉未完成 → GAP-07（上游域跟踪） |
+| TS 宿主提取唯一 common/ts/extract-hosts.sh | 符合 | common/ts/extract-hosts.sh 唯一实现＋方案内薄壳 `tools/runtime/ts-extract-hosts.sh:2-5` 转发先例 |
+| 公共库引用候选链＋缺库 FATAL | 符合 | 薄壳经 common 候选链转发（同上先例） |
+| 公共库唯一实现（方案内无副本） | 符合 | 方案内无公共库副本 |
+| 公共库版本化（版本号＋变更记录） | 待整改 | 无方案 docs 族记录公共库消费版本 → GAP-08 |
+
+### 7.5 共享备份
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 统一备份仓 <owner>/backup 单仓分支分目录 | 待整改 | sidecar 无独立备份面；宿主壳备份目录命名旧名（关联 GAP-004-18）→ T-16 域待评估 |
+| 备份操作统一 bk_* 函数族 | 待整改 | 宿主壳 backup-credentials.sh 单文件制非 bk_*（关联 GAP-004-14）→ T-16 域待评估 |
+| 备份内容校验（哈希/syntax） | 待整改 | 同上无内容校验 → T-16 域待评估 |
+| 恢复定位 bk_pick_latest 单一 | 待整改 | 恢复定位散点 → T-16 域待评估 |
+| 双库＝common/＋方案 lib/ 同源同目录 | 待整改 | 双库形态适用性待评估（sidecar 无 lib）→ 待评估 |
+| 备份链文档化并纳入收敛清单 | 待整改 | TS 身份卷无卷级备份（GAP-10）＋部署壳备份脚本漂移（GAP-09） |
+
+### 7.6 Key 管理
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 密钥登记 docs/19 §5（先登记后部署） | 符合 | docs/19 表行 #16/#17 登记存在（域属主 devbox-ssh/devbox-dsh 注记） |
+| 密钥注入统一 manifest 渲染器＋credentials-lib/credentials.sh | 符合 | `common/config/credentials.sh:16-19` TS_API_KEY_FILE 归一＋宿主 compose env 注入（`:32`） |
+| 仓库零真实密钥（.gitignore 拦截＋占位样例） | 符合 | config/ 仅 ts-serve.json 无凭证＋deploy-state.example tailscale 段占位 |
+| 渲染产物 0600＋密钥零日志纪律 | 待整改 | 渲染产物权限无勘查记录 → 待评估 |
+| 运行时注入走 docs/19 §7 通道 | 符合 | docs/19 §7 env 注入通道 |
+| 轮换流程 docs/19 §8（周期待批示） | 待整改 | 轮换周期待需求方批示（`docs/19:247`） |
+
+### 7.7 小结
+
+37 项判定：**符合 15 ／ 差距 6 ／ 待整改 16**（7.1：4/2/0；7.2：0/0/6；7.3：3/4/0；7.4：4/0/2；7.5：0/0/6；7.6：4/0/2）。本轮新增差距登记 GAP-11/GAP-12（见 `docs/GAP-REQ-005-devbox-ts-差距与待办.md` §2）。
+
+## 8 工程遗留问题
 
 全部差距与遗留问题（原 v1.0 §11 工程遗留问题 L1～L8，及 v1.1 备份链勘查新增项）已迁入独立文档 **`docs/GAP-REQ-005-devbox-ts-差距与待办.md`**（§2 差距总表 GAP-01～GAP-10；§3 迁入遗留问题 L1～L8 展开；§4 弥补路线）。本章自 v1.1 起仅留此引用，不再重复登记。
 
@@ -386,5 +461,6 @@ L3/L4 均须显式确认 + pre-restore 备份（docs/15 §4.1.3 破坏性显式�
 
 | 版本 | 日期 | 修订人 | 修订说明 |
 |---|---|---|---|
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「7 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 15/差距 6/待整改 16，sidecar 形态部署/还原/备份面按待整改（待评估）判定并标注宿主栈归属），新增差距 GAP-11/GAP-12 登记于 GAP 文档；原「工程遗留问题」章顺延为第 8 章；头部版本注记同步更新 |
 | v1.1 | 2026-12-14 | zeek.zhao | 拆分重构（需求方拍板六要素规范）：章序改为 1 原始需求 / 2 实现方式 / 3 架构设计 / 4 测试方法 / 5 部署方式 / 6 备份方式；原 §5 勘查拆分为 §2 实现方式与 §3 架构设计（接口契约并入 §3.4）；原 §7 部署形态、§9 测试顺移为 §5、§4；**新增 §6 备份方式**（勘查部署壳 `backup-credentials.sh` 单文件制 ts 字段、`backup-deploy-values.sh` index ts_hostname、deploy-state `tailscale:` 段与 detect-env 渲染链、身份卷与 `stop.sh` 卷删除语义、docs/15 还原等级 L1～L4 对 TS 影响规范；新增待勘查 4 项）；原 §11 工程遗留问题 L1～L8 **全部迁出**至新建 `docs/GAP-REQ-005-devbox-ts-差距与待办.md`（差距总表 GAP-01～GAP-10 + 遗留展开 + 弥补路线），本章改一行引用；§1 保留需求原文照录、形态 A 三句条款化、序号表；规范性引用/术语降为前置节并更新引用点；附录 A 增补 A21～A25 备份链证据 |
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：归属形态 A（独立方案 + 附加组件 + 渲染归属归位）条款化为 §4.2 三条款；§5 勘查实况（file:line）；§6 调用矩阵；§7 部署形态与 features.tailscale 开关链；§8 接口契约（含 ts-hosts 兼容格式冻结）；§9 双口径测试；§10 全局需求序号表登记；§11 工程遗留问题 L1～L8 |

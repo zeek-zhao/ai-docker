@@ -3,7 +3,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 文档编号 | GAP-REQ-002 |
-| 版本 | v1.0 |
+| 版本 | v1.1 |
 | 日期 | 2026-12-14 |
 | 编写 | zeek.zhao |
 | 配套 | `docs/REQ-002-magpie-gw-设计文档.md` v1.1（六要素拆分后，本文为差距/待办唯一正源） |
@@ -44,8 +44,10 @@
 | E-11 | 还原链与一份化口径对齐（docs/15 §4） | redeploy-gw.sh:19/:36/:146-148 仍读旧态部署态文件与 deploy/.env；restore.sh:26-28 注记兼容现状 | 旧态输入残留 | restore.sh 落库验收时一并收口 | T-16 | 进行中 |
 | E-12 | make-backup 版本标注一致 | make-backup.sh:3 头注标 v4、:135 生成横幅标 v5（服务清单式+deploy 段） | 内部标注不一致 | 统一为 v5 表述 | 文档/配置组 | 待执行 |
 | E-13 | usage 主 Key env 命名记载一致 | docs/19 记载名 `MAGPIE_GW_USAGE_KEY` 在现役脚本 0 命中（docker-compose.yml:62、deploy/deploy-up.sh:186、入口脚本 :225 实名本会话环境脱敏不可誊抄）；docs/19 命中 2 处 | 记载名与现役实名待核对 | 在役核对 compose:62 实名并回填 docs/19 与本文 | 文档/配置组 | 待执行（核对） |
+| E-14 | kit 包名与 tag 正式通道（docs/20 §4.1-02/-03；红不入库 §4.3-03） | kit 包名 magpie-gw-deploy-kit 违 <方案名>-kit（registry:160-162）；latest+run_number 非正式通道（magpie-gw-build.yml:141-148；registry:163-164）；deploy-kit-image job 无 needs 无条件 push:true（含 PR），先推无测（:129-148） | kit 命名不合规范；红不入库违例（PR 写 registry） | CI 改造：kit 包名更名＋push 挂 needs 测试门＋tag 通道收敛 stable（随 docs/10.4 批次） | T-07/T-08（CI 改造域） | 待执行 |
+| E-15 | CI GC 尾步与 buildx cache/artifact 规范（docs/20 §4.1-06、§4.3-05） | magpie-gw-build.yml 全文无 GC 步（止于 :112-120 load:true 与 :129-148 push）；无 buildx cache；artifact 无 retention 显式（registry 记 gc=无 ：170-172） | 镜像累积无清理；构建无层缓存复用 | 按 docs/10.4 改造清单补 GC 尾步＋buildx registry cache＋artifact 规范 | T-07（CI 改造域） | 待执行 |
 
-> 状态汇总：待执行 17 项（G-14~G-17、K-1 回填、P-1、P-2、O-1、O-2、E-1/E-2/E-4/E-8/E-9/E-10/E-12/E-13）、待确认 1 项（K-3）、进行中 2 项（D-4/E-11 → T-16）、已固化/已消解 4 项（D-3、E-3、E-5、E-6、E-7——记录性保留）。
+> 状态汇总：待执行 19 项（G-14~G-17、K-1 回填、P-1、P-2、O-1、O-2、E-1/E-2/E-4/E-8/E-9/E-10/E-12/E-13/E-14/E-15）、待确认 1 项（K-3）、进行中 2 项（D-4/E-11 → T-16）、已固化/已消解 4 项（D-3、E-3、E-5、E-6、E-7——记录性保留）。
 
 ## 3 迁入遗留问题展开
 
@@ -131,3 +133,4 @@
 | 版本 | 日期 | 作者 | 变更 |
 | --- | --- | --- | --- |
 | v1.0 | 2026-12-14 | zeek.zhao | 初版：承接设计文档 v1.1 拆分，迁入原 §10 全部遗留问题（G-14~G-17、K-1/K-3、D-1~D-4、P-1/P-2、O-1/O-2、E-1~E-8），复勘新增 E-9~E-13；建差距总表与弥补路线 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：E-14（kit 包名/latest-run_number 非正式通道/push:true 无 needs 红不入库违例）、E-15（无 GC 尾步/buildx cache/artifact 规范），总表 13→15 项；随 docs/REQ-002-magpie-gw-设计文档.md v1.2「10 规范符合性」章产出 |

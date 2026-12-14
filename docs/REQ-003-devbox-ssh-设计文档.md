@@ -1,6 +1,6 @@
 # REQ-003 · devbox-ssh 方案独立设计文档
 
-> **版本**：v1.1 · **日期**：2026-12-14 · **作者**：zeek.zhao · **状态**：v1.1（按需求方拍板的文档拆分规范重构为六要素章制；工程遗留问题全量迁出至 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md`）
+> **版本**：v1.2 · **日期**：2026-12-14 · **作者**：zeek.zhao · **状态**：v1.2（v1.1 按需求方拍板的文档拆分规范重构为六要素章制，工程遗留问题全量迁出至 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md`；v1.2 新增「10 规范符合性」章，对齐 docs/20-解决方案统一设计规范.md）
 > **全局需求序号**：REQ-003（序号映射见 §4.5）· **方案目录**：`solutions/devbox-ssh/`
 > **取证口径**：关键论断附 `file:line`（索引见附录 A）；未实况勘查到的信息标注「待勘查」，未执行事项标注「待执行」，未获需求方确认事项标注「待确认」。
 > **勘查基准**：2026-12-14 仓库实况（含当日已落盘的 `solutions/devbox-ssh/tools/v21/restore.sh` 与 `solutions/devbox-ssh/tests/restore.bats`，后者尚有 6 例待在役验证，见 §7）。
@@ -13,7 +13,7 @@
 
 方案目录全景：`Dockerfile.app`、`docker-compose.yml`、`deploy-up.sh`、`deploy/`（oneclick 等）、`deploy-kit/`（套件分发镜像）、`layered/`（分层声明）、`config/`（配置唯一来源）、`entrypoint.sh` + `entrypoint.d/`（10 段启动链）、`lib/`（backup-lib / config-lib 内嵌副本）、`tools/`（v21 工具族 + runtime + ops）、`scripts/`（构建入口）、`tests/`（测试入口）、`docs/`（方案文档族）、`README.md`。
 
-**不在本方案范围**：REQ-001（mcp-gw）、REQ-002（magpie-gw）、REQ-004（devbox-dsh）、REQ-005（devbox-ts）的内部设计；共性规范 docs/13.1（备份与快照库）、docs/15（一键还原）、docs/16（方案设计规范）、docs/18（devbox-stack 移除）等只作引用，不在本文复述。工程遗留问题与差距登记见 §10 及 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md`。
+**不在本方案范围**：REQ-001（mcp-gw）、REQ-002（magpie-gw）、REQ-004（devbox-dsh）、REQ-005（devbox-ts）的内部设计；共性规范 docs/13.1（备份与快照库）、docs/15（一键还原）、docs/16（方案设计规范）、docs/18（devbox-stack 移除）等只作引用，不在本文复述。工程遗留问题与差距登记见 §11 及 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md`。
 
 ## 2 规范性引用文件
 
@@ -277,7 +277,82 @@ develop/devbox/local/（仓库级，非本方案目录）：v20 D2 起两容器 
 - docs/15 §4.10 必测面 8 类已部分落在 restore.bats（8 活例），6 例在役验证待执行（§7.5）。
 - 人工验收册第 7 项「配置回环」（config-push → 改字段 → config-fetch 内容一致）即备份链最小验收面。
 
-## 10 工程遗留问题
+## 10 规范符合性
+
+本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名指代。
+
+### 10.1 镜像命名与 tag 通道
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 镜像名＝方案 ID（devbox-ssh） | 差距 | 三形态并存 devbox/workflow devbox-ssh/kit devbox-ssh-kit（`layered/config/layers.yaml:11`；`devbox-ssh-build.yml:21`）→ GAP-04 |
+| kit 镜像＝<方案名>-kit | 符合 | KIT_IMAGE=devbox-ssh-kit（`devbox-ssh-build.yml:22`） |
+| 业务 tag 走 stable / stable-<yyyymmdd> 通道，禁 latest/时间戳/分支名 tag | 差距 | latest 主通道未停发＋PR dev-<编号>-merge＋快照 YYYYMMDD（`devbox-ssh-build.yml:73-85`；`registry:100-109,15-16`）→ GAP-20（本版新增） |
+| PR 构建不推正式 tag | 符合 | PR 仅推 dev-<编号>-merge 预发 tag、不推正式 tag（该 dev tag 自身收敛记 GAP-20） |
+| 推送在测试之后（先测后推） | 差距 | 镜像内 bats 于 push 后执行（`devbox-ssh-build.yml:84-88`）→ GAP-22（本版新增） |
+| GC 已挂接且参数与 registry 登记一致 | 差距 | kit GC 仅注释挂 weekly patrol（patrol 不存在，`devbox-ssh-build.yml:134-136`；`registry:119,139`）→ GAP-21（本版新增） |
+
+### 10.2 一键部署与还原
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 部署面单入口 deploy-up.sh（init→up→verify→backup 四阶段） | 符合 | `deploy/oneclick.sh:70-89` 四阶段＋`deploy-up.sh` |
+| init 双模式（--backup-repo / --local） | 符合 | `tools/v21/init:65-131`（--backup-repo/--local 双模式） |
+| restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 符合 | `tools/v21/restore.sh` L1~L4 全契约（pick_config `:454-501`、pre-restore、flock、--json、退出码 0/1/2/3/4/5/6/64/130） |
+| 配置来源链三层（显式 > 现配置 → 备份仓 → fresh） | 符合 | `restore.sh:454-501`（pick_config 来源链） |
+| 备份 path 固定契约（<方案>/config.yaml） | 符合 | `tools/v21/config-push:16-27`（sha256 双向比对 exit 4）＋path 固定 devbox-ssh/config.yaml |
+| 方案文档族最小集＋验收闭环 | 差距 | restore 在役验证 6 skip＋docs/15 §4.9 行未回填 → GAP-16（T-16） |
+
+### 10.3 流水线
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 一目录一工作流，文件名 <方案ID>-build.yml | 符合 | `.github/workflows/devbox-ssh-build.yml` |
+| 触发白名单（branches 白名单＋paths 过滤） | 符合 | 白名单 main, feat/**＋paths 过滤（`:4-12`） |
+| 红不入库（测试先于 push，PR 构建零 registry 写） | 差距 | push 后镜像内 bats＋PR 亦推 tag（`:84-88`）→ GAP-22 |
+| 正式通道仅 stable（registry ci_read 三读取点） | 差距 | latest 主通道（`registry:100-109`）→ GAP-20 |
+| buildx registry cache（layer-<层名>-<hash12>） | 差距 | 无 buildx cache＋无 bats 报告 artifact（`:81-84,114-127`）→ GAP-23（本版新增） |
+| bats 统一入口 tests/run-tests.sh | 差距 | CI 直呼 bats -c tests/v21.bats（`:40-44`）未走统一入口 → GAP-24（本版新增） |
+| 构建统一走分层引擎 common/layered-image-build（不复制引擎） | 符合 | `scripts/build.sh:17-36` 薄壳委托 common/layered-image-build，未复制引擎代码 |
+
+### 10.4 基础库
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| tools 三分区 build/ops/runtime | 差距 | 无 build/ 分区（tools/ 现状 v21 工具族＋runtime＋ops）→ GAP-01（T-18） |
+| 渲染/校验库唯一来源 common/config-lib.sh＋render-config.py | 差距 | `lib/config-lib.sh` 旧版副本＋自有 Go render-config 并存 → GAP-09（T-12） |
+| TS 宿主提取唯一 common/ts/extract-hosts.sh | 符合 | 本方案不涉及 TS 宿主提取（消费方为 REQ-005/REQ-004 域） |
+| 公共库引用候选链＋缺库 FATAL | 待整改 | lib/ 内嵌副本直 source，无候选链＋FATAL → T-12 |
+| 公共库唯一实现（方案内无副本） | 差距 | `lib/{backup-lib,config-lib}.sh` 双副本分叉 → GAP-09（T-12） |
+| 公共库版本化（版本号＋变更记录） | 待整改 | common/ 版本化机制未建 → T-12 |
+
+### 10.5 共享备份
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 统一备份仓 <owner>/backup 单仓分支分目录 | 差距 | 独立仓 owner/devbox-backup 违统一 <owner>/backup 单仓分目录制（`config/config.example.yaml:34`；`docs/19:176`；docs/13.1 §3）→ GAP-25（本版新增） |
+| 备份操作统一 bk_* 函数族 | 差距 | v21-M6 git 链路分叉（local-snapshot 失败语义，`lib/backup-lib.sh:63-88`）→ GAP-09 |
+| 备份内容校验（哈希/syntax） | 符合 | `tools/v21/config-push:16-27` sha256 双向比对 |
+| 恢复定位 bk_pick_latest 单一 | 符合 | path 固定契约（`restore.sh:454-501`＋`config-fetch:18-27`） |
+| 双库＝common/＋方案 lib/ 同源同目录 | 符合 | lib/ 与 common/ 同源同目录（副本分叉另记 GAP-09） |
+| 备份链文档化并纳入收敛清单 | 差距 | 副本分叉未收敛（docs/13.1 附录 A）→ GAP-09 |
+
+### 10.6 Key 管理
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 密钥登记 docs/19 §5（先登记后部署） | 符合 | `docs/19:125-134` 行 11/14/15/16-20；`docs/19:160`；CONFIG_REPO（`:176`） |
+| 密钥注入统一 manifest 渲染器＋credentials-lib/credentials.sh | 符合 | `tools/runtime/credentials-lib.sh`＋`config/manifest.yaml:65-86` 渲染唯一 |
+| 仓库零真实密钥（.gitignore 拦截＋占位样例） | 差距 | 游离快照 devbox-ssh-v21/config.yaml（861B）含真实凭证 → GAP-08（T-01） |
+| 渲染产物 0600＋密钥零日志纪律 | 符合 | init 生成 600（`tools/v21/init:122`）＋SERVICES.md 600 |
+| 运行时注入走 docs/19 §7 通道 | 符合 | docs/19 §7 通道 |
+| 轮换流程 docs/19 §8（周期待批示） | 待整改 | 轮换周期待需求方批示（`docs/19:247`）→ GAP-18（T-20） |
+
+### 10.7 小结
+
+37 项判定：**符合 18 ／ 差距 16 ／ 待整改 3**（4.1：2/4/0；4.2：5/1/0；4.3：3/4/0；4.4：1/3/2；4.5：3/3/0；4.6：4/1/1）。本轮新增差距登记 GAP-20~GAP-25（见 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md` §2）。
+
+## 11 工程遗留问题
 
 本方案全部工程遗留问题（docs/16 G 项、docs/14 D 项、docs/18/19 衔接项及 11 项勘查发现的展开与弥补待办）已整体迁出至 `docs/GAP-REQ-003-devbox-ssh-差距与待办.md`，本文不再重复登记。
 
@@ -308,3 +383,4 @@ develop/devbox/local/（仓库级，非本方案目录）：v20 D2 起两容器 
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：按仓库实况勘查产出（随五方案设计文档批次提交） |
 | v1.1 | 2026-12-14 | zeek.zhao | 按拍板拆分规范重构为六要素章制（原始需求/实现方式/架构设计/测试方法/部署方式/备份方式）；测试方法补勘查 tests/ 全集（restore.bats 8 活+6 skip）与验收册基线；新增备份方式规范节（备份仓链、工具契约、数据卷清单、快照游离件、restore.sh L1~L4 还原流程与 docs/15 衔接）；工程遗留问题章改为一行引用 GAP；同步修正 §2 中对「docs/01-方案总览」的误引（该名目不存在，改引方案内 00-v21方案书，G-03 登记于 GAP） |
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 18/差距 16/待整改 3），新增差距 GAP-20~GAP-25 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与 §1.2 章节引用同步更新 |

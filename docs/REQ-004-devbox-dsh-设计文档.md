@@ -1,9 +1,9 @@
 # REQ-004 · devbox-dsh 方案独立设计文档
 
-> 文档编号：REQ-004（全局需求序号，序号表见 §4.5）· 版本：v1.1 · 2026-12-14 · 维护人：zeek.zhao
+> 文档编号：REQ-004（全局需求序号，序号表见 §4.5）· 版本：v1.2 · 2026-12-14 · 维护人：zeek.zhao
 > 方案目录：`solutions/devbox-dsh/`（仓库 `ai-docker-main`）
 > 写作口径：勘查实况取证（一律给 `file:line`）；用户口径照录（§4.1）；未执行/未核实事项显式标注「待执行 / 待勘查 / 待确认」（仓库根 `AGENTS.md` §3.5 诚实性红线）。真实密钥零出现：涉密变量一律以环境变量名或「见 docs/19」指代。
-> **v1.1 拆分口径**：本文档收敛为设计六要素——原始需求（§4）/ 实现方式（§5）/ 架构设计（§6）/ 测试方法（§7）/ 部署方式（§8）/**备份方式（§9）**；原「工程遗留问题」章整体迁出至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§10 仅留引用行），历史/差距与弥补待办以该 GAP 文档为唯一载体，本文不重复登记。
+> **v1.1 拆分口径**：本文档收敛为设计六要素——原始需求（§4）/ 实现方式（§5）/ 架构设计（§6）/ 测试方法（§7）/ 部署方式（§8）/**备份方式（§9）**；原「工程遗留问题」章整体迁出至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§10 仅留引用行），历史/差距与弥补待办以该 GAP 文档为唯一载体，本文不重复登记。v1.2 新增「10 规范符合性」章（对齐 docs/20-解决方案统一设计规范.md）。
 
 ---
 
@@ -24,7 +24,7 @@
 
 - 代码实现与修改（本批任务铁律：只产出文档，无代码变更、无 git commit）；
 - 基座镜像内部实现（归 REQ-003 devbox-ssh）、Magpie 网关实现（归 REQ-002 magpie-gw）、MCP 定制服务（归 REQ-001 mcp-gw）、Tailscale sidecar 实现（归 REQ-005 devbox-ts）；
-- **工程遗留问题与弥补待办**：全文迁至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§10 引用）；
+- **工程遗留问题与弥补待办**：全文迁至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§11 引用）；
 - 本文档不视为 docs/16 G-04「docs/ 最小集（01/03/04）」整改的完成凭证（GAP-004-01）。
 
 ## 2 规范性引用文件
@@ -44,7 +44,7 @@
 | `docs/18-devbox-stack移除方案.md` | Q4/Q7 遗留与移除走向（GAP 文档引用） |
 | `docs/19-Key统一管理规范.md` | key 链唯一权威（§6.7、§9 引用，不重复登记） |
 | `docs/tasks/README.md` | 治理任务拆分索引（GAP 文档 §4 弥补路线对齐） |
-| `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` | 本方案差距总表与弥补待办唯一载体（§10 引用） |
+| `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` | 本方案差距总表与弥补待办唯一载体（§11 引用） |
 | `common/layered-image-build/`（IMG-LAYER-002 共享引擎） | 分层构建引擎，方案内不复制引擎代码 |
 
 ## 3 术语和定义
@@ -404,7 +404,82 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 | start/stop.sh 旧路径与旧端口口径残留（旧仓名兜底镜像、8080 自检提示、BASE_DIR 指向已退役 solutions/devbox） | GAP-004-17 | 待执行 |
 | backup-deploy-values env 默认名 devbox-workbuddy 未按本栈命名 | GAP-004-18 | 待确认 |
 
-## 10 工程遗留问题
+## 10 规范符合性
+
+本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名或环境变量名指代。
+
+### 10.1 镜像命名与 tag 通道
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 镜像名＝方案 ID（devbox-dsh） | 符合 | layers image devbox-dsh（`layered/config/layers.yaml`）＋registry 登记（`config/images-registry.yaml:258-260`） |
+| kit 镜像＝<方案名>-kit | 符合 | 本方案无 kit 形态，不涉及 |
+| 业务 tag 走 stable / stable-<yyyymmdd> 通道，禁 latest/时间戳/分支名 tag | 差距 | compose 默认 :latest 悬空＋:dsh/:tools 层别名混装＋无 stable（`registry:260-267`）→ GAP-004-19（本版新增） |
+| PR 构建不推正式 tag | 符合 | PR 仅推内容 tag dsh-<hash12>（非正式 tag；零 registry 写违例并入 GAP-004-20 判定） |
+| 推送在测试之后（先测后推） | 差距 | 谱系校验 verify.sh 于 push 后执行（`devbox-dsh-build.yml:71-76`）→ GAP-004-20（本版新增） |
+| GC 已挂接且参数与 registry 登记一致 | 差距 | tag-retention KEEP=3 硬编码未与 registry 参数化口径对齐（`:77-81`）→ GAP-004-05 |
+
+### 10.2 一键部署与还原
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 部署面单入口 deploy-up.sh（init→up→verify→backup 四阶段） | 差距 | 本方案无独立部署单入口；生产编排归基座 deploy-up.sh/develop/devbox/local（本文 §8.2-8.3，本方案仅消费）→ GAP-004-13 |
+| init 双模式（--backup-repo / --local） | 待整改 | init 渲染归基座 v21 init（REQ-003 §8.1），方案级 init 适用性待 T-16 验收域核定 |
+| restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 差距 | 无方案级 restore.sh；docs/15 §4.9 矩阵无 devbox-dsh 行 → GAP-004-13 |
+| 配置来源链三层（显式 > 现配置 → 备份仓 → fresh） | 待整改 | 无来源链实现，随 T-16 验收域核定 |
+| 备份 path 固定契约（<方案>/config.yaml） | 待整改 | 无固定 path 契约实现，随 T-16 验收域核定 |
+| 方案文档族最小集＋验收闭环 | 差距 | docs/ 最小集（01/03/04）缺失 → GAP-004-01（T-18）＋T-16 |
+
+### 10.3 流水线
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 一目录一工作流，文件名 <方案ID>-build.yml | 符合 | `.github/workflows/devbox-dsh-build.yml` |
+| 触发白名单（branches 白名单＋paths 过滤） | 符合 | branches 白名单＋paths 过滤（`:8-21`） |
+| 红不入库（测试先于 push，PR 构建零 registry 写） | 差距 | PR 构建推内容 tag＋主链 verify 于 push 后（ALIAS_PUSH 仅门别名 `:71-74`）→ GAP-004-20 |
+| 正式通道仅 stable（registry ci_read 三读取点） | 差距 | 无 stable 通道 → GAP-004-19 |
+| buildx registry cache（layer-<层名>-<hash12>） | 差距 | 无 buildx registry cache＋无 artifact 产物出口 → GAP-004-21（本版新增） |
+| bats 统一入口 tests/run-tests.sh | 待整改 | 方案 11 个 bats 文件未纳入 CI 门禁 → T-16 |
+| 构建统一走分层引擎 common/layered-image-build（不复制引擎） | 符合 | `scripts/build.sh:19-24` 薄壳委托引擎＋engine.bats 门禁（`:47`） |
+
+### 10.4 基础库
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| tools 三分区 build/ops/runtime | 符合 | `tools/{build,ops,runtime}` 三分区实存（gen-dsh-plugin-list.sh/upgrade.sh/dsh-plugin-doctor.sh） |
+| 渲染/校验库唯一来源 common/config-lib.sh＋render-config.py | 符合 | 渲染归基座 REQ-003，本方案无自有第二实现 |
+| TS 宿主提取唯一 common/ts/extract-hosts.sh | 符合 | 不涉及自有实现（消费 ts-hosts 产物） |
+| 公共库引用候选链＋缺库 FATAL | 符合 | 本方案无自有公共库引用，不涉及 |
+| 公共库唯一实现（方案内无副本） | 符合 | 方案内无公共库副本 |
+| 公共库版本化（版本号＋变更记录） | 差距 | 无方案 docs 族记录公共库消费版本与教训 → GAP-004-01＋GAP-004-12 |
+
+### 10.5 共享备份
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 统一备份仓 <owner>/backup 单仓分支分目录 | 差距 | env 默认名 devbox-workbuddy 违分目录命名（`backup-deploy-values.sh:56`）→ GAP-004-18 |
+| 备份操作统一 bk_* 函数族 | 差距 | `backup-lib.sh:26-36` 本地 git 直推，未收编 bk_* → GAP-004-14 |
+| 备份内容校验（哈希/syntax） | 差距 | 推送无内容校验门（无 sha/syntax）→ GAP-004-14 |
+| 恢复定位 bk_pick_latest 单一 | 待整改 | 恢复定位散点（gist 默认内嵌 GAP-004-09＋deploy-values index）→ T-16 |
+| 双库＝common/＋方案 lib/ 同源同目录 | 差距 | 备份三件套独立实现，非 common 同源 → GAP-004-14 |
+| 备份链文档化并纳入收敛清单 | 差距 | 无周期备份＋tailscale-state 卷无备份（`docker-compose.yml:37`）→ GAP-004-15＋GAP-004-16 |
+
+### 10.6 Key 管理
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 密钥登记 docs/19 §5（先登记后部署） | 符合 | `docs/19:115-131` 行 10/11/12；`docs/19:149-150` |
+| 密钥注入统一 manifest 渲染器＋credentials-lib/credentials.sh | 符合 | kit values magpie_gw.* 渲染（README:15-16）＋基座 credentials-lib 通道 |
+| 仓库零真实密钥（.gitignore 拦截＋占位样例） | 符合 | `settings.yaml:7-9` {{MAGPIE_GW_URL}} 占位入库＋compose 值零出现（`:97-98`） |
+| 渲染产物 0600＋密钥零日志纪律 | 符合 | 600/664 权限矩阵守卫（`60-dsh.sh:341-373`） |
+| 运行时注入走 docs/19 §7 通道 | 符合 | docs/19 §7 通道 |
+| 轮换流程 docs/19 §8（周期待批示） | 待整改 | key 治理周期待确认 → GAP-004-03＋docs/19:247 |
+
+### 10.7 小结
+
+37 项判定：**符合 16 ／ 差距 15 ／ 待整改 6**（4.1：3/3/0；4.2：0/3/3；4.3：3/3/1；4.4：5/1/0；4.5：0/5/1；4.6：5/0/1）。本轮新增差距登记 GAP-004-19~GAP-004-21（见 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` §2）。
+
+## 11 工程遗留问题
 
 本章内容已于 v1.1 整体迁出至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（其 §2 差距总表 + §3 迁入遗留问题展开 + §4 弥补路线），本文档不再保留遗留问题正文；此后新增勘查发现直接登记 GAP 文档并在其修订历史追加行。
 
@@ -446,3 +521,4 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：REQ-004 devbox-dsh 方案独立设计文档；定位/边界/架构/关系/部署/接口/测试/序号映射/工程遗留问题全章按仓库 2026-12-14 实况勘查撰写（附录 A 取证清单）；T-19/T-18 整改归属口径差异、多机部署口径（docs/18 Q4）等标注待确认 |
 | v1.1 | 2026-12-14 | zeek.zhao | 文档拆分重构：按拍板六要素重排为原始需求（§4）/实现方式（§5）/架构设计（§6）/测试方法（§7）/部署方式（§8，补 deploy-up 栈编排与 depends_on 链）/备份方式（§9 新增规范节：备份对象盘点、凭证与部署态备份链、gist 插件市场链、v21 配置备份链 devbox-ssh/config.yaml 口径、还原与 reset 口径）；原 §11 工程遗留问题整体迁出至新建 docs/GAP-REQ-004-devbox-dsh-差距与待办.md（§10 改一行引用），新增备份域勘查发现 GAP-004-13~18 一并登记；行号按 2026-12-14 复核校正（start.sh/compose.local.yml/dshmarket-restore.sh 等） |
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 16/差距 15/待整改 6），新增差距 GAP-004-19~GAP-004-21 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与 §1.2/规范性引用表章节引用同步更新 |

@@ -3,13 +3,13 @@
 | 项目 | 值 |
 | --- | --- |
 | 文档编号 | REQ-002 |
-| 版本 | v1.1 |
+| 版本 | v1.2 |
 | 日期 | 2026-12-14 |
 | 编写 | zeek.zhao |
 | 方案目录 | `solutions/magpie-gw/` |
 | 取证口径 | 实况勘查、逐条 file:line 引证；未执行动作一律标注「待执行」并注明归属；零真实密钥（键名指向唯一来源，值不入文） |
 
-> **v1.1 拆分说明**：本文档按 2026-12-14 拍板的六要素规范重组（原始需求／实现方式／架构设计／测试方法／部署方式／备份方式）；历史沿革、与现状的差距及全部遗留问题、弥补待办迁入 `docs/GAP-REQ-002-magpie-gw-差距与待办.md`（下称 GAP 文档），本文第 10 章仅保留一行引用。
+> **v1.1 拆分说明**：本文档按 2026-12-14 拍板的六要素规范重组（原始需求／实现方式／架构设计／测试方法／部署方式／备份方式）；历史沿革、与现状的差距及全部遗留问题、弥补待办迁入 `docs/GAP-REQ-002-magpie-gw-差距与待办.md`（下称 GAP 文档），本文第 11 章仅保留一行引用；v1.2 新增「10 规范符合性」章（对齐 docs/20-解决方案统一设计规范.md）。
 
 ## 目录
 
@@ -22,7 +22,8 @@
 7. 测试方法
 8. 部署方式
 9. 备份方式
-10. 工程遗留问题
+10. 规范符合性
+11. 工程遗留问题
 - 附录 A　方案目录实况
 - 附录 B　端口矩阵
 - 附录 C　凭证登记册索引
@@ -388,7 +389,82 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 - 快照自包含含 gh_token（v20-P4② 拍板）→ 敏感集中，推送前占位符化检查与空凭据拒绝为现有防线；纵深防护（如分段加密）待评估（GAP E-8）。
 - 全链零明文密钥入文档：键名引 docs/19 登记册，值不入文。
 
-## 10 工程遗留问题
+## 10 规范符合性
+
+本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP-REQ-002-magpie-gw-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名指代。
+
+### 10.1 镜像命名与 tag 通道
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 镜像名＝方案 ID（magpie-gw） | 符合 | 业务镜像名 magpie、load:true 本地验证（`.github/workflows/magpie-gw-build.yml:111-120`）；登记册 `config/images-registry.yaml:180-183` |
+| kit 镜像＝<方案名>-kit | 差距 | kit 包名 magpie-gw-deploy-kit 违 <方案名>-kit（`registry:160-162`）→ E-14（本版新增） |
+| 业务 tag 走 stable / stable-<yyyymmdd> 通道，禁 latest/时间戳/分支名 tag | 差距 | latest＋run_number 双 tag（`magpie-gw-build.yml:141-148`；`registry:163-164`）→ E-14 |
+| PR 构建不推正式 tag | 符合 | 业务镜像 PR 构建 load:true 不推（`:111-120`）；kit 推送违例并入 E-14 判定 |
+| 推送在测试之后（先测后推） | 差距 | deploy-kit-image job 无 needs 无条件 push:true（含 PR），先推无测（`:129-148`）→ E-14 |
+| GC 已挂接且参数与 registry 登记一致 | 差距 | 全文件无 GC 步；registry 记 gc=无（`registry:170-172`）→ E-15（本版新增） |
+
+### 10.2 一键部署与还原
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 部署面单入口 deploy-up.sh（init→up→verify→backup 四阶段） | 符合 | `deploy/deploy-up.sh` init→up→verify→backup 四阶段 |
+| init 双模式（--backup-repo / --local） | 符合 | deploy-up 阶段① 配置定位（本地→备份仓 fetch-config 回退双源）＋`tools/fetch-config.sh` |
+| restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 符合 | `deploy/restore.sh:6-40`（--dry-run/--json/锁 `:35-36`/pre-restore `:56`/回滚） |
+| 配置来源链三层（显式 > 现配置 → 备份仓 → fresh） | 符合 | `restore.sh:22`（--config backup\|fresh\|<file>） |
+| 备份 path 固定契约（<方案>/config.yaml） | 符合 | `make-backup.sh:39`（BACKUP_DIR=magpie-gw）＋`fetch-config.sh:35`（REPO 固定） |
+| 方案文档族最小集＋验收闭环 | 待整改 | docs 散页缺 01/04 编号骨架（G-16）；verify-gw 18 绿在役验收进行中，docs/15 §4.9 行回填待执行 → T-16 |
+
+### 10.3 流水线
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 一目录一工作流，文件名 <方案ID>-build.yml | 符合 | `.github/workflows/magpie-gw-build.yml` |
+| 触发白名单（branches 白名单＋paths 过滤） | 符合 | branches [main, feat/**]＋paths 过滤（`:12-21`） |
+| 红不入库（测试先于 push，PR 构建零 registry 写） | 差距 | deploy-kit-image push:true 无条件（`:129-148`）→ E-14 |
+| 正式通道仅 stable（registry ci_read 三读取点） | 差距 | latest/run_number 非正式通道 → E-14 |
+| buildx registry cache（layer-<层名>-<hash12>） | 差距 | 无 buildx cache → E-15（本版新增） |
+| bats 统一入口 tests/run-tests.sh | 差距 | 直呼 tests/{compose,render,backup}.bats（`:66-73`）＋5 处依赖 BATS_TEST_FILENAME（render:5/compose:5/restore:7/patch:6/live:6）→ G-14 |
+| 构建统一走分层引擎 common/layered-image-build（不复制引擎） | 待整改 | 是否纳入分层引擎待需求方拍板（K-3，docs/16:326）；现验证上游镜像＋kit 直构，未复制引擎代码 |
+
+### 10.4 基础库
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| tools 三分区 build/ops/runtime | 差距 | tools/ 十件平铺＋build/＋tailscale/，未按 runtime/build/ops 三分区 → G-15 |
+| 渲染/校验库唯一来源 common/config-lib.sh＋render-config.py | 符合 | common/config-lib.sh 经候选链唯一正源，方案内无第二实现 |
+| TS 宿主提取唯一 common/ts/extract-hosts.sh | 符合 | 本方案不涉及 TS 宿主提取（全方案 grep extract-hosts 零命中） |
+| 公共库引用候选链＋缺库 FATAL | 符合 | `make-backup.sh:45-51` 候选链解析＋缺库 FATAL |
+| 公共库唯一实现（方案内无副本） | 符合 | tools/ 无 lib 副本，公共库唯一实现于 common/ |
+| 公共库版本化（版本号＋变更记录） | 待整改 | common/ 版本化机制未建 → T-12 |
+
+### 10.5 共享备份
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 统一备份仓 <owner>/backup 单仓分支分目录 | 符合 | `make-backup.sh:35`（REPO <owner>/backup）＋`:39`（BACKUP_DIR=magpie-gw） |
+| 备份操作统一 bk_* 函数族 | 符合 | 经 common 候选链调用（`make-backup.sh:45-51`） |
+| 备份内容校验（哈希/syntax） | 符合 | 推送前占位符检查（`make-backup.sh:76-78`）＋空凭据拒绝 |
+| 恢复定位 bk_pick_latest 单一 | 符合 | `common/backup-lib.sh:40`（经候选链单一引用） |
+| 双库＝common/＋方案 lib/ 同源同目录 | 符合 | 方案内无副本，common/ 唯一实现 |
+| 备份链文档化并纳入收敛清单 | 符合 | docs/13.1 收敛清单已覆盖本方案链目＋本文 §9 备份方式文档化 |
+
+### 10.6 Key 管理
+
+| 检查项 | 判定 | 证据 / 引用 |
+|---|---|---|
+| 密钥登记 docs/19 §5（先登记后部署） | 符合 | `docs/19:116-121` 表行 #2~#7 |
+| 密钥注入统一 manifest 渲染器＋credentials-lib/credentials.sh | 符合 | `deploy-up.sh:112-115` 经 common/config/credentials.sh 三级通道合成 |
+| 仓库零真实密钥（.gitignore 拦截＋占位样例） | 符合 | `.gitignore:88-91` deploy yaml 拦截＋values 占位 |
+| 渲染产物 0600＋密钥零日志纪律 | 符合 | MAGPIE_REDACT=1（`docker-compose.yml:69`）＋make-backup 快照 600（`:209`） |
+| 运行时注入走 docs/19 §7 通道 | 符合 | docs/19 §7 通道 |
+| 轮换流程 docs/19 §8（周期待批示） | 待整改 | 轮换周期待需求方批示（`docs/19:247`，T-20 域） |
+
+### 10.7 小结
+
+37 项判定：**符合 24 ／ 差距 9 ／ 待整改 4**（4.1：2/4/0；4.2：5/0/1；4.3：2/4/1；4.4：4/1/1；4.5：6/0/0；4.6：5/0/1）。本轮新增差距登记 E-14/E-15（见 `docs/GAP-REQ-002-magpie-gw-差距与待办.md` §2）。
+
+## 11 工程遗留问题
 
 本文不展开遗留问题与待办：全部条目（规范整改 G-14~G-17、待确认 K-1/K-3、模板化债务 D-1~D-3、待办池 P-1/P-2、运行问题 O-1/O-2、勘查发现 E-1~E-13）正源见 `docs/GAP-REQ-002-magpie-gw-差距与待办.md`。
 
@@ -446,5 +522,6 @@ solutions/magpie-gw/
 
 | 版本 | 日期 | 作者 | 变更 |
 | --- | --- | --- | --- |
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 24/差距 9/待整改 4），新增差距 E-14/E-15 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与目录同步更新 |
 | v1.1 | 2026-12-14 | zeek.zhao | 按六要素拆分规范重组全文（原始需求/实现方式/架构设计/测试方法/部署方式/新增「备份方式」规范节）；工程遗留问题章改为引用 GAP 文档（条目全部迁出）；复勘更新行号（deploy-up.sh 428 行 v3、入口五阶段 227 行、verify-gw 159 行等）与脱敏引用口径（入口脚本/部署态模板以 glob 引用、help 密码字段表述化）；修订历史保留 v1.0 记录 |
 | v1.0 | 2026-12-14 | zeek.zhao | 初版：定位、架构组件、方案间关系、部署形态、接口契约、测试与工程遗留问题（§10 八类）全量成文 |

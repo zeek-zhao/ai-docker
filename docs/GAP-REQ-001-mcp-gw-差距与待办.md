@@ -4,7 +4,7 @@
 |---|---|
 | 文档编号 | GAP-REQ-001 |
 | 对应设计文档 | `docs/REQ-001-mcp-gw-设计文档.md`（v1.1） |
-| 版本 | v1.0 |
+| 版本 | v1.1 |
 | 日期 | 2026-12-14 |
 | 状态 | 生效（差距登记基线） |
 | 编制 | zeek.zhao |
@@ -46,6 +46,8 @@
 | GAP-20 | restore.bats 接入测试入口与 CI 门禁（docs/15 §4.10 还原验收必测面；设计文档 §7.1） | `tests/restore.bats:1-5` 独立入口；`run-tests.sh:13-16` 仅 py_compile+config-gov.bats；CI `mcp-gw-build.yml:55-58` 跑 run-tests.sh | 还原验收不受 CI 门禁保护 | run-tests.sh 追加 restore.bats；随 T-16 验收在役 3 用例转 PASS | T-16（Batch1） | 待执行 |
 | GAP-21 | T-16 验收闭环：dry-run 零变更留痕、退出码对照、restore.bats 8 项离线跑通、docs/15 §4.9 mcp-gw 行回填（docs/tasks/T-16 验收标准；docs/15:243-245） | 工作区未收口物：`tests/restore.bats` 未提交改动（M，+9/-3）、`tests/fixtures/restore-config.yaml`、`tests/fixtures/restore-json-check.py` 未跟踪（git status 2026-12-14）；在役 3 用例 skip（restore.bats:106-115） | 验收材料与结论未收口 | 收口工作区改动与 fixtures；执行 T-16 四项验收并回填 | T-16（Batch1，卡状态 pending） | 待执行 |
 | GAP-22 | 快照保留策略与无人值守定时快照（设计文档 §9.7 留待拍板项） | 快照链无保留份数/周期与清理机制（bk_push_file 仅同 sha 覆盖探测，backup-lib.sh:53-64）；无定时触发（仅部署④阶段提示 deploy-up.sh:113-117 或手动） | 备份保留与自动化缺位 | 需求方拍板保留份数/周期与是否补定时快照；拍板后补实现与文档 | 待需求方拍板 | 待确认 |
+| GAP-23 | CI 尾步镜像 GC 与保留参数一致（docs/20 §4.1-06：GC 已挂接且与 registry 登记一致） | mcp-gw-build.yml 全文无 GC 步（工作流止于 artifact 上传 :55-60）；registry 记 gc=无（config/images-registry.yaml:207） | 镜像累积无清理，清理能力缺位 | 按 docs/10.4 改造清单为工作流补 GC 尾步（registry cleanup 挂接，KEEP 口径参数化） | T-07/T-08（CI 改造域） | 待执行 |
+| GAP-24 | buildx registry cache 与 artifact 规范（docs/20 §4.3-05、§13-K4） | build job 无 buildx cache-to/cache-from（mcp-gw-build.yml:39-43 直构推镜像）；artifact 命名缺 run 编号且无 retention-days 显式例外（:55-60） | 构建无层缓存复用；产物可追溯性与保留口径不合规范 | 改造清单补 buildx registry cache（layer-<层名>-<hash12>）与 artifact 命名/retention 规范 | T-07（CI 改造域） | 待执行 |
 
 > 归属任务说明：T-01（__pycache__/.gitignore 修正，已完成）、T-02（mcp-suite 退役，Batch2）、T-07/T-08（CI 批）、T-12（公共库收敛，Batch2）、T-16（还原适配层验收，Batch1）、T-19（magpie/mcp-gw 整改，G-18/G-19，Batch3）、T-20（密钥治理，Batch1）；批次与串行链见 `docs/tasks/README.md`。「新登记」= 现任务域未覆盖，需在 docs/tasks 补登或在 T-19 扩围，登记动作待执行。
 
@@ -124,3 +126,4 @@
 | 版本 | 日期 | 作者 | 变更说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：按需求方拆分规范自 `docs/REQ-001-mcp-gw-设计文档.md` v1.0 §11 迁入 LE-01~LE-17（转 GAP-01~GAP-17）与 TBD-1~TBD-3（GAP-18/GAP-19，TBD-3 并入 GAP-17）；v1.1 复勘新增 GAP-20~GAP-22；GAP-06 复核闭合、GAP-09 部分闭合（tools/restore.sh 已入库）；建立差距总表、逐条展开与按 docs/tasks 批次的弥补路线。 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-23（CI 无镜像 GC 尾步）、GAP-24（无 buildx registry cache/artifact 规范），总表 22→24 项；随 docs/REQ-001-mcp-gw-设计文档.md v1.2「11 规范符合性」章产出 |

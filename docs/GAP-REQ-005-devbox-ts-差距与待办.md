@@ -4,7 +4,7 @@
 |---|---|
 | 文档编号 | GAP-REQ-005（配套 REQ-005 设计文档 v1.1） |
 | 方案目录 | `solutions/devbox-ts/` |
-| 版本 | v1.0 |
+| 版本 | v1.1 |
 | 日期 | 2026-12-14 |
 | 状态 | 差距登记与弥补待办（本文档中「现状」均为 2026-12-14 勘查核实事实，附 file:line；状态列「待执行 / 待勘查 / 待确认 / 上游域跟踪」均表示尚未完成；本文档不含真实密钥） |
 | 维护人 | zeek.zhao |
@@ -33,6 +33,8 @@ c) 编号体系：§2 差距总表用 GAP-01～GAP-10；§3 迁入遗留问题�
 | GAP-08 | 条款 1.3.1：方案交付物自治含方案内文档族 | `solutions/devbox-ts/` 10 文件无 `docs/` 无 `tests/`（REQ-005 §2.6）；方案文档现集中于仓库根 docs/ | 方案内文档缺失，目录自治度不足 | 随 GAP-01/02 迁移补齐方案内 docs/（编号顺延，遵循 docs/00 与 AGENTS.md §4；与 K-2 外部待确认项核对边界） | 本方案域（随迁移批次） | 待执行 |
 | GAP-09 | REQ-005 §6.2：备份链产出完整 TS 信息（sites.tsipv/tsipv4 逐路由、runtime_links.ts_ipv4 端口与实况一致、停机入口指向现行拓扑） | `develop/devbox/local/scripts/backup-credentials.sh:66` 读旧路径 `solutions/devbox-ssh/config/vpn/Caddyfile`（实归 `solutions/devbox-dsh/config/vpn/Caddyfile`）；`:75,:105` ts_ipv4 硬编码 `:8080`（实况 8000）；`stop.sh:13` `BASE_DIR="$REPO_ROOT/solutions/devbox"` 指退役中目录（AGENTS.md §2.1），与现行两容器拓扑组合（`compose.local.yml:5-7`）一致性未核 | 部署壳备份/停机脚本与镜像拆分后实况漂移：sites 段可能缺漏、端口失真、停机/删卷入口可能作用于过期 compose 组合 | 部署壳（develop/devbox/local）修订：Caddyfile 路径改指 devbox-dsh 实况、端口取 `WEB_PORT` env 不硬编码、stop.sh 对齐现行 compose 组合；修订清单在上述三处勘查确认后列明 | 部署壳域（develop/devbox/local；与 T-13 部署壳模板化避让热点） | 待勘查 |
 | GAP-10 | REQ-005 §6.3：L3 全删重建后节点身份不可恢复、只能重认证；节点历史与 serve CLI 配置随卷删除丢失 | 身份卷为唯一持久化：`solutions/devbox-ts/docker-compose.yml:29-31`（ts-state）、`solutions/devbox-dsh/docker-compose.yml:36-37,148-149`（tailscale-state）；备份壳只覆盖配置/凭据/缓存（`backup-credentials.sh:44-47,:102`），无卷级备份/导出动作 | TS 身份卷备份能力缺位（是否需要属设计决策） | 需求方拍板是否立项卷级备份/导出（tailscaled state 导出或卷快照，挂 docs/13.1 备份库能力域）；未拍板前以 REQ-005 §6.3 重认证流程为唯一恢复路径 | 需求方拍板（立项与否）→ 部署壳域实施 | 待勘查（立项待确认） |
+| GAP-11 | tag 通道矩阵：业务 tag 走 stable/stable-<yyyymmdd>，禁层别名业务引用与镜像缓存混装（docs/20 §4.1-03） | :ts 层别名作业务引用＋无 stable 通道＋镜像与缓存混装（registry:236-243；deploy-state.example TS_IMAGE :ts） | 正式通道缺位，:ts 引用不可控 | 按 docs/10.4 改造清单收敛 stable 通道并解除 :ts 业务引用 | T-07/T-08（CI 改造域） | 待执行 |
+| GAP-12 | 红不入库与 CI 产物出口（docs/20 §4.3-03/-05） | PR 构建推内容 tag（零 registry 写违例）＋verify 于 push 后（devbox-ts-build.yml:63-71）＋无 buildx cache＋无 artifact 产物出口（:63-78） | PR 写 registry、先推后测、构建无缓存 | 改造：PR 改 load:true、verify 前置、补 buildx registry cache 与 artifact | T-07（CI 改造域） | 待执行 |
 
 ## 3 迁入遗留问题展开（原 REQ-005 设计文档 v1.0 §11 L1～L8）
 
@@ -91,3 +93,4 @@ d) 全部动作不 commit、留工作区由主智能体收口；各 GAP 完成�
 | 版本 | 日期 | 修订人 | 修订说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：随 REQ-005 设计文档 v1.1 拆分新建；§2 差距总表 GAP-01～GAP-10（含渲染函数迁移 GAP-01 必入项与备份链勘查新增 GAP-09/GAP-10）；§3 承接设计文档 v1.0 §11 遗留问题 L1～L8 全部迁入展开并逐项映射 GAP 行；§4 弥补路线四批次对齐 docs/tasks（T-18/T-19 等）与 docs/13.4 下沉批次 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-11（tag 通道矩阵未落地/:ts 业务引用）、GAP-12（PR 写 registry＋先推后测＋无 buildx cache/artifact），总表 10→12 项；随 docs/REQ-005-devbox-ts-设计文档.md v1.2「7 规范符合性」章产出 |

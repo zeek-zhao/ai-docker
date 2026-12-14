@@ -1,6 +1,6 @@
 # GAP-REQ-004 · devbox-dsh 差距与待办
 
-> 文档编号：GAP-REQ-004 · 版本：v1.0 · 2026-12-14 · 维护人：zeek.zhao
+> 文档编号：GAP-REQ-004 · 版本：v1.1 · 2026-12-14 · 维护人：zeek.zhao
 > 方案目录：`solutions/devbox-dsh/`（仓库 `ai-docker-main`）；配套设计文档：`docs/REQ-004-devbox-dsh-设计文档.md`（v1.1，设计六要素：原始需求/实现方式/架构设计/测试方法/部署方式/备份方式）
 > 写作口径：勘查实况取证（一律给 `file:line`）；状态只允许「待执行 / 待确认 / 待评估」，完成须回填并在修订历史追加行（仓库根 `AGENTS.md` §3.5 诚实性红线）。真实密钥零出现。
 > 编号口径：本文档条目编号 `GAP-004-NN`，与 docs/16 的 `G-NN` 整改编号空间**相互独立**；引用 docs/16 条目时原文写法照录（如 G-04）。
@@ -36,6 +36,9 @@
 | GAP-004-16 | Tailscale 身份有备份/快照策略 | 身份仅存命名卷 `tailscale-state`（`docker-compose.yml:37,148-149`）；`down -v` 语义销毁后节点重注册、100.x 变更（`stop.sh:6,18-24`、`redeploy-clean.sh:15`） | 身份无备份，reset 语义损失点 | 评估卷快照/导出方案；至少在还原规范中显式声明该语义 | 本方案（交叉 REQ-005/REQ-003） | 待评估 |
 | GAP-004-17 | 部署壳脚本与现栈名址一致 | `start.sh:29` 兜底镜像 `ghcr.io/<owner>/devbox:latest`（DEVBOX_IMAGE 未设时回落旧仓名，非 devbox-dsh）；`start.sh:52` 自检提示「期望 8080/tcp」（现行容器内 Caddy 监听 =WEB_PORT，`compose.local.yml:17`）；`stop.sh:13` `BASE_DIR="$REPO_ROOT/solutions/devbox"`（目录退役中） | 旧仓名兜底、旧端口提示、退役路径引用 | 修正兜底镜像名、自检提示与 BASE_DIR 取值 | T-18（建议） | 待执行 |
 | GAP-004-18 | 部署值备份命名与本栈一致 | `backup-deploy-values.sh:56` env 默认 `devbox-workbuddy`（沿 devbox 系旧名，未按 devbox-dsh 栈命名；兼容逻辑另写 values.yaml） | 备份目录命名口径待确认 | 需求方确认命名口径（沿用/拆分）后调整 | 需求方 | 待确认 |
+| GAP-004-19 | tag 通道矩阵：业务 tag 走 stable/stable-<yyyymmdd>，禁 latest 悬空与层别名业务引用（docs/20 §4.1-03） | compose 默认 :latest 悬空＋:dsh/:tools 层别名混装＋无 stable 通道（registry:260-267） | 下游取镜像名址不可控（latest 悬空） | 按 docs/10.4 改造清单收敛 stable 通道并消除层别名业务引用 | T-07/T-08（CI 改造域） | 待执行 |
+| GAP-004-20 | 红不入库：PR 构建零 registry 写、测试先于 push（docs/20 §4.3-03） | PR 构建推内容 tag（ALIAS_PUSH 仅门别名，devbox-dsh-build.yml:16-20,54-76）；主链谱系校验 verify.sh 于 push 后（:71-76） | PR 写 registry＋先推后测 | 改造：PR 改 load:true；verify 前置为 push 门禁 | T-07（CI 改造域） | 待执行 |
+| GAP-004-21 | buildx registry cache 与 artifact 规范（docs/20 §4.3-05、§13-K4） | 引擎与工作流均无 buildx cache-to/cache-from，无 artifact 产物出口（devbox-dsh-build.yml 全文） | 构建无层缓存复用；测试结果不可追溯 | 引擎侧补 registry cache 参数与 artifact 出口 | T-07（CI 改造域） | 待执行 |
 
 > 状态分布：待执行 ×11（01/02/05/06/07/08/10/11/13/14/17）、待确认 ×4（03/04/15/18）、待评估 ×3（09/12/16）。
 
@@ -113,3 +116,4 @@
 | 版本 | 日期 | 作者 | 变更说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：承接 REQ-004 v1.1 拆分，迁入原 §11 工程遗留问题全部内容（§3.1~§3.4）；新增备份域勘查发现六项（§3.5，GAP-004-13~18）；差距总表 18 项（编号 GAP-004-01~18，含 docs/16 G-04/G-05、docs/19 key 治理、docs/18 Q4/Q7、docs/10.4 C-302/C-303、MATRIX/upgrade.sh 旧口径、备份与还原缺口）；行号按 2026-12-14 复核校正（upgrade.sh 实路径 tools/ops/、dshmarket-restore.sh :4-5 等）；弥补路线对齐 docs/tasks T-16/T-18、docs/10.4 W3、docs/13.1 收编清单、docs/14/15/19 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-004-19（tag 通道矩阵未落地）、GAP-004-20（PR 写 registry＋先推后测）、GAP-004-21（无 buildx cache/artifact），总表 18→21 项；随 docs/REQ-004-devbox-dsh-设计文档.md v1.2「10 规范符合性」章产出 |

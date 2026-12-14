@@ -1,6 +1,6 @@
 # GAP-REQ-003 · devbox-ssh 差距与待办
 
-> **版本**：v1.0 · **日期**：2026-12-14 · **作者**：zeek.zhao · **状态**：首版
+> **版本**：v1.1 · **日期**：2026-12-14 · **作者**：zeek.zhao · **状态**：v1.1（规范符合性判定新增 GAP-20~GAP-25）
 > **配套文档**：`docs/REQ-003-devbox-ssh-设计文档.md` v1.1（本文「设计要求」列的条款号均指向该文档）
 > **取证口径**：现状一律附 `file:line`（相对 `solutions/devbox-ssh/`，另注明者除外）；未获需求方拍板事项标「待确认」，未执行事项标「待执行」；真实密钥零出现。
 
@@ -37,6 +37,12 @@
 | GAP-17 | 部署壳模板化薄壳化（docs/14 §8、docs/18:93） | deploy-up.sh/deploy-kit 仍为方案特化实现 | 三方案部署壳未统一 | 按既定顺序 mcp-gw→devbox-ssh→magpie-gw 模板化 | T-13 | 待执行 |
 | GAP-18 | 密钥应具备轮换周期（docs/19） | 行 11（dev 密码）/14（SSH 三算法密钥对）/15（GH_TOKEN 拆分）/16-18（TS/DSH session）/19-20（vpn.uuid/sharecode）/GIT_PUSH_CRED（:160）/CONFIG_REPO 三元组（:176）均已登记，轮换周期多处「[待补充]」 | 周期未定 | 需求方拍板周期后回填 | T-20 | 待确认 |
 | GAP-19 | 简报口径应与实况对账（§4.3、§7.1、§8.3 备案） | 五项差异：①「tests 119 用例」无出处 ②「T-19 域」实况 devbox 系归属 T-18（docs/tasks/README.md:37-38）③「面板 8000」实况 8443（D4）④「init --from-backup」实况为 --backup-repo 旗标族 + compose CONFIG_FROM_BACKUP 语义 ⑤「95-config-sync 段」不存在 | 口径错位 | 需求方逐项确认后关闭备案 | lead | 待确认 |
+| GAP-20 | tag 通道矩阵：业务 tag 走 stable/stable-<yyyymmdd>，停发 latest/时间戳/分支名 tag（docs/20 §4.1-03） | latest 主通道未停发＋PR dev-<编号>-merge＋快照 YYYYMMDD（devbox-ssh-build.yml:73-85；registry:100-109,15-16） | 正式通道缺位，下游按 latest 取镜像不可控 | 按 docs/10.4 改造清单收敛 stable 通道并停发 latest | T-07/T-08（CI 改造域） | 待执行 |
+| GAP-21 | GC 已挂接且与 registry 登记一致（docs/20 §4.1-06） | kit GC 仅注释挂 weekly patrol 且 patrol 不存在（devbox-ssh-build.yml:134-136；registry:119,139 记 gc=注释/无） | GC 能力实际缺位 | 补实挂 GC 尾步（registry cleanup）并对齐登记册 | T-07（CI 改造域） | 待执行 |
+| GAP-22 | 红不入库：测试先于 push，PR 构建零 registry 写（docs/20 §4.3-03） | 镜像内 bats 于 push 后执行（devbox-ssh-build.yml:84-88）＋PR 亦推 tag（dev-<编号>-merge） | 先推后测：坏镜像已入库 | 顺序改为测试门先于 push；PR 改 load:true | T-07（CI 改造域） | 待执行 |
+| GAP-23 | buildx registry cache 与 artifact 规范（docs/20 §4.3-05、§13-K4） | 无 buildx cache-to/cache-from（devbox-ssh-build.yml:81-84,114-127）＋无 bats 报告 artifact | 构建无层缓存复用；测试结果不可追溯 | 补 buildx registry cache 与测试报告 artifact（retention 规范） | T-07（CI 改造域） | 待执行 |
+| GAP-24 | bats 统一入口 tests/run-tests.sh（docs/20 §4.3-06） | CI 直呼 bats -c tests/v21.bats（devbox-ssh-build.yml:40-44）＋镜像内 bats（:86-88），未走统一入口 | 测试入口分裂，ROOT 注入口径不一 | 建 tests/run-tests.sh 统一入口并改造 CI 与镜像内调用 | T-11（CI 门禁固化域） | 待执行 |
+| GAP-25 | 统一备份仓 <owner>/backup 单仓分支分目录（docs/20 §4.5-01；docs/13.1 §3） | 备份仓为独立仓 owner/devbox-backup（config.example.yaml:34；docs/19:176；docs/13.1 §3 收敛清单） | 违统一单仓分目录制，备份库多仓分裂 | 需求方拍板迁移至 <owner>/backup 分目录或登记认可例外 | T-12/T-20（待确认） | 待确认 |
 
 ## 3 迁入遗留问题展开
 
@@ -108,3 +114,4 @@
 | 版本 | 日期 | 作者 | 变更说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：承接 REQ-003 设计文档 v1.0「工程遗留问题」章拆分迁入（19 项差距：11 项勘查发现 + docs/16/14/18/19/15 衔接项），建差距总表、迁入展开、弥补路线；与设计文档 v1.1 同批产出 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-20（tag 通道矩阵未落地）、GAP-21（GC 无实挂）、GAP-22（红不入库违例）、GAP-23（无 buildx cache/artifact）、GAP-24（bats 未统一入口）、GAP-25（备份仓独立 owner/devbox-backup 违统一分目录制），总表 19→25 项；随 docs/REQ-003-devbox-ssh-设计文档.md v1.2「10 规范符合性」章产出 |
