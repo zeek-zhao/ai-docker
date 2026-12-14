@@ -24,7 +24,7 @@ docker run --rm -it -e GH_TOKEN=xxx ghcr.io/zeek-zhao/devbox-ssh:latest init
 CONFIG_REPO=owner/devbox-backup CONFIG_PATH=devbox-ssh/config.yaml GH_TOKEN=xxx \
   docker compose up -d
 # 分服务自检
-docker exec devbox-v21 devbox-verify all
+docker exec devbox-ssh devbox-verify all
 ```
 
 ## 部署入口与自检（docs/16 G-02）

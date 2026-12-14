@@ -68,9 +68,20 @@ BASE_LAYER_TAG 冻结依赖 `ghcr.io/<owner>/devbox@sha256:0f460c97…cb5fa`（l
 分区断言（B1）/语法（B2）/README 固定（B3）/零旧引用（B4）/映射（B5）全 PASS；docs/16 §10 G 行回填与 GAP-REQ-003 状态回填为根 docs/ 域外白名单，转 lead。
 
 
+## 部署文档五项修正（2026-12-15 拍板 B-5 附属）
+
+1. **镜像名/引用**：oneclick.sh:13 IMAGE 默认 → devbox-ssh:latest（IMG-01 已做，与 compose:8 默认一致）；README.md:27 `docker exec devbox-v21` → `devbox-ssh`。
+2. **容器名默认统一 devbox-ssh**：oneclick.sh:70（compose env 注入 DEVBOX_NAME 默认）与 :75（healthy 轮询 CN 默认）由 `devbox` 改 `devbox-ssh`；docker-compose.yml:11 hostname 默认 `devbox-v21` → `devbox-ssh`（:10 container_name 默认本已一致）。
+3. **覆写脱节消除**：oneclick.sh:70 新增 `DEVBOX_IMAGE="$IMAGE"` 透传 compose——此前 init 用 `$IMAGE` 而 compose 用默认 latest，用户覆写 DEVBOX_IMAGE/IMAGE 时名址脱节；默认路径行为不变。
+4. **路径/端口核对留痕**：镜像内 init/verify 路径 ↔ Dockerfile.app:24-26 软链一致；WEB_PORT 默认 8443 三处一致（oneclick.sh:14 / compose:21 / config.example.yaml:9）。
+5. **豁免备案**：lib/backup-lib.sh:81 `user.name=devbox-v21` 为备份仓 git 提交身份（非容器/镜像名，语义保留）；tools/v21/init:87 `NAME:-devbox` 为 identity.name 宿主标识默认（与 config.example.yaml:7 成对一致，非容器名）；docs/过程记录.md:201 历史记录豁免；10-base.sh:9 裸跑兜底 `WEB_PORT:-8000` = GAP-13 既有项（改动牵动 smoke.bats 端口矩阵断言，本链不动）。
+
+**断言**：C1 容器名 `devbox-v21` 活引用=0（豁免备案外）；C2 compose YAML 解析——hostname/container_name=`${DEVBOX_NAME:-devbox-ssh}`、image 默认 latest 与 oneclick 链一致；C3 `bash -n deploy/oneclick.sh` PASS；C4 README:27=`devbox-ssh`。
+
 ## 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-15 | IMG-01 三件套：镜像名统一 devbox-ssh（7 文件改写点+G-24 注记）；断言 A1-A5 全绿；遗留转 lead 清单 |
 | v1.1 | 2026-12-15 | DOM-01 三件套：G-01 tools/build 分区归位（2 脚本 rename）+G-02 deploy/verify.sh 薄壳+README 三入口固定+G-03/GAP-03 B-4 备案；断言 B1-B5 全 PASS |
+| v1.2 | 2026-12-15 | 部署文档五项修正：容器名默认统一 devbox-ssh（oneclick :70/:75、compose:11）+README:27+DEVBOX_IMAGE 透传消脱节+路径/端口核对留痕+豁免备案；断言 C1-C4 全 PASS |

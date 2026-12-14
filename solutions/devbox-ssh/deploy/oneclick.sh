@@ -67,12 +67,12 @@ case "$_cfg_port" in ''|*[!0-9]*) ;; *) WEB_PORT="$_cfg_port";; esac
 # ---- 3. compose up ----
 say "启动容器（WEB_PORT=$WEB_PORT${SSH_PUBLISH:+ SSH_PUBLISH=$SSH_PUBLISH}）"
 cd "$ROOT"
-WEB_PORT="$WEB_PORT" SSH_PUBLISH="$SSH_PUBLISH" DEVBOX_NAME="${DEVBOX_NAME:-devbox}" \
+WEB_PORT="$WEB_PORT" SSH_PUBLISH="$SSH_PUBLISH" DEVBOX_NAME="${DEVBOX_NAME:-devbox-ssh}" DEVBOX_IMAGE="$IMAGE" \
   docker compose -f docker-compose.yml -p devbox-ssh up -d --force-recreate
 
 # ---- 4. 等 healthy ----
 say "等待 healthy"
-CN="${DEVBOX_NAME:-devbox}"
+CN="${DEVBOX_NAME:-devbox-ssh}"
 for i in $(seq 1 60); do
   st="$(docker inspect -f '{{.State.Health.Status}}' "$CN" 2>/dev/null || echo starting)"
   [ "$st" = healthy ] && break; [ "$i" = 60 ] && die "60×2s 未 healthy（docker logs $CN 排查）"

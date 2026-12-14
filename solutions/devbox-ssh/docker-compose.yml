@@ -8,7 +8,7 @@ services:
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-ssh:latest}
     pull_policy: ${PULL_POLICY:-always}   # m25966：默认 always（生产保新）；本地/CI 覆盖镜像时 install 渲染 PULL_POLICY=missing
     container_name: ${DEVBOX_NAME:-devbox-ssh}
-    hostname: ${DEVBOX_NAME:-devbox-v21}
+    hostname: ${DEVBOX_NAME:-devbox-ssh}
     environment:
       DEVBOX_CONFIG: ${DEVBOX_CONFIG:-/etc/devbox/config.yaml}
       GH_TOKEN: ${GH_TOKEN:-}                      # 备份仓模式 init/config-fetch 使用
