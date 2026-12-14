@@ -2,7 +2,7 @@
 # =============================================================================
 # verify-gw.sh —— magpie-gw 独立验证脚本（v1.0 · 2026-12-12）
 # 只证明 magpie-gw 自身服务对外正常（不依赖、不关联 DevBox/DSH）。
-# 唯一配置源：deploy/config.yaml（软链入口；物理 = remote-config.yaml 备份拉取 / local-config.yaml 本地生成）。
+# 唯一配置源：deploy/config.yaml（软链入口；一份化口径 v20-P2——来源=备份仓快照直落（fetch-config.sh）或 kit install 本地生成）。
 # 判据：服务「有输入输出」即通过（页面有内容 / 模型有回复 / MCP 有 capabilities）。
 # 用法:
 #   verify-gw.sh                # 打印动态 help（端点清单由配置生成）
@@ -11,7 +11,7 @@
 #   选项: --config <yaml>（默认按 cfg_resolve 解析 deploy/config.yaml）
 # =============================================================================
 set -uo pipefail
-GW_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # 方案根
+GW_DIR="$(cd "$(dirname "$0")/../.." && pwd)"   # 方案根
 # 一份化（v20-P2）：默认走 common/config-lib.sh 的 cfg_resolve（deploy/config.yaml 软链入口）
 # 三级：仓内（方案根/../common）→ 部署目录（部署根/common，kit 复制形态）→ kit 镜像 /kit/common
 source "$GW_DIR/../../common/config-lib.sh" 2>/dev/null || \
@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     *) echo "未知参数: $1" >&2; exit 1 ;;
   esac
 done
-[ -n "$CFG" ] && [ -f "$CFG" ] || { echo "[FATAL] 缺少 deploy/config.yaml（A: bash tools/fetch-config.sh 备份拉取；B: kit install 全新生成）" >&2; exit 1; }
+[ -n "$CFG" ] && [ -f "$CFG" ] || { echo "[FATAL] 缺少 deploy/config.yaml（A: bash tools/ops/fetch-config.sh 备份拉取；B: kit install 全新生成）" >&2; exit 1; }
 
 # v20-P4：cfg_get common.统一走/config-lib.sh 点路径版（本地旧版 sec 形态在 set -u 下 $2 unbound，已删）
 

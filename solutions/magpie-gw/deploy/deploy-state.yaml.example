@@ -1,41 +1,59 @@
 # =============================================================================
-# deploy-state.yaml.example —— magpie-gw 本机部署事实源模板（仅本地，严禁入库真实值）
-# 用法：cp deploy-state.yaml.example deploy-state.yaml && 填写后 ./deploy-up.sh up -d
-# 备份：填写后由 backup-deploy-values.sh 通道推私有备份仓（推送前占位符化检查）
+# config.yaml.example —— magpie-gw 唯一配置源模板（v20-P2 一份化 · T-19/E-1 对齐 cfg_resolve 新 schema 2026-12-15）
+# 用法：填好后作为 deploy/config.yaml（或 kit install 自动落位）；严禁入库真实值
+# 键序约定：deploy.* 新 schema 优先；旧键（tailscale.authkey / magpie.* / images.*）仅回落兼容，新部署一律用新键
+# 备份：跑 tools/ops/make-backup.sh 推私有备份仓（推送前占位符化检查）
 # =============================================================================
 
 meta:
-  host: <宿主机短名>              # 仅标识用
+  host: <宿主机短名>              # 仅标识用（备份快照按此命名索引）
   debug_lan_ports: "0"            # 1 = 本机回环发布 3425/3430（调试用；纯 TS 口径保持 0）
-  updated: "2026-12-10"
+  updated: "2026-12-15"
+
+deploy:
+  # Tailscale（旧家 tailscale.authkey / tailscale.api_key 仍回落兼容）
+  authkey: "tskey-auth-xxxx"        # TS 预授权密钥（可复用型 ephemeral 建议）；敏感
+  ts_api_key: ""                  # TS Admin API key（方案三：固定名保障）；敏感
+  # 代理（旧家 images.http_proxy / images.https_proxy 回落）
+  http_proxy: ""
+  https_proxy: ""
+  images:                         # 旧家 images.magpie_image / images.caddy_image / images.npm_registry 回落
+    magpie: ""                    # 留空 = ghcr.io/zeek-zhao/magpie:stable
+    caddy: ""                     # 留空 = caddy:2（R3 落地后切换私有 mirror）
+    npm_registry: ""              # 可选 npm 镜像
+  magpie:                         # 旧家 magpie.providers / magpie.redact 回落
+    providers: ""                 # 上游供应商种子，如 zhipu=sk-xxx,deepseek=sk-yyy（仅本地）
+    console: "1"                  # MAGPIE_CONSOLE_AUTO（our-free-model 托管 standalone 预启动）
+    redact: "1"                   # 默认启用脱敏（内置默认规则，不改规则集）
+  gh_token: ""                    # 备份仓 token（v20-P4② yaml-only 唯一来源；bk_token 回退链第 3 位）；敏感
+  help_hash_bcrypt: ""            # /help 密码 bcrypt 缓存（deploy-up 自动生成写回，勿手填）
+
+credentials:                      # 凭证唯一段（旧家 magpie.* 同名键回落）
+  # 三把网关 Key（v3 · 2026-12-10 批示）：场景分离便于审计与单独轮换；均 ≥16 字符
+  gateway_key_deploy: ""          # 部署测试用（建议 deploy- 前缀）
+  gateway_key_usage: ""           # 正常使用主 Key（远端 DSH 同此值引用；建议 usage- 前缀）
+  gateway_key_dev: ""             # 开发用（建议 dev- 前缀）
+  web_key: ""                     # 面板登录 key（≥16 字符）
+  help_user: help                 # /help 页账号（v20-P3 方案二：账号进唯一源）
+  help_pw: ""                     # /help 页密码（缺省 deploy-up 自动生成写回）；敏感
 
 tailscale:
   node_name: magpie-ts            # 固定值；deploy-up.sh 硬校验
-  authkey: "tskey-auth-xxxx"      # TS 预授权密钥（可复用型 ephemeral 建议）；敏感
-  # 首启后实测地址记录（deploy 后用 docker exec magpie-gw-ts tailscale ip -4 回填）：
+  # 首启后实测地址记录（deploy 后用 docker exec magpie-gw-ts tailscale ip -4 回填）
+  ts_ipv4: ""                     # 旧家形态（新家=access.ts_ipv4；两处任填其一，access 优先）
+
+access:                           # 访问信息段（gen-help 帮助页与 make-backup 消费）
   ts_ipv4: ""                     # 如 100.x.y.z —— 远端 DSH 接入即用此地址
+  ts_name: ""                     # TS 完整 FQDN（如 magpie-ts.<tailnet>.ts.net）
+  lan: ""                         # 面板可信任 Host（剥 scheme 的 LAN 地址，如 192.168.1.10）
 
-magpie:
-  channel: stable                 # 稳定版通道（每夜 mirror：ghcr zeek-zhao/magpie:<ver>，保留最近 3 个，stable 恒指最新）
-  # 三把网关 Key（v3 · 2026-12-10 批示）：场景分离，便于审计与单独轮换；均 ≥16 字符
-  gateway_key_deploy: ""          # 部署测试用（建议 deploy- 前缀）
-  gateway_key_usage: ""           # 正常使用主 Key（远端 DSH 的 MAGPIE_GATEWAY_KEY 同此值；建议 usage- 前缀）
-  gateway_key_dev: ""             # 开发用（建议 dev- 前缀）
-  web_key: ""                     # 面板登录 key（≥16 字符）
-  redact: "1"                     # 默认启用脱敏（内置默认规则，不改规则集）
-  providers: ""                   # 上游供应商种子，如 zhipu=sk-xxx,deepseek=sk-yyy（仅本地）
-
-images:
-  ts_image: ""                    # 留空 = ghcr.io/zeek-zhao/tailscale:latest
-  magpie_image: ""                # 留空 = ghcr.io/zeek-zhao/magpie:stable
-  caddy_image: ""                 # 留空 = caddy:2（R3 落地后切换私有 mirror）
-  npm_registry: ""                # 可选 npm 镜像
-  http_proxy: ""                  # 可选代理
-  https_proxy: ""
+# ── 退役键注记（勿再填写）──────────────────────────────────────────────────
+# magpie.channel: 退役（镜像通道由 deploy.images.magpie 直接指定）
+# deploy/gw-state.yaml（STATE）: v20-P2 一份化退役，配置唯一源=本文件
 
 # ── 远端 DSH 接入（README 同款，照抄改两处）──────────────────────────────────
 # providers:
 #   magpie:
 #     displayName: Magpie 网关
-#     apiKeyEnv: MAGPIE_GATEWAY_KEY      # 远端 env 注入 gateway_key
-#     baseURL: http://<ts_ipv4>:3425/v1  # 回填 ts_ipv4 后即用
+#     apiKeyEnv: MAGPIE_GATEWAY_KEY      # 远端 env 注入 gateway_key_usage
+#     baseURL: http://<access.ts_ipv4>:3425/v1  # 回填后即用

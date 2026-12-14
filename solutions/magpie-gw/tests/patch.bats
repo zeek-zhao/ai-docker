@@ -3,7 +3,10 @@
 # 构造假 vendor 目录验证三种场景：锚点存在→打上；重复跑→幂等；锚点缺失→报错。
 # 依赖：本机 docker（fixture 打进临时 alpine+node 容器；无 docker 时跳过）。
 # =============================================================================
-SOLROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+# bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_FILENAME；ROOT 由 run-tests.sh 注入，兜底按 $0 推导
+SOLROOT="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+SOLROOT="${SOLROOT%/solutions/magpie-gw}/solutions/magpie-gw"   # 兜底 $0 指向 bats 内部时回正
+[ -d "$SOLROOT" ] || SOLROOT="$PWD"
 CT=""
 
 setup() {

@@ -2,7 +2,11 @@
 # render.bats —— M3 离线用例：deploy-up.sh 渲染器单测（CI 可跑，不启动容器）
 # =============================================================================
 setup() {
-  cd "$(dirname "$BATS_TEST_FILENAME")/.."
+  # bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_FILENAME；ROOT 由 run-tests.sh 注入，兜底按 $0 推导
+  ROOT="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+  ROOT="${ROOT%/solutions/magpie-gw}/solutions/magpie-gw"   # 兜底 $0 指向 bats 内部时回正
+  [ -d "$ROOT" ] || ROOT="$PWD"
+  cd "$ROOT"
 }
 
 @test "渲染器语法正确" {
@@ -10,24 +14,25 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-# 只取函数定义部分（截掉 ENVF 渲染块；中性化 STATE 硬校验行，set -e 会中断 source）
-FUNC_SNIP() {
-  sed '/^ENVF=/,$d; s|^\[ -f "\$STATE" \].*|:|' deploy/deploy-up.sh > /tmp/rp-funcs.sh
+# 只取适配层函数定义（sget/sg2/strip_q——v20-P2 一份化后等价旧 state_get2+strip_q）
+ADAPT_SNIP() {
+  sed -n '/^sget(){/,/^}/p; /^sg2(){/,/^}/p; /^strip_q() {/p' deploy/deploy-up.sh > /tmp/rp-adapt.sh
 }
 
-@test "state_get2 取段内键并经 strip_q 去引号" {
-  local tmp; tmp=$(mktemp)
-  printf 'meta:\n  host: 1.2.3.4\nmagpie:\n  gateway_key: "abc"\n' > "$tmp"
-  FUNC_SNIP
-  sed -i "s|^STATE=deploy-state.yaml$|STATE=$tmp|" /tmp/rp-funcs.sh
-  run bash -c 'source /tmp/rp-funcs.sh; echo "[$(strip_q "$(state_get2 gateway_key magpie)")][$(state_get2 host meta)]"'
-  rm -f /tmp/rp-funcs.sh "$tmp"
-  [ "$output" = "[abc][1.2.3.4]" ]
+@test "sget/sg2 取段内键并经 strip_q 去引号（cfg_get 链）" {
+  local work; work=$(mktemp -d)
+  printf 'meta:\n  host: 1.2.3.4\nmagpie:\n  gateway_key: "abc"\n' > "$work/config.yaml"
+  ADAPT_SNIP
+  # config-lib.sh 在仓根 common/，而 ROOT 口径=方案根（run-tests.sh 注入），故以仓根作 bash -c 的 $0
+  local repo; repo="$(cd "$ROOT/../.." && pwd)"
+  run bash -c 'source "$0/common/config-lib.sh"; source /tmp/rp-adapt.sh; export MAGPIE_GW_WORK="$1"; printf "[%s][%s][%s]" "$(sget magpie gateway_key)" "$(sget meta host)" "$(sg2 gateway_key magpie deploy)"' "$repo" "$work"
+  rm -rf "$work" /tmp/rp-adapt.sh
+  [ "$output" = "[abc][1.2.3.4][abc]" ]
 }
 
 @test "strip_q 去除单双引号" {
-  FUNC_SNIP
-  run bash -c "source /tmp/rp-funcs.sh; printf '%s-%s\n' \"\$(strip_q '\"xyz\"')\" \"\$(strip_q \"'y'\")\""
-  rm -f /tmp/rp-funcs.sh
+  ADAPT_SNIP
+  run bash -c "source /tmp/rp-adapt.sh; printf '%s-%s\n' \"\$(strip_q '\"xyz\"')\" \"\$(strip_q \"'y'\")\""
+  rm -f /tmp/rp-adapt.sh
   [ "$output" = "xyz-y" ]
 }

@@ -39,15 +39,15 @@ docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock 
 
 ### 2.1 配置一份化（v20-P2）
 
-唯一配置源 `deploy/config.yaml`（软链入口），物理两份、来源二选一：
+唯一配置源 `deploy/config.yaml`（软链入口，**单一文件**；v20-P2 一份化口径）。来源二选一：
 
-| 物理文件 | 来源 | 场景 |
+| 来源 | 机制 | 场景 |
 |---|---|---|
-| `deploy/remote-config.yaml` | 备份仓快照（`tools/fetch-config.sh` 拉取并自动软链） | 换机 / 重装（默认优先） |
-| `deploy/local-config.yaml` | kit install 全新生成（与快照同 schema） | 冷启动 / 无 token |
+| 备份仓快照 | `tools/ops/fetch-config.sh` 拉取后**直落** `deploy/config.yaml`（v20-P4⑥） | 换机 / 重装（默认优先） |
+| 本地全新生成 | kit install（与快照同 schema） | 冷启动 / 无 token |
 
 - 部署面（deploy-up / gen-help / verify / redeploy）只认软链入口，`deploy/config.yaml` 从哪来都一样用。
-- `tools/make-backup.sh` 把本地配置推回备份仓，形成闭环；help 页生成只读本地配置，**不依赖备份下载**。
+- `tools/ops/make-backup.sh` 把本地配置推回备份仓，形成闭环；help 页生成只读本地配置，**不依赖备份下载**。
 - 旧 `gw-state.yaml`（无后缀 STATE）首次运行自动迁移为 `local-config.yaml` 并软链。
 
 ### 2.1.1 配置 yaml-only（v20-P4，2026-12-12/13 批示）
@@ -59,7 +59,7 @@ docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock 
 
 ### 2.1.2 质检报告（v20-P4）
 
-- `tools/quality-check.sh`：读 `config.yaml` 的 `services[].test` 逐条执行，产出 `generated/quality-report.html`（PASS/FAIL/SKIP + 输出摘要）。
+- `tools/runtime/quality-check.sh`：读 `config.yaml` 的 `services[].test` 逐条执行，产出 `generated/quality-report.html`（PASS/FAIL/SKIP + 输出摘要）。
 - install 与 deploy-up 横幅自动带质检报告链接（`https://<host>:8000/help/quality-report.html`）。
 
 ### 2.2 冷启动一键部署（全新机器）
@@ -85,7 +85,7 @@ docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock 
 | `https://<TS的IPv4>`、`https://<TS域名>` | Tailscale 网内 |
 
 三类 Key：web_key（面板登录）/ gateway_key（`/v1` Bearer）/ MCP 凭据（面板设置录入）。
-全部访问信息（域名/IP/端口/网段/各 Key/用法示例）以唯一配置源 `deploy/config.yaml`（快照同构）为完整速查；`tools/verify-gw.sh` 可随时自检 18 项。
+全部访问信息（域名/IP/端口/网段/各 Key/用法示例）以唯一配置源 `deploy/config.yaml`（快照同构）为完整速查；`tools/runtime/verify.sh` 可随时自检 18 项。
 
 ## 4. 远端 DSH / CLI 接入
 
@@ -106,5 +106,5 @@ CLI 测试工具（容器内）：`pi -p --provider magpie --model our-free-mode
 
 ## 6. 已知问题
 
-- 免费模型通道额度动态变化（8 个 `*-free` 简名通道 2026-12-10 额度耗尽待恢复）；以 `tools/test-models.sh` 实测为准。
+- 免费模型通道额度动态变化（8 个 `*-free` 简名通道 2026-12-10 额度耗尽待恢复）；以 `tools/runtime/test-models.sh` 实测为准。
 - `develop/devbox/local/scripts/backup-deploy-values.sh` 首推必跳过；magpie-gw 备份按手工约定推送私有仓（devbox 方案修复）。

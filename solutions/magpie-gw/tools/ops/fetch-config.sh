@@ -6,7 +6,7 @@
 #   fetch-config.sh <文件名>           # 按指定文件名下载（如 RSZ-ED-SVR146-20261212-1833.yaml）
 #   fetch-config.sh --file <本地yaml>  # 使用本地既有备份文件（离线/演练）
 # env 可覆盖：BACKUP_REPO / BACKUP_BRANCH / BACKUP_DIR_IN_REPO / HOST_SHORT_NAME
-# Token：GH_TOKEN > GITHUB_TOKEN > deploy/gw-deploy.env > ~/.config/magpie-gw/backup.token
+# Token：GH_TOKEN > GITHUB_TOKEN > cfg_get deploy.gh_token（config.yaml，v20-P4②）> deploy/gw-deploy.env > ~/.config/magpie-gw/backup.token（旧）
 # 行为约定：无参且找不到匹配快照 → 打印候选清单并退出（不猜测、不误下载）
 # =============================================================================
 set -euo pipefail
@@ -14,14 +14,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # backup-lib 三级定位：部署目录（tools/../common，kit 复制形态/容器内 install 调用）
 # → 仓内（tools/../../../common）→ kit 镜像 /kit/common（.214 首跑教训：只写仓内相对路径在宿主部署目录必挂）
 _LIB=""
-for _c in "$SCRIPT_DIR/../common/backup-lib.sh" "$SCRIPT_DIR/../../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+for _c in "$SCRIPT_DIR/../../../common/backup-lib.sh" "$SCRIPT_DIR/../../../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
   [ -f "$_c" ] && _LIB="$_c" && break
 done
 [ -n "$_LIB" ] || { echo "[FATAL] backup-lib.sh 未找到（$SCRIPT_DIR 及上级均无 common/）" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$_LIB"
-type bk_token_resolve >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_LIB）" >&2; exit 1; }
-cd "$SCRIPT_DIR/.."   # 仓内=方案根；部署目录/容器内=部署根（OUT 相对该根；MAGPIE_GW_WORK 优先）
+type bk_token >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_LIB）" >&2; exit 1; }
+cd "$SCRIPT_DIR/../.."   # 仓内=方案根；部署目录/容器内=部署根（OUT 相对该根；MAGPIE_GW_WORK 优先）
 OUT="${MAGPIE_GW_WORK:-.}/config.yaml"   # v20-P4⑥：单一 config.yaml（MAGPIE_GW_WORK=WORK 根；旧宿主形态=部署根）
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"
 BRANCH="${BACKUP_BRANCH:-main}"

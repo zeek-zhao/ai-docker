@@ -7,7 +7,7 @@
 # =============================================================================
 set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for _c in "$SELF/../common" "$SELF/../../common" "$SELF/../../../common" /kit/common; do
+for _c in "$SELF/../../../common" "$SELF/../../../../common" /kit/common; do
   [ -f "$_c/config-lib.sh" ] && source "$_c/config-lib.sh" && break
 done
 type cfg_resolve >/dev/null 2>&1 || { echo "[FATAL] config-lib.sh 不可用（common/ 未随镜像/目录就位）" >&2; exit 1; }

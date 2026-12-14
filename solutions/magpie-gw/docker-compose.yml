@@ -4,7 +4,7 @@
 #
 # 形态：仅 3 容器。magpie-ts 持有 Tailscale（节点名固定 magpie-ts）并作为网络栈持有者；
 #       magpie 与 caddy 以 network_mode: "service:magpie-ts" 共享 netns；
-#       gateway(:3425)+web(:3430) 经 Caddy HTTPS 强制入口（R1/R5：宿主 80/443，80 仅提示页）。
+#       gateway(:3425)+web(:3430) 经 Caddy HTTPS 强制入口（R1/R5；v20-P3 复查⑦：宿主 :80 提示页已下线，:443 归 tailscale serve → :8080 明文后端）。
 # 与 devbox 方案共用：镜像（tailscale/magpie nightly 构建通道）、magpie glue 入口（./magpie/）。
 # 端口发布：默认不发布宿主端口（纯 TS 口径）；本机调试置 DEBUG_LAN_PORTS=1 时发布
 #       127.0.0.1:3430（面板）与 127.0.0.1:3425（网关），均仅回环。

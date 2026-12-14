@@ -46,7 +46,7 @@ if ! cfg_migrate_legacy; then
     cat >&2 <<'EOF'
 [FATAL] 缺少 deploy/config.yaml（唯一配置源）。
   两种来源任选其一：
-    A) 备份数据（推荐，换机/重装）：bash tools/fetch-config.sh   （需要备份仓 token）
+    A) 备份数据（推荐，换机/重装）：bash tools/ops/fetch-config.sh   （需要备份仓 token）
     B) 全新生成：              docker run -it --rm -v ${MAGPIE_GW_WORK:-~/.magpie-gw}:/work \
          ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest bash /kit/installer/install.sh
 EOF
@@ -247,8 +247,8 @@ _help_is_placeholder=0
 if [ ! -s "${_gen_dir%/}/index.html" ] || grep -q "帮助页尚未生成" "${_gen_dir%/}/index.html" 2>/dev/null; then
   _help_is_placeholder=1
 fi
-if [ -f "$GW_ROOT/tools/gen-help.sh" ] && cfg_resolve >/dev/null 2>&1; then
-  if _gh_out="$(bash "$GW_ROOT/tools/gen-help.sh" 2>&1)"; then
+if [ -f "$GW_ROOT/tools/runtime/gen-help.sh" ] && cfg_resolve >/dev/null 2>&1; then
+  if _gh_out="$(bash "$GW_ROOT/tools/runtime/gen-help.sh" 2>&1)"; then
     _help_is_placeholder=0
   else
     echo "[help][WARN] gen-help 失败（下方输出）——继续用占位页" >&2
@@ -256,7 +256,7 @@ if [ -f "$GW_ROOT/tools/gen-help.sh" ] && cfg_resolve >/dev/null 2>&1; then
   fi
 fi
 if [ "$_help_is_placeholder" = 1 ]; then
-  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：config.yaml 就绪后在宿主执行 tools/gen-help.sh，再重建 caddy 容器（bash deploy/deploy-up.sh up -d --force-recreate caddy）。</p></body></html>\n' > "${MAGPIE_GEN_DIR%/}/index.html"
+  printf '<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>magpie-gw</title><body><h1>magpie-gw</h1><p>帮助页尚未生成：config.yaml 就绪后在宿主执行 tools/runtime/gen-help.sh，再重建 caddy 容器（bash deploy/deploy-up.sh up -d --force-recreate caddy）。</p></body></html>\n' > "${MAGPIE_GEN_DIR%/}/index.html"
   echo "[help] 帮助页未生成，已落占位页" >&2
 else
   echo "[help] help.html 已生成/刷新"
@@ -388,8 +388,8 @@ docker exec "${COMPOSE_PROJECT:-magpie-gw}" magpie gateway-key add deploy-seed -
   "$(grep '^MAGPIE_GATEWAY_KEY=' "$ENVF" | cut -d= -f2-)" >/dev/null 2>&1 || true
 
 # v20-P4：质检报告生成（失败不阻塞；保证挂载文件存在）
-if [ -f ../tools/quality-check.sh ]; then
-  MAGPIE_GW_WORK="$MAGPIE_GW_WORK" MAGPIE_GEN_DIR="$MAGPIE_GEN_DIR" bash ../tools/quality-check.sh >/dev/null 2>&1 || true
+if [ -f ../tools/runtime/quality-check.sh ]; then
+  MAGPIE_GW_WORK="$MAGPIE_GW_WORK" MAGPIE_GEN_DIR="$MAGPIE_GEN_DIR" bash ../tools/runtime/quality-check.sh >/dev/null 2>&1 || true
 fi
 touch "$HELP_REPORT_MOUNT" 2>/dev/null || true
 # v20-P4.2e：产物属主统一（kit 容器 root 写 / 宿主 jenkins 写混用会互相拒绝覆盖）
@@ -420,7 +420,7 @@ if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
       https://${_tsn}/?k=${_wk:-<web_key>}
       https://${_lan:-<LAN_IP>}:8000/?k=${_wk:-<web_key>}（自签证书需信任一次）
   ■ 质检报告：  https://${_lan:-<LAN_IP>}:8000/help/quality-report.html
-  ■ 自检:        docker run --rm -v <WORK>:/work -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest bash /kit/tools/verify-gw.sh all   （应 PASS=18 FAIL=0）
+  ■ 自检:        docker run --rm -v <WORK>:/work -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest bash /kit/tools/runtime/verify.sh all   （应 PASS=18 FAIL=0）
   ■ 唯一配置:    <WORK>/config.yaml（全部凭据；help 密码源=credentials.help_password）
 ========================================================
 EOF
