@@ -17,24 +17,24 @@ if [[ ! -f "$YAML_FILE" ]]; then
   mkdir -p "$(dirname "$YAML_FILE")"
   if [[ -n "${MCP_GW_MODE:-}" && "${MCP_GW_MODE}" == "legacy" ]]; then
     # 数据继承模式：从备份仓 mcp/ 拉旧 RSZ 快照 → 迁移为 v3
-    bash "$HERE/tools/fetch-legacy.sh" --out "$YAML_FILE.tmp" \
-      && python3 "$HERE/tools/init-config.py" --from-legacy --out "$YAML_FILE" "$YAML_FILE.tmp" \
+    bash "$HERE/tools/ops/fetch-legacy.sh" --out "$YAML_FILE.tmp" \
+      && python3 "$HERE/tools/ops/init-config.py" --from-legacy --out "$YAML_FILE" "$YAML_FILE.tmp" \
       && rm -f "$YAML_FILE.tmp"
   else
-    BACKUP_REPO="$BACKUP_REPO" bash "$HERE/tools/fetch-config.sh" --yaml /dev/null --out "$YAML_FILE"
+    BACKUP_REPO="$BACKUP_REPO" bash "$HERE/tools/ops/fetch-config.sh" --yaml /dev/null --out "$YAML_FILE"
   fi
 fi
 [[ -f "$YAML_FILE" ]] || { echo "$TAG FATAL: 无可用配置（挂载 $YAML_FILE 或 BACKUP_REPO+token）" >&2; exit 2; }
 
 # 2) 校验（唯一输入合法性门禁）
 echo "$TAG 校验配置：$YAML_FILE"
-bash "$HERE/tools/validate-config.sh" "$YAML_FILE"
+bash "$HERE/tools/build/validate-config.sh" "$YAML_FILE"
 
 # 3) 渲染（实例配置 / supervisor 编排 / Caddy 路由，全部由配置生成）
 mkdir -p "$OUT_DIR"
 echo "$TAG 渲染配置 → $OUT_DIR"
-python3 "$HERE/tools/render-config.py" "$YAML_FILE" "$OUT_DIR"
+python3 "$HERE/tools/runtime/render-config.py" "$YAML_FILE" "$OUT_DIR"
 
 # 4) supervisor 常驻（Caddy + N×supergateway 实例，全部按配置拉起）
 echo "$TAG 启动服务（配置驱动，逐服务拉起）"
-exec /usr/bin/supervisord -n -c "$HERE/tools/supervisord.conf"
+exec /usr/bin/supervisord -n -c "$HERE/tools/runtime/supervisord.conf"

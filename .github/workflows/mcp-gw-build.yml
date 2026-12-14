@@ -7,7 +7,7 @@ name: mcp-gw-build
 on:
   push:
     branches: ["**"]
-    paths: ["solutions/mcp-gw/**", ".github/workflows/mcp-gw-build.yml"]
+    paths: ["solutions/mcp-gw/**", "common/layered-image-build/**", ".github/workflows/mcp-gw-build.yml"]
   workflow_dispatch:
 
 concurrency:

@@ -41,12 +41,12 @@ CONFIG=""
 if [ "$INIT_LEGACY" = "1" ]; then
   echo "[deploy] ① 数据继承：备份仓旧 mcp-suite 快照 → v3 配置"
   [ -n "$TOKEN" ] || export GH_TOKEN="$TOKEN"
-  GH_TOKEN="$TOKEN" bash "${HERE}/tools/init-config.sh" --from-backup --out "${HERE}/deploy/mcp-gw.yaml"
+  GH_TOKEN="$TOKEN" bash "${HERE}/tools/ops/init-config.sh" --from-backup --out "${HERE}/deploy/mcp-gw.yaml"
   CONFIG="${HERE}/deploy/mcp-gw.yaml"
 elif [ "$FROM_BACKUP" = "1" ]; then
   echo "[deploy] ① 通道 B：备份仓最新快照"
-  GH_TOKEN="$TOKEN" bash "${HERE}/tools/fetch-config.sh" --out "${HERE}/deploy/config-from-backup.yaml"
-  if bash "${HERE}/tools/validate-config.sh" "${HERE}/deploy/config-from-backup.yaml"; then
+  GH_TOKEN="$TOKEN" bash "${HERE}/tools/ops/fetch-config.sh" --out "${HERE}/deploy/config-from-backup.yaml"
+  if bash "${HERE}/tools/build/validate-config.sh" "${HERE}/deploy/config-from-backup.yaml"; then
     ask_use "使用该备份快照部署？" y && CONFIG="${HERE}/deploy/config-from-backup.yaml"
   else
     ask_use "校验未通过（见上）。仍强制使用？" n && CONFIG="${HERE}/deploy/config-from-backup.yaml"
@@ -55,7 +55,7 @@ else
   CAND="${HERE}/deploy/mcp-gw.yaml"
   if [ -f "$CAND" ]; then
     echo "[deploy] ① 发现本地配置：$CAND"
-    if bash "${HERE}/tools/validate-config.sh" "$CAND"; then
+    if bash "${HERE}/tools/build/validate-config.sh" "$CAND"; then
       ask_use "使用该本地配置部署？" y && CONFIG="$CAND"
     else
       ask_use "本地配置校验未通过（见上）。仍强制使用？" n && CONFIG="$CAND" \
@@ -111,7 +111,7 @@ echo "[deploy] 容器健康：$ST"
 # ---------- ④ 测试 ----------
 echo "[deploy] ④ 按配置内嵌 tests 全量测试（容器内 verify）"
 if docker exec mcp-gw verify /run/config/mcp-gw.yaml; then
-  echo "[deploy] ✅ 部署完成：启动 + 测试全绿。建议推送快照：docker exec mcp-gw bash /opt/mcp-gw/tools/make-backup.sh $CONFIG（或在仓内 bash tools/make-backup.sh）"
+  echo "[deploy] ✅ 部署完成：启动 + 测试全绿。建议推送快照：docker exec mcp-gw bash /opt/mcp-gw/tools/ops/make-backup.sh $CONFIG（或在仓内 bash tools/ops/make-backup.sh）"
 else
   echo "[deploy] ❌ 测试存在失败项，部署未通过（见上清单）" >&2
   exit 1

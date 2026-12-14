@@ -157,7 +157,7 @@
 | 2 | secrets.REGISTRY_PAT（user PAT） | 镜像 tag GC：tag-retention 段与 gc-tags.sh（`GH_TOKEN=<user PAT>`；GITHUB_TOKEN 仅具 docker 推拉权限，2026-12-11 实锤） | devbox-ts / devbox-dsh / mirror-sync GC | GitHub Actions secrets（仓库存放于平台侧，值不入库） | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 3 | secrets.GH_PAT | mcp-suite 私有层拉取回退（`password: secrets.GH_PAT \|\| secrets.GITHUB_TOKEN`；PAT 推的私有层 GITHUB_TOKEN 无权拉） | mcp-suite | GitHub Actions secrets | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 4 | secrets.MAGPIE_WEB_KEY | magpie-gw-build 冒烟用面板 key | magpie-gw | GitHub Actions secrets | CI secret | 待确认 | 上游签发（测试用途） | 密码类 90 天（2026-12-14 拍板三档制①；面板 key 归档①） |
-| 5 | GIT_PUSH_CRED（fine-grained 个人 token，`user:token` 形态） | devbox-ssh `lib/backup-lib.sh` git 链路 push（v21-M6；213 出站代理下 api.github.com 写路径 404 规避）；读链路 `git clone --depth 1` 免凭证 | devbox-ssh 备份链路 | 本地凭证文件（不入库） | env（GIT_PUSH_CRED） | zeek.zhao | 上游签发（fine-grained PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 5 | GIT_PUSH_CRED（fine-grained 个人 token，`user:token` 形态） | devbox-ssh `lib/backup-lib.sh` git 链路 push（v21-M6；213 出站代理下 api.github.com 写路径 404 规避）；读链路 `git clone --depth 1` 免凭证 | devbox-ssh 备份链路 | 本地凭证文件（不入库） | env（GIT_PUSH_CRED） | zeek.zhao | 上游签发（fine-grained PAT；**2026-12-15 实测 API 401 已失效，推送链路已切换 PAT 口径，本行待轮换复核**） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 6 | devbox-stack-ci 临时 TS_AUTHKEY / WEB_KEY | e2e 测试值（CI 内临时生成，run 结束失效） | devbox-stack（退役中） | workflow 运行时内存（`devbox-stack-ci.yml:80`） | CI 运行时生成 | zeek.zhao（待确认） | 随机生成（一次性测试值） | run 生命周期，无需轮换（不适用） |
 
 > 红线教训（docs/13.5）：ghcr Basic 登录的 username 必须等于 token 属主，否则 403；

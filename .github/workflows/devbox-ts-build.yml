@@ -6,12 +6,14 @@ on:
     paths:
       - "solutions/devbox-ts/**"
       - "common/layered-image-build/**"
+      - "common/ts/**"
       - ".github/workflows/devbox-ts-build.yml"
       - "solutions/devbox-ssh/**"          # 上游基座变化 → 自动重建（镜像依赖通知）
   pull_request:
     paths:
       - "solutions/devbox-ts/**"
       - "common/layered-image-build/**"
+      - "common/ts/**"
       - ".github/workflows/devbox-ts-build.yml"
   workflow_dispatch:
 
