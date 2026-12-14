@@ -87,3 +87,4 @@ solutions/magpie-gw/deploy/config.yaml
 solutions/magpie-gw/deploy/local-config.yaml
 solutions/magpie-gw/deploy/remote-config.yaml
 solutions/magpie-gw/deploy/backup-latest-local.yaml
+solutions/devbox-ssh/deploy/generated/

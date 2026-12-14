@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # 代码目录：solutions/devbox/
 # 分支：deploy/workbuddy
-# 用途：devbox 通用镜像入口 —— 模块化调度（只做变量初始化 + 顺序 source + main）。
+# 用途：devbox-ssh 容器入口 —— 唯一配置源加载 + 模块化调度 + 启动自检。
+# v21 口径：/etc/devbox/config.yaml 为唯一输入源；无 Magpie/Tailscale/DSH（归各自方案）。
 # 模块见 entrypoint.d/*.sh（05-vpn ~ 90-smoke），每模块只定义函数，全局状态在此初始化。
-# 文档编号：RT-001 · 版本：v2.0 · 2026-12-05（方案 F 拆分：只搬代码不改逻辑）
+# 文档编号：IMG-V21-RT · 版本：v3.0 · 2026-12-13（v21 重构：config 驱动 + 最小暴露）
 #
 # TLS 模式（T22.2，需求方拍板默认 1）：https 自签 → secure context → tmux 拖选 OSC52 直进浏览器剪贴板
 SCHEME=$([ "${ENABLE_TLS:-1}" = "1" ] && echo https || echo http)
@@ -19,9 +20,6 @@ DEV_PASSWORD="${DEV_PASSWORD:-}"
 ROOT_PASSWORD="${ROOT_PASSWORD:-}"
 # D37：gen-services-md.sh 为子进程，需导出凭据变量才能渲染进 SERVICES.md
 export DEV_PASSWORD ROOT_PASSWORD DEV_PW_GENERATED
-ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}"
-ENABLE_DSH="${ENABLE_DSH:-0}"
-ENABLE_MAGPIE="${ENABLE_MAGPIE:-0}"
 RUN_DIR=/run/devbox
 # v8 R1/R4：凭证持久化目录统一变量（凭证库与 gen-homepage-yaml.sh 共用）；set -u 下必须先定义
 WB_SECRET_PERSIST_DIR="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}"
@@ -53,18 +51,24 @@ done
 #   原 entrypoint-vpn.sh(渲染+Xray) → base(权限/密码/SSH/auth/ttyd) → filebrowser(数据+系统视图)
 #   → homepage → tailscale → Caddy(先监听) → magpie key 保障 → DSH → Magpie → SERVICES → wait
 main() {
-  start_vpn           # 05-vpn：render_config + Xray（原 entrypoint-vpn.sh）
-  start_base          # 10-base：用户/目录/权限 + SSH/auth-gate/ttyd
-  start_source_policy # 08-source-policy：v11 A1~A4 动态源探测（dev 用户就绪后、DSH/Magpie 之前）
-  start_filebrowser   # 30-filebrowser：数据视图 + init_sys_view
-  start_homepage      # 40-homepage
-  detect_tailscale    # 70-tailscale（v14：sidecar 状态探测，不再跑 tailscaled）
-  start_caddy         # 10-base：Caddy 先监听（D12 时序）
-  ensure_magpie_keys  # 50-magpie：key 保障先于 DSH/Magpie
-  start_dsh           # 60-dsh
-  start_magpie        # 50-magpie
-  gen_services        # 80-services：SERVICES.md + 备份守护
+  load_config         # 04-config（v21）：唯一配置源加载（缺配置即报错退出并提示 init）
+  start_vpn           # 05-vpn：render_config + Xray（UUID/开关均来自 config.yaml）
+  start_base          # 10-base：用户/目录/权限 + SSH（key-only 口径）+ auth-gate + ttyd
+  start_source_policy # 08-source-policy：动态源探测
+  start_filebrowser   # 30-filebrowser：数据视图 + init_sys_view（开关来自 config）
+  start_homepage      # 40-homepage：gen-homepage-yaml（开关来自 config）
+  start_caddy         # 10-base：Caddy 先监听（gen 后的 Caddyfile.gen，hosts 多站点）
+  gen_services        # 80-services：SERVICES.md + 帮助产物
+  verify_all          # 90-verify（v21）：启动后逐服务自检（PASS/FAIL 写日志）
   wait_forever        # 90-smoke：wait CADDY_PID 前台守护
 }
+
+# 运维/初始化路由（在配置检查之前：init 自身负责生成唯一配置源，其余透传）
+case "${1:-}" in
+  init) shift; exec /usr/local/share/devbox/tools/v21/init "$@" ;;
+  config-push|devbox-config-push) shift; exec /usr/local/share/devbox/tools/v21/config-push "$@" ;;
+  config-fetch|devbox-config-fetch) shift; exec /usr/local/share/devbox/tools/v21/config-fetch "$@" ;;
+  sh|bash|devbox-verify|verify) exec "$@" ;;
+esac
 
 main "$@"

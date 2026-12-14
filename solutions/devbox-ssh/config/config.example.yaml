@@ -1,0 +1,36 @@
+# =============================================================================
+# devbox-ssh v21 唯一配置源【模板】（config.example.yaml · 入库仅占位）
+# 真身由 init 生成本地文件或从备份仓拉取（-e GH_TOKEN=… init），含明文凭据，严禁提交。
+# 之后一切启动只读该文件；变更走 config-push（哈希比对保证本地 ≡ 远端）。
+# =============================================================================
+identity:
+  name: devbox
+network:
+  web_port: 8443                    # 对外唯一页面端口（宿主发布 = 容器同端口）
+  ssh_bind: ""                      # SSH 对外绑定 "0.0.0.0:2222"；空=不发布
+  hosts:                            # Caddy 多站点地址列表（空=端口通配回落）
+    - "192.168.1.10"                # LAN IP
+    - "devbox"                      # 主机名/短名
+    # - "*.example.ts.net"          # 域名通配
+  tls: { mode: self-signed }        # self-signed | none
+auth:
+  portal_password: "CHANGE_ME_portal"
+  users:
+    - name: dev
+      password: "CHANGE_ME_dev"     # 面板 / FileBrowser / SSH 密码登录
+      # ssh_pubkey: "ssh-ed25519 AAAA…"   # 给了则 SSH 关闭密码登录（推荐）
+    - name: root
+      password: "CHANGE_ME_root"
+services:
+  filebrowser: true
+  homepage: true
+  terminal: true
+  portal_auth: true
+  vpn:
+    enabled: true
+    uuid: "CHANGE_ME_uuid"          # init 自动生成
+    sharecode: ""
+backup:                             # 备份仓（config-fetch/push 消费；可留空仅本地）
+  repo: "owner/devbox-backup"
+  branch: main
+  path: "devbox-ssh/config.yaml"

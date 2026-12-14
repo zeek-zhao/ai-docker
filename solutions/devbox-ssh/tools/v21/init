@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# =============================================================================
+# init —— devbox-ssh 首次初始化（IMG-V21 §2.1 唯一配置源 + 交互口径）
+# 交互流：模式选择 → 备份仓（确认 repo/path，不给即退出）或 本地（随机密码逐项
+#         确认、可改、可选推送并哈希比对 → 本地 ≡ 远端）。之后一切启动只读该文件。
+# 非交互：--backup-repo/--backup-branch/--backup-path（拉取模式）；
+#         或 --local --out <file> [--set k=v ...]（生成模式，缺项按随机/默认处理）。
+# 用法：docker run --rm -it [-e GH_TOKEN=…] IMAGE init [选项]
+# 退出：0=完成；1=用户中止/缺参；2=网络失败；3=校验失败；4=一致性失败
+# =============================================================================
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEVBOX_CONFIG_OUT="${DEVBOX_CONFIG:-/etc/devbox/config.yaml}"
+NONINTERACTIVE=0; MODE=""; OUT=""
+declare -A SETV
+gen_pw() { openssl rand -base64 18 2>/dev/null | tr -d '/+=' | cut -c1-20; }
+
+ask() { # ask <提示> <默认> → 输出答案（非交互模式直接输出默认）
+  local p="$1" d="${2:-}" a=""
+  if [ "$NONINTERACTIVE" = "1" ]; then printf '%s\n' "$d"; return; fi
+  [ -t 0 ] || { echo "[init] 非交互环境：请用 --set 传参或 --yes 全随机" >&2; exit 64; }; read -r -p "$p${d:+ [${d}]} " a || a=""
+  printf '%s\n' "${a:-$d}"
+}
+confirm() { # confirm <提示> [默认Y|n] → 0=是
+  local p="$1" d="${2:-Y}" a
+  [ "$NONINTERACTIVE" = "1" ] && { [ "$d" = "Y" ]; return; }
+  [ -t 0 ] || { echo "[init] 非交互环境：请用 --set 传参或 --yes 全随机" >&2; exit 64; }; read -r -p "$p [$d] " a || a=""
+  a="${a:-$d}"; [ "$a" = "Y" ] || [ "$a" = "y" ]
+}
+ask_secret() { # ask_secret <名称> <已生成随机值> → 确认或自填
+  local name="$1" pw="$2" a
+  if confirm "  ${name}：已生成随机值「${pw}」，使用？"; then printf '%s\n' "$pw"; else
+    read -r -p "  输入 ${name} 新值: " a || a=""
+    [ -n "$a" ] || { echo "  值为空，保留随机值" >&2; printf '%s\n' "$pw"; }
+    printf '%s\n' "$a"
+  fi
+}
+
+while [ $# -gt 0 ]; do case "$1" in
+  --backup-repo) MODE=backup; CONFIG_REPO="${2:-}"; shift 2;;
+  --backup-branch) CONFIG_BRANCH="${2:-main}"; shift 2;;
+  --backup-path) CONFIG_PATH="${2:-}"; shift 2;;
+  --local) MODE=local; shift;;
+  --out) OUT="$2"; shift 2;;
+  --set) SETV[${2%%=*}]=${2#*=}; shift 2;;
+  --yes) NONINTERACTIVE=1; shift;;
+  -h|--help) sed -n '2,14p' "$0"; exit 0;;
+  *) echo "未知参数：$1"; exit 1;;
+esac; done
+
+if [ -t 0 ] && [ "$NONINTERACTIVE" != "1" ] && [ -z "$MODE" ]; then
+  echo "================ devbox-ssh v21 初始化 ================"
+  echo "配置来源（唯一数据源，之后一切启动只读该文件）："
+  echo "  [1] 备份仓库拉取（需 GH_TOKEN 经 -e 挂入）"
+  echo "  [2] 本地生成（随机密码逐项确认，可选推送备份仓）"
+  [ -t 0 ] || { echo "[init] 非交互环境：请显式给 --local 或 --backup-repo/…" >&2; exit 64; }; read -r -p "选择 [1/2]: " m || m=""
+  MODE=$([ "$m" = "1" ] && echo backup || echo local)
+fi
+[ -n "$MODE" ] || { echo "错误：未指定模式（交互选择或 --backup-repo… / --local）"; exit 1; }
+
+# ---------- 模式 1：备份仓 ----------
+if [ "$MODE" = "backup" ]; then
+  echo "── 备份仓模式 ──"
+  CONFIG_REPO="${CONFIG_REPO:-$(ask '备份仓库（owner/repo）' "${CONFIG_REPO:-}")}"
+  CONFIG_PATH="${CONFIG_PATH:-$(ask '仓库内配置文件路径' 'devbox-ssh/config.yaml')}"
+  CONFIG_BRANCH="${CONFIG_BRANCH:-$(ask '分支' 'main')}"
+  [ -n "$CONFIG_REPO" ] && [ -n "$CONFIG_PATH" ] || { echo "中止：仓库与文件路径必须给定（不给即退出）。"; exit 1; }
+  echo "确认：repo=${CONFIG_REPO} path=${CONFIG_PATH} branch=${CONFIG_BRANCH}"; 
+  confirm "继续？" || { echo "中止。"; exit 1; }
+  DEVBOX_CONFIG="$DEVBOX_CONFIG_OUT" "$HERE/config-fetch" -r "$CONFIG_REPO" -b "$CONFIG_BRANCH" -p "$CONFIG_PATH" -o "$DEVBOX_CONFIG_OUT" || { echo "[init] 错误：备份仓拉取失败（repo/path/branch/token/网络）" >&2; exit 2; }
+  echo "完成：配置已就位 $DEVBOX_CONFIG_OUT。启动容器即可（重建亦以此文件为唯一输入源）。"
+  exit 0
+fi
+
+# ---------- 模式 2：本地生成 ----------
+echo "── 本地生成模式（随机密码逐项确认） ──"
+PW_DEV="$(ask_secret 'dev 密码（面板/FileBrowser/SSH 登录）' "$(gen_pw)")"
+PW_ROOT="$(ask_secret 'root 密码' "$(gen_pw)")"
+UUID_VPN="${SETV[vpn_uuid]:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || echo "$(gen_pw)-v21")}"
+HOSTS_DEFAULT="${SETV[hosts]:-$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)}"
+HOSTS="$(ask '站点地址列表（逗号分隔，IP/域名/通配；空=端口通配）' "$HOSTS_DEFAULT")"
+WEB_PORT="${SETV[web_port]:-$(ask '对外页面端口' '8443')}"
+case "$WEB_PORT" in ''|*[!0-9]*) echo "[init] 端口必须为数字，收到「$WEB_PORT」——回退默认 8443" >&2; WEB_PORT=8443;; esac
+SSH_BIND="${SETV[ssh_bind]:-$(ask 'SSH 对外绑定（host:port，空=不发布）' '')}"
+OUT="${OUT:-$(ask '本地配置文件路径' './devbox-config.yaml')}"
+SSH_PUBKEY="${SETV[ssh_pubkey]:-$(ask 'SSH 公钥（可选，给了则关闭密码登录）' '')}"
+NAME="${SETV[name]:-devbox}"
+UUID_VPN="${SETV[vpn_uuid]:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "$(gen_pw)")}"
+cat > "$OUT" <<YAML
+# =============================================================================
+# devbox-ssh v21 唯一配置源（init 生成：$(date '+%F %T')）
+# 之后一切启动只读本文件；变更请用 config-push 同步备份仓（含一致性哈希比对）。
+# =============================================================================
+identity:
+  name: "$NAME"
+network:
+  web_port: ${WEB_PORT:-8443}
+  ssh_bind: "${SSH_BIND}"
+  hosts:$( [ -n "$HOSTS" ] && printf '\n    - "%s"\n' $(echo "$HOSTS" | tr ',' ' ') || echo " []")
+  tls: { mode: self-signed }
+auth:
+  users:
+    - name: dev
+      password: "$PW_DEV"
+$( [ -n "$SSH_PUBKEY" ] && printf '      ssh_pubkey: "%s"\n' "$SSH_PUBKEY" || true)
+    - name: root
+      password: "$PW_ROOT"
+services:
+  filebrowser: true
+  homepage: true
+  terminal: true
+  portal_auth: true
+  vpn:
+    enabled: ${SETV[vpn_enabled]:-true}
+    uuid: "$UUID_VPN"
+    sharecode: ""
+backup:
+  repo: "${CONFIG_REPO:-}"
+  branch: "${CONFIG_BRANCH:-main}"
+  path: "${CONFIG_PATH:-}"
+YAML
+chmod 600 "$OUT"
+echo "已生成：$OUT（$(wc -c < "$OUT") bytes，600）"
+echo "凭据摘要：dev=$PW_DEV  root=$PW_ROOT  vpn-uuid=$UUID_VPN"
+if confirm "推送备份仓（本地文件 ≡ 远端文件，哈希比对）？"; then
+  CONFIG_REPO="${CONFIG_REPO:-$(ask '备份仓库（owner/repo）' '')}"
+  CONFIG_PATH="${CONFIG_PATH:-$(ask '仓库内配置文件路径' 'devbox-ssh/config.yaml')}"
+  CONFIG_BRANCH="${CONFIG_BRANCH:-$(ask '分支' 'main')}"
+  [ -n "$CONFIG_REPO" ] && [ -n "$CONFIG_PATH" ] || { echo "跳过推送（仓库/路径未给）——本地文件已就绪。"; exit 0; }
+  "$HERE/config-push" -r "$CONFIG_REPO" -b "$CONFIG_BRANCH" -p "$CONFIG_PATH" -f "$OUT" || { echo "推送/校验失败"; exit 4; }
+fi
+echo "完成。启动：docker run -d -p ${WEB_PORT:-8443}:${WEB_PORT:-8443} -v $OUT:/etc/devbox/config.yaml:ro <image>"

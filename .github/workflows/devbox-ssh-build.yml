@@ -1,29 +1,29 @@
-name: devbox-ssh-build
+name: devbox-ssh-v21-build
 
 on:
   push:
     branches: [main, 'feat/**']
     paths:
       - "solutions/devbox-ssh/**"
-      - "solutions/layered-image-build/**"
       - ".github/workflows/devbox-ssh-build.yml"
   pull_request:
     paths:
       - "solutions/devbox-ssh/**"
-      - "solutions/layered-image-build/**"
       - ".github/workflows/devbox-ssh-build.yml"
   workflow_dispatch:
 
 concurrency:
-  group: devbox-ssh-${{ github.ref }}
+  group: devbox-ssh-v21-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   REG_FULL: ghcr.io/${{ github.repository_owner }}
-  IMAGE: devbox   # 复用既有 CI 关联包（devbox-ssh 包名被软删除锁占用）
+  IMAGE: devbox-ssh      # 方案名=镜像名（v21 命名规范：无版本后缀）
+  KIT_IMAGE: devbox-ssh-kit   # 部署载体 kit 独立包
+  # tag 通道：main → latest+YYYYMMDD（不可变快照）；分支 → dev-<分支名>（分支内滚动）
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -34,27 +34,18 @@ jobs:
       - name: Shell 语法检查
         run: |
           set -e
-          find solutions/devbox-ssh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
-      - name: 引擎单测（layered-image-build）
+          find solutions/devbox-ssh -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          bash -n solutions/devbox-ssh/entrypoint.sh
+          for f in solutions/devbox-ssh/entrypoint.d/*.sh solutions/devbox-ssh/tools/v21/* solutions/devbox-ssh/lib/*.sh; do bash -n "$f"; done
+      - name: BATS 用例解析（bats -c）
         run: |
-
-          npx --yes bats solutions/layered-image-build/tests/engine.bats
-      - name: BATS 用例解析（bats -c 全集）
-        run: |
-
-          cd solutions/devbox-ssh/tests
-          total=0
-          for f in *.bats; do
-            n="$(npx --yes bats -c "$f")"
-            echo "$f: $n"
-            total=$((total + n))
-          done
-          echo "总用例数: $total"
-          [ "$total" -ge 100 ]
+          n="$(npx --yes bats -c solutions/devbox-ssh/tests/v21.bats)"
+          echo "v21.bats 用例数: $n"
+          [ "$n" -ge 3 ]
       - name: compose config 校验
         run: |
           cd solutions/devbox-ssh
-          WEB_PORT=8000 SSH_PORT=127.0.0.1:2222 DEVBOX_IMAGE=devbox:ci \
+          WEB_PORT=8443 SSH_PUBLISH= DEVBOX_IMAGE=devbox-ssh:ci \
           docker compose -f docker-compose.yml -p devbox-ssh config --quiet
 
   build:
@@ -69,20 +60,77 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 编译 render-config
-        run: bash solutions/devbox-ssh/scripts/build-render.sh
-      - name: 构建 core→toolchain→base→ssh（共享引擎，内容寻址 tag + GHCR 推送，命中即 SKIP）
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: 解析 base 层锁定 tag（layers.yaml 单一来源）
+        id: base
         run: |
-          # feature 分支只落内容标签，不抢占 main 滚动别名（ALIAS_PUSH 门禁）
-          _alias=0; [ "$GITHUB_REF" = "refs/heads/main" ] && _alias=1
-          ALIAS_PUSH=$_alias bash solutions/devbox-ssh/scripts/build.sh   # 全链 core→toolchain→base→ssh
-      - name: 谱系校验
-        run: bash solutions/layered-image-build/scripts/verify.sh devbox-ssh all
-      # 保留策略：每个 family 仅保留最新 KEEP 个内容标签（滚动别名/时间戳快照豁免）
-      - name: Tag retention（每 family 保留最新 3 个）
-        env:
-          GITHUB_TOKEN: ${{ secrets.REGISTRY_PAT }}
+          _tag="$(python3 -c "import yaml;print(yaml.safe_load(open('solutions/devbox-ssh/layered/config/layers.yaml'))['app']['args']['BASE_LAYER_TAG'])")"
+          echo "tag=$_tag" >> "$GITHUB_OUTPUT"
+      - name: 构建 app 层（tag 矩阵：latest+日期 / dev-<分支>）
+        id: buildapp
+        # steps.base.outputs.tag 已是完整 digest ref，不再加前缀
         run: |
-          KEEP=3 APPLY=1 bash solutions/layered-image-build/scripts/tag-retention.sh devbox-ssh
+          _date="$(date -u +%Y%m%d)"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            _tags="-t ${REG_FULL}/${IMAGE}:latest -t ${REG_FULL}/${IMAGE}:${_date}"
+            _label="latest + ${_date}（快照）"
+          else
+            _branch="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+            _tags="-t ${REG_FULL}/${IMAGE}:dev-${_branch}"
+            _label="dev-${_branch}"
+          fi
+          docker build -f solutions/devbox-ssh/Dockerfile.app \
+            --build-arg BASE_LAYER_TAG="${{ steps.base.outputs.tag }}" \
+            $_tags solutions/devbox-ssh
+          for t in $_tags; do [ "$t" = "-t" ] && continue; docker push "$t"; done
+          echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-') )" >> "$GITHUB_ENV"
+      - name: 镜像内静态 bats（运行时用例自动 skip）
+        run: |
+          docker run --rm --entrypoint bats "${REG_FULL}/${IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-') )" /usr/local/share/devbox/tests/v21.bats
+      - name: 摘要
+        run: echo "### devbox-ssh 构建 ✅（tag 见上，矩阵=latest+YYYYMMDD/dev-<分支>）" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-kit:
+    runs-on: ubuntu-latest
+    needs: [validate, build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 构建 deploy-kit（上下文=仓库根，COPY common/）
+        run: |
+          _date="$(date -u +%Y%m%d)"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            _ktags="-t ${REG_FULL}/${KIT_IMAGE}:latest -t ${REG_FULL}/${KIT_IMAGE}:${_date}"
+          else
+            _ktags="-t ${REG_FULL}/${KIT_IMAGE}:dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+          fi
+          if ! docker build -f solutions/devbox-ssh/deploy-kit/Dockerfile \
+            $_ktags . > /tmp/kitbuild.log 2>&1; then
+            tail -80 /tmp/kitbuild.log > build-failure.log || true
+            git config user.name "ci-log-bot"; git config user.email "zeek.zhao@foxmail.com"
+            git add build-failure.log && git commit -m "ci: deploy-kit build 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
+            tail -20 /tmp/kitbuild.log; exit 1
+          fi
+          _pushfail=0
+          for t in $_ktags; do
+            [ "$t" = "-t" ] && continue
+            if ! docker push "$t" 2>&1 | tee /tmp/kitpush.log; then _pushfail=1; fi
+          done
+          if [ "$_pushfail" = "1" ]; then
+            tail -40 /tmp/kitpush.log > kit-push-failure.log || true
+            git config user.name "ci-log-bot"; git config user.email "zeek.zhao@foxmail.com"
+            git add kit-push-failure.log && git commit -m "ci: kit push 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
+            exit 1
+          fi
+          echo "### devbox-ssh-kit 构建推送 ✅（${_ktags}）" >> "$GITHUB_STEP_SUMMARY"
+      - name: kit 冒烟（镜像内工具与入口可达）
+        run: |
+          docker run --rm "${REG_FULL}/${KIT_IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr "/" "-") )" -c '[ -x /kit/installer/install.sh ] && bash -n /kit/installer/install.sh && [ -x /kit/tools/v21/init ] && echo kit-ok'
+      - name: kit tag GC（滚动保留由 weekly patrol 统一清理）
+        run: |
+          echo "kit tag：latest+YYYYMMDD（main）/ dev-<分支>；快照滚动清理挂 weekly patrol"

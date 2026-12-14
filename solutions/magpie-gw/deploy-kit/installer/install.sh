@@ -30,7 +30,7 @@ set -euo pipefail
 trap_err_report(){ local rc=$?; echo "[FATAL] $0 第 ${BASH_LINENO[0]:-?} 行退出 rc=$rc（函数: ${FUNCNAME[1]:-main}）" >&2; exit "$rc"; }
 trap 'trap_err_report' ERR
 KIT=/kit; WORK=${WORK_DIR:-/work}
-[ -d "$KIT" ] || KIT="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"   # 宿主直跑：方案根
+[ -d "$KIT/tools" ] || KIT="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"   # 宿主直跑：方案根（判据=含 tools/）
 [ -d "$KIT" ] || KIT="$(dirname "$0")/.."
 KIT_IMAGE="${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}"
 
@@ -131,6 +131,86 @@ BACKUP_DIR_IN_REPO="${BACKUP_DIR_IN_REPO:-magpie-gw}"
 BACKUP_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-${BACKUP_TOKEN:-}}}"
 HAVE_TOKEN=0; [ -n "$BACKUP_TOKEN" ] && HAVE_TOKEN=1
 
+# ── ⓪ 配置样例生成（m25429：无 PAT/暂不拉取时不再终止，落样例引导手工配置）──
+emit_config_sample() {
+  local OUT="$WORK/config.yaml.sample"
+  cat > "$OUT" <<SEOF
+# =============================================================================
+# magpie-gw 部署配置样例（deploy-kit 自动生成 —— 仅供手工填写参考）
+#
+# 使用方法：
+#   1. 把下面各处的 CHANGE_ME_* 占位值、<宿主IP>、<TS_IP> 等改成真实值
+#   2. 将本文件另存为 WORK 目录下的 config.yaml（去掉 .sample 后缀）
+#   3. 重新运行部署命令（docker run ... ghcr.io/zeek-zhao/magpie-gw:kit）
+#      检测到 config.yaml 后会直接进入部署，不再询问
+# 说明：credentials 段的密钥留空时由部署器随机生成并回写本文件
+# =============================================================================
+meta:
+  host: "$(hostname -s)"
+  generated: "$(date '+%F')"
+  generator: install.sh sample（手工填写模板）
+  lan_ip: auto            # auto=自动探测出网 IP；也可写死如 10.22.67.213
+  web_port: 8000
+access:
+  ts_ipv4: ""             # 留空=部署后自动探测 Tailscale IP 并回填
+  ts_name: ""             # 留空=自动生成节点短名（如 magpie-gw-<宿主短名>）
+  lan: ""                 # 留空=按 lan_ip 自动拼 https://<ip>:8000
+  scheme: https-only
+  cert: caddy-internal-ca
+services:                 # 服务清单（部署后 make-backup 会生成完整清单）
+  - id: panel
+    desc: "magpie 控制台面板（web_key 登录）"
+    url_lan: "https://<宿主IP>:8000/?k=CHANGE_ME_web_key"
+  - id: gateway
+    desc: "OpenAI 兼容网关 /v1（Bearer gateway_key）"
+    url_lan: "https://<宿主IP>:8000/v1/models"
+    raw_port: 3425
+  - id: mcp-hub
+    desc: "MCP Hub 端点（Bearer gateway_key）"
+    url_lan: "https://<宿主IP>:8000/mcp/magpie/hub"
+    raw_port: 3425
+  - id: help
+    desc: "帮助页（help_password Basic 门）"
+    url_lan: "https://<宿主IP>:8000/help/"
+ports:
+  https_lan: 8000
+  https_ts: 443
+  gateway_raw: 3425
+  panel_raw: 3430
+credentials:
+  web_key: ""                # 面板登录 key（留空=随机生成）
+  gateway_key_deploy: ""     # 网关部署 Key（留空=随机生成）
+  gateway_key_usage: ""      # 网关使用 Key（对外发这份；留空=随机生成）
+  gateway_key_dev: ""        # 开发用 Key（可留空）
+  help_user: help
+  help_password: ""          # 帮助页 Basic 密码（留空=随机生成）
+tailscale:
+  node_name: ""              # 留空=自动生成
+  ts_ipv4: ""                # 留空=自动探测
+deploy:
+  gh_token: ""               # GitHub PAT（推备份仓用；留空=不推备份）
+  authkey: ""                # Tailscale authkey（留空=交互登录）
+  ts_api_key: ""             # Tailscale API key（可选）
+  http_proxy: ""
+  https_proxy: ""
+  images:
+    magpie: "ghcr.io/zeek-zhao/magpie:stable"
+    caddy: "ghcr.io/zeek-zhao/caddy:2"
+    npm_registry: ""
+SEOF
+  chmod 600 "$OUT" 2>/dev/null || true
+  echo ""
+  echo "==================== 需要手工配置 ===================="
+  echo "[install] 未检测到可用配置（WORK/config.yaml 不存在，且备份拉取不可用/未配置 PAT）"
+  echo "[install] 已生成样例模板：$OUT"
+  echo "  下一步："
+  echo "    1) 编辑该 sample：把 CHANGE_ME_*、<宿主IP>、<TS_IP> 等占位改成真实值"
+  echo "       （credentials 留空的密钥由部署器随机生成并回写）"
+  echo "    2) 另存为 WORK/config.yaml（去掉 .sample 后缀）"
+  echo "    3) 重新运行原部署命令，检测到 config.yaml 即直接部署"
+  echo "====================================================="
+}
+
 # ── MODE 菜单 ───────────────────────────────────────────────────────────────
 if [ -z "$MODE" ]; then
   echo "==== magpie-gw 部署 · 选择配置来源 ===="
@@ -182,6 +262,11 @@ if [ "$MODE" = backup ]; then
     echo "  1) kit 容器内无法探测宿主短名 → 加 -e HOST_SHORT_NAME=<宿主短名>（如 RSZ-ED-SVR146）" >&2
     echo "  2) 指定本地快照 → 加 -e RESTORE_FILE=/data/<快照>.yaml（挂载进容器）" >&2
     echo "  3) token 缺失 → -e GH_TOKEN=<PAT>（或改 MODE=fresh 全新生成）" >&2
+    # m25429：无 PAT（暂不拉取）→ 落样例引导手工配置，不再硬终止
+    if [ -z "${BACKUP_TOKEN:-}" ]; then
+      emit_config_sample
+      exit 0
+    fi
     exit 1
   fi
   # 快照→本地变量（供横幅/回填；config.yaml 即唯一源）
@@ -240,7 +325,10 @@ else
   GK_DEPLOY="$(ask "网关 Key·部署测试" "$GK_DEPLOY")" || true
   GK_DEV="$(ask "网关 Key·开发" "$GK_DEV")" || true
 fi
-# ── ③ 全新生成：写 $WORK/config.yaml（快照 v5 同 schema + deploy.gh_token）────
+
+# ── ⓪.5 配置兜底挪至 fresh 写段之后（见下） ────────────────────────────────
+
+
 if [ "$MODE" = fresh ]; then
   STAMP="$(date '+%F')"
   cat > "$CFG" <<YEOF
@@ -336,6 +424,12 @@ deploy:
     redact: "1"
 YEOF
   echo "[install] 已生成 $CFG（唯一配置，含全部凭据）"
+fi
+
+# ── ⓪.5 配置兜底：走到这里还没有 config.yaml → 落样例并友好退出（不终止报错）──
+if [ ! -f "$CFG" ]; then
+  emit_config_sample
+  exit 0
 fi
 
 # ── 归权收尾 ────────────────────────────────────────────────────────────────
