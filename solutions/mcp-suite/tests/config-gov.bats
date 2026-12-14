@@ -75,3 +75,15 @@ PY
   run bash tools/validate-config.sh deploy/config-from-backup.yaml
   [ "$status" -eq 1 ]
 }
+
+# ---------- BK-05 备份库正源收敛 ----------
+@test "BK-05: backup/fetch 薄壳走 common 正源——无内联 API 直写，DRY_RUN 干跑绿" {
+  ! grep -q 'api.github.com' tools/backup-config.sh tools/fetch-config.sh
+  run env DRY_RUN=1 GH_TOKEN=dummy bash tools/fetch-config.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[dry-run]"* ]]
+  run env DRY_RUN=1 GH_TOKEN=dummy bash tools/backup-config.sh tests/fixtures/mcp-suite.ci.yaml
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[dry-run]"* ]]
+  [[ "$output" == *"RSZ-ci-runner-"* ]]
+}

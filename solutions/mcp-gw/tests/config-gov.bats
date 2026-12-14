@@ -81,9 +81,18 @@ PYEOF
 
 # ---------- b4 备份仓工具 ----------
 @test "backup-lib: bk_pick_latest 选出时间戳最新项" {
-  run bash -c "source '$ROOT/tools/lib/backup-lib.sh'; bk_pick_latest '[{\"name\":\"MCPGW-h-20261210-0900.yaml\"},{\"name\":\"MCPGW-h-20261212-1130.yaml\"},{\"name\":\"MCPGW-h-20261211-1000.yaml\"}]' 'MCPGW-' '.yaml'"
+  run bash -c "_l='$ROOT/../../common/backup-lib.sh'; [ -f \"\$_l\" ] || _l=/kit/common/backup-lib.sh; source \"\$_l\"; bk_pick_latest '[{\"name\":\"MCPGW-h-20261210-0900.yaml\"},{\"name\":\"MCPGW-h-20261212-1130.yaml\"},{\"name\":\"MCPGW-h-20261211-1000.yaml\"}]' 'MCPGW-' '.yaml'"
   [ "$status" -eq 0 ]
   [[ "$output" == *"20261212-1130"* ]]
+}
+
+@test "BK-05: 备份库正源收敛——无 tools/lib 分叉副本，消费点候选链直连 common" {
+  [ ! -e "$ROOT/tools/lib/backup-lib.sh" ]
+  [ ! -e "$ROOT/tools/lib/config-lib.sh" ]
+  ! grep -rq 'tools/lib/backup-lib' "$ROOT/tools/" "$ROOT/tests/"
+  run bash -c "_l='$ROOT/../../common/backup-lib.sh'; [ -f \"\$_l\" ] || _l=/kit/common/backup-lib.sh; source \"\$_l\"; type bk_push_file >/dev/null && type bk_token >/dev/null && echo OK-\$(bk_keep)"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "OK-5" ]]
 }
 
 # ---------- b5 verify 引擎（本地 HTTP）----------
