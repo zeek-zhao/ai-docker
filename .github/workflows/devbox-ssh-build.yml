@@ -81,7 +81,7 @@ jobs:
           docker build -f solutions/devbox-ssh/Dockerfile.app \
             --build-arg BASE_LAYER_TAG="${{ steps.base.outputs.tag }}" \
             $_tags solutions/devbox-ssh
-          for t in $_tags; do docker push "${t#-t }"; done
+          for t in $_tags; do [ "$t" = "-t" ] && continue; docker push "$t"; done
           echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-') )" >> "$GITHUB_ENV"
       - name: 镜像内静态 bats（运行时用例自动 skip）
         run: |
@@ -116,7 +116,7 @@ jobs:
             git add build-failure.log && git commit -m "ci: deploy-kit build 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
             tail -20 /tmp/kitbuild.log; exit 1
           fi
-          for t in $_ktags; do docker push "${t#-t }"; done
+          for t in $_ktags; do [ "$t" = "-t" ] && continue; docker push "$t"; done
           echo "### devbox-ssh-kit 构建推送 ✅（${_ktags}）" >> "$GITHUB_STEP_SUMMARY"
       - name: kit 冒烟（镜像内工具与入口可达）
         run: |
