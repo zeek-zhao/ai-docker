@@ -80,6 +80,15 @@ jobs:
             -v "$PWD/solutions/mcp-suite/tests/fixtures/mcp-suite.ci.yaml:/etc/mcp-suite/mcp-suite.yaml:ro" \
             --tmpfs /run/mcp-suite:uid=10001,gid=10001,mode=0700 \
             "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.final }}"
+      - name: 等待服务就绪（healthz 轮询，杜绝启动竞态）
+        run: |
+          for i in $(seq 1 60); do
+            [ "$(curl -s http://127.0.0.1:18888/healthz)" = "ok" ] && { echo "ready after ${i}s"; exit 0; }
+            sleep 1
+          done
+          echo "healthz 超时，容器日志：" >&2
+          docker logs mcp-suite-ci 2>&1 | tail -50 >&2
+          exit 1
       - name: BATS 冒烟（存活/健康/路由/MCP 握手/工具清单）
         run: |
           sudo npm install -g bats@1.11.0 >/dev/null 2>&1 || npm install -g bats >/dev/null 2>&1
