@@ -129,3 +129,49 @@ ok 22 009 secret-scan（验收①）：方案内无裸凭证变量默认值/真�
 KEY-03 完成：devbox-ts 双凭证（authkey/apiKey）注入链全部收敛到 credentials.sh 三级通道语义，docs/19 登记名保持不变（compose 注入面零改动），密钥零硬编码（scan 断言零命中）。**遗留**：①真实镜像内 source 路径 `/opt/devbox/common/config/credentials.sh` 待 CI 镜像构建后验证（本地无外网构建条件，**待执行**）；②README 注入链节随 G-07（DOM-02）落地；③测试返工记录：`VAR=x . file && cmd` 前缀赋值在 bash 默认模式不延续到后续命令（006 首跑失败根因，生产 env 本就导出可见，纯测试构造差异）；staging 镜像副本曾误伤 007 实现唯一性扫描（已排除 `layered/`）。
 
 ---
+
+## 3 DOM-02 —— GAP-REQ-005 归属本链可执行差距逐条实施（2026-12-15）
+
+任务书（m00001）：读 docs/GAP-REQ-005-devbox-ts-差距与待办.md，取归属本链可执行差距逐条实施；
+待确认项跳过登记；GAP-01 渲染函数迁移挂 T-19 域——按 GAP 文档登记为 T-19 域（非本链），**未实施、已登记**。
+
+### 3.1 实施清单与依据
+
+| 差距/整改 | 处置 | 交付物 |
+|---|---|---|
+| GAP-02（ts-lan.bats 归属迁移） | **已完成**（随 TS-04 e5cb647 交付：唯一副本 solutions/devbox-ts/tests/ts-lan.bats、devbox-dsh/tests 移除+矩阵注记）；AGENTS.md §2.2 名册同步属仓库根域，超出本链权限，**登记待 T-18/主代理** | GAP 文档 GAP-02 行状态回填「部分完成」 |
+| GAP-05（compose 双形态） | **部分完成**：可自决的「显式降格声明」已实施（docker-compose.yml 头注 + README §2/§7 指向宿主编排事实源）；形态统一随 REQ-004 裁决 | solutions/devbox-ts/docker-compose.yml 头注 |
+| GAP-08（方案内文档族） | **部分完成**：README.md 承载方案内文档职能+互引预案注记；docs/ 编号族独立 vs 并入 devbox-ssh 待 K-2 拍板，**跳过登记**（拍板前不建 docs/） | GAP 文档 GAP-08 行状态回填 |
+| GAP-01（渲染函数迁移） | **跳过登记**：GAP 文档明示归属 T-19 域（需求方批示），非本链 | GAP 文档 v1.2 修订说明 |
+| GAP-03/04/09/10/06/07/11/12 | **跳过登记**：分别属宿主栈域/待 D 批示/部署壳域/待拍板/镜像升版批次/上游域/T-07 CI 域，均非本链可自决 | GAP 文档保持原状态列 |
+| docs/16 G-04（devbox-dsh docs/ 最小集） | **已实施** | solutions/devbox-dsh/docs/{01-方案总览,03-验证记录,04-变更记录}.md（mcp-gw 01/03 样板形态） |
+| docs/16 G-05（config 契约） | **已实施**：定向扫描 config/ 零真实凭证 PASS（token/secret/password/apikey/bearer/sk-/ghp_/github_pat 指纹，仅命中 maxTokens 类同名配置项与 README 自述行；cordis.patch.yml 密钥走 apiKeyEnv 间接引用） | solutions/devbox-dsh/config/README.md（文件清单/环境旋钮/凭证红线/端口漂移登记；G-05「example 占位模板」落地口径：Caddyfile `{$ENV:default}` 模板本体+apiKeyEnv，无渲染器故不另设渲染模板，已在该文件 §3 注记） |
+| docs/16 G-06（devbox-ts tests） | **已执行**（TS-04 e5cb647，此前交付） | docs/16 §10 G-06 状态回填「已执行」 |
+| docs/16 G-07（README+example） | **已实施** | solutions/devbox-ts/README.md（定位/结构/构建接入/凭证链/serve 双轨/测试/GAP 互引七节）+ solutions/devbox-ts/config/ts-serve.example.json（`<SERVE_UPSTREAM_PORT>` 占位） |
+
+### 3.2 断言结果
+
+1. **G-05 凭证核查**：`grep -rInE` 定向扫描 `solutions/devbox-dsh/config/`——真实凭证零命中（PASS）。
+2. **example 占位断言**：`ts-serve.example.json` 含 `<SERVE_UPSTREAM_PORT>` 占位、不含任何真实值；
+   JSON 语法经 python -c json.load 校验通过。
+3. **devbox-ts bats 回归**：`bash tests/run-tests.sh` 29/29 pass fail=0（DOM-02 改动未触碰测试对象，
+   回归确认）。
+4. **devbox-dsh 容器矩阵**：待执行（需运行中 devbox-dsh 容器；勘查时点 213 宿主仅 devbox-ssh
+   在跑且 unhealthy；已记入 solutions/devbox-dsh/docs/03-验证记录.md V1 占位）。
+5. **docs/16 / GAP 文档回填**：§5.5 两行、§9.3 两行、§10 G-04~G-08、GAP-02/05/08 状态列均已按
+   实际交付回填；附录 A 保持 2026-12-14 勘查快照不改写。
+
+### 3.3 冲突与登记
+
+- GAP-REQ-005 §4 d)「全部动作不 commit、留工作区由主智能体收口」与本链任务书「每任务一
+  commit（三件套）」冲突；按任务书执行（feat/plan-side 分支内 commit，**未 push**），收口归
+  主代理 main 合并时统一。此冲突已记入 GAP 文档 v1.2 修订说明。
+
+### 3.4 结论与遗留
+
+DOM-02 完成：G-04/G-05/G-07 新建交付、G-06 状态回填、GAP-02 部分完成回填、GAP-05/08 部分完成、
+GAP-01/03/04/06/07/09/10/11/12 按归属跳过登记。**遗留**：①AGENTS.md §2.2 测试名册同步（仓库根域，
+待 T-18/主代理）；②devbox-ts docs/ 编号族待 K-2 拍板；③GAP-04 端口基线待 D 批示；④devbox-dsh
+容器矩阵测试待运行中容器；⑤README §3 所列 CI 域遗留（真镜像构建/hadolint/workflow paths）沿袭 TS-04 登记。
+
+---
