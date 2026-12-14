@@ -1,0 +1,65 @@
+# =============================================================================
+# mcp-gw-build.yml —— mcp-gw 镜像构建 + 配置治理测试（一目录一工作流 v19）
+# 触发：solutions/mcp-gw/** 变更；产物：ghcr.io/zeek-zhao/mcp-gw:final-<UTC 时间戳>
+# =============================================================================
+name: mcp-gw-build
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["solutions/mcp-gw/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: mcp-gw-build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.img.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: img
+        run: echo "tag=ghcr.io/${{ github.repository_owner }}/mcp-gw:final-$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3   # 2026-12-13：与 magpie-gw 同款（手动 docker login+push 对新包 blob HEAD 403）
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}   # ghcr Basic 用户名须为 token 属主（owner 用户名）；actor=登录名，曾致 denied/403
+          password: ${{ secrets.GH_PAT }}            # fine-grained PAT（packages write；实测 push scope 交换后 blob HEAD 404）
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: solutions/mcp-gw
+          push: true
+          tags: ${{ steps.img.outputs.tag }}
+
+  test:
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+
+      - name: 配置治理测试（本地纯函数 11 用例）
+        working-directory: solutions/mcp-gw
+        run: bash tests/run-tests.sh
+
+      - name: 镜像冒烟（render+verify 入口）
+        run: |
+          docker pull "${{ needs.build.outputs.tag }}"
+          docker run --rm --entrypoint "${{ needs.build.outputs.tag }}" \
+            python3 /opt/mcp-gw/tools/render-config.py /opt/mcp-gw/config/mcp-gw.example.yaml /tmp/render
+          docker run --rm --entrypoint "${{ needs.build.outputs.tag }}" \
+            python3 /opt/mcp-gw/tools/verify.py --help

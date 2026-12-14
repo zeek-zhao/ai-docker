@@ -1,0 +1,90 @@
+# =============================================================================
+# mcp-gw 统一配置【模板】v3 结构（schema_version=3.0）
+# -----------------------------------------------------------------------------
+# 单一配置源：整个方案只认这一份文件；容器入口以它为唯一输入全量初始化。
+# 层一 meta     元数据：系统维护（生成器回写），手改 generated/generator 会被覆盖
+# 层二 config   配置信息：用户唯一可编辑层
+#   - services.<name>.instances[] 每实例自带 endpoint（端口/路由/传输）与 tests（测试方式）
+#   - 测试跟着服务走：tests 内嵌在 service / instance 条目内，不设独立顶层测试段
+# 备份快照：backup 仓 <backup.dir>/MCPGW-<主机短名>-<YYYYMMDD-HHMM>.yaml
+# 占位符 <...> 为填写说明；launcher/校验器拒绝空值与占位符，真实值必须全替换。
+# =============================================================================
+meta:
+  schema_version: "3.0"
+  config_version: "1"
+  host: <主机短名，如 RSZ-ED-SVR146>
+  ip: <服务器 IP>
+  generated: "1970-01-01T00:00:00+08:00"
+  generator: init-config
+
+config:
+  listen: 8888                    # 整机唯一对外端口（Caddy）
+  scheme: https                   # https = Caddy tls internal 自签；http = 明文
+  image: ""                       # 镜像引用；空 = ghcr.io/zeek-zhao/mcp-gw:final
+  backup:
+    repo: "zeek-zhao/backup"   # 备份仓（与旧 mcp-suite 同仓不同目录）
+    dir: mcp-gw                   # 仓内目录（旧快照在 mcp/，互不干扰）
+    prefix: MCPGW                 # 快照名前缀：MCPGW-<host>-<stamp>.yaml
+
+  services:
+    gerrit:
+      version: "1.0.8"            # 锁定：gerrit-mcp-server 1.0.8 依赖 mcp 1.x
+      mcp_py_version: "1.30.0"
+      tests: []                   # 服务级测试（可选，对该服务全部实例执行；如 mcp 语义探针）
+      instances:
+        - id: main
+          base_url: "https://<gerrit 站点>"
+          username: "<用户名>"
+          http_password: "<HTTP 密码，非登录密码>"
+          endpoint:
+            port: 9101
+            route: /mcp/gerrit
+            transport: streamable-http
+          tests:                  # ★实例级测试（跟着实例走）
+            - { type: http, path: /mcp/gerrit, expect_status: 200 }
+
+    atlassian:
+      version: "0.23.1"           # 锁定：mcp-atlassian 0.23.1（0.x 升级需重新验证）
+      deployment: cloud
+      tests: []
+      instances:
+        - id: main
+          jira_base_url: "https://<站点>.atlassian.net"
+          confluence_base_url: "https://<站点>.atlassian.net/wiki"
+          email: "<登录邮箱>"
+          pat: "<API token>"
+          endpoint:
+            port: 9102
+            route: /mcp/atlassian
+            transport: streamable-http
+          tests:
+            - { type: http, path: /mcp/atlassian, expect_status: 200 }
+
+    github:
+      version: "v2.1.0"           # 官方二进制（构建期 SHA256 校验）
+      tests: []
+      instances:
+        - id: main
+          base_url: "https://github.com"
+          pat: "<ghp_xxx 或 github_pat_xxx>"
+          endpoint:
+            port: 9103
+            route: /mcp/github
+            transport: streamable-http
+          tests:
+            - { type: http, path: /mcp/github, expect_status: 200 }
+
+    jenkins:
+      version: "1.0.3"
+      tests: []
+      instances:
+        - id: site-a
+          base_url: "https://<jenkins 站点 A>"
+          username: "<用户名>"
+          api_token: "<API Token>"
+          endpoint:
+            port: 9104
+            route: /mcp/jenkins-site-a
+            transport: streamable-http
+          tests:
+            - { type: http, path: /mcp/jenkins-site-a, expect_status: 200 }
