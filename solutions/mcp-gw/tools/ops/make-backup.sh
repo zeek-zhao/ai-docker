@@ -6,9 +6,14 @@
 # 依赖: tools/lib/backup-lib.sh（bk_push_file）；Token: GH_TOKEN/GITHUB_TOKEN env > BK_TOKEN_FILE
 # =============================================================================
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+_lib=""
+for _c in "${HERE}/common/backup-lib.sh" "${HERE}/../common/backup-lib.sh" "${HERE}/../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+  [ -f "$_c" ] && { _lib="$_c"; break; }
+done
+[ -n "$_lib" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（探测链：HERE/common、HERE/../common、HERE/../../common、/kit/common）" >&2; exit 1; }
 # shellcheck source=/dev/null
-source "${HERE}/tools/lib/backup-lib.sh"
+source "$_lib"
 YAML="${1:-}"
 [ -n "$YAML" ] || for c in "${HERE}/deploy/mcp-gw.yaml" "${HERE}/deploy/config-from-backup.yaml"; do
   [ -f "$c" ] && { YAML="$c"; break; }
@@ -16,7 +21,7 @@ done
 [ -n "$YAML" ] && [ -f "$YAML" ] || { echo "[FATAL] 未找到配置文件；先 init-config 生成或 fetch-config 拉取" >&2; exit 1; }
 
 echo "[backup] 校验 $YAML …"
-bash "${HERE}/tools/validate-config.sh" "$YAML" || { echo "[FATAL] 校验未通过，拒绝推送" >&2; exit 1; }
+bash "${HERE}/tools/build/validate-config.sh" "$YAML" || { echo "[FATAL] 校验未通过，拒绝推送" >&2; exit 1; }
 
 read -r REPO BDIR BPREFIX HOST <<< "$(python3 - "$YAML" <<'PY'
 import sys, yaml

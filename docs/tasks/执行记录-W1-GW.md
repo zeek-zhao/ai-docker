@@ -90,3 +90,30 @@
 
 - 整改台账回填：docs/16 §10 G-14~G-17 状态列；docs/GAP-REQ-002 G-14~G-17 + E-1/2/4/9/10/12/13 状态列。
 - 待办移交：G-17 物理收敛挂 K-1/D-2 拍板（T-04 回填后）；E-8 纵深防护评估待需求方；backup.bats 在役联调（真推送链）未跑（离线 DRY_RUN 口径）。
+
+## DOM-05+BK-01（mcp-gw 侧）：tools 三分区与备份链接 common（2026-12-15，T-19 域 C）
+
+### 实现
+1. **G-19 三分区**：`tools/` 平铺 13 项 → `runtime/`（render-config.py、verify.py、verify.sh、supervisord.conf）、`ops/`（init-config.sh/.py、fetch-config.sh、fetch-legacy.sh、make-backup.sh、restore.sh）、`build/`（validate-config.sh）；`tools/README.md` 登记分区口径与平铺→分区映射；`lib/config-lib.sh` 暂留（T-12 协调）。
+2. **引用面全同步**：Dockerfile:109（verify.sh 软链 tools/runtime/）与 :113（chmod 改 find 扫描子目录）、容器内分层校验 layered/verify.sh:39（/opt/mcp-gw/tools/runtime/render-config.py）、restore.sh 内部 9 处路径、make-backup.sh validate 调用、render-config.py :56 提示文案、tests/{run-tests.sh,config-gov.bats,restore.bats}、README.md 目录表、docs/01 §5。
+3. **BK-01 mcp-gw 侧备份链接**：分叉副本 `tools/lib/backup-lib.sh`（72 行，bk_token_resolve 函数名、无 bk_set_mode/git/snapshot 族）删除；make-backup.sh/fetch-config.sh/fetch-legacy.sh 改 `common/backup-lib.sh` 四候选探测链（HERE/common、HERE/../common、HERE/../../common、/kit/common——仓内与 kit 部署双形态自洽）；restore.sh `pre_restore_backup()` 接 `bk_pre_restore_hook "$CONFIG_MAIN" mcp-gw`（本地 cp 保底失败即中止；--dry-run 零变更语义跳过；`BK_DISABLE_PRE_RESTORE_HOOK=1` 显式关闭；推送失败 WARN 不阻断）；backup-lib 探测缺失时钩子位自动降级 SKIP。
+4. **G-18**：`docs/04-变更记录.md` v1.0 建立（回溯 v1.0 首版→restore.sh→B-2 拍板→TS-03→IMG-02→T-19 域 C；拍板与外部依赖登记表）。
+5. **GAP-11**：docs/01 §5 新增 CI 通道行、docs/03 V6 行补挂 C-701~C-705 引用（执行归 T-07）。
+6. **GAP-14**：docs/03 §1 表列刷新——V6 PASS（run 49070676731 @57b437b）、V7/V8 PASS（依据既有回填段）、V9 保持待执行（在役依赖，诚实口径）、新增 V12（本批验收行）。
+7. **GAP 回填**：GAP-REQ-001 第 27/28/37/40/43/46/47 行状态列更新（GAP-01/02/11/14 已执行、GAP-17 已执行挂 8b73173、GAP-20/21 部分闭合登记 T-16 残余）。
+
+### 断言
+- `bash tests/run-tests.sh` **35/35 全绿**（离线，213 宿主）：config-gov 11（含 :84 bk_pick_latest 改探测 common/backup-lib.sh 后复绿）+ layered 7 + restore 11（分区路径迁移后复绿）+ ts-thinshell 2 + **backup-chain.bats 4 例新增**（假数据快照产出子域/host/stamp+sha256sums.txt → bk_verify_sha256 全绿/篡改 rc=3 → restore 链篡改后回读校验和一致且留 .pre-restore 标记快照 → 接线静态断言：分叉副本已删/三脚本探测链/restore.sh 钩子位与开关）。
+- `py_compile` 三引擎脚本过；bash -n 六脚本过；`grep tools/verify.sh` 等旧平铺路径 tests/deploy/layered/docs 零残留。
+- run-tests.sh 接入 restore.bats + backup-chain.bats（GAP-20 部分闭合；在役 3 例仍 skip 待 T-16）。
+
+### 遗留与移交
+- **T-12**：tools/lib/config-lib.sh 与 common/config-lib.sh 收敛（本链未动）。
+- **T-16**：restore 在役 3 用例转 PASS、docs/15 §4.9 mcp-gw 行回填、四项验收。
+- **T-07**：C-701~C-705 CI 白名单执行（引用已挂）。
+- **BK-03**：B-3 快照保留 5 份+weekly patrol（拍板已登记 docs/04 §2）。
+- **GAP-10**：部署台账登记方式待需求方落地；GAP-18/19 待勘查；均已在 docs/04 §2 登记。
+- deploy-up.sh 内部未发现 tools/ 平铺路径引用（grep 复核零命中，四阶段编排经 PATH 容器内 verify 别名）。
+
+### commit
+- 本节与实现同 commit（message 标 DOM-05+BK-01 mcp-gw 侧双任务号：分区与备份链文件级强交叠，拆分将产生 source 指向已删文件的中间不自洽提交，故合并交付、执行记录分任务可追溯）。

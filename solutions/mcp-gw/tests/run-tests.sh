@@ -10,7 +10,7 @@ cd "$HERE"
 export ROOT="$HERE"
 export FIX="$HERE/tests/fixtures"
 
-python3 -m py_compile tools/render-config.py tools/init-config.py tools/verify.py \
+python3 -m py_compile tools/runtime/render-config.py tools/ops/init-config.py tools/runtime/verify.py \
   || { echo "[run-tests] python 语法失败"; exit 1; }
 
-bats tests/config-gov.bats tests/ts-thinshell.bats tests/layered-schema.bats
+bats tests/config-gov.bats tests/ts-thinshell.bats tests/layered-schema.bats tests/restore.bats tests/backup-chain.bats

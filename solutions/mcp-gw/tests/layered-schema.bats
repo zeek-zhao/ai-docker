@@ -12,8 +12,11 @@ SOL="solutions/mcp-gw"
 CHAIN=(base runtime gerrit atlassian github jenkins final)
 
 setup() {
-  ROOT="${BATS_TEST_DIRNAME%/solutions/mcp-gw/tests}"
-  [ -d "${ROOT}/solutions/mcp-gw" ] || ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
+  # bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_FILENAME（1.2.1 无，回退 BASH_SOURCE）。
+  # 本文件 ROOT 口径=仓根（清单/引擎以仓根定位），与 run-tests.sh 注入的方案根不同，故独立重推
+  local _src="${BATS_TEST_FILENAME:-${BASH_SOURCE[0]}}"
+  ROOT="$(cd "$(dirname "$_src")/../../.." && pwd)"
+  [ -d "$ROOT/common/layered-image-build" ] || ROOT="$PWD"
   # shellcheck disable=SC2034
   Y="${ROOT}/${SOL}/layered/config/layers.yaml"
   # shellcheck disable=SC2034

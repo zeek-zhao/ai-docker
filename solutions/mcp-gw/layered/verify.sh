@@ -36,7 +36,7 @@ case "${LAYER}" in
   final)
     docker run --rm --entrypoint sh -u root "${TAG}" -c \
       'test -f /opt/mcp-gw/.built && test -x /usr/local/bin/verify \
-       && python3 /opt/mcp-gw/tools/render-config.py /opt/mcp-gw/config/mcp-gw.example.yaml /tmp/rv \
+       && python3 /opt/mcp-gw/tools/runtime/render-config.py /opt/mcp-gw/config/mcp-gw.example.yaml /tmp/rv \
        && test -f /tmp/rv/supervisor/conf.d/mcp.conf && test -f /tmp/rv/caddy/Caddyfile'
     ;;
   *) echo "[verify][FATAL] 未知层: ${LAYER}" >&2; exit 2 ;;

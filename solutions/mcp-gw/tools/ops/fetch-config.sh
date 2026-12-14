@@ -7,9 +7,14 @@
 # 依赖: tools/lib/backup-lib.sh；Token: GH_TOKEN/GITHUB_TOKEN env > BK_TOKEN_FILE
 # =============================================================================
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+_lib=""
+for _c in "${HERE}/common/backup-lib.sh" "${HERE}/../common/backup-lib.sh" "${HERE}/../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+  [ -f "$_c" ] && { _lib="$_c"; break; }
+done
+[ -n "$_lib" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（探测链：HERE/common、HERE/../common、HERE/../../common、/kit/common）" >&2; exit 1; }
 # shellcheck source=/dev/null
-source "${HERE}/tools/lib/backup-lib.sh"
+source "$_lib"
 YAML_SRC="${HERE}/deploy/mcp-gw.yaml"
 OUT="${HERE}/deploy/config-from-backup.yaml"
 HOST_FILTER=""

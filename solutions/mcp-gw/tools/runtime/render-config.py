@@ -53,7 +53,7 @@ def main():
     doc = yaml.safe_load(open(yaml_path, encoding="utf-8"))
     meta = doc.get("meta", {})
     if str(meta.get("schema_version", "")) != "3.0":
-        raise SystemExit('[render] meta.schema_version != "3.0"：请先 tools/init-config --from-legacy 迁移')
+        raise SystemExit('[render] meta.schema_version != "3.0"：请先 tools/ops/init-config.sh --from-legacy 迁移')
     cfg = doc.get("config", {})
     services = cfg.get("services") or {}
     if not services:

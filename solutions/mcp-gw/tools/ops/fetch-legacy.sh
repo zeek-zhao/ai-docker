@@ -7,9 +7,14 @@
 # 仓/目录固定：zeek-zhao/backup 的 mcp/（旧 mcp-suite 快照链；可用 BACKUP_REPO/LEGACY_DIR 覆盖）
 # =============================================================================
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+_lib=""
+for _c in "${HERE}/common/backup-lib.sh" "${HERE}/../common/backup-lib.sh" "${HERE}/../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+  [ -f "$_c" ] && { _lib="$_c"; break; }
+done
+[ -n "$_lib" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（探测链：HERE/common、HERE/../common、HERE/../../common、/kit/common）" >&2; exit 1; }
 # shellcheck source=/dev/null
-source "${HERE}/tools/lib/backup-lib.sh"
+source "$_lib"
 OUT="${HERE}/deploy/.legacy-snapshot.yaml"
 HOST_FILTER=""
 while [ $# -gt 0 ]; do case "$1" in
