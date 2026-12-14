@@ -71,7 +71,8 @@ PYEOF
 @test "init --from-legacy: 2.0 快照迁移为 v3 并通过校验" {
   run bash "$ROOT/tools/init-config.sh" --from-legacy --out "$T/migrated.yaml" "$FIX/legacy-2.0.tiny.yaml"
   [ "$status" -eq 0 ]
-  run python3 -c 'import yaml,sys; d=yaml.safe_load(open(sys.argv[1])); assert d["meta"]["schema_version"]=="3.0"; svc=d["config"]["services"]["github"]["instances"][0]; assert svc["endpoint"]["port"]==9003; assert svc["tests"]' "$T/migrated.yaml"
+  # v3 迁移设计：端口不保真（port_cursor 自 9101 全局重分配，见 init-config.py migrate），route/transport 保真
+  run python3 -c 'import yaml,sys; d=yaml.safe_load(open(sys.argv[1])); assert d["meta"]["schema_version"]=="3.0"; svc=d["config"]["services"]["github"]["instances"][0]; assert svc["endpoint"]["port"]==9101; assert svc["endpoint"]["route"]; assert svc["endpoint"]["transport"]; assert svc["tests"]' "$T/migrated.yaml"
   [ "$status" -eq 0 ]
   sed 's|<API token>|ghp_fakeok1234567890abcdef|' "$T/migrated.yaml" > "$T/migrated-ok.yaml"
   run bash "$ROOT/tools/validate-config.sh" "$T/migrated-ok.yaml"
