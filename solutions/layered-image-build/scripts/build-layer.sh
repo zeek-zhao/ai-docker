@@ -35,7 +35,7 @@ assemble_ctx() { # assemble_ctx <层> <ctx目录> —— copy_entries 进上下�
   layered_inject_ca "${ctx}"
   while IFS= read -r e; do
     [ -n "${e}" ] || continue
-    case "${e}" in context/*|state/*) continue ;; esac   # 哈希专用材料，不进上下文根
+    case "${e}" in state/*) continue ;; esac   # state/ 是引擎状态，不进上下文；context/ 参与 hash 且需真实 COPY 进镜像（mcp-suite 起两类都用）
     p="$(layered_resolve_entry "${e}")"
     [ -e "${p}" ] || { echo "[build-layer][FATAL] copy_entries 不存在: ${e} -> ${p}" >&2; exit 1; }
     dest="${ctx}/$(layered_ctx_dest "${e}")"
@@ -72,6 +72,24 @@ build_one() {
       [ -n "${from_arg}" ] || { echo "[build-layer][FATAL] ${layer}: from_layer/from_external 需配 from_arg" >&2; exit 1; }
       bargs+=( --build-arg "${from_arg}=$(upstream_from_value "${layer}")" )
     fi
+    # extra_from：多上游 COPY --from（本方案层/外部镜像），arg=完整引用；本地预 pull 保证 COPY 可达
+    while IFS= read -r xk; do
+      [ -n "${xk}" ] || continue
+      xv="$(layered_extra_from_value "${layer}" "${xk}")"
+      xref="$(extra_from_ref "${layer}" "${xv}")"
+      docker pull -q "${xref}" >/dev/null 2>&1 || true
+      bargs+=( --build-arg "${xk}=${xref}" )
+      # 本方案层导出（约定：插件层统一装 /opt/mcp/<层名>）→ ctx/plugins/<层名>；
+      # 规避 buildkit 对多个 COPY --from=${ARG} 仅求值部分 ARG 的解析怪癖（4 上游实测第 4 个字面量残留）
+      if [[ "${xv}" != */* ]]; then
+        mkdir -p "${ctx}/plugins"
+        cid="$(docker create "${xref}" 2>/dev/null)" && {
+          docker cp "${cid}:/opt/mcp/${xv}" "${ctx}/plugins/${xv}" && \
+            echo "[build-layer][${layer}] plugins 导出: ${xv} ← ${xref}";
+          docker rm -f "${cid}" >/dev/null 2>&1 || true;
+        } || echo "[build-layer][${layer}] WARN: ${xv} 导出失败（${xref}）" >&2
+      fi
+    done < <(layered_extra_from_keys "${layer}")
     if [ -n "${GH_TOKEN:-}" ]; then bargs+=( --secret id=gh_token,env=GH_TOKEN ); fi
     echo "[build-layer][${layer}] 构建（上下文 ${ctx}）"
     DOCKER_BUILDKIT=1 docker build "${bargs[@]}" "${ctx}"

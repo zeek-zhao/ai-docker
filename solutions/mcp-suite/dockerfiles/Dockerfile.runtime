@@ -1,0 +1,33 @@
+# mcp-suite · runtime 层：Python3.12（系统自带）+ Node22（官方二进制，CN_MIRROR 可切 npmmirror）+ supergateway 桥
+ARG BASE_REF
+FROM ${BASE_REF}
+ARG NODE_VERSION=22.14.0
+ARG NODE_MIRROR=https://nodejs.org/dist
+ARG SUPERGATEWAY_VERSION=latest
+ARG USE_CN_MIRROR=1
+# Python3.12（Ubuntu 24.04 原生）+ venv/yaml；pip 源按 USE_CN_MIRROR 切换（默认官方）
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-yaml; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then \
+      printf '[global]\nindex-url = https://mirrors.aliyun.com/pypi/simple/\n' > /etc/pip.conf; \
+    else \
+      printf '[global]\n' > /etc/pip.conf; \
+    fi; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+# Node22 官方二进制，装 /usr/local；npm registry 按 USE_CN_MIRROR 切换
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "${arch}" in amd64) na=x64 ;; arm64) na=arm64 ;; *) na="${arch}" ;; esac; \
+    _nm="$NODE_MIRROR"; if [ "$USE_CN_MIRROR" = "1" ]; then _nm="https://npmmirror.com/mirrors/node"; fi; \
+    curl -fsSL --retry 4 --retry-delay 3 -o /tmp/node.tar.xz \
+      "${_nm}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${na}.tar.xz"; \
+    tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1; \
+    rm -f /tmp/node.tar.xz; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then npm config set --global registry https://registry.npmmirror.com; fi && \
+    node --version; npm --version
+# supergateway：社区通用 stdio→HTTP/SSE 桥（不自研协议）
+RUN set -eux; \
+    npm install -g --no-audit --no-fund "supergateway@${SUPERGATEWAY_VERSION}"; \
+    npm cache clean --force; rm -rf /root/.npm /tmp/*; \
+    supergateway --version 2>/dev/null || supergateway --help 2>&1 | head -1

@@ -1,0 +1,14 @@
+# mcp-suite · gerrit 插件层：独立 venv，锁 gerrit-mcp-server==1.0.8 + mcp==1.30.0（FastMCP 1.x 硬依赖，mcp 2.x 不兼容）
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG GERRIT_MCP_VERSION=1.0.8
+ARG MCP_PY_VERSION=1.30.0
+COPY context/ai-mcp/mcp-gerrit/launcher.py /opt/mcp/gerrit/launcher.py
+RUN set -eux; \
+    python3 -m venv /opt/mcp/gerrit/venv; \
+    /opt/mcp/gerrit/venv/bin/pip install --no-cache-dir \
+      "gerrit-mcp-server==${GERRIT_MCP_VERSION}" "mcp==${MCP_PY_VERSION}"; \
+    mkdir -p /opt/mcp/gerrit/var/tmp; \
+    find /opt/mcp/gerrit -name '__pycache__' -type d -prune -exec rm -rf {} +; \
+    find /opt/mcp/gerrit -name '*.pyc' -delete; \
+    chown -R 10001:10001 /opt/mcp/gerrit

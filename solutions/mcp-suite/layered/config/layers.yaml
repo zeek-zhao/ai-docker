@@ -1,0 +1,80 @@
+# =============================================================================
+# mcp-suite 分层构建清单（IMG-LAYER-002 共享引擎 v2 · extra_from 扩展首用例）
+#   链：base(公共基座) → runtime(py3.12+node22+supergateway)
+#      → {gerrit,atlassian,github,jenkins} 四插件层（彼此独立，均 FROM runtime）
+#      → final（FROM runtime + COPY --from 四插件层，extra_from 多上游）
+#   插件独立性：改某插件层只级联 final；其余插件层 hash 不变（SKIP）。
+# =============================================================================
+version: 2
+solution: mcp-suite
+image: mcp-suite
+chain: [base, runtime, gerrit, atlassian, github, jenkins, final]
+
+base:                              # Ubuntu 24.04 + tini/curl/jq/supervisor + 用户 mcp(10001)
+  dockerfile: dockerfiles/Dockerfile.base
+  args:
+    UBUNTU_TAG: "24.04"
+    USE_CN_MIRROR: "0"
+  copy_entries: []
+
+runtime:                           # python3.12+venv/yaml + Node22 + supergateway（协议桥）
+  dockerfile: dockerfiles/Dockerfile.runtime
+  from_layer: base
+  from_arg: BASE_REF
+  args:
+    NODE_VERSION: "22.24.0"
+    SUPERGATEWAY_VERSION: "latest"
+    USE_CN_MIRROR: "0"
+  copy_entries: []
+
+gerrit:                            # 锁定组合：gerrit-mcp-server 1.0.8 + mcp 1.30.0（mcp 2.x 不兼容）
+  dockerfile: dockerfiles/Dockerfile.gerrit
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    GERRIT_MCP_VERSION: "1.0.8"
+    MCP_PY_VERSION: "1.30.0"
+  copy_entries:
+    - context/ai-mcp/mcp-gerrit/launcher.py
+
+atlassian:                         # 锁定：mcp-atlassian 0.23.1（0.x 升级需重新验证）
+  dockerfile: dockerfiles/Dockerfile.atlassian
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    MCP_ATLASSIAN_VERSION: "0.23.1"
+  copy_entries:
+    - context/ai-mcp/mcp-atlassian/launcher.py
+
+github:                            # 官方二进制版本参数化（SHA256 校验）
+  dockerfile: dockerfiles/Dockerfile.github
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    GITHUB_MCP_VERSION: "v2.1.0"
+  copy_entries:
+    - context/ai-mcp/mcp-github/launcher.mjs
+
+jenkins:                           # npm 版本参数化
+  dockerfile: dockerfiles/Dockerfile.jenkins
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    JENKINS_MCP_VERSION: "1.0.3"
+  copy_entries:
+    - context/ai-mcp/mcp-jenkins/launcher.mjs
+
+final:                             # 聚合运行镜像（四插件 + Caddy + supervisor + 渲染入口）
+  dockerfile: dockerfiles/Dockerfile.final
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  extra_from:                      # 多上游（引擎 v2 extra_from 扩展）：arg → 层名
+    GERRIT_LAYER_REF: gerrit
+    ATLASSIAN_LAYER_REF: atlassian
+    GITHUB_LAYER_REF: github
+    JENKINS_LAYER_REF: jenkins
+  args: {}
+  copy_entries:
+    - tools/
+    - entrypoint.sh
+    - config/mcp-suite.example.yaml

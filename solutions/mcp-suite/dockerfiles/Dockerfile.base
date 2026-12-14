@@ -1,0 +1,19 @@
+# mcp-suite · base 层：Ubuntu 24.04 公共基座（独立服务，不依赖 devbox 系镜像）
+# 引擎：layered-image-build v2（hash 寻址，见 layered/config/layers.yaml）
+ARG UBUNTU_TAG=24.04
+ARG USE_CN_MIRROR=1
+FROM ubuntu:${UBUNTU_TAG}
+ARG USE_CN_MIRROR
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then \
+      sed -i 's|http://archive.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|https://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
+      cp /etc/apt/sources.list.d/ubuntu.sources /tmp/ubuntu.sources.bak 2>/dev/null || true; \
+      apt-get update || { cp /tmp/ubuntu.sources.bak /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; apt-get update; }; \
+    else \
+      apt-get update; \
+    fi; \
+    apt-get install -y --no-install-recommends \
+      tini curl jq ca-certificates git tzdata supervisor xz-utils; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*; \
+    useradd -u 10001 -m -s /usr/sbin/nologin mcp

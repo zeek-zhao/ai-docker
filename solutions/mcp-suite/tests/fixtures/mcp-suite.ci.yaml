@@ -1,0 +1,71 @@
+meta:
+  schema_version: '2.0'
+  config_version: '1'
+  host: ci-runner
+  ip: 127.0.0.1
+  generated: '2026-12-12T20:20:00+08:00'
+  generator: fixture
+config:
+  listen: 8888
+  image: ''
+  services:
+    gerrit:
+      instances:
+      - id: site-a
+        base_url: https://gerrit-ci.invalid
+        instance_name: gerrit-ci
+        username: ciuser
+        http_password: ci-pass-gerrit
+        verify_ssl: false
+    atlassian:
+      instances:
+      - id: site-a
+        jira_base_url: https://jira-ci.invalid
+        confluence_base_url: https://conf-ci.invalid
+        email: ci-atlassian@atlassian-ci.invalid
+        pat: ci-pass-atlassian
+    github:
+      instances:
+      - id: site-a
+        base_url: https://github-ci.invalid
+        pat: ghp_cifix0000000000000000000000000001
+        enabled_toolsets:
+        - repos
+        - issues
+        read_only: true
+    jenkins:
+      instances:
+      - id: site-a
+        base_url: https://jenkins-a-ci.invalid
+        username: ciuser
+        api_token: ci-pass-jenkins-a
+      - id: site-b
+        base_url: https://jenkins-b-ci.invalid
+        username: ciuser
+        api_token: ci-pass-jenkins-b
+  endpoints:
+  - name: gerrit-site-a
+    service: gerrit
+    instance: site-a
+    path: /mcp/gerrit-site-a
+  - name: atlassian-site-a
+    service: atlassian
+    instance: site-a
+    path: /mcp/atlassian-site-a
+  - name: github-site-a
+    service: github
+    instance: site-a
+    path: /mcp/github-site-a
+  - name: jenkins-site-a
+    service: jenkins
+    instance: site-a
+    path: /mcp/jenkins-site-a
+  - name: jenkins-site-b
+    service: jenkins
+    instance: site-b
+    path: /mcp/jenkins-site-b
+runtime:
+  updated: ''
+  image_resolved: ''
+  last_deploy: ''
+  endpoints_health: {}
