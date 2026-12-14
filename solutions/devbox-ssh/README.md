@@ -29,4 +29,4 @@ docker exec devbox-v21 devbox-verify all
 
 ## 构建
 
-分层引擎 `solutions/layered-image-build/`；本方案单层链：`app`（FROM 既有 base 层 digest，见 layered/config/layers.yaml）→ tag `devbox:v21-<hash>`，滚动别名 `devbox:v21`。
+分层引擎 `common/layered-image-build/`；本方案单层链：`app`（FROM 既有 base 层 digest，见 layered/config/layers.yaml）→ tag `devbox:v21-<hash>`，滚动别名 `devbox:v21`。

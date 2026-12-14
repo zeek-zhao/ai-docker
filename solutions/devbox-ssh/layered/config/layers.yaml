@@ -3,7 +3,7 @@
 # 链：[app]；FROM 既有 devbox:base-<hash>（core→toolchain→base 三层不重建，方案见
 # solutions/devbox-ssh/layered/config/layers.yaml）。
 # 镜像名：GHCR devbox（复用既有 CI 关联包），v21 层 tag：v21-<hash>，滚动别名 :v21。
-# 构建引擎：solutions/layered-image-build/scripts/（hash/build-layer/verify/pull/retention）
+# 构建引擎：common/layered-image-build/scripts/（hash/build-layer/verify/pull/retention）
 # =============================================================================
 version: 2
 

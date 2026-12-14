@@ -3,7 +3,7 @@
 # engine.bats —— layered-image-build 引擎单测（IMG-LAYER-002）
 # 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
 # 用 fixtures/repo 最小方案（sol-x，core+ssh 两层）验证解析器/哈希敏感度/构建失败路径。
-# 运行：bats solutions/layered-image-build/tests/engine.bats
+# 运行：bats common/layered-image-build/tests/engine.bats
 # =============================================================================
 E="${BATS_TEST_DIRNAME}/../scripts"
 FIX="${BATS_TEST_DIRNAME}/fixtures/repo"

@@ -1,17 +1,5 @@
 #!/bin/sh
-# TD-021 T4 + v10 A6：从 tailscale status --json（stdin）提取主机信息
-#   默认模式：输出 Self 的 IPv4 列表与 MagicDNS FQDN（去尾点）——entrypoint T2 探测与 Bats 用例复用
-#   --peers 模式：额外输出在线 peer 的 100.x 地址 + hostname（S5：ping/可达性测试数据源）
-# 解析失败输出空（不阻塞调用方）
-if [ "${1:-}" = "--peers" ]; then
-  jq -r '
-    (.Self.TailscaleIPs[]? | select(type=="string" and contains("."))),
-    (.Self.DNSName? | if type=="string" then sub("\\.$";"") else empty end),
-    ( .Peer[]?
-      | select(.Online == true)
-      | (.TailscaleIPs[]? | select(type=="string" and contains("."))),
-        (.DNSName? | if type=="string" then sub("\\.$";"") else empty end) )
-  ' 2>/dev/null
-else
-  jq -r '(.Self.TailscaleIPs[]? | select(type=="string" and contains("."))), (.Self.DNSName? | if type=="string" then sub("\\.$";"") else empty end)' 2>/dev/null
-fi
+# TS-3 薄壳（T-11 批次一 2026-12-14）：本体已下沉 common/ts/extract-hosts.sh（docs/13.4 §6）。
+# 本壳仅做仓库相对定位转发：参数透传、退出码透传（exec）；无 source 引用点（已勘查），仅命令行调用。
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+exec sh "$SCRIPT_DIR/../../../../common/ts/extract-hosts.sh" "$@"

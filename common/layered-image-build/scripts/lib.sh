@@ -30,7 +30,7 @@ layered_engine_root() {
 layered_init() { # layered_init <SOL>  → 设置 SOL_DIR/LAYERS_YAML/STATE/HIST/CTXROOT
   local sol="${1:?usage: layered_init <solution-id>}"
   local engine_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  SRC_REPO="${SRC_REPO:-$(cd "${engine_scripts}/../../.." && pwd)}"   # solutions/layered-image-build/scripts → 仓根 3 级
+  SRC_REPO="${SRC_REPO:-$(cd "${engine_scripts}/../../.." && pwd)}"   # common/layered-image-build/scripts → 仓根 3 级
   SOL_DIR="${SRC_REPO}/solutions/${sol}"
   [ -d "${SOL_DIR}" ] || { echo "[lib][FATAL] 方案目录不存在: ${SOL_DIR}" >&2; return 1; }
   LAYERED_DIR="${SOL_DIR}/layered"

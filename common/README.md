@@ -81,7 +81,7 @@
 | 素材 | 现位置 | 要点 |
 |---|---|---|
 | 节点生命周期 | `solutions/magpie-gw/tools/tailscale/scripts/{lib,create-node,find-device,up,down,remove-node}.sh` | `ts_api`（Basic auth）；`create-node` 本机 TS IP 识别（Self.ID 踩坑）、名漂移 rename 前置、精确 FQDN 前缀清理、`set --hostname` 改名 |
-| 孤儿清理/状态提取 | `solutions/devbox-ts/tools/runtime/{ts-cleanup.sh,ts-extract-hosts.sh}` | 四条孤儿判定（Bearer auth 双口径、`TS_API_BASE` 可覆盖、无 key 挂起防 Restarting 循环）；jq 状态提取 |
+| 孤儿清理/状态提取 | `solutions/devbox-ts/tools/runtime/{ts-cleanup.sh,ts-extract-hosts.sh}`（后者 2026-12-14 TS-3 已薄壳化，转发 `common/ts/extract-hosts.sh`） | 四条孤儿判定（Bearer auth 双口径、`TS_API_BASE` 可覆盖、无 key 挂起防 Restarting 循环）；jq 状态提取（本体已下沉 `common/ts/extract-hosts.sh`，git mv 保留历史） |
 
 TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extract_hosts`/节点生命周期）见 docs/13 §8.4；下沉边界（哪些下沉 common、哪些留方案薄适配）见 docs/13 §7.4（门槛例外**待确认**）。
 
@@ -90,8 +90,8 @@ TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extrac
 | 能力域 | 整合素材（用户点名） | 现状落点 | 归拢目标 | 归拢清单 | 状态 |
 |---|---|---|---|---|---|
 | backup（备份仓维护） | ①README 仓库备份 | `common/backup-lib.sh` + devbox-ssh `tools/v21/config-{push,fetch}` + magpie-gw `tools/{fetch-config,make-backup}.sh`；README/docs 快照无实现 | `common/backup/`：bk_* 库迁入 + fetch/push 封装泛化 + 仓库文档快照（候选） | BK-1～BK-5（5 条；BK-5 待确认） | 待执行 |
-| deploy（部署/kit 打包） | ②kit 打包相关功能 | 两方案 `deploy-kit/Dockerfile`、installer、devbox-ssh-build.yml kit 段、magpie-gw `deploy/deploy-up.sh` | `common/deploy/`：kit 基座模板 + 冒烟断言 + installer 公共函数 + deploy-up 模板 | KIT-1～KIT-4（4 条） | 待执行 |
-| config（配置/打包配套） | ③打包配套内容（渲染器/校验器/凭证注入） | cfg_* 9 函数（复核无增删）+ 三套渲染器 + 三套校验器 + 三处凭证通道 | `common/config/`：validate 下沉消重 + 方言登记 + 凭证通道约定（清单模式评审候选） | CFG-1～CFG-4（4 条；CFG-3 待确认） | 待执行 |
+| deploy（部署/kit 打包） | ②kit 打包相关功能 | 两方案 `deploy-kit/Dockerfile`、installer、devbox-ssh-build.yml kit 段、magpie-gw `deploy/deploy-up.sh` | `common/deploy/`：kit 基座模板 + 冒烟断言 + installer 公共函数 + deploy-up 模板 | KIT-1～KIT-4（4 条） | 待执行（KIT-2 已落地 2026-12-14：`common/deploy/smoke.sh`＋`devbox-ssh-build.yml` 冒烟段单一调用行；KIT-1/3/4 待批次二） |
+| config（配置/打包配套） | ③打包配套内容（渲染器/校验器/凭证注入） | cfg_* 9 函数（复核无增删）+ 三套渲染器 + 三套校验器 + 三处凭证通道 | `common/config/`：validate 下沉消重 + 方言登记 + 凭证通道约定（清单模式评审候选） | CFG-1～CFG-4（4 条；CFG-3 待确认） | 待执行（CFG-2 已落地 2026-12-14：登记件 `common/docs/config-dialect.md`；CFG-4 已落地 2026-12-14：`common/config/credentials.sh`；CFG-1 待批次二、CFG-3 待确认） |
 | ts（TS 运维） | ④TS 相关脚本 | magpie-gw `tools/tailscale/` + devbox-ts `tools/runtime/`；devbox-ssh v21 纯化无 TS 运行时 | `common/ts/`：API 封装合并 + 设备判定 + 状态提取 + 生命周期；方案留薄适配（deploy-up TS 段、--loop 常驻策略） | TS-1～TS-4（4 条，门槛例外待确认）+ TS-5 边界结论 | 待确认（确认后待执行） |
 | ci（流水线封装） | ⑤GitHub 流水线封装 | 8 工作流公共步骤：ghcr 登录两口径、tag 计算 4 种、bats 安装 2 种、wait-digest 3 处、artifact 3 对、GC 3 处、bash -n 5 处、compose config 4 处、失败日志 1 处 | `.github/actions/`（ghcr-login/setup-bats/script-lint）+ `common/ci/`（compute-tag/wait-image/GC 收敛） | CI-1～CI-6（6 条；CI-5 取向、CI-6 立项待确认） | 待执行 |
 
@@ -164,13 +164,13 @@ done
 
 ## 5 目标目录结构（目标态，待执行）
 
-以下为规划目标，**当前均未实施**；迁移动作见 §7 与 docs/13 §10，全部标注「待执行」。
+以下为规划目标；**批次一（2026-12-14，T-11）已落地部分件（见行内「已落地」注记）**，目录化整理与引用方切换仍待批次二/三，其余标注「待执行」。
 
 ```
 common/
 ├── README.md                    （本文档）
 ├── AGENTS.md                    （案 A 升格件：共享库类裁剪口径补注；待执行）
-├── docs/                        （案 A 升格件：方案书指针，docs/13 为权威；形态待确认）
+├── docs/                        （案 A 升格件：方案书指针，docs/13 为权威；形态待确认。**实体目录已建 2026-12-14**：CFG-2 方言登记件 `config-dialect.md`）
 ├── tests/                       （案 A 升格件：run-tests.sh 最小入口=静态检查+契约 mock 冒烟；待执行，修订 v1.0「不设 tests/」口径）
 ├── lib.sh                       （总入口：按需 source 全部子库；待执行）
 ├── backup/                      （备份仓维护域）
@@ -180,18 +180,18 @@ common/
 │   └── push-repo-docs           （仓库 README/docs 快照候选；待确认）
 ├── config/                      （配置域）
 │   ├── config-lib.sh            （cfg_* 库，自现 common/config-lib.sh 迁入；待执行）
-│   ├── credentials.sh           （凭证注入通道约定：env → token 文件 → 渲染产物；待执行）
+│   ├── credentials.sh           （凭证注入通道约定：env → token 文件 → 渲染产物；**已落地 2026-12-14**，CFG-4）
 │   ├── render/                  （渲染辅助：help 页等生成器归位；候选，待确认）
 │   └── validate/                （配置校验器：自 magpie-gw/tools/validate-backup-config.sh 泛化下沉；待执行）
 ├── deploy/                      （部署/kit 打包域）
 │   ├── kit/Dockerfile.template  （kit 基座模板；待执行）
-│   ├── kit/smoke.sh             （kit 冒烟断言；待执行）
+│   ├── kit/smoke.sh             （kit 冒烟断言；**已落地 2026-12-14 为 `common/deploy/smoke.sh`**〔落位以任务书/docs/13.3 §8 为准，kit 域归位待批次三〕）
 │   ├── kit/install-common.sh    （installer 公共函数；待执行）
 │   └── deploy-up.template.sh    （部署编排模板；待执行）
 ├── ts/                          （TS 运维域）
 │   ├── ts-api.sh                （Admin API 封装合并：Basic/Bearer 参数化；待确认后待执行）
 │   ├── ts-device.sh             （设备查询/孤儿判定；待确认后待执行）
-│   ├── ts-extract.sh            （状态提取纯函数；待执行）
+│   ├── ts-extract.sh            （状态提取纯函数；**已落地 2026-12-14 为 `common/ts/extract-hosts.sh`**〔TS-3 git mv，命名以任务书/docs/13.4 §8 为准；方案内留薄壳〕）
 │   └── ts-node                  （节点生命周期 create|up|down|remove；待确认后待执行）
 ├── ci/                          （CI 封装域）
 │   ├── compute-tag.sh           （四种 tag 口径参数化；待执行）
@@ -213,7 +213,7 @@ common/
 
 | 项 | 现状 | 影响 | 处置 |
 |---|---|---|---|
-| devbox-ssh lib 分叉 | `bk_download_file`/`bk_push_file` 已 git 化（v21-M6），与 common 版 API 链路并存；副本 config-lib 另含 TS 凭证段渲染方言 | 同名函数返回语义漂移：common 版恒输出 commit sha；devbox 版可能输出 `local-snapshot` 字符串（凭证缺失/推送失败时） | 和解方案（上游参数化传输实现或保留双通道）**待确认**；和解前两版契约各自有效，跨方案复用须核对版本 |
+| devbox-ssh lib 分叉 | `bk_download_file`/`bk_push_file` 已 git 化（v21-M6），与 common 版 API 链路并存；副本 config-lib 另含 TS 凭证段渲染方言（**登记件已建 2026-12-14：`common/docs/config-dialect.md`**，CFG-2；含键迁移映射与三点独有分叉 diff） | 同名函数返回语义漂移：common 版恒输出 commit sha；devbox 版可能输出 `local-snapshot` 字符串（凭证缺失/推送失败时） | 和解方案（上游参数化传输实现或保留双通道）**待确认**（2026-12-14 批次一按保守默认维持分叉不动）；和解前两版契约各自有效，跨方案复用须核对版本 |
 | mcp-gw lib 副本 | 近似逐字节复制（token 默认路径差异） | 低（无语义分叉） | 待执行：删副本、引用点改候选链直连 common |
 | TS Admin API 双口径 | magpie 版 Basic auth vs devbox-ts 版 Bearer auth + `TS_API_BASE` 覆盖 | 同一 API 两套实现并存，判定规则漂移风险 | TS-1 合并下沉（门槛例外待确认） |
 | CI 凭证口径混用 | ghcr 登录两种口径并存（actor+GITHUB_TOKEN vs owner+PAT，403 教训注释） | 新工作流易复错口径 | CI-1 composite action 统一（待执行） |
@@ -226,7 +226,7 @@ common/
 |---|---|---|---|
 | 1 | 删除 `solutions/mcp-gw/tools/lib/` 两份副本，其 4 个消费点改候选链直连 `common/` | mcp-gw | 基础库收敛专项，**待执行** |
 | 2 | devbox-ssh `lib/` 分叉和解（确认 git 通道是否上游化为 common 可选实现），随后副本收敛；随批清理 `entrypoint.sh:52` 陈旧 tailscale 注释 | devbox-ssh + common | 基础库收敛专项，**待执行**（和解方案待确认） |
-| 3 | 五类归拢清单 BK-1～BK-5 / KIT-1～KIT-4 / CFG-1～CFG-4 / TS-1～TS-4 / CI-1～CI-6 按批次一→二→三执行 | 全部涉及方案 → common | 技术库归拢专项，**待执行**（部分条目待确认，清单见 docs/13 §7） |
+| 3 | 五类归拢清单 BK-1～BK-5 / KIT-1～KIT-4 / CFG-1～CFG-4 / TS-1～TS-4 / CI-1～CI-6 按批次一→二→三执行 | 全部涉及方案 → common | 技术库归拢专项，**待执行**（批次一 CFG-2/CFG-4/KIT-2/TS-3/CI-2/CI-3 已落地 2026-12-14，见 §2.4/§2.5/§5 注记与 docs/13 §9；部分条目待确认，清单见 docs/13 §7） |
 | 4 | 案 A 升格件：`common/tests/run-tests.sh` + `common/AGENTS.md` 裁剪声明 + 本 README 总览生效确认 + 根 AGENTS §2.1 补记 `.github/actions/`（后者待确认） | common | 技术库归拢专项批次三，**待执行** |
 | 5 | `common/lib.sh` 总入口与子目录化，同步更新全部引用点候选链与两处 deploy-kit Dockerfile | common 全量 | 技术库归拢专项批次三，**待执行** |
 | 6 | 探针器（expect_status 口径）是否泛化下沉 `common/verify/`；`common/docs/` 实体建目录与否 | mcp-gw / devbox-ssh / common | **待确认**（需求方拍板后转待执行） |
@@ -236,6 +236,7 @@ common/
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-14 | 首版（zeek.zhao）：backup-lib/config-lib 逐函数盘点（16 函数）、全仓引用点勘查（17 处）、目标目录结构（目标态，待执行）、副本分叉登记与收敛计划 |
+| v1.1 | 2026-12-14 | 批次一落地同步（T-11）：§2.4 TS 素材行（extract-hosts 下沉＋薄壳）、§2.5 deploy/config 行状态注记（KIT-2/CFG-2/CFG-4 已落地）、§5 目录树批次一注记（docs/ 实体建目录、credentials.sh、smoke.sh、extract-hosts.sh）、§6 分叉行补登记件与保守默认注记、§7 #3 注记；目录化整理与引用方切换仍待批次二/三 | zeek.zhao（AI 代编） |
 | v2.0 | 2026-12-14 | 升版「基础库（技术库）」（zeek.zhao）：新增 §2.5 五类能力归拢总览（backup/deploy/config/ts/ci 五域、归拢清单 23 条）；§2.3 封装脚本契约、§2.4 TS 现状素材盘点；§5 目标目录树扩充（ts/、ci/、tests/、AGENTS、docs、credentials.sh、kit/ 模板件）；§6 风险登记增 TS 双口径与 CI 凭证口径两行；§7 计划对接 docs/13 §7/§10 三批次；接口表（§2.1/§2.2）不变；结构改为正文＋末章《工程遗留问题》 |
 
 ## 工程遗留问题（最后一章）

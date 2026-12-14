@@ -10,13 +10,13 @@ on:
     branches: [main, 'feat/**']
     paths:
       - "solutions/devbox-dsh/**"
-      - "solutions/layered-image-build/**"
+      - "common/layered-image-build/**"
       - ".github/workflows/devbox-dsh-build.yml"
       - "solutions/devbox-ssh/**"          # 上游基座变化 → 自动重建（镜像依赖通知）
   pull_request:
     paths:
       - "solutions/devbox-dsh/**"
-      - "solutions/layered-image-build/**"
+      - "common/layered-image-build/**"
       - ".github/workflows/devbox-dsh-build.yml"
   workflow_dispatch:
 
@@ -40,11 +40,11 @@ jobs:
       - name: Shell 语法检查
         run: |
           set -e
-          find solutions/devbox-dsh solutions/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          find solutions/devbox-dsh common/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: 引擎单测（layered-image-build）
         run: |
 
-          npx --yes bats solutions/layered-image-build/tests/engine.bats
+          npx --yes bats common/layered-image-build/tests/engine.bats
       - name: compose config 校验（两容器编排，v20 D2）
         run: |
           cd solutions/devbox-dsh
@@ -64,7 +64,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 等待上游 devbox:ssh 就绪（PR 并行链依赖，最长 40 分钟）
-        run: bash solutions/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/devbox:ssh" 2400
+        run: bash common/layered-image-build/scripts/wait-digest.sh "ghcr.io/${{ github.repository_owner }}/devbox:ssh" 2400
       - name: 构建 dsh（共享引擎，FROM devbox:ssh digest 固定；命中即 SKIP）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -73,9 +73,9 @@ jobs:
           _alias=0; [ "$GITHUB_REF" = "refs/heads/main" ] && _alias=1
           ALIAS_PUSH=$_alias bash solutions/devbox-dsh/scripts/build.sh
       - name: 谱系校验
-        run: bash solutions/layered-image-build/scripts/verify.sh devbox-dsh all
+        run: bash common/layered-image-build/scripts/verify.sh devbox-dsh all
       - name: Tag retention（每 family 保留最新 3 个）
         env:
           GITHUB_TOKEN: ${{ secrets.REGISTRY_PAT }}
         run: |
-          KEEP=3 APPLY=1 bash solutions/layered-image-build/scripts/tag-retention.sh devbox-dsh
+          KEEP=3 APPLY=1 bash common/layered-image-build/scripts/tag-retention.sh devbox-dsh

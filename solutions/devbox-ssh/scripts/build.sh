@@ -4,7 +4,7 @@
 # 版本：v1.0 · 2026-12-10 · 维护人：zeek.zhao
 # 用法: LAYER=core|toolchain|base|ssh|all ./scripts/build.sh
 #   LAYER=all（默认）按 chain 顺序 core → toolchain → base → ssh
-#   实际构建逻辑在共享引擎 solutions/layered-image-build/scripts/build-layer.sh
+#   实际构建逻辑在共享引擎 common/layered-image-build/scripts/build-layer.sh
 #   （哈希判定/远程命中 SKIP/verify/内容标签+滚动别名推送/谱系记录）
 #   透传变量：FORCE=1 强制重建；REG_FULL/IMAGE 覆盖仓库目标；GH_TOKEN 供 --secret
 # =============================================================================
@@ -33,4 +33,4 @@ if [ ! -x scripts/render-config/bin/render-config ] || [ "${REBUILD_RENDER:-0}" 
 fi
 
 echo "[build] layer=${LAYER}（委托共享引擎 layered-image-build）"
-exec bash "${REPO_ROOT}/solutions/layered-image-build/scripts/build-layer.sh" devbox-ssh "${LAYER}"
+exec bash "${REPO_ROOT}/common/layered-image-build/scripts/build-layer.sh" devbox-ssh "${LAYER}"

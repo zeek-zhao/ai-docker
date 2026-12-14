@@ -327,7 +327,7 @@
 | REGISTRY_PAT GC 口径 | docs/01-镜像管理规范.md:296；.github/workflows/devbox-ts-build.yml:75；devbox-dsh-build.yml:79；tools/mirror-sync/gc-tags.sh |
 | GH_PAT 私有层回退 | .github/workflows/mcp-suite-build.yml:51,74 |
 | ci-log-bot / mirror-sync 内置 token | .github/workflows/devbox-ssh-build.yml:116,127；mirror-sync.yml:64 |
-| devbox-stack-ci 临时测试值 | .github/workflows/devbox-stack-ci.yml:80 |
+| devbox-stack-ci 临时测试值 | .github/workflows/devbox-stack-ci.yml:80（工作流已随移除删除，2026-12-14 docs/18；条目保留作退役注记） |
 | GIT_PUSH_CRED 链路 | solutions/devbox-ssh/lib/backup-lib.sh（v21-M6）；tools/v21/config-push:13-15；docs/13.1:150 |
 | 备份仓定义与四级 token | docs/13.1-备份与快照库.md §3、:89 |
 | 备份 token 文件路径 | docs/14:146（magpie-gw）；mcp-gw 侧 ~/.config/mcp-gw/backup.token |

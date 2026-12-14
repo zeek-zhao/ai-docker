@@ -1,0 +1,31 @@
+name: 'Script lint'
+description: >-
+  CI-3（docs/13.5 §6，T-11 批次一）：bash -n 全量 .sh 语法检查 +
+  docker compose config -q 校验（凡存在 compose 文件的目录）；任一失败步骤非零退出。
+inputs:
+  paths:
+    description: '待检查根（空格分隔目录或文件；默认整个仓库）'
+    required: false
+    default: '.'
+runs:
+  using: 'composite'
+  steps:
+    - shell: bash
+      run: |
+        set -uo pipefail
+        fail=0
+        # 1) bash -n 全量 .sh（以 NUL 分隔遍历，容忍空格/中文路径）
+        while IFS= read -r -d '' f; do
+          bash -n "$f" || { echo "[script-lint] bash -n FAIL: $f"; fail=1; }
+        done < <(find ${{ inputs.paths }} -name '*.sh' -type f -print0 2>/dev/null)
+        # 2) compose config -q（凡有 compose 文件的目录）
+        while IFS= read -r -d '' cf; do
+          echo "[script-lint] compose config: $cf"
+          ( cd "$(dirname "$cf")" && docker compose -f "$(basename "$cf")" config -q ) \
+            || { echo "[script-lint] compose config FAIL: $cf"; fail=1; }
+        done < <(find ${{ inputs.paths }} \( -name 'docker-compose.yml' -o -name 'docker-compose.yaml' -o -name 'compose.yml' -o -name 'compose.yaml' \) -type f -print0 2>/dev/null)
+        if [ "$fail" -ne 0 ]; then
+          echo "[script-lint] 存在失败项（fail=$fail），非零退出"
+          exit 1
+        fi
+        echo '[script-lint] 全部通过'

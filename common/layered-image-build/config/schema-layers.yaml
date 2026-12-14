@@ -35,4 +35,4 @@ layer-b:
 # 内容标签: ghcr.io/<owner>/<image>:<层名>-<hash12>；滚动别名: :<层名>
 # SKIP: 远程 manifest inspect 内容标签命中即跳过构建（FORCE=1 可越过）
 # state: solutions/<sol>/layered/state/{layers.json,history.log}（gitignored）
-# 命令: bash solutions/layered-image-build/scripts/{hash,build-layer,verify,pull-layer,rollback,tag-retention}.sh <方案ID> [...]
+# 命令: bash common/layered-image-build/scripts/{hash,build-layer,verify,pull-layer,rollback,tag-retention}.sh <方案ID> [...]

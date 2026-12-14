@@ -37,7 +37,7 @@
 2. `solutions/<方案>/layered/verify.sh <layer> <tag>`：逐条断言（`docker run` 探针），
    失败 exit 1。
 3. 方案入口 `scripts/build.sh`：薄壳（CA 注入 + 前置编译）后
-   `exec <仓根>/solutions/layered-image-build/scripts/build-layer.sh <方案ID> [层|all]`。
+   `exec <仓根>/common/layered-image-build/scripts/build-layer.sh <方案ID> [层|all]`。
 
 ## 3. 引擎 CLI
 
@@ -55,7 +55,7 @@
 
 ## 4. 单测
 
-`bats solutions/layered-image-build/tests/engine.bats`（12 用例：解析器/哈希敏感度/
+`bats common/layered-image-build/tests/engine.bats`（12 用例：解析器/哈希敏感度/
 失败路径；fixtures 为最小双 layer 方案 `sol-x`）。
 
 ## 5. 与 v1（devbox 双层 base/ssh 硬编码）的差异

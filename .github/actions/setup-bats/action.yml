@@ -1,0 +1,30 @@
+name: 'Setup bats'
+description: >-
+  CI-2（docs/13.5 §6，T-11 批次一）：安装固定版本 bash-bats 测试框架（默认 1.11.0）。
+  只装环境不跑用例；输出 bats 可执行路径供方案 tests/run-tests.sh 使用。
+  红线：用例执行一律经方案 tests/run-tests.sh 入口，禁止直调 bats 单文件，
+  禁止依赖 BATS_TEST_FILENAME 注入式定向执行（13.5 §6.3）。
+inputs:
+  bats-version:
+    description: 'bats-core 版本（固定 1.11.0；变更须先改 docs/13.5 并同步各 workflow）'
+    required: false
+    default: '1.11.0'
+outputs:
+  bats-path:
+    description: 'bats 可执行文件绝对路径'
+    value: ${{ steps.install.outputs.bats-path }}
+runs:
+  using: 'composite'
+  steps:
+    - id: install
+      shell: bash
+      run: |
+        set -euo pipefail
+        _ver="${{ inputs.bats-version }}"
+        _dir="${RUNNER_TEMP}/bats-core-${_ver}"
+        if [ ! -x "${_dir}/bin/bats" ]; then
+          rm -rf "${_dir}"
+          git clone --depth 1 --branch "v${_ver}" https://github.com/bats-core/bats-core.git "${_dir}"
+        fi
+        echo "bats-path=${_dir}/bin/bats" >> "$GITHUB_OUTPUT"
+        echo "[setup-bats] bats v${_ver} 就绪：${_dir}/bin/bats"

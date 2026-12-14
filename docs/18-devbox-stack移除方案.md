@@ -170,7 +170,7 @@
 | S4 | 文档同步：按 §7.2 修订 D-01～D-05（D-06 可选），各文档修订历史追加 | §7 |
 | S5 | PR → CI：剩余 8 个工作流全绿（W1 devbox-ssh / W2 devbox-ts / W3 devbox-dsh / W5 magpie-gw / W6 mcp-suite / W7 mcp-gw / W8 mirror-sync / W9 local-ci） | docs/10 §4.1 清单减 W4 |
 | S6 | main 合入；复核 `git grep -in devbox-stack` 命中集（见 A2 口径） | 附录 A 对照 |
-| S7 | GHCR 包处置（按 D-3）：窗口期保留 `kit` rolling 别名 + 最新 1 个时间 tag，窗口关闭后 GC 至删除 | §9 R4；GC 工具沿用 `solutions/layered-image-build/scripts/gc-tags.sh` 惯例 |
+| S7 | GHCR 包处置（按 D-3）：窗口期保留 `kit` rolling 别名 + 最新 1 个时间 tag，窗口关闭后 GC 至删除 | §9 R4；GC 工具沿用 `common/layered-image-build/scripts/gc-tags.sh` 惯例 |
 | S8 | 登记 `docs/过程记录.md` 与需求方批复回填（D-2 结论回填 docs/16:330、docs/13:373） | docs/00 §6.1 |
 
 ### 8.2 验收标准（全部满足方可关闭本方案）
@@ -233,7 +233,7 @@
 
 ### A.4 零命中核对（grep 实证无字面引用）
 
-`AGENTS.md`、`README.md`、`docs/00`、`docs/12`、`docs/14`、`docs/15`、`docs/17`、`docs/key-management.md`、`develop/**`、`solutions/mcp-gw/**`、`solutions/mcp-suite/**`、`solutions/devbox-ts/**`、`solutions/devbox-dsh/**`、`solutions/layered-image-build/**`、`common/**`、`solutions/devbox-ssh/**`（除 docs/过程记录.md）、`solutions/magpie-gw/**`（除 docs/过程记录.md）。
+`AGENTS.md`、`README.md`、`docs/00`、`docs/12`、`docs/14`、`docs/15`、`docs/17`、`docs/key-management.md`、`develop/**`、`solutions/mcp-gw/**`、`solutions/mcp-suite/**`、`solutions/devbox-ts/**`、`solutions/devbox-dsh/**`、`common/layered-image-build/**`、`common/**`、`solutions/devbox-ssh/**`（除 docs/过程记录.md）、`solutions/magpie-gw/**`（除 docs/过程记录.md）。
 
 ## 附录 B 关键勘查证据索引
 
@@ -259,6 +259,8 @@
 | 版本 | 日期 | 作者 | 说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：勘查（153 处引用 / 21 文件，附录 A）+ 移除方案设计（职责重划 / 移除范围 9 文件 / 文档修正 7 项 / 执行验收 / 风险回滚 / 遗留问题 7 项）；本文档为设计方案，未执行任何移除 |
+| v1.1 | 2026-12-14 | zeek.zhao | 引擎路径引用修正：S7 GC 工具行与可写文件清单行随 common/layered-image-build 物理迁移批改指新路径（docs/10.5 §6-C11） |
+| v1.2 | 2026-12-14 | zeek.zhao | **执行记录（T-03，用户已批准，工作区改动未提交）**：S1 本地快照 tag `archive/devbox-stack-20261214` 已打（指向 feade0b 移除前树，可检出 8 文件+workflow）；推送远端**未执行**（随提交批一并 push）；S2 分支 feat/devbox-stack-removal 已建于工作区；S3 已执行（git rm -r solutions/devbox-stack/ 8 文件 + git rm .github/workflows/devbox-stack-ci.yml，均在工作区暂存，未 commit）；S4 已执行（D-01 docs/01 11 处编辑+修订历史 v3.3；D-02 docs/02 6 处+v1.4；D-03 docs/10 8 处+v2.3，W4 行标已删除归档、C-403/§8.4 随移除关闭；D-04 docs/13 :18 修正（其余 3 行已随 v2.1 拆分迁移至子文档：artifact 行=docs/13.5:54 已修，K-1 行=docs/13.3 无字面命中、按 D-2 保守默认关闭留待回填）；D-05 docs/16 15 处+v1.2；另加修 docs/10.1/10.2/10.3/10.4/10.5/13.5/19/REQ-002 共 20 余处退役口径，详见各文档修订历史 2026-12-14「移除执行同步」行）；S5 验收 grep 已由 T-03 在工作区完成（统计见执行报告；S5 的正式验收动作随提交批）；S6 未执行（main 合入待提交批）；S7 未执行（ghcr-gc 新建属 P5 待执行）。**保守默认（D-1~D-4）**：D-1 移除按用户会话批准执行（批示留痕待需求方补签）；D-2 K-1 编排 kit 不回补（已关闭留待回填）；D-3 GHCR devbox-stack 镜像包**保留不删**（仅文档退役标注，Q3 挂起）；D-4 e2e 缺口与多机承接口径不新增实现（Q1/Q4 待确认）。Q6（仓外 kit 消费确认）未阻塞执行（用户已批准） |
 
 ---
 

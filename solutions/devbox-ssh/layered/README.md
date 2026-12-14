@@ -1,7 +1,7 @@
 # devbox-ssh 分层镜像（layered/）
 
 - 文档编号：IMG-LAYER-002 · 版本：v2.0 · 2026-12-10 · 维护人：zeek.zhao
-- 引擎：`solutions/layered-image-build/`（共享；机制/CLI 见其 README.md）
+- 引擎：`common/layered-image-build/`（共享；机制/CLI 见其 README.md）
 - 镜像：`ghcr.io/zeek-zhao/devbox-ssh`，层=tag 变体：
   `core-<hash>` → `toolchain-<hash>` → `base-<hash>` → `ssh-<hash>`，
   滚动别名 `:core` `:toolchain` `:base` `:ssh`；每 family 仅保留最新 3 个内容 tag。
@@ -24,10 +24,10 @@ bash solutions/devbox-ssh/scripts/build.sh core       # 单层
 FORCE=1 bash solutions/devbox-ssh/scripts/build.sh    # 越过 SKIP 强制重建
 
 # 验证 / 拉取 / 回滚 / 保留策略
-bash ../../layered-image-build/scripts/verify.sh devbox-ssh all
-bash ../../layered-image-build/scripts/pull-layer.sh devbox-ssh ssh
-bash ../../layered-image-build/scripts/rollback.sh devbox-ssh base
-APPLY=1 bash ../../layered-image-build/scripts/tag-retention.sh   # 默认 dry-run
+bash ../../../common/layered-image-build/scripts/verify.sh devbox-ssh all
+bash ../../../common/layered-image-build/scripts/pull-layer.sh devbox-ssh ssh
+bash ../../../common/layered-image-build/scripts/rollback.sh devbox-ssh base
+APPLY=1 bash ../../../common/layered-image-build/scripts/tag-retention.sh   # 默认 dry-run
 ```
 
 CI（`.github/workflows/devbox-ssh-build.yml`）：validate（语法+引擎单测+bats 解析+compose）

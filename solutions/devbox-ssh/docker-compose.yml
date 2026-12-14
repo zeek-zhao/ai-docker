@@ -1,7 +1,7 @@
 # =============================================================================
 # devbox-ssh v21 部署编排（IMG-V21 §5 对外暴露最小化）
 # 只发布 Caddy 页面端口（唯一必开）+ 可选 SSH；备份仓模式零挂载，本地模式仅单文件 ro。
-# 构建：solutions/devbox-ssh/layered/（引擎 solutions/layered-image-build/）
+# 构建：solutions/devbox-ssh/layered/（引擎 common/layered-image-build/）
 # =============================================================================
 services:
   devbox-ssh:

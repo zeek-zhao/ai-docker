@@ -130,7 +130,7 @@ jobs:
           echo "### devbox-ssh-kit 构建推送 ✅（${_ktags}）" >> "$GITHUB_STEP_SUMMARY"
       - name: kit 冒烟（镜像内工具与入口可达）
         run: |
-          docker run --rm "${REG_FULL}/${KIT_IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr "/" "-") )" -c '[ -x /kit/installer/install.sh ] && bash -n /kit/installer/install.sh && [ -x /kit/tools/v21/init ] && echo kit-ok'
+          docker run --rm "${REG_FULL}/${KIT_IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr "/" "-") )" -c 'bash /kit/common/deploy/smoke.sh /kit'
       - name: kit tag GC（滚动保留由 weekly patrol 统一清理）
         run: |
           echo "kit tag：latest+YYYYMMDD（main）/ dev-<分支>；快照滚动清理挂 weekly patrol"
