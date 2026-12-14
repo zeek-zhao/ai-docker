@@ -7,6 +7,12 @@
 #   · serve：443 → 127.0.0.1:8000（共享 netns 内的 Caddy；证书由 Tailscale 自动管理）
 #
 # 用法：docker compose -p devbox-ts --env-file .env up -d   （须在 devbox-ssh 栈之后）
+#
+# 形态声明（GAP-REQ-005 GAP-05，2026-12-15）：本文件为「独立部署样例（非宿主编排事实源）」——
+#   写法甲样例（本容器挂接主容器 netns），仅供脱离宿主栈的独立部署参考；宿主栈正式
+#   编排事实源为 solutions/devbox-dsh/docker-compose.yml（写法乙：devbox-dsh 以
+#   network_mode: "service:devbox-ts" 挂接本容器，端口发布写在本容器侧）。
+#   两形态统一随 REQ-004 裁决；详见 solutions/devbox-ts/README.md §2/§7。
 # =============================================================================
 name: devbox-ts
 
