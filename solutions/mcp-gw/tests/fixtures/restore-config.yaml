@@ -1,0 +1,19 @@
+meta:
+  schema_version: "3.0"
+  host: fixture
+config:
+  listen: 8400
+  scheme: https
+  backup:
+    repo: https://github.com/example/fixture-backup
+    dir: mcp-gw
+    prefix: mcp
+  services:
+    github:
+      tests: []
+      instances:
+        - id: github-main
+          endpoint: {port: 3000, route: "/github", transport: "streamable-http"}
+          tests: []
+          base_url: https://github.example.com
+          pat: fixture-pat-0000000000000001

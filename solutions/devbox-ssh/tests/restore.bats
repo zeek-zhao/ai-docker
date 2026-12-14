@@ -58,7 +58,7 @@ teardown() {
 }
 
 @test "--json：stdout 为合法 JSON 且 result/exit_code 一致" {
-  run bash tools/v21/restore.sh L2 --dry-run --json 2>/dev/null
+  run bash -c 'tools/v21/restore.sh L2 --dry-run --json 2>/dev/null'
   [ "$status" -eq 0 ]
   echo "$output" | python3 -c '
 import json, sys
@@ -83,9 +83,21 @@ assert r["exit_code"] == 0, r["exit_code"]
 }
 
 # —— 以下必测面需真实容器环境，列为待在役验证（§4.10 全量口径）——
-@test "L1 restart 行为与卷语义" { skip "待在役验证：需容器在役环境" }
-@test "L2 重建保卷：卷清单执行前后一致" { skip "待在役验证：需容器在役环境" }
-@test "L3 down -v 全删重建：卷删除重建，配置回到快照" { skip "待在役验证：需容器在役环境" }
-@test "verify all 七服务门槛；失败 → 回滚 → 4；回滚失败 → 5" { skip "待在役验证：需容器在役环境" }
-@test "幂等（真实执行）：verify 全绿重复执行 no-op" { skip "待在役验证：需容器在役环境" }
-@test "L4 init --from-backup 生产宿主拉起全流程" { skip "待在役验证：需 GH_TOKEN 与备份仓" }
+@test "L1 restart 行为与卷语义" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "L2 重建保卷：卷清单执行前后一致" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "L3 down -v 全删重建：卷删除重建，配置回到快照" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "verify all 七服务门槛；失败 → 回滚 → 4；回滚失败 → 5" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "幂等（真实执行）：verify 全绿重复执行 no-op" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "L4 init --from-backup 生产宿主拉起全流程" {
+  skip "待在役验证：需 GH_TOKEN 与备份仓"
+}

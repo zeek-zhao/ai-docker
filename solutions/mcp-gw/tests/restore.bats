@@ -77,7 +77,7 @@ teardown() {
 }
 
 @test "--json：stdout 为合法 JSON 且 result/exit_code 一致" {
-  run bash tools/restore.sh L2 --dry-run --json 2>/dev/null
+  run bash -c 'tools/restore.sh L2 --dry-run --json 2>/dev/null'
   [ "$status" -eq 0 ]
   echo "$output" | python3 -c '
 import json, sys
@@ -104,6 +104,12 @@ assert r["exit_code"] == 0, r["exit_code"]
 }
 
 # —— 以下必测面需真实容器环境，列为待在役验证（§4.10 全量口径）——
-@test "L1/L2/L3 compose 重建链与卷语义" { skip "待在役验证：需容器在役环境" }
-@test "verify all 全绿为 L3 唯一完成判据；失败 → 回滚 → 4；回滚失败 → 5" { skip "待在役验证：需容器在役环境" }
-@test "幂等（真实执行）：verify 全绿重复执行 no-op" { skip "待在役验证：需容器在役环境" }
+@test "L1/L2/L3 compose 重建链与卷语义" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "verify all 全绿为 L3 唯一完成判据；失败 → 回滚 → 4；回滚失败 → 5" {
+  skip "待在役验证：需容器在役环境"
+}
+@test "幂等（真实执行）：verify 全绿重复执行 no-op" {
+  skip "待在役验证：需容器在役环境"
+}

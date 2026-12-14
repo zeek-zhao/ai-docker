@@ -69,7 +69,6 @@ CONFIG_PLACED=0; FRESH_PLAN=0; PRECHECK_FAIL=0; PRECHECK_LOCAL_FAIL=0
 CFG_SHA_BEFORE=""; CFG_SHA_AFTER=""
 ACTION_DESC=""; PLANNED_CMDS=(); ROLLBACK_CMDS=()
 
-exec 3>&1
 mkdir -p out
 trap 'rm -rf "$TMPD"' EXIT
 trap 'log "收到 SIGINT，中止"; finish 130 aborted' INT
@@ -187,7 +186,7 @@ finish() {
   log "verify    : $VERIFIED（PASS=$VERIFY_PASS FAIL=$VERIFY_FAIL）"
   log "回滚      : $ROLLBACK${ROLLBACK_DETAIL:+ —— $ROLLBACK_DETAIL}"
   log "日志      : $LOG"
-  [ "$JSON" = 1 ] && emit_json "$rc" >&3
+  [ "$JSON" = 1 ] && emit_json "$rc"
   exit "$rc"
 }
 

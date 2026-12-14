@@ -1,0 +1,21 @@
+meta:
+  host: fixture-host
+access:
+  ts_ipv4: https://100.64.0.1
+  ts_name: https://fixture.ts.net
+  lan: https://192.0.2.10
+tailscale:
+  node_name: fixture-ts
+ports:
+  https_lan: 8000
+credentials:
+  help_user: help
+  web_key: fixture-web-key-000000000001
+  gateway_key_usage: fixture-usage-key
+  gateway_key_deploy: fixture-deploy-key
+  gateway_key_dev: fixture-dev-key
+services:
+  - id: panel
+    path: /
+    url_ts_ipv4: "https://100.64.0.1/?k=fixture-web-key"
+    test: wget -q -T 2 -O /dev/null
