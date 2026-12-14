@@ -1,0 +1,38 @@
+# =============================================================================
+# layers.yaml —— magpie-gw 分层构建清单 v2（IMG-02 双接入，2026-12-15 拍板：两网关都接入）
+# 引擎：common/layered-image-build（方案侧只落配置与调用，勿复制引擎本体）
+# 链：plugins → final（内容寻址 <层>-<hash12>）；入口 scripts/build.sh（薄壳，LAYER=<层|all>）
+# 上游钉定：final.args.UPSTREAM_REF = ghcr.io/yetone/magpie@sha256:eb85f74c…（摘要固定，
+# 源 mirrors.lock.json magpie.upstream_digest，official_version 0.1.5951 = plugins.args.MAGPIE_VER）；
+# 版本升级流程：mirror-sync nightly 更新 mirrors.lock → 同步改本清单两处（UPSTREAM_REF/MAGPIE_VER）。
+# 登记待处理：NODE_IMAGE 浮动 tag 待 digest 钉定（现与单文件版行为一致）。
+# 与单文件 magpie/Dockerfile 双轨并存，单文件版保留至 CI 切流（登记见 docs/tasks/执行记录-W1-GW.md）。
+# =============================================================================
+version: 2
+
+solution: magpie-gw
+image: magpie
+chain: [plugins, final]
+
+plugins:
+  dockerfile: dockerfiles/Dockerfile.plugins
+  args:
+    NODE_IMAGE: "node:22-bookworm-slim"
+    MAGPIE_VER: "0.1.5951"
+    NPM_REGISTRY: "https://registry.npmmirror.com"
+    GH_PROXY: ""
+  copy_entries:
+    - tools/build/plugin-version-match.sh
+    - tools/build/gen-magpie-plugin-list.sh
+    - config/magpie/plugin-sources.yaml
+
+final:
+  dockerfile: dockerfiles/Dockerfile.final
+  args:
+    UPSTREAM_REF: "ghcr.io/yetone/magpie@sha256:eb85f74c3ac7e7c90ee2eff31c583da37232f87d1ed861c01e53f1c4cf360a6c"
+    MAGPIE_PLUGIN_REGISTRY: ""
+  # plugins 层产物经引擎导出到上下文 plugins/plugins/（final 直接 COPY）
+  extra_from:
+    PLUGINS_LAYER_REF: plugins
+  copy_entries:
+    - magpie/docker-entrypoint.sh

@@ -1,0 +1,16 @@
+# mcp-gw · atlassian 层：独立 venv，锁 mcp-atlassian 0.23.1
+# 引擎：layered-image-build v2（上游 runtime 层内容标签经 RUNTIME_REF 注入；IMG-02 双接入）
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG RUNTIME_REF
+ARG USE_CN_MIRROR=0
+ARG MCP_ATLASSIAN_VERSION=0.23.1
+COPY sites/atlassian/launcher.py /opt/mcp/atlassian/launcher.py
+RUN set -eux; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then printf '[global]\nindex-url = https://mirrors.aliyun.com/pypi/simple/\n' > /etc/pip.conf; fi; \
+    python3 -m venv /opt/mcp/atlassian/venv; \
+    /opt/mcp/atlassian/venv/bin/pip install --no-cache-dir --retries 4 \
+      "mcp-atlassian==${MCP_ATLASSIAN_VERSION}"; \
+    find /opt/mcp/atlassian -name '__pycache__' -type d -prune -exec rm -rf {} +; \
+    find /opt/mcp/atlassian -name '*.pyc' -delete; \
+    chown -R 10001:10001 /opt/mcp/atlassian

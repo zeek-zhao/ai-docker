@@ -1,0 +1,18 @@
+# mcp-gw · base 层：Ubuntu 24.04 + tini/curl/jq/supervisor/caddy/python3 + 用户 mcp(10001)
+# 引擎：layered-image-build v2（内容寻址，见 layered/config/layers.yaml；IMG-02 双接入）
+# 与单文件 Dockerfile 的 base 段等价（双轨：单文件版保留至 CI 切流）
+ARG UBUNTU_TAG=24.04
+ARG USE_CN_MIRROR=0   # 默认官方源（CI 海外 runner 走 aliyun 会 TLS 失败）；本地构建显式传 1
+FROM ubuntu:${UBUNTU_TAG}
+ARG USE_CN_MIRROR
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then \
+      sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      tini curl jq ca-certificates git tzdata supervisor xz-utils caddy \
+      python3 python3-venv python3-pip python3-yaml; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*; \
+    useradd -u 10001 -m -s /usr/sbin/nologin mcp
