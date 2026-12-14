@@ -37,8 +37,9 @@
 >
 > **v19 devbox 拆分（IMG-LAYER-002）**：`solutions/devbox-ssh/`（基座镜像 + 部署编排面，
 > docs 含 devbox-archive 历史档）、`solutions/devbox-ts/`（Tailscale sidecar）、
-> `solutions/devbox-dsh/`（DSH 应用层）为活跃方案；`solutions/layered-image-build/` 为共享
-> 分层构建引擎（全方案共用，勿在方案内复制引擎代码）；`solutions/devbox/` 退役中（仅存
+> `solutions/devbox-dsh/`（DSH 应用层）为活跃方案；`common/layered-image-build/` 为共享
+> 分层构建引擎（全方案共用，勿在方案内复制引擎代码；归属自
+> `solutions/layered-image-build/` 调整至 common/，物理迁移待执行，拍板与引用修正清单见 docs/10.5）；`solutions/devbox/` 退役中（仅存
 > Magpie 自研构建物，待独立分支接管后删除）。镜像依赖链：devbox-dsh → devbox-ssh:ssh →
 > base → toolchain → core；devbox-ts → devbox-ssh:ssh；mcp-suite 七层链（base→runtime→四插件→final，内容寻址）见 solutions/mcp-suite/docs/01。
 
