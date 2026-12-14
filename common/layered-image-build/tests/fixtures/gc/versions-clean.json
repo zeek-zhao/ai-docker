@@ -1,0 +1,10 @@
+[
+  {"id": 911, "created_at": "2026-12-08T01:00:00Z", "updated_at": "2026-12-08T01:05:00Z",
+   "metadata": {"container": {"tags": ["ts"]}}},
+  {"id": 912, "created_at": "2026-12-07T01:00:00Z", "updated_at": "2026-12-07T01:05:00Z",
+   "metadata": {"container": {"tags": ["gw-v4"]}}},
+  {"id": 801, "created_at": "2026-12-07T00:00:00Z", "updated_at": "2026-12-07T00:05:00Z",
+   "metadata": {"container": {"tags": ["stable-20261207-0000"]}}},
+  {"id": 701, "created_at": "2026-12-06T00:00:00Z", "updated_at": "2026-12-06T00:05:00Z",
+   "metadata": {"container": {"tags": ["stable-20261206-0000"]}}}
+]

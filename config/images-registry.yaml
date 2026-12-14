@@ -1,6 +1,9 @@
 # =============================================================================
 # config/images-registry.yaml —— 全仓库镜像集中登记册（唯一事实源缩影）
-# 版本：v1.0 · 2026-12-14 · 维护人：zeek.zhao
+# 版本：v1.0.1 · 2026-12-15 · 维护人：zeek.zhao
+#   （v1.0.1 仅注释注记，登记册数据行未改：①GC 阈值口径 C-2「每 tag 通道独立计数
+#    滚动保留 3」+ gc-tags.sh --report 报表模式说明（IMG-05 公共部分/W0-7）；
+#    ②通道门禁注记同步 C-1 停发 latest（IMG-04/W0-8，docs/10.3 §4、docs/01 §6.3 v3.4）。）
 #
 # 定位（docs/01-镜像管理规范.md v3.1 §14）：
 #   本文件是全仓库镜像的【唯一事实源】缩影。镜像命名规则（docs/01 §4.2/§6.1/§7.2）、
@@ -9,9 +12,10 @@
 #   （§8/§9 表格由本文件生成，历史表保留，以登记册为准）。
 #
 # 通道与门禁规则（与 docs/01 §4.3/§6.2/§10.2 口径一致）：
-#   · 仅 main 可发：stable / latest（过渡，待裁定 §13-K1）/ 日期快照
-#     （stable-<date>、kit-<ts>）/ kit 通道 —— 仅 main push 或发布性
-#     workflow_dispatch；红不入库（测试全绿才推）。
+#   · 仅 main 可发：stable / 日期快照（stable-<date>、kit-<ts>）/ kit 通道
+#     —— 仅 main push 或发布性 workflow_dispatch；红不入库（测试全绿才推）。
+#     latest 已拍板停发（2026-12-14 C-1，docs/10.3 §4；docs/01 §6.3 v3.4），
+#     过渡期是否双推 latest+stable 的排期余项挂 docs/01 §13-K1。
 #   · 分支可发：dev-<分支>（分支名 "/" 归一为 "-"）；PR 通道不推 GHCR 正式 tag
 #     （现状 devbox-ssh PR 推 dev-<编号>-merge，待收敛，§10.2-5/§13-K5）。
 #   · kit 双轨：kit（rolling）+ kit-<short7>（commit 锚点）+ kit-<yyyymmdd>-<hhmm>
@@ -24,7 +28,9 @@
 # CI 读取点（defaults.ci_read 三处，均【待接入】，接入前以各 workflow 现行硬编码为准）：
 #   1) name-check：CI 命名校验步骤读取 images[].tags 通道白名单，校验产 tag 合规。
 #   2) gc：gc-tags.sh / tag-retention.sh 的 KEEP 与 GC_PROTECT_REGEX 参数来源
-#      （现行 KEEP=3 散落 workflow env，收敛为 defaults.solution_retention）。
+#      （现行 KEEP=3 散落 workflow env，收敛为 defaults.solution_retention）；
+#      gc-tags.sh --report（2026-12-15 W0-7）：只读输出「待清理镜像报表」
+#      markdown 表（零 DELETE），weekly patrol 人工确认后另行清理。
 #   3) release-publish：发布流水线按 images[].tags.target 通道产出 tag。
 #
 # digest 口径：能从 mirrors.lock.json / layers.yaml 等锁文件拿到的填实值；拿不到的
@@ -33,11 +39,11 @@
 # =============================================================================
 
 schema_version: 1
-updated_at: "2026-12-14"
+updated_at: "2026-12-15"
 updated_by: "zeek.zhao"
 
 defaults:            # 全局默认（可被镜像条目覆盖）
-  solution_retention: { stable: 3, kit: 3, dev: 3 }   # 每 tag 通道滚动保留最新 3（docs/01 §11.1；gc-tags.sh/tag-retention.sh KEEP 默认 3）
+  solution_retention: { stable: 3, kit: 3, dev: 3 }   # 每 tag 通道独立计数滚动保留最新 3（docs/01 §11.1、docs/20 §4.1.11；gc-tags.sh/tag-retention.sh KEEP 默认 3）
   snapshot_retention: 3           # 日期/时间快照 tag 与 rolling 别名分形态计数，快照保留 3（§11.1-2）
   cache_retention: 3              # 缓存 layer-<层名>-* 按 family 保留最新 3（tag-retention.sh family 判定口径）
   ci_read: ["name-check", "gc", "release-publish"]   # 消费本文件的 CI 读取点（三处均待接入）
