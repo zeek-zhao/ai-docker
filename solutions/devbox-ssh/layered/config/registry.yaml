@@ -1,8 +1,11 @@
 # registry.yaml —— GHCR 仓库与标签规则（IMG-LAYER-001）
+# 注（2026-12-15）：本文件为 v20 四层链旧稿（aliases/tag_patterns 为 devbox 旧包口径），
+# 当前无任何脚本消费；镜像身份两行随 B-5 统一更正为 devbox-ssh，全文对齐 v21 单层链
+# 归 GAP-05（layered/ 文档刷新，T-18 域）后续处理。
 registry: ghcr.io
 namespace: "zeek-zhao"
-image: devbox
-full: ghcr.io/zeek-zhao/devbox
+image: devbox-ssh
+full: ghcr.io/zeek-zhao/devbox-ssh
 
 # 凭据：只从环境变量读取，禁止写入本文件
 auth_env: GH_TOKEN

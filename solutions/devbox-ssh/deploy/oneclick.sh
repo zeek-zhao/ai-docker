@@ -10,7 +10,7 @@
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="${DEVBOX_IMAGE:-ghcr.io/${REG_OWNER:-$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#.*[:/]([^/]+)/ai-docker.*#\1#')}/devbox:v21}"
+IMAGE="${DEVBOX_IMAGE:-ghcr.io/${REG_OWNER:-$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#.*[:/]([^/]+)/ai-docker.*#\1#')}/devbox-ssh:latest}"   # 镜像名已统一 devbox-ssh（2026-12-14 B-5）；默认 latest 与 compose 默认一致
 WEB_PORT=8443; SSH_PUBLISH=""; MODE=""; STOP_OLD=0; B_REPO=""; B_PATH=""; B_BRANCH=main
 NONINT="${NONINTERACTIVE:-0}"
 say(){ printf '\n\033[1;36m== %s\033[0m\n' "$*"; }

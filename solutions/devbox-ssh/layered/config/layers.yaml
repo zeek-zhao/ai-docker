@@ -1,14 +1,17 @@
 # =============================================================================
 # layers.yaml —— devbox-ssh 单层链（IMG-V21 · 复用 v20 分层引擎与 base 层产物）
-# 链：[app]；FROM 既有 devbox:base-<hash>（core→toolchain→base 三层不重建，方案见
-# solutions/devbox-ssh/layered/config/layers.yaml）。
-# 镜像名：GHCR devbox（复用既有 CI 关联包），v21 层 tag：v21-<hash>，滚动别名 :v21。
+# 链：[app]；FROM v20 冻结 base 层产物（core→toolchain→base 三层不重建，digest 锁定见
+# 下方 args.BASE_LAYER_TAG；冻结依赖口径见 docs/01-镜像管理规范 §13-K2）。
+# 镜像名：devbox-ssh（方案名=镜像名；镜像名已统一 devbox-ssh，2026-12-14 需求方拍板 B-5。
+# G-24 历史注记：v21 期曾沿用 GHCR 包名 devbox ≠ 方案名 devbox-ssh，2026-12-15 起统一）。
+# 层 tag：devbox-ssh:app-<hash12>（引擎 lib.sh layered_content_tag），滚动别名 devbox-ssh:app
+# （段名=层名=tag 变体名=滚动别名，见 common/layered-image-build/config/schema-layers.yaml v2）。
 # 构建引擎：common/layered-image-build/scripts/（hash/build-layer/verify/pull/retention）
 # =============================================================================
 version: 2
 
 solution: devbox-ssh
-image: devbox
+image: devbox-ssh
 chain: [app]
 
 app:                               # v21 部署面（唯一配置源 + 纯化入口 + 内嵌测试）

@@ -19,7 +19,7 @@ Caddy 面板 + File Browser + Web 终端 + HomePage + VPN(VLESS-WS) + auth 登�
 
 ```bash
 # 初始化（交互）
-docker run --rm -it -e GH_TOKEN=xxx ghcr.io/zeek-zhao/devbox:v21 init
+docker run --rm -it -e GH_TOKEN=xxx ghcr.io/zeek-zhao/devbox-ssh:latest init
 # 部署（备份仓模式，零挂载）
 CONFIG_REPO=owner/devbox-backup CONFIG_PATH=devbox-ssh/config.yaml GH_TOKEN=xxx \
   docker compose up -d
@@ -29,4 +29,4 @@ docker exec devbox-v21 devbox-verify all
 
 ## 构建
 
-分层引擎 `common/layered-image-build/`；本方案单层链：`app`（FROM 既有 base 层 digest，见 layered/config/layers.yaml）→ tag `devbox:v21-<hash>`，滚动别名 `devbox:v21`。
+分层引擎 `common/layered-image-build/`；本方案单层链：`app`（FROM v20 冻结 base 层 digest，见 layered/config/layers.yaml）→ 内容 tag `devbox-ssh:app-<hash12>`，滚动别名 `devbox-ssh:app`（镜像名已统一 devbox-ssh，2026-12-14 拍板 B-5）。
