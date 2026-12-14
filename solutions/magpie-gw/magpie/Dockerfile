@@ -58,9 +58,10 @@ RUN set -eu; mkdir -p /opt/magpie-baked; \
       sed -n 's/^\s*"\([^"]*\)":.*/\1/p' /opt/magpie-seed/plugins/package.json | while IFS= read -r _p; do \
         [ -n "$_p" ] || continue; \
         echo "[bake] plugin add $_p"; \
-        timeout 180 /magpie plugin add "$_p" >/dev/null 2>&1 \
-          || { echo "[bake] retry $_p"; timeout 180 /magpie plugin add "$_p" >/dev/null 2>&1 \
-               || echo "[bake][WARN] $_p 烘焙失败（运行时兜底下载）"; }; \
+        timeout 180 /magpie plugin add "$_p" > /tmp/bake.log 2>&1 \
+          || { tail -3 /tmp/bake.log; echo "[bake] retry $_p"; \
+               timeout 180 /magpie plugin add "$_p" >> /tmp/bake.log 2>&1 \
+               || { tail -3 /tmp/bake.log; echo "[bake][WARN] $_p 烘焙失败（运行时兜底下载）"; }; }; \
       done; \
     fi; \
     du -sh /opt/magpie-baked 2>/dev/null || true
