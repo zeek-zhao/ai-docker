@@ -21,7 +21,7 @@ curl -sk https://110.242.68.66:8000/v1/chat/completions -X POST \
 
 ### 2.2 当前可用模型（2026-12-10 实测 10/23）
 kilo-auto/free、openrouter/free、recursive/flint-v1.1:free、reflection/beam-contributor、liquid/lfm-3-1.7b:free、meta/muse-ember-1.1:free、nvidia/nemotron-3.5-lightning:free、nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free、nvidia/nemotron-3.5-super-vl:free、nvidia/nemotron-3-ultra-550b-a55b:free（慢 ~3min）。
-> 免费通道额度动态变化，以 `tools/test-models.sh` 实测为准；8 个 `*-free` 简名通道额度耗尽待恢复，恢复后自动可用。
+> 免费通道额度动态变化，以 `tools/runtime/test-models.sh` 实测为准；8 个 `*-free` 简名通道额度耗尽待恢复，恢复后自动可用。
 
 ### 2.3 上游供应商 Key（如 zhipu）
 面板 → 供应商 录入（落 /data 卷，仅本地）；`deploy-state.yaml → magpie.providers` 仅作首启种子。

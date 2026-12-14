@@ -106,11 +106,12 @@ COPY --from=atlassian /opt/mcp/atlassian /opt/mcp/atlassian
 COPY --from=github    /opt/mcp/github    /opt/mcp/github
 COPY --from=jenkins   /opt/mcp/jenkins   /opt/mcp/jenkins
 COPY tools/ /opt/mcp-gw/tools/
-RUN ln -sf /opt/mcp-gw/tools/verify.sh /usr/local/bin/verify && chmod 0755 /opt/mcp-gw/tools/verify.sh
+RUN ln -sf /opt/mcp-gw/tools/runtime/verify.sh /usr/local/bin/verify && chmod 0755 /opt/mcp-gw/tools/runtime/verify.sh
 COPY entrypoint.sh /opt/mcp-gw/entrypoint.sh
 COPY config/mcp-gw.example.yaml /opt/mcp-gw/config/mcp-gw.example.yaml
 RUN set -eux; \
-    chmod +x /opt/mcp-gw/entrypoint.sh /opt/mcp-gw/tools/*.sh /opt/mcp-gw/tools/*.py; \
+    chmod +x /opt/mcp-gw/entrypoint.sh; \
+    find /opt/mcp-gw/tools -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod 0755 {} +; \
     mkdir -p /run/mcp-gw/rendered /run/config /var/log/mcp-gw /var/lib/caddy; \
     chown -R 10001:10001 /opt/mcp /opt/mcp-gw /run/mcp-gw /run/config /var/log/mcp-gw /var/lib/caddy; \
     printf 'ok\n' > /opt/mcp-gw/.built

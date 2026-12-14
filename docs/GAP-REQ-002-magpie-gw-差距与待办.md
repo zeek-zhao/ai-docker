@@ -17,10 +17,10 @@
 
 | 编号 | 设计要求（出处） | 现状（file:line） | 差距 | 弥补动作 | 归属任务 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
-| G-14 | 测试统一经 `tests/run-tests.sh` 入口注入 ROOT（AGENTS.md「测试随方案目录」红线） | render.bats:5、live.bats:6、patch.bats:6、compose.bats:5、tailscale.bats:6 等 5+1 处依赖 `BATS_TEST_FILENAME` 推断路径 | 违反入口注入红线；样板已存在（mcp-gw run-tests.sh:9-11） | 改造为入口注入 ROOT，随 run-tests.sh 统一 | T-19（联动 T-11） | 待执行 |
-| G-15 | tools 按 runtime/build/ops 三分区；verify 脚本统一口径（docs/16:309） | tools/ 十件平铺；verify-gw.sh 命名与 verify 口径并存 | 分区不完整 + 命名口径不一致 | 迁移分区 + verify-gw.sh 更名或加映射 | T-19 | 待执行 |
-| G-16 | 方案内 docs 编号化（01-方案总览/04-变更记录），散页归位或 archive（docs/16:310） | docs/ 下 access-and-keys.md、mcp-and-models.md、upgrade-strategy.md、backup-optimization-plan.md 等散页并存 | 无编号骨架、无变更记录页 | 编号化骨架 + 散页归位/存档 | T-19 | 待执行 |
-| G-17 | deploy/ 与 deploy-kit/ 部署口径收敛，README 固定唯一形态（docs/16:311） | deploy-up.sh 在 deploy/ 下，deploy-kit/ 并存 | 两处部署口径并存 | 声明唯一形态与 deploy-up.sh 位置映射（README 注记） | T-04 回填后落地 | 待执行 |
+| G-14 | 测试统一经 `tests/run-tests.sh` 入口注入 ROOT（AGENTS.md「测试随方案目录」红线） | render.bats:5、live.bats:6、patch.bats:6、compose.bats:5、tailscale.bats:6 等 5+1 处依赖 `BATS_TEST_FILENAME` 推断路径 | 违反入口注入红线；样板已存在（mcp-gw run-tests.sh:9-11） | 改造为入口注入 ROOT，随 run-tests.sh 统一 | T-19（联动 T-11） | 已执行（2026-12-15 T-19 域 C） | 待执行 |
+| G-15 | tools 按 runtime/build/ops 三分区；verify 脚本统一口径（docs/16:309） | tools/ 十件平铺；verify-gw.sh 命名与 verify 口径并存 | 分区不完整 + 命名口径不一致 | 迁移分区 + verify-gw.sh 更名或加映射 | T-19 | 已执行（2026-12-15 T-19 域 C） |
+| G-16 | 方案内 docs 编号化（01-方案总览/04-变更记录），散页归位或 archive（docs/16:310） | docs/ 下 access-and-keys.md、mcp-and-models.md、upgrade-strategy.md、backup-optimization-plan.md 等散页并存 | 无编号骨架、无变更记录页 | 编号化骨架 + 散页归位/存档 | T-19 | 已执行（2026-12-15 T-19 域 C，散页归位排引用面批次） |
+| G-17 | deploy/ 与 deploy-kit/ 部署口径收敛，README 固定唯一形态（docs/16:311） | deploy-up.sh 在 deploy/ 下，deploy-kit/ 并存 | 两处部署口径并存 | 声明唯一形态与 deploy-up.sh 位置映射（README 注记） | T-04 回填后落地 | 进行中（注记已落，收敛挂 K-1/D-2 拍板） |
 | K-1 | 方案级 deploy-kit 与全仓唯一编排 kit 收敛拍板 | 已随 devbox-stack 移除关闭（docs/18）；D-2 批示留痕待补签（docs/16:324） | 仅差需求方批示回填 | 需求方补签 D-2 并回填 | T-04 | 待执行（拍板已关闭，回填待执行） |
 | K-3 | 是否纳入 layered-image-build 分层引擎清单（docs/16:326） | magpie-gw 现自行构建（magpie/Dockerfile 单镜像链）【已拍板 2026-12-14 B-2：两者都接入——mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单，推翻「mcp-gw 暂缓」推荐】 | 未拍板→已拍板 | 按 docs/16 §8.3 议题拍板（已拍板，实施归实施计划-v2 Wave-IMG IMG-02） | 需求方 | 已拍板：两者都接入（2026-12-14 B-2）；待执行 |
 | D-1 | deploy-up.sh 模板化（薄壳化）迁移排最后：mcp-gw → devbox-ssh → magpie-gw（docs/14:164、:177） | deploy-up.sh 428 行 v3 全量逻辑在方案内 | 未模板化 | ERR trap/SKIP_UP 上移骨架后薄壳化 | T-13（T-12 先行） | 待执行 |
@@ -31,19 +31,19 @@
 | P-2 | GHCR 包权限治理：dvbox-ssh 旧包名软删除占用 | issues/README.md:52 登记 | 权限治理未完成 | 治理包权限/清旧包名 | 待办池 | 待执行 |
 | O-1 | model 模式实测全绿依赖上游免费额度 | 8 个 `*-free` 简名通道 2026-12-10 额度耗尽（README.md:107-110） | 额度恢复前 model 模式为 [LIMIT] | 待上游额度恢复，以 `test-models.sh` 实测为准 | 运行观察 | 待执行（外部依赖） |
 | O-2 | 备份链首推成功 | develop/devbox/local/scripts/backup-deploy-values.sh 首推必跳过；magpie-gw 备份按手工约定推私有仓（README.md:107-110） | 首推通道未打通 | 按手工约定执行首推并记录 | 运维 | 待执行 |
-| E-1 | 部署态模板与新 schema 一致（设计文档 8.2） | deploy/*.example 仍旧 STATE 代 schema（含 meta.debug_lan_ports 等）；deploy-up 对新键优先、旧键回落双读 | 模板代差 | 对齐模板至 cfg_resolve schema | 文档/配置组 | 待执行 |
-| E-2 | compose 注释与 Caddyfile 端口口径一致（设计文档 5.3） | docker-compose.yml:7「宿主 80/443，80 仅提示页」 vs caddy/Caddyfile:7「:80 提示页已下线（复查⑦）」 | 注释漂移 | 同步 compose:7 注释 | 文档/配置组 | 待执行 |
+| E-1 | 部署态模板与新 schema 一致（设计文档 8.2） | deploy/*.example 仍旧 STATE 代 schema（含 meta.debug_lan_ports 等）；deploy-up 对新键优先、旧键回落双读 | 模板代差 | 对齐模板至 cfg_resolve schema | 文档/配置组 | 已实施（2026-12-15 T-19 域 C：deploy/config.yaml.example 新 schema） |
+| E-2 | compose 注释与 Caddyfile 端口口径一致（设计文档 5.3） | docker-compose.yml:7「宿主 80/443，80 仅提示页」 vs caddy/Caddyfile:7「:80 提示页已下线（复查⑦）」 | 注释漂移 | 同步 compose:7 注释 | 文档/配置组 | 已实施（2026-12-15 T-19 域 C） |
 | E-3 | 文档示例与现网分离 | README.md:84 示例 IP 110.242.68.66 与现网出网口不同 | 属示例值（记录保留） | 无需动作；新文档一律用「<出网口 LAN IP>」 | — | 已固化（记录） |
-| E-4 | 历史口径标注失效边界 | docs/upgrade-strategy.md 上半部仍含 gh 叠加镜像旧口径未标失效（gw 一体镜像已下线）；「升级三不原则」补遗仍有效 | 未标失效边界 | 标注旧口径失效边界 | T-19/G-16 顺带 | 待执行 |
+| E-4 | 历史口径标注失效边界 | docs/upgrade-strategy.md 上半部仍含 gh 叠加镜像旧口径未标失效（gw 一体镜像已下线）；「升级三不原则」补遗仍有效 | 未标失效边界 | 标注旧口径失效边界 | T-19/G-16 顺带 | 已实施（2026-12-15 T-19 域 C：upgrade-strategy.md 失效边界标注框） |
 | E-5 | TS 入口口径统一 :443 | verify-gw.sh:36-41 已固化踩坑注释（:8000 打 TS IP 落兜底 200 空响应致误判，2026-12-12 实测） | 无 | 无需动作 | — | 已固化 |
 | E-6 | panel 验收边界明确 | verify-gw.sh:94-105 已固化（cookie 会话型 curl 无法完整模拟；真实渲染归浏览器） | 无 | 无需动作 | — | 已固化 |
 | E-7 | 控制台托管自启与宿主懒启动冲突处理 | 入口脚本 :185-223 已固化修复（glue 自启占锁致宿主拒绝问题的处理） | 无 | 无需动作 | — | 已固化 |
 | E-8 | 备份快照纵深防护 | make-backup.sh 快照自包含含 gh_token（:181，v20-P4② 拍板）；敏感集中；推送前占位符化检查（:76-78）+空凭据拒绝为现有防线 | 纵深防护（分段加密等）未评估 | 评估并拍板纵深防护方案 | 需求方/运维 | 待执行（评估） |
-| E-9 | token 回退链文案与实链一致 | fetch-config.sh:9、make-backup.sh:53 头注仍列 deploy/gw-deploy.env、backup.token 文案，漏 `cfg_get deploy.gh_token` 主链（实链 docs/14:146） | 文案漂移 | 同步两处头注文案 | 文档/配置组 | 待执行 |
-| E-10 | 单一 config.yaml 口径全链一致（v20-P2/P4⑥） | README.md:44-47「物理两份 remote-config/local-config」表、verify-gw.sh:5、redeploy-gw.sh:112 输出文案、restore.sh:24 链尾仍带旧口径；fetch-config.sh:25 已直落 config.yaml | 口径漂移群 | 统一四处表述为一份化口径 | 文档/配置组 | 待执行 |
+| E-9 | token 回退链文案与实链一致 | fetch-config.sh:9、make-backup.sh:53 头注仍列 deploy/gw-deploy.env、backup.token 文案，漏 `cfg_get deploy.gh_token` 主链（实链 docs/14:146） | 文案漂移 | 同步两处头注文案 | 文档/配置组 | 已实施（2026-12-15 T-19 域 C：两处头注补 cfg_get deploy.gh_token 主链） |
+| E-10 | 单一 config.yaml 口径全链一致（v20-P2/P4⑥） | README.md:44-47「物理两份 remote-config/local-config」表、verify-gw.sh:5、redeploy-gw.sh:112 输出文案、restore.sh:24 链尾仍带旧口径；fetch-config.sh:25 已直落 config.yaml | 口径漂移群 | 统一四处表述为一份化口径 | 文档/配置组 | 已实施（2026-12-15 T-19 域 C：README/verify/redeploy/restore 四处统一） |
 | E-11 | 还原链与一份化口径对齐（docs/15 §4） | redeploy-gw.sh:19/:36/:146-148 仍读旧态部署态文件与 deploy/.env；restore.sh:26-28 注记兼容现状 | 旧态输入残留 | restore.sh 落库验收时一并收口 | T-16 | 进行中 |
-| E-12 | make-backup 版本标注一致 | make-backup.sh:3 头注标 v4、:135 生成横幅标 v5（服务清单式+deploy 段） | 内部标注不一致 | 统一为 v5 表述 | 文档/配置组 | 待执行 |
-| E-13 | usage 主 Key env 命名记载一致 | docs/19 记载名 `MAGPIE_GW_USAGE_KEY` 在现役脚本 0 命中（docker-compose.yml:62、deploy/deploy-up.sh:186、入口脚本 :225 实名本会话环境脱敏不可誊抄）；docs/19 命中 2 处 | 记载名与现役实名待核对 | 在役核对 compose:62 实名并回填 docs/19 与本文 | 文档/配置组 | 待执行（核对） |
+| E-12 | make-backup 版本标注一致 | make-backup.sh:3 头注标 v4、:135 生成横幅标 v5（服务清单式+deploy 段） | 内部标注不一致 | 统一为 v5 表述 | 文档/配置组 | 已实施（2026-12-15 T-19 域 C：头注 v5 与横幅一致） |
+| E-13 | usage 主 Key env 命名记载一致 | docs/19 记载名 `MAGPIE_GW_USAGE_KEY` 在现役脚本 0 命中（docker-compose.yml:62、deploy/deploy-up.sh:186、入口脚本 :225 实名本会话环境脱敏不可誊抄）；docs/19 命中 2 处 | 记载名与现役实名待核对 | 在役核对 compose:62 实名并回填 docs/19 与本文 | 文档/配置组 | 已核对回填（2026-12-15 T-19 域 C：docs/19 括注——kit values 名≠magpie env 名，cfg 键=credentials.gateway_key_usage） |
 | E-14 | kit 包名与 tag 正式通道（docs/20 §4.1-02/-03；红不入库 §4.3-03） | kit 包名 magpie-gw-deploy-kit 违 <方案名>-kit（registry:160-162）；latest+run_number 非正式通道（magpie-gw-build.yml:141-148；registry:163-164）；deploy-kit-image job 无 needs 无条件 push:true（含 PR），先推无测（:129-148） | kit 命名不合规范；红不入库违例（PR 写 registry） | CI 改造：kit 包名更名＋push 挂 needs 测试门＋tag 通道收敛 stable（随 docs/10.4 批次） | T-07/T-08（CI 改造域） | 待执行 |
 | E-15 | CI GC 尾步与 buildx cache/artifact 规范（docs/20 §4.1-06、§4.3-05） | magpie-gw-build.yml 全文无 GC 步（止于 :112-120 load:true 与 :129-148 push）；无 buildx cache；artifact 无 retention 显式（registry 记 gc=无 ：170-172） | 镜像累积无清理；构建无层缓存复用 | 按 docs/10.4 改造清单补 GC 尾步＋buildx registry cache＋artifact 规范 | T-07（CI 改造域） | 待执行 |
 

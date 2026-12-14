@@ -1,0 +1,85 @@
+# =============================================================================
+# layers.yaml —— mcp-gw 分层构建清单 v2（IMG-02 双接入，2026-12-15）
+# 引擎：common/layered-image-build（方案侧只落配置与调用，勿复制引擎本体）
+# 链：base → runtime → gerrit/atlassian/github/jenkins → final（内容寻址 <层>-<hash12>）
+# 入口：scripts/build.sh（薄壳，LAYER=<层|all>）；schema 见引擎 config/schema-layers.yaml
+# 与单文件 Dockerfile 双轨并存，单文件版保留至 CI 切流（切流登记见 docs/tasks/执行记录-W1-GW.md）
+# =============================================================================
+version: 2
+
+solution: mcp-gw
+image: mcp-gw
+chain: [base, runtime, gerrit, atlassian, github, jenkins, final]
+
+base:
+  dockerfile: dockerfiles/Dockerfile.base
+  args:
+    UBUNTU_TAG: "24.04"
+    USE_CN_MIRROR: "0"
+  copy_entries: []
+
+runtime:
+  dockerfile: dockerfiles/Dockerfile.runtime
+  from_layer: base
+  from_arg: BASE_REF
+  args:
+    USE_CN_MIRROR: "0"
+    NODE_VERSION: "22.24.0"
+    SUPERGATEWAY_VERSION: "latest"
+  copy_entries: []
+
+gerrit:
+  dockerfile: dockerfiles/Dockerfile.gerrit
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    USE_CN_MIRROR: "0"
+    GERRIT_MCP_VERSION: "1.0.8"
+    MCP_PY_VERSION: "1.30.0"
+  copy_entries:
+    - sites/gerrit
+
+atlassian:
+  dockerfile: dockerfiles/Dockerfile.atlassian
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    USE_CN_MIRROR: "0"
+    MCP_ATLASSIAN_VERSION: "0.23.1"
+  copy_entries:
+    - sites/atlassian
+
+github:
+  dockerfile: dockerfiles/Dockerfile.github
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    GITHUB_MCP_VERSION: "v2.1.0"
+  copy_entries:
+    - sites/github
+
+jenkins:
+  dockerfile: dockerfiles/Dockerfile.jenkins
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args:
+    USE_CN_MIRROR: "0"
+    JENKINS_MCP_VERSION: "1.0.3"
+  copy_entries:
+    - sites/jenkins
+
+final:
+  dockerfile: dockerfiles/Dockerfile.final
+  from_layer: runtime
+  from_arg: RUNTIME_REF
+  args: {}
+  # 四站聚合：引擎按 extra_from 把各站层导出到上下文 plugins/<站>/（final 直接 COPY plugins/）
+  extra_from:
+    GERRIT_LAYER_REF: gerrit
+    ATLASSIAN_LAYER_REF: atlassian
+    GITHUB_LAYER_REF: github
+    JENKINS_LAYER_REF: jenkins
+  copy_entries:
+    - tools/
+    - entrypoint.sh
+    - config/mcp-gw.example.yaml

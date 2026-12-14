@@ -32,7 +32,14 @@
 # =============================================================================
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# 备份仓公共库（bk_pre_restore_hook 远端快照用；缺失时仅远端钩子不可用，本地快照保底）
+_baklib=""
+for _c in "${ROOT}/common/backup-lib.sh" "${ROOT}/../common/backup-lib.sh" "${ROOT}/../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+  [ -f "$_c" ] && { _baklib="$_c"; break; }
+done
+[ -n "$_baklib" ] && { # shellcheck source=/dev/null
+  source "$_baklib"; }
 cd "$ROOT" || exit 1
 
 SOLUTION="mcp-gw"
@@ -72,7 +79,7 @@ skip_level() { printf '%s\t%s\n' "$1" "$2" >> "$T_SKIP" 2>/dev/null || true; \
 
 usage() {
   cat >&2 <<'EOF'
-用法: tools/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
+用法: tools/ops/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
                 [--config backup|fresh|<配置文件>] [--source <配置文件>]
   L1 重启服务容器 | L2 原位重建(默认) | L3 全栈重建(删数据卷) | L4 备份仓全新重建
 退出码: 0 成功/no-op/dry-run | 1 用法或前置检查 | 2 配置链落空 | 3 动作失败
@@ -210,8 +217,8 @@ except Exception: print("")' 2>/dev/null || true)"
 # ---------- 前置检查 ----------
 precheck_surface() {
   local miss=0 f
-  for f in "$COMPOSE_FILE" deploy-up.sh tools/validate-config.sh \
-           tools/verify.py tools/fetch-config.sh; do
+  for f in "$COMPOSE_FILE" deploy-up.sh tools/build/validate-config.sh \
+           tools/runtime/verify.py tools/ops/fetch-config.sh; do
     [ -e "$f" ] || { chk "部署面完整性" FAIL "缺少 $f"; miss=1; }
   done
   command -v docker >/dev/null 2>&1 || { chk "部署面完整性" FAIL "docker 不可用"; miss=1; }
@@ -224,7 +231,7 @@ precheck_surface() {
 fetch_backup_config() {
   local out="$TMPD/config-from-backup.yaml"
   local args=(--out "$out")
-  if bash tools/fetch-config.sh "${args[@]}" >>"$LOG" 2>&1 && [ -s "$out" ]; then
+  if bash tools/ops/fetch-config.sh "${args[@]}" >>"$LOG" 2>&1 && [ -s "$out" ]; then
     printf '%s' "$out"; return 0
   fi
   return 1
@@ -250,10 +257,26 @@ pre_restore_backup() {
   if [ ! -f "$CONFIG_MAIN" ]; then
     chk "pre-restore备份" SKIP "无现有配置（$CONFIG_MAIN 不存在）"; return 0
   fi
+  # 本地快照保底（失败即中止）
   if cp -f "$CONFIG_MAIN" "$PRE_BAK" && chmod 600 "$PRE_BAK" 2>/dev/null; then
-    chk "pre-restore备份" PASS "$CONFIG_MAIN -> $PRE_BAK"; return 0
+    chk "pre-restore备份" PASS "$CONFIG_MAIN -> $PRE_BAK"
+  else
+    chk "pre-restore备份" FAIL "复制失败（中止，未做任何变更）"; return 1
   fi
-  chk "pre-restore备份" FAIL "复制失败（中止，未做任何变更）"; return 1
+  # 备份仓远端快照（best-effort）：--dry-run 零变更语义下跳过；
+  # BK_DISABLE_PRE_RESTORE_HOOK=1 显式关闭；推送失败仅 WARN，不阻断还原
+  if [ "$DRY" = "1" ]; then
+    chk "pre-restore备份(备份仓)" SKIP "dry-run 零变更，不推送"; return 0
+  fi
+  if [ "${BK_DISABLE_PRE_RESTORE_HOOK:-0}" = "1" ] || [ -z "${_baklib:-}" ]; then
+    chk "pre-restore备份(备份仓)" SKIP "钩子关闭或备份仓库缺失（本地快照保底）"; return 0
+  fi
+  if bk_pre_restore_hook "$CONFIG_MAIN" mcp-gw >>"$LOG" 2>&1; then
+    chk "pre-restore备份(备份仓)" PASS "远端快照已推送（bk_pre_restore_hook）"
+  else
+    chk "pre-restore备份(备份仓)" WARN "远端快照推送失败（本地快照保底，继续还原）"
+  fi
+  return 0
 }
 
 cfg_get_restore() {
@@ -326,7 +349,7 @@ before_state() {
 # ---------- 配置链 ----------
 cfg_validate() {
   local out
-  out="$(bash tools/validate-config.sh "$1" 2>&1)"
+  out="$(bash tools/build/validate-config.sh "$1" 2>&1)"
   local rc=$?
   [ -n "$out" ] && printf '%s\n' "$out" >> "$LOG"
   return $rc
@@ -335,7 +358,7 @@ cfg_validate() {
 chain_fresh() {
   if [ "$DRY" = 1 ]; then
     CONFIG_SRC_LEVEL="fresh"
-    CONFIG_SRC_DETAIL="python3 tools/init-config.py --out $CONFIG_MAIN（交互生成，真实执行时运行）"
+    CONFIG_SRC_DETAIL="python3 tools/ops/init-config.py --out $CONFIG_MAIN（交互生成，真实执行时运行）"
     FRESH_PLAN=1
     return 0
   fi
@@ -343,7 +366,7 @@ chain_fresh() {
     log "fresh 需要交互终端（init-config 问答式生成）"
     finish 1 failed
   fi
-  if run_cmd_logged "python3 tools/init-config.py --out $CONFIG_MAIN"; then :; else
+  if run_cmd_logged "python3 tools/ops/init-config.py --out $CONFIG_MAIN"; then :; else
     finish 2 failed
   fi
   if ! cfg_validate "$CONFIG_MAIN"; then
@@ -478,7 +501,7 @@ set_actions() {
       ;;
     L4)
       ACTION_DESC="从备份仓全新重建（init-config --from-backup + 全栈重建）"
-      PLANNED_CMDS=("python3 tools/init-config.py --from-backup --out $CONFIG_MAIN" \
+      PLANNED_CMDS=("python3 tools/ops/init-config.py --from-backup --out $CONFIG_MAIN" \
                     "$cbase down --remove-orphans --volumes" "$cbase up -d --force-recreate")
       ROLLBACK_CMDS=()
       ;;
@@ -519,7 +542,7 @@ run_verify() {
     log "  [verify:注入] $RESTORE_VERIFY_CMD"
     "$RESTORE_VERIFY_CMD" > "$out" 2>&1
   else
-    python3 tools/verify.py "$CONFIG_MAIN" > "$out" 2>&1
+    python3 tools/runtime/verify.py "$CONFIG_MAIN" > "$out" 2>&1
   fi
   grep -E '^\[(PASS|FAIL)\]' "$out" >> "$LOG" 2>/dev/null || true
   while IFS= read -r t; do [ -n "$t" ] && add_item "$t" PASS ""; done \

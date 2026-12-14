@@ -1,0 +1,36 @@
+# magpie-gw · final 层：官方镜像 + 插件种子/烘焙 + 入口
+# 引擎：layered-image-build v2（IMG-02 双接入）
+# 上游钉定：UPSTREAM_REF 由 layers.yaml args 传摘要固定引用
+# （ghcr.io/yetone/magpie@sha256:eb85f74c…，mirrors.lock.json upstream_digest，official_version 0.1.5951）
+# 插件种子：引擎把 plugins 层产物导出到上下文 plugins/plugins/（见 build-layer.sh extra_from 循环）。
+ARG UPSTREAM_REF
+FROM ${UPSTREAM_REF}
+ARG UPSTREAM_REF
+ARG MAGPIE_PLUGIN_REGISTRY=""
+USER root
+COPY plugins/plugins/ /opt/magpie-seed/plugins
+COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# v20-P4.3/P4.6（用户批示）：构建期烘焙插件——plugins.yml 注册表 + 整树（RF-005 M1 实锤：
+# 0.1.59xx 只认 plugins.yml 注册表，纯拷树不注册）；每插件 fail-soft（timeout 180s + 重试 1 次），
+# 烘焙失败自动回退运行时下载兜底；MAGPIE_PLUGIN_REGISTRY 可指国内镜像源。
+RUN set -eu; mkdir -p /opt/magpie-baked; \
+    export HOME=/opt/magpie-baked; \
+    if [ -n "$MAGPIE_PLUGIN_REGISTRY" ]; then /magpie plugin registry "$MAGPIE_PLUGIN_REGISTRY" >/dev/null 2>&1 || true; fi; \
+    if [ -f /opt/magpie-seed/plugins/package.json ]; then \
+      sed -n 's/^\s*"\([^"]*\)":.*/\1/p' /opt/magpie-seed/plugins/package.json | while IFS= read -r _p; do \
+        [ -n "$_p" ] || continue; \
+        echo "[bake] plugin add $_p"; \
+        timeout 180 /magpie plugin add "$_p" > /tmp/bake.log 2>&1 \
+          || { tail -3 /tmp/bake.log; echo "[bake] retry $_p"; \
+               timeout 180 /magpie plugin add "$_p" >> /tmp/bake.log 2>&1 \
+               || { tail -3 /tmp/bake.log; echo "[bake][WARN] $_p 烘焙失败（运行时兜底下载）"; }; }; \
+      done; \
+    fi; \
+    du -sh /opt/magpie-baked 2>/dev/null || true
+# v20-P3（备份优化方案五）：/data 预建并归 1000:1000 —— 数据卷挂载点权限保障（升级 recreate 数据不丢）
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /config/magpie /data && chown 1000:1000 /data \
+ && (command -v apk >/dev/null 2>&1 && apk add --no-cache gosu || (apt-get update -qq && apt-get install -y -qq --no-install-recommends gosu && rm -rf /var/lib/apt/lists/*))
+# 卷：官方约定 /config（settings.json、gateway keys、插件运行时 Bun 均落此；容器重建即丢——D6 接受）
+VOLUME ["/config"]
+ENV MAGPIE_WEB_ADDR=0.0.0.0:3430
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

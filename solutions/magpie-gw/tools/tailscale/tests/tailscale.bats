@@ -3,7 +3,9 @@
 # 前提：ts-docker-node 容器已部署在线、宿主机已加入 tailnet、.dev.vars 已配置
 # 运行: ./run-tests.sh [轮数]
 
-BASE_DIR="$(cd "$(dirname "$(readlink -f "${BATS_TEST_FILENAME}")")/.." && pwd)"
+# bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_FILENAME；ROOT 由 run-tests.sh 注入，兜底按测试文件路径推导
+BASE_DIR="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+[ -f "$BASE_DIR/scripts/lib.sh" ] || BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../scripts/lib.sh
 . "$BASE_DIR/scripts/lib.sh"
 load_dev_vars

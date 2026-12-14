@@ -1,0 +1,25 @@
+# mcp-gw · final 层：聚合四站 + tools + 入口
+# 引擎：layered-image-build v2（上游 runtime + 四站 extra_from；IMG-02 双接入）
+# 四站内容由引擎在构建前从各站层镜像导出到上下文 plugins/<站>/（见 build-layer.sh extra_from 循环），
+# 不走 COPY --from=${ARG}（规避 buildkit 多上游 ARG 求值怪癖，mcp-suite 实证口径）。
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG RUNTIME_REF
+COPY plugins/gerrit/    /opt/mcp/gerrit/
+COPY plugins/atlassian/ /opt/mcp/atlassian/
+COPY plugins/github/    /opt/mcp/github/
+COPY plugins/jenkins/   /opt/mcp/jenkins/
+COPY tools/ /opt/mcp-gw/tools/
+RUN ln -sf /opt/mcp-gw/tools/verify.sh /usr/local/bin/verify && chmod 0755 /opt/mcp-gw/tools/verify.sh
+COPY entrypoint.sh /opt/mcp-gw/entrypoint.sh
+COPY config/mcp-gw.example.yaml /opt/mcp-gw/config/mcp-gw.example.yaml
+RUN set -eux; \
+    chmod +x /opt/mcp-gw/entrypoint.sh; \
+    find /opt/mcp-gw/tools -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod 0755 {} +; \
+    mkdir -p /run/mcp-gw/rendered /run/config /var/log/mcp-gw /var/lib/caddy; \
+    chown -R 10001:10001 /opt/mcp /opt/mcp-gw /run/mcp-gw /run/config /var/log/mcp-gw /var/lib/caddy; \
+    printf 'ok\n' > /opt/mcp-gw/.built
+USER 10001
+EXPOSE 8888
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/bin/tini", "--", "/opt/mcp-gw/entrypoint.sh"]

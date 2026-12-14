@@ -2,7 +2,7 @@
 # =============================================================================
 # redeploy-gw.sh —— magpie-gw 一键删除部署脚本（v1.0 · 2026-12-12）
 # 独立域：只管理 magpie-gw 栈自身，与 DevBox/DSH 无关。
-# 配置唯一源 = 备份仓快照（tools/fetch-config.sh 拉取）；格式校验通过才采用，
+# 配置唯一源 = 备份仓快照（tools/ops/fetch-config.sh 拉取）；格式校验通过才采用，
 # 不合规自动回退「以现网 state 重新生成」。
 # 用法:
 #   redeploy-gw.sh upgrade [--config backup|fresh] [--yes]  # 升级档：只重建 magpie 应用容器（caddy/ts 不动）
@@ -14,13 +14,13 @@
 #   --yes            跳过 reset 前确认
 # =============================================================================
 set -uo pipefail
-cd "$(dirname "$0")/.."     # 方案根
+cd "$(dirname "$0")/../.."   # 方案根
 HERE="$PWD"
 STATE="deploy/deploy-state.yaml"
-FETCH="tools/fetch-config.sh"
-VALIDATE="tools/validate-backup-config.sh"
-GENHELP="tools/gen-help.sh"
-VERIFY="tools/verify-gw.sh"
+FETCH="tools/ops/fetch-config.sh"
+VALIDATE="tools/ops/validate-backup-config.sh"
+GENHELP="tools/runtime/gen-help.sh"
+VERIFY="tools/runtime/verify.sh"
 
 MODE="$1"; [ -n "$MODE" ] || { echo "用法: redeploy-gw.sh <upgrade|reset> [--config backup|fresh] [--keep-volumes] [--yes]" >&2; exit 1; }
 case "$MODE" in upgrade|reset) shift ;; *) echo "未知模式: $MODE（upgrade|reset）" >&2; exit 1 ;; esac
@@ -105,13 +105,13 @@ EOF
 # ── 配置准备（唯一源链，v20-P2 一份化：deploy/config.yaml 软链入口）────────
 prepare_config(){
   _RD="$(cd "$(dirname "$0")" && pwd)"   # tools/
-  source "$_RD/../../common/config-lib.sh" 2>/dev/null || \
-    source "$_RD/../common/config-lib.sh" 2>/dev/null || \
+  source "$_RD/../../../../common/config-lib.sh" 2>/dev/null || \
+    source "$_RD/../../../common/config-lib.sh" 2>/dev/null || \
     source /kit/common/config-lib.sh 2>/dev/null || true
   if [ "$CFG_MODE" = backup ]; then
-    echo "[1/4] 配置源=备份仓快照：拉取最新 → 格式校验（落 deploy/remote-config.yaml 并软链）"
+    echo "[1/4] 配置源=备份仓快照：拉取最新 → 格式校验（快照直落 config.yaml，v20-P2 一份化）"
     if "$FETCH" >/dev/null 2>&1 && "$VALIDATE" "$(cfg_resolve 2>/dev/null || echo deploy/remote-config.yaml)" >/dev/null 2>&1; then
-      echo "      快照校验通过 → config.yaml 已软链快照（help_password 保留现网值）"
+      echo "      快照校验通过 → config.yaml 已更新为快照内容（help_password 保留现网值）"
       "$GENHELP" >/dev/null 2>&1 || true
     else
       echo "      快照缺失或校验不通过 → 回退 fresh（以现网 config 重建）"
@@ -123,7 +123,7 @@ prepare_config(){
     if [ -n "$(cfg_resolve 2>/dev/null || true)" ]; then
       "$GENHELP" >/dev/null 2>&1 && echo "      help 页已按现有 config 刷新"
     else
-      echo "      （无 config：help 页维持现网内容；跑 tools/make-backup.sh 固化唯一源）"
+      echo "      （无 config：help 页维持现网内容；跑 tools/ops/make-backup.sh 固化唯一源）"
     fi
   fi
 }

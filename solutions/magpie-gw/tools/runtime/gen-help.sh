@@ -8,7 +8,7 @@
 # 用法: gen-help.sh [--config <yaml>]（默认 deploy/config.yaml——v20-P2 一份化软链入口）
 # =============================================================================
 set -euo pipefail
-cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/.."   # 脚本自定位方案根（调用方 cwd 无关）
+cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/../.."   # 脚本自定位方案根（调用方 cwd 无关）
 # v20-P3⑤（2026-12-13 批示）：/help 生成与备份下载彻底解耦——只读本地配置，
 # 缺失时渲染骨架占位页并正常退出（不再自动 fetch、不再 FATAL）。
 CFG="${2:-}"
@@ -16,7 +16,7 @@ CFG="${2:-}"
 if [ -z "$CFG" ]; then
   # shellcheck disable=SC1091
   _SD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  for _c in "$_SD/../common/config-lib.sh" "$_SD/../../../common/config-lib.sh" /kit/common/config-lib.sh; do
+  for _c in "$_SD/../../../common/config-lib.sh" "$_SD/../../../../common/config-lib.sh" /kit/common/config-lib.sh; do
     [ -f "$_c" ] && { # shellcheck disable=SC1090
       source "$_c"; break; }
   done
@@ -44,7 +44,9 @@ cfg_get() { # <key> <section>
 }
 esc_html() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
 
-GEN_DIR="${MAGPIE_GEN_DIR:-$(dirname "$(cfg_resolve 2>/dev/null || echo .)")/generated}"   # v20-P4：generated 归 WORK 根
+GEN_DIR="${MAGPIE_GEN_DIR:-}"   # v20-P4：generated 归 WORK 根
+[ -n "$GEN_DIR" ] || { _cr="$(cfg_resolve 2>/dev/null || true)"; [ -n "$_cr" ] && GEN_DIR="$(dirname "$_cr")/generated"; }
+[ -n "$GEN_DIR" ] || GEN_DIR="deploy/generated"   # --config 模式（未 source config-lib，cfg_resolve 不存在）：方案根 deploy/generated（compose HELP_MOUNT 口径）
 mkdir -p "$GEN_DIR"
 TS4="$(cfg_get ts_ipv4 access)"; TSN="$(cfg_get ts_name access)"; LAN="$(cfg_get lan access)"
 USAGE_KEY="$(cfg_get gateway_key_usage credentials)"
@@ -117,7 +119,7 @@ cat > "${GEN_DIR}/help.html" <<HTML
 code{background:#f4f4f4;padding:2px 6px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:6px;overflow:auto}
 .meta{color:#888;font-size:13px}ul ul{margin:4px 0}</style></head><body>
 <h1>magpie-gw 使用说明</h1>
-<p class="meta">本页由唯一配置源自动生成（tools/gen-help.sh v2 · $(date +%F)）——地址/服务/凭证变更只需更新备份配置后重跑。</p>
+<p class="meta">本页由唯一配置源自动生成（tools/runtime/gen-help.sh v2 · $(date +%F)）——地址/服务/凭证变更只需更新备份配置后重跑。</p>
 <h2>1. 常用直达（${i} 条）</h2>
 <ul>
 ${LINKS_HTML}        </ul>
@@ -139,5 +141,5 @@ ${TESTS_HTML}        </ul>
 <p><a href="/">← 打开控制台面板</a></p>
 <p style="color:#b45309;margin-top:14px">⚠ 局域网入口（主机IP:8000）当前宿主防火墙未对外放行（仅宿主本机可用）；外部访问请使用「TS 域名」或「TS IPv4」入口。</p></body></html>
 HTML
-chmod 644 "${MAGPIE_GEN_DIR:-/work/generated}/help.html"   # v20-P4.2i：绝对路径（裸跑 cwd 非方案根，验收 D7 实证）
+chmod 644 "${GEN_DIR}/help.html"   # 与写入目录 GEN_DIR 同源（原 /work/generated 默认与 GEN_DIR 探测不一致，宿主裸跑 chmod 必挂）
 echo "[gen-help] 已生成 ${GEN_DIR}/help.html（常用直达 ${i} 条；服务清单 ${N} 个；来源 $CFG）"

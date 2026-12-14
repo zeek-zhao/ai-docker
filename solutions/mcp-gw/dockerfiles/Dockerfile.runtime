@@ -1,0 +1,20 @@
+# mcp-gw · runtime 层：Node22 + supergateway（stdio→streamableHttp 桥）
+# 引擎：layered-image-build v2（上游 base 层内容标签经 BASE_REF 注入；IMG-02 双接入）
+ARG BASE_REF
+FROM ${BASE_REF}
+ARG BASE_REF
+ARG USE_CN_MIRROR=0
+ARG NODE_VERSION=22.24.0
+ARG SUPERGATEWAY_VERSION=latest
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "${arch}" in amd64) na=x64 ;; arm64) na=arm64 ;; *) na="${arch}" ;; esac; \
+    _nm="https://nodejs.org/dist"; if [ "$USE_CN_MIRROR" = "1" ]; then _nm="https://npmmirror.com/mirrors/node"; fi; \
+    curl -fsSL --retry 4 --retry-delay 3 -o /tmp/node.tar.xz \
+      "${_nm}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${na}.tar.xz"; \
+    tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1; \
+    rm -f /tmp/node.tar.xz; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then npm config set --global registry https://registry.npmmirror.com; fi; \
+    npm install -g --no-audit --no-fund --fetch-retries=4 "supergateway@${SUPERGATEWAY_VERSION}"; \
+    npm cache clean --force; rm -rf /root/.npm /tmp/*; \
+    node --version; supergateway --help 2>&1 | head -1

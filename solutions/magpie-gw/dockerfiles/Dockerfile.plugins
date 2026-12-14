@@ -1,0 +1,35 @@
+# magpie-gw · plugins 层：官方版本兼容插件清单生成 + npm 安装
+# 引擎：layered-image-build v2（IMG-02 双接入）；产物按引擎约定落 /opt/mcp/plugins，
+# build-layer.sh extra_from 导出至上下文 plugins/plugins/ 供 final 层 COPY。
+# 与单文件 magpie/Dockerfile 的 plugins-build 段等价（双轨：单文件版保留至 CI 切流）。
+ARG NODE_IMAGE=node:22-bookworm-slim
+FROM ${NODE_IMAGE} AS builder
+ARG NODE_IMAGE
+ARG GH_PROXY=""
+ARG NPM_REGISTRY="https://registry.npmmirror.com"
+RUN apt-get update && apt-get install -y --no-install-recommends jq python3 git curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm config set registry "${NPM_REGISTRY}" --global
+WORKDIR /build
+COPY tools/build/plugin-version-match.sh tools/build/gen-magpie-plugin-list.sh /build/tools/
+COPY config/magpie/plugin-sources.yaml /build/config/magpie/
+RUN chmod +x /build/tools/*.sh
+# 官方版本号由清单 args 显式传入（容器内不自行解析——教训：builder 内 curl api.github.com
+# 匿名访问被限流 → 无法解析版本；layers.yaml args.MAGPIE_VER 与 mirrors.lock official_version 对齐）
+ARG MAGPIE_VER
+RUN set -eux; \
+    [ -n "${MAGPIE_VER}" ] || { echo "[magpie-build][FATAL] 缺少构建参数 MAGPIE_VER"; exit 1; }; \
+    echo "[magpie-build] 官方版本 ${MAGPIE_VER}"; \
+    /build/tools/gen-magpie-plugin-list.sh \
+      --magpie-version "${MAGPIE_VER}" \
+      --sources /build/config/magpie/plugin-sources.yaml \
+      --out /out/magpie-gen --strict; \
+    test -s /out/magpie-gen/plugins-package.json; \
+    mkdir -p /out/plugins && cp /out/magpie-gen/plugins-package.json /out/plugins/package.json; \
+    cd /out/plugins; \
+    for _t in 1 2 3; do npm install --omit=dev --registry "${NPM_REGISTRY}" > /tmp/npmi.log 2>&1 && break || { [ "$_t" = 3 ] && { tail -30 /tmp/npmi.log; exit 1; }; sleep 10; }; done; \
+    test -d /out/plugins/node_modules && [ -n "$(ls /out/plugins/node_modules | head -1)" ] || { echo "[magpie-build][FATAL] 插件安装为空"; exit 1; }
+
+# ---- 产物暂存（引擎约定 /opt/mcp/<层名>）----
+FROM scratch AS plugins
+COPY --from=builder /out/plugins /opt/mcp/plugins

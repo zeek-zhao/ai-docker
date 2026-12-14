@@ -1,10 +1,13 @@
 #!/usr/bin/env bats
-# solutions/magpie-gw/tests/restore.bats —— tools/restore.sh 验收用例（docs/15 §4.10 必测面）
+# solutions/magpie-gw/tests/restore.bats —— tools/ops/restore.sh 验收用例（docs/15 §4.10 必测面）
 # 约束：离线可跑（零真实容器变更，仅只读 docker 探测）；配置一律本地 fixture 注入；
 #       禁止污染生产备份仓（备份链用例以探测失败路径覆盖）。
 # 运行：cd solutions/magpie-gw && bats tests/restore.bats
 
-SOL="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+# bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_FILENAME；ROOT 由 run-tests.sh 注入，兜底按 $0 推导
+SOL="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+SOL="${SOL%/solutions/magpie-gw}/solutions/magpie-gw"   # 兜底 $0 指向 bats 内部时回正
+[ -d "$SOL" ] || SOL="$PWD"
 CREATED=0
 
 setup() {
@@ -27,24 +30,24 @@ teardown() {
 
 @test "dry-run 零变更：退出 0 且配置 sha256 不变" {
   before_sha=$(sha256sum deploy/config.yaml | cut -d' ' -f1)
-  run bash tools/restore.sh L2 --dry-run --yes
+  run bash tools/ops/restore.sh L2 --dry-run --yes
   [ "$status" -eq 0 ]
   after_sha=$(sha256sum deploy/config.yaml | cut -d' ' -f1)
   [ "$after_sha" = "$before_sha" ]
 }
 
 @test "非法等级 → 用法输出 + 退出码 1（§4.3 规则1）" {
-  run bash tools/restore.sh L9
+  run bash tools/ops/restore.sh L9
   [ "$status" -eq 1 ]
 }
 
 @test "非交互 L3 未给 --yes → 退出码 64（§4.3）" {
-  run bash tools/restore.sh L3 2>/dev/null </dev/null
+  run bash tools/ops/restore.sh L3 2>/dev/null </dev/null
   [ "$status" -eq 64 ]
 }
 
 @test "来源链 --config backup 全落空 → 退出码 2（§4.3）" {
-  run bash tools/restore.sh L2 --dry-run --yes --config backup
+  run bash tools/ops/restore.sh L2 --dry-run --yes --config backup
   [ "$status" -eq 2 ]
 }
 
@@ -52,21 +55,21 @@ teardown() {
   ( exec 9>"$RESTORE_LOCK"; flock -n 9 && sleep 4 ) &
   hold=$!
   sleep 0.5
-  run bash tools/restore.sh L2 --dry-run --yes
+  run bash tools/ops/restore.sh L2 --dry-run --yes
   [ "$status" -eq 6 ]
   wait "$hold"
 }
 
 @test "--json：stdout 为合法 JSON 且 result/exit_code 一致" {
-  run bash -c 'tools/restore.sh L2 --dry-run --json 2>/dev/null'
+  run bash -c 'tools/ops/restore.sh L2 --dry-run --json 2>/dev/null'
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | python3 tests/fixtures/restore-json-check.py
 }
 
 @test "幂等（dry-run 口径）：重复执行同等级均退出 0" {
-  run bash tools/restore.sh L2 --dry-run --yes
+  run bash tools/ops/restore.sh L2 --dry-run --yes
   [ "$status" -eq 0 ]
-  run bash tools/restore.sh L2 --dry-run --yes
+  run bash tools/ops/restore.sh L2 --dry-run --yes
   [ "$status" -eq 0 ]
 }
 

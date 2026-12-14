@@ -6,6 +6,9 @@
 # =============================================================================
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# bats 版本无关：ROOT/FIX 由入口注入（1.2.1 无 BATS_TEST_FILENAME，1.11 有；测试内 ${ROOT:-…} 兜底，docs/16 §7.4）
+export ROOT="$PWD"
+export FIX="$PWD/tests/fixtures"
 mkdir -p tests/out
 TS=$(date +%Y%m%d-%H%M%S)
 OUT="tests/out/report-$TS.txt"

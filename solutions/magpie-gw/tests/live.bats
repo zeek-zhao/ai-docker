@@ -3,7 +3,11 @@
 # 需求方口径（m12452）：仅真机执行并出报告；此处断言四条真实链路。
 # =============================================================================
 setup() {
-  cd "$(dirname "$BATS_TEST_FILENAME")/.."
+  # bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_FILENAME；ROOT 由 run-tests.sh 注入，兜底按 $0 推导
+  ROOT="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+  ROOT="${ROOT%/solutions/magpie-gw}/solutions/magpie-gw"   # 兜底 $0 指向 bats 内部时回正
+  [ -d "$ROOT" ] || ROOT="$PWD"
+  cd "$ROOT"
   [ "${SKIP_LIVE:-0}" = "1" ] && skip "SKIP_LIVE=1（离线环境）"
   local f=deploy/deploy-state.yaml
   [ -f "$f" ] || skip "缺少 deploy/deploy-state.yaml"

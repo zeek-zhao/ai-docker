@@ -4,23 +4,24 @@
 # 覆盖：v4 服务清单渲染 / validate 正负例 / gen-help 帮助页（账号进唯一源）
 # 环境：MAGPIE_GW_STATE 指向 fixture（入库占位值）；DRY_RUN 跳过推送；隔离 LOCALDIR
 # =============================================================================
-d="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+# bats 版本兼容（docs/16 §7.4）：不依赖 BATS_TEST_DIRNAME/FILENAME；ROOT 由 run-tests.sh 注入，兜底按 $0 推导
+d="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+d="${d%/solutions/magpie-gw}/solutions/magpie-gw"   # 兜底 $0 指向 bats 内部时回正
+[ -d "$d" ] || d="$PWD"
 
 setup() {
   LOCALDIR=$(mktemp -d)
   cd "$d"
-  export MAGPIE_GW_STATE="$d/tests/fixtures/deploy-state.fixture.yaml"
-  export MAGPIE_GW_LOCALDIR="$LOCALDIR"
-  export MAGPIE_GEN_DIR="$LOCALDIR/gen"   # 隔离 gen-help 落盘（gen-help.sh:142 chmod 硬编码 /work/generated 缺陷已登记，测试侧绕行）
-  export DRY_RUN=1 GH_TOKEN=dummy
-  bash tools/make-backup.sh >/dev/null
+  MAGPIE_GW_STATE="$d/tests/fixtures/deploy-state.fixture.yaml" \
+  MAGPIE_GW_LOCALDIR="$LOCALDIR" DRY_RUN=1 GH_TOKEN=dummy \
+    bash tools/ops/make-backup.sh >/dev/null
 }
 
 teardown() { rm -rf "$LOCALDIR"; }
 
 @test "backup: v4 渲染产出服务清单且 validate 合规" {
   [ -f "$LOCALDIR/backup-latest-local.yaml" ]
-  run bash tools/validate-backup-config.sh "$LOCALDIR/backup-latest-local.yaml"
+  run bash tools/ops/validate-backup-config.sh "$LOCALDIR/backup-latest-local.yaml"
   [ "$status" -eq 0 ]
   [[ "$output" == *"合规"* ]]
   [[ "$output" == *"服务条目=5"* ]]
@@ -44,14 +45,14 @@ teardown() { rm -rf "$LOCALDIR"; }
 
 @test "backup: validate 负例——删 help_user 不合规" {
   grep -v 'help_user' "$LOCALDIR/backup-latest-local.yaml" > "$LOCALDIR/bad.yaml"
-  run bash tools/validate-backup-config.sh "$LOCALDIR/bad.yaml"
+  run bash tools/ops/validate-backup-config.sh "$LOCALDIR/bad.yaml"
   [ "$status" -eq 1 ]
   [[ "$output" == *"help_user"* ]]
 }
 
 @test "backup: gen-help 帮助页含 5 服务/账号/凭证段" {
-  bash tools/gen-help.sh --config "$LOCALDIR/backup-latest-local.yaml" >/dev/null
-  H="$LOCALDIR/gen/help.html"   # MAGPIE_GEN_DIR 隔离目录（实际落盘名 help.html；gen-help 头注释 index.html 与实现不符已登记）
+  bash tools/runtime/gen-help.sh --config "$LOCALDIR/backup-latest-local.yaml" >/dev/null
+  H="$d/deploy/generated/help.html"
   [ -f "$H" ]
   grep -q '2. 服务清单（5 个服务）' "$H"
   grep -q '账号 <code>help</code>' "$H"

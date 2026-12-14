@@ -10,7 +10,7 @@
 # =============================================================================
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-STATE="$SCRIPT_DIR/../deploy/deploy-state.yaml"
+STATE="$SCRIPT_DIR/../../deploy/deploy-state.yaml"
 sv(){ [ -f "$STATE" ] && grep -E "^[[:space:]]*$1:" "$STATE" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
 GW_URL="${1:-${GW_URL:-}}"
 [ -n "$GW_URL" ] || GW_URL="https://$(sv ts_ipv4)"

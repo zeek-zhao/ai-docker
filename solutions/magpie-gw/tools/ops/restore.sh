@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# magpie-gw/tools/restore.sh —— magpie-gw 一键还原适配层（docs/15 §4 通用契约）
+# magpie-gw/tools/ops/restore.sh —— magpie-gw 一键还原适配层（docs/15 §4 通用契约）
 #
 # 用法:
-#   tools/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
+#   tools/ops/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
 #                    [--config backup|fresh|<配置文件>] [--source <配置文件>]
 #     L1 重启服务容器（保留数据卷）          L2 原位重建（默认 → redeploy upgrade）
 #     L3 全栈重建（→ redeploy reset 删数据卷，破坏性）  L4 从备份仓全新重建（kit install）
@@ -14,14 +14,14 @@
 #     --source    等价 --config <文件路径>
 #
 # 复用既有能力（薄壳，不复制实现）:
-#   L1 → deploy/deploy-up.sh restart；L2 → tools/redeploy-gw.sh upgrade --config fresh --yes
-#   L3 → tools/redeploy-gw.sh reset --config fresh --yes；L4 → deploy-kit/installer/install.sh
-#   配置链 → tools/fetch-config.sh + tools/validate-backup-config.sh
-#   门槛 → tools/verify-gw.sh all（PASS>0 且 FAIL=0 才算全绿）
+#   L1 → deploy/deploy-up.sh restart；L2 → tools/runtime/redeploy-gw.sh upgrade --config fresh --yes
+#   L3 → tools/runtime/redeploy-gw.sh reset --config fresh --yes；L4 → deploy-kit/installer/install.sh
+#   配置链 → tools/ops/fetch-config.sh + tools/ops/validate-backup-config.sh
+#   门槛 → tools/runtime/verify.sh all（PASS>0 且 FAIL=0 才算全绿）
 #
 # 配置来源链（缺省自动）: 现配置 deploy/config.yaml（软链唯一配置源）→ 备份仓最新
 #   → fresh 不参与自动链。链全落空或校验失败 → 退出 2，零变更。
-#   落位: 复制到 deploy/remote-config.yaml 并软链 deploy/config.yaml（cfg_link remote 语义）。
+#   落位: 快照经 fetch-config.sh 直落 config.yaml（v20-P2 一份化口径；旧 cfg_link remote 双文件语义退役）。
 #
 # 已知集成风险（真实还原前须在役确认）: redeploy-gw.sh v1.0 仍读旧态 deploy/gw-state.yaml，
 #   v20-P2 配置一份化后该文件由 cfg_migrate_legacy 迁移退役；若在役机已迁移，redeploy
@@ -43,7 +43,7 @@
 # =============================================================================
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 1
 
 SOLUTION="magpie-gw"
@@ -84,7 +84,7 @@ skip_level() { printf '%s\t%s\n' "$1" "$2" >> "$T_SKIP" 2>/dev/null || true; \
 
 usage() {
   cat >&2 <<'EOF'
-用法: tools/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
+用法: tools/ops/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
                 [--config backup|fresh|<配置文件>] [--source <配置文件>]
   L1 重启服务容器 | L2 原位重建(默认,redeploy upgrade) | L3 全栈重建(redeploy reset,删卷)
   L4 备份仓全新重建(kit install)
@@ -223,8 +223,8 @@ except Exception: print("")' 2>/dev/null || true)"
 # ---------- 前置检查 ----------
 precheck_surface() {
   local miss=0 f
-  for f in deploy/deploy-up.sh tools/redeploy-gw.sh tools/fetch-config.sh \
-           tools/validate-backup-config.sh tools/verify-gw.sh; do
+  for f in deploy/deploy-up.sh tools/runtime/redeploy-gw.sh tools/ops/fetch-config.sh \
+           tools/ops/validate-backup-config.sh tools/runtime/verify.sh; do
     [ -e "$f" ] || { chk "部署面完整性" FAIL "缺少 $f"; miss=1; }
   done
   [ "$LEVEL" = "L4" ] && { [ -e deploy-kit/installer/install.sh ] || \
@@ -236,7 +236,7 @@ precheck_surface() {
 
 fetch_backup_config() {
   local out="$TMPD/config-from-backup.yaml"
-  if MAGPIE_GW_WORK="$TMPD/fetch" bash tools/fetch-config.sh >>"$LOG" 2>&1 \
+  if MAGPIE_GW_WORK="$TMPD/fetch" bash tools/ops/fetch-config.sh >>"$LOG" 2>&1 \
      && [ -s "$TMPD/fetch/config.yaml" ]; then
     cp -f "$TMPD/fetch/config.yaml" "$out"
     printf '%s' "$out"; return 0
@@ -323,7 +323,7 @@ before_state() {
 # ---------- 配置链 ----------
 cfg_validate() {
   local out
-  out="$(bash tools/validate-backup-config.sh "$1" 2>&1)"
+  out="$(bash tools/ops/validate-backup-config.sh "$1" 2>&1)"
   local rc=$?
   [ -n "$out" ] && printf '%s\n' "$out" >> "$LOG"
   return $rc
@@ -442,17 +442,17 @@ set_actions() {
     L1)
       ACTION_DESC="重启服务容器（deploy-up.sh restart，保留数据卷）"
       PLANNED_CMDS=("bash deploy/deploy-up.sh restart")
-      ROLLBACK_CMDS=("bash tools/redeploy-gw.sh upgrade --config fresh --yes")
+      ROLLBACK_CMDS=("bash tools/runtime/redeploy-gw.sh upgrade --config fresh --yes")
       ;;
     L2)
       ACTION_DESC="原位重建（redeploy-gw.sh upgrade --config fresh，只重建应用容器）"
-      PLANNED_CMDS=("bash tools/redeploy-gw.sh upgrade --config fresh --yes")
-      ROLLBACK_CMDS=("bash tools/redeploy-gw.sh upgrade --config fresh --yes")
+      PLANNED_CMDS=("bash tools/runtime/redeploy-gw.sh upgrade --config fresh --yes")
+      ROLLBACK_CMDS=("bash tools/runtime/redeploy-gw.sh upgrade --config fresh --yes")
       ;;
     L3)
       ACTION_DESC="全栈重建（redeploy-gw.sh reset --config fresh，删数据卷）"
-      PLANNED_CMDS=("bash tools/redeploy-gw.sh reset --config fresh --yes")
-      ROLLBACK_CMDS=("bash tools/redeploy-gw.sh upgrade --config fresh --yes")
+      PLANNED_CMDS=("bash tools/runtime/redeploy-gw.sh reset --config fresh --yes")
+      ROLLBACK_CMDS=("bash tools/runtime/redeploy-gw.sh upgrade --config fresh --yes")
       ;;
     L4)
       ACTION_DESC="从备份仓全新重建（deploy-kit installer install，待在役验证）"
@@ -493,7 +493,7 @@ run_verify() {
     log "  [verify:注入] $RESTORE_VERIFY_CMD"
     "$RESTORE_VERIFY_CMD" > "$out" 2>&1
   else
-    bash tools/verify-gw.sh all > "$out" 2>&1
+    bash tools/runtime/verify.sh all > "$out" 2>&1
   fi
   grep -E '^\s*\[(PASS|FAIL|LIMIT)\]' "$out" >> "$LOG" 2>/dev/null || true
   while IFS= read -r t; do [ -n "$t" ] && add_item "$t" PASS ""; done \

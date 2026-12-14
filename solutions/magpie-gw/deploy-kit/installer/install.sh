@@ -77,7 +77,7 @@ MODE="${MODE:-}"
 if [ -f "$CFG" ]; then
   echo "==== magpie-gw 升级模式：检测到 $CFG，跳过交互 ===="
   echo "[refresh] 刷新帮助页 …"
-  if ! MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/gen-help.sh" 2>&1 | tail -4; then
+  if ! MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/runtime/gen-help.sh" 2>&1 | tail -4; then
     echo "[refresh][WARN] gen-help 刷新失败（原因见上）——部署继续，help 页沿用旧内容" >&2
   fi
   # v20-P4.2：升级模式也同步 env 凭据到 config（authkey 轮换/TS_API_KEY 新增不必手改 yaml）
@@ -257,7 +257,7 @@ if [ "$MODE" = backup ]; then
   RESTORE_ARGS=()
   [ -n "${RESTORE_FILE:-}" ] && RESTORE_ARGS=(--file "$RESTORE_FILE")
   if ! (GH_TOKEN="${BACKUP_TOKEN:-}" BACKUP_REPO="$BACKUP_REPO" BACKUP_DIR_IN_REPO="$BACKUP_DIR_IN_REPO" \
-        MAGPIE_GW_WORK="$WORK" bash "$KIT/tools/fetch-config.sh" "${RESTORE_ARGS[@]}"); then
+        MAGPIE_GW_WORK="$WORK" bash "$KIT/tools/ops/fetch-config.sh" "${RESTORE_ARGS[@]}"); then
     echo "[FATAL] 快照拉取失败。常见原因：" >&2
     echo "  1) kit 容器内无法探测宿主短名 → 加 -e HOST_SHORT_NAME=<宿主短名>（如 RSZ-ED-SVR146）" >&2
     echo "  2) 指定本地快照 → 加 -e RESTORE_FILE=/data/<快照>.yaml（挂载进容器）" >&2
@@ -538,12 +538,12 @@ fi
 # ── ⑥ 质检报告（services[].test → generated/quality-report.html）─────────────
 if [ "$_up_all_healthy" = 1 ]; then
   echo "[check] 逐服务质检（生成 generated/quality-report.html）…"
-  MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/quality-check.sh" || \
+  MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/runtime/quality-check.sh" || \
     echo "[WARN] 质检执行未完成（详见上方输出；报告仍会生成已测部分）" >&2
 fi
 
 # ── 帮助页重生成（质检报告入口落页）──────────────────────────────────────────
-MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/gen-help.sh" >/dev/null 2>&1 || true
+MAGPIE_GW_WORK="$WORK" MAGPIE_GEN_DIR="$WORK/generated" bash "$KIT/tools/runtime/gen-help.sh" >/dev/null 2>&1 || true
 # ── 横幅（④ help 三入口为第一屏 + ⑤ TS 短域名 + ⑧ 镜像形态运维命令）──────────
 WK_LINE="$(grep -E '^  web_key:' "$CFG" | head -1 | sed -E 's/^.*web_key:[[:space:]]*"?//; s/".*$//')"
 # v20-P4.2j：运维命令块挂载源必须用宿主路径（$WORK 是容器内路径，宿主直接复制会挂错）
@@ -571,9 +571,9 @@ cat <<EOF
     https://${TSN_LINE}/mcp/magpie/hub
 ■ 日常运维（宿主机直接跑，镜像内工具形态）：
     docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/deploy/deploy-up.sh up -d   # 启动/重建
-    docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/tools/verify-gw.sh all    # 全量自检（应 PASS=18）
-    docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/tools/quality-check.sh    # 重新质检
-    docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/tools/make-backup.sh      # 推备份仓
+    docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/tools/runtime/verify.sh all    # 全量自检（应 PASS=18）
+    docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/tools/runtime/quality-check.sh    # 重新质检
+    docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/tools/ops/make-backup.sh      # 推备份仓
     docker run --rm -v "$HW_LINE":/work -v /var/run/docker.sock:/var/run/docker.sock ${KIT_IMAGE} /kit/installer/install.sh      # 升级模式（改配置后刷新物料）
 EOF
 if [ "${_up_all_healthy:-0}" != 1 ]; then

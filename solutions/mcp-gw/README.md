@@ -29,14 +29,15 @@ deploy-up.sh 四阶段：**配置**（本地探测 / --from-backup / --init-from
 | 路径 | 说明 |
 |---|---|
 | `config/mcp-gw.example.yaml` | v3 配置模板（占位凭证，补全后使用） |
-| `tools/render-config.py` | 配置 → Caddyfile + 实例配置 + supervisor 配置 |
-| `tools/init-config.py` | 交互生成 / `--from-legacy` 旧快照迁移 |
-| `tools/validate-config.sh` | 配置校验（结构/端口路由冲突/占位符指纹） |
-| `tools/verify.py` | 测试引擎（http/mcp JSON-RPC 探针，tests 内嵌随服务走） |
-| `tools/fetch-config.sh` / `make-backup.sh` | 备份仓快照拉取 / 推送（`zeek-zhao/backup` mcp-gw/ 目录） |
-| `tools/fetch-legacy.sh` | 拉取旧 mcp-suite 快照（数据继承） |
+| `tools/runtime/render-config.py` | 配置 → Caddyfile + 实例配置 + supervisor 配置 |
+| `tools/ops/init-config.py` | 交互生成 / `--from-legacy` 旧快照迁移 |
+| `tools/build/validate-config.sh` | 配置校验（结构/端口路由冲突/占位符指纹） |
+| `tools/runtime/verify.py` | 测试引擎（http/mcp JSON-RPC 探针，tests 内嵌随服务走） |
+| `tools/ops/fetch-config.sh` / `make-backup.sh` | 备份仓快照拉取 / 推送（`zeek-zhao/backup` mcp-gw/ 目录） |
+| `tools/ops/fetch-legacy.sh` | 拉取旧 mcp-suite 快照（数据继承） |
 | `deploy-up.sh` | 一键部署外壳（四阶段） |
-| `tests/run-tests.sh` | 配置治理测试入口（bats 11 用例） |
+| `tools/README.md` | tools 三分区口径与平铺→分区映射（G-19） |
+| `tests/run-tests.sh` | 测试入口（bats 35 用例：配置治理+还原+分层清单+TS 零副本+备份链） |
 | `docs/` | 方案文档族 |
 
 详见 `docs/01-方案总览.md`（架构与安全边界）与 `docs/03-验证记录.md`（验证矩阵）。

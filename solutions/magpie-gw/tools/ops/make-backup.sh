@@ -1,19 +1,34 @@
 #!/usr/bin/env bash
 # =============================================================================
-# make-backup.sh —— 访问信息全量备份（v4 · v20-P3 备份优化方案一：服务清单式）
+# make-backup.sh —— 访问信息全量备份（v5 · 服务清单式+deploy 段；v20-P3 方案一 + v20-P4② token 公共化，标注与 :135 生成横幅一致）
 # 结构（用户批示）：备份文件 = 自动生成（meta）+ 手工维护（access/services 条目/
 #   credentials）+ 动态生成（每条目 url_* 三入口由本脚本 for 循环从 access × path 拼接）
 # 变更：v3 起生成后直接推送备份仓 zeek-zhao/backup → magpie-gw/<主机短名>-<YYYYMMDD-HHmm>.yaml
 #       仅临时写 /tmp 中转，推送成功后删除（本地留 backup-latest-local.yaml 同内容镜像）
 # =============================================================================
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 # v20-P2 一份化：唯一配置源=软链入口 deploy/config.yaml（MAGPIE_GW_STATE 保留兼容 bats/CI fixture 指向）
 kit_autowire 2>/dev/null || true   # v20-P4.2i：裸跑自适配（验收 D5）
 CONF="${MAGPIE_GW_WORK:+$MAGPIE_GW_WORK/}config.yaml"
 [ -f "$CONF" ] || CONF="${MAGPIE_GW_STATE:-deploy/config.yaml}"
-[ -f "$CONF" ] || { echo "缺少 $CONF（唯一配置源）。两种来源任选其一：" >&2; echo "  A) 备份数据：bash tools/fetch-config.sh" >&2; echo "  B) 全新生成：kit install（或 bash tools/fetch-config.sh --file <本地yaml>）" >&2; exit 1; }
-v(){ grep -E "^[[:space:]]*$1:" "$CONF" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//; s/[\"']//g; s/[[:space:]]*#.*//"; }
+[ -f "$CONF" ] || { echo "缺少 $CONF（唯一配置源）。两种来源任选其一：" >&2; echo "  A) 备份数据：bash tools/ops/fetch-config.sh" >&2; echo "  B) 全新生成：kit install（或 bash tools/ops/fetch-config.sh --file <本地yaml>）" >&2; exit 1; }
+v(){ # <段.键|平铺键> → 值。段.键=顶层段内键行（fixture/快照分段结构）；解析空回退平铺行匹配（兼容旧平铺快照）
+  local out=""
+  case "$1" in
+    *.*)
+      out=$(awk -v p="$1" '
+        BEGIN{i=index(p,".");seg=substr(p,1,i-1);key=substr(p,i+1)}
+        /^[[:space:]]*#/ {next}
+        $0 ~ "^"seg"[[:space:]]*:" {f=1;next}
+        /^[^[:space:]]/ {f=0}
+        f && $0 ~ "^[[:space:]]+"key"[[:space:]]*:" {sub("^[[:space:]]+"key"[[:space:]]*:[[:space:]]*","");print;exit}
+      ' "$CONF")
+      ;;
+  esac
+  [ -n "$out" ] || out=$(grep -E "^[[:space:]]*$1:" "$CONF" | head -1 | sed -E "s/^[[:space:]]*$1:[[:space:]]*//")
+  printf '%s' "$out" | sed -E 's/["'\'']//g; s/[[:space:]]*#.*//'
+}
 # help 密码（v20-P2 · /help Basic 门唯一来源）：优先现用密码（help-password.local）→ 旧快照 → 新生成；
 # 骨架 credentials.help_password 非空时以其为准（轮换入口：改骨架→清空 help-password.local→跑本脚本）
 _help_password(){
@@ -28,21 +43,11 @@ _help_password(){
     [ -n "$prev" ] && { echo "$prev"; return; }
   fi
   lp=$(openssl rand -hex 8 2>/dev/null || (cat /proc/sys/kernel/random/uuid | tr -d '-' | cut -c1-16))
-  mkdir -p deploy; printf '%s\n' "$lp" > "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local"; chmod 600 "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local" 2>/dev/null || true
+  mkdir -p "${MAGPIE_GW_LOCALDIR:-deploy}"; printf '%s\n' "$lp" > "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local"; chmod 600 "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local" 2>/dev/null || true
   echo "$lp"
 }
-cred(){ # <name> → credentials.<name> 值（扁平键直读；空时回落嵌套 credentials: 块——
-        #  v20-P2 的 v() 文本 grep 只认扁平键，而唯一源真实格式为嵌套块（deploy-up 渲染与
-        #  deploy-state fixture 同形），BK-05 巡检修复：make-backup 此前对嵌套唯一源必误报缺凭据）
+cred(){ # <name> → credentials.<name> 值（骨架唯一凭证源；骨架空时按名回落运行态来源）
   local val; val=$(v "credentials.$1" 2>/dev/null || true)
-  if [ -z "$val" ]; then
-    val=$(awk -v nm="$1" '
-      /^credentials:[[:space:]]*$/ {f=1; next}
-      f && /^[^[:space:]]/ {f=0}
-      f && $0 ~ "^[[:space:]]+" nm ":" {sub(/^[[:space:]]+[^:]*:[[:space:]]*/, ""); print; exit}
-    ' "$CONF" 2>/dev/null || true)
-    val=$(printf '%s' "$val" | sed -E "s/^[\"']+//; s/[\"']+[[:space:]]*\$//; s/[[:space:]]*#.*\$//")
-  fi
   if [ -z "$val" ] && [ "$1" = "help_password" ]; then val=$(_help_password); fi
   printf '%s' "$val"
 }
@@ -52,7 +57,7 @@ GH_TOKEN_FILE="${GH_TOKEN_FILE:-$HOME/.config/magpie-gw/backup.token}"
 # shellcheck disable=SC1091
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _LIB=""
-for _c in "$SCRIPT_DIR/../common/backup-lib.sh" "$SCRIPT_DIR/../../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
+for _c in "$SCRIPT_DIR/../../../common/backup-lib.sh" "$SCRIPT_DIR/../../../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
   [ -f "$_c" ] && _LIB="$_c" && break
 done
 [ -n "$_LIB" ] || { echo "[FATAL] backup-lib.sh 未找到" >&2; exit 1; }
@@ -60,7 +65,7 @@ done
 source "$_LIB"
 type bk_token >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常" >&2; exit 1; }
 TOKEN="$(bk_token)"
-[ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/gw-deploy.env / $GH_TOKEN_FILE）" >&2; exit 1; }
+[ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN / GITHUB_TOKEN / config.yaml deploy.gh_token / deploy/gw-deploy.env / $GH_TOKEN_FILE）" >&2; exit 1; }
 
 HOST_S="$(hostname -s)"; STAMP="$(date +%Y%m%d-%H%M)"
 OUT="/tmp/magpie-gw-backup-${HOST_S}-${STAMP}.yaml"
@@ -142,7 +147,7 @@ render_services(){ # 输出 services: yaml 段（含 url_* 渲染）
 
 cat > "$OUT" <<EOF
 # =============================================================================
-# magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，tools/make-backup.sh v5 服务清单式+deploy 段）
+# magpie-gw 访问信息全量备份（生成：$(date '+%F %T %z')，tools/ops/make-backup.sh v5 服务清单式+deploy 段）
 # 结构：自动生成（meta）+ 手工维护（access/services 配置项/credentials）+ 动态生成（url_* 三入口拼接）
 # 用途：本文件即「如何访问 magpie-gw 服务」的唯一完整说明；含真实凭据，备份仓须私有
 # =============================================================================

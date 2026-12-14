@@ -28,7 +28,7 @@ ai-tools/tailscale 工具移植与 deploy-kit 打包、gw/Dockerfile 整合下�
 meta:
   host: RSZ-ED-SVR146
   generated: "2026-12-12T15:00:00+08:00"
-  generator: tools/make-backup.sh v2
+  generator: tools/ops/make-backup.sh v2
 
 # ═══ 手工维护：访问原料（地址拼接的输入）═══
 access:

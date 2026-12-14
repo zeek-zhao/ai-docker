@@ -1,0 +1,17 @@
+# mcp-gw · gerrit 层：独立 venv，锁 gerrit-mcp-server 1.0.8 + mcp 1.30.0
+# 引擎：layered-image-build v2（上游 runtime 层内容标签经 RUNTIME_REF 注入；IMG-02 双接入）
+ARG RUNTIME_REF
+FROM ${RUNTIME_REF}
+ARG RUNTIME_REF
+ARG USE_CN_MIRROR=0
+ARG GERRIT_MCP_VERSION=1.0.8
+ARG MCP_PY_VERSION=1.30.0
+COPY sites/gerrit/launcher.py /opt/mcp/gerrit/launcher.py
+RUN set -eux; \
+    if [ "$USE_CN_MIRROR" = "1" ]; then printf '[global]\nindex-url = https://mirrors.aliyun.com/pypi/simple/\n' > /etc/pip.conf; fi; \
+    python3 -m venv /opt/mcp/gerrit/venv; \
+    /opt/mcp/gerrit/venv/bin/pip install --no-cache-dir --retries 4 \
+      "gerrit-mcp-server==${GERRIT_MCP_VERSION}" "mcp==${MCP_PY_VERSION}"; \
+    find /opt/mcp/gerrit -name '__pycache__' -type d -prune -exec rm -rf {} +; \
+    find /opt/mcp/gerrit -name '*.pyc' -delete; \
+    chown -R 10001:10001 /opt/mcp/gerrit
