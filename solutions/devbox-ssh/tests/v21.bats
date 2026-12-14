@@ -23,6 +23,7 @@
   [ "$output" = "0" ]
 }
 @test "v21-entrypoint: 入口与分段脚本语法全通过" {
+  [ -f /usr/local/bin/entrypoint ] || skip "镜像内路径（宿主抽查无此文件，容器矩阵内跑）"
   bash -n /usr/local/bin/entrypoint   # 镜像内入口无 .sh 后缀
   for f in /usr/local/bin/entrypoint.d/*.sh; do bash -n "$f"; done
 }
