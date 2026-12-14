@@ -116,7 +116,17 @@ jobs:
             git add build-failure.log && git commit -m "ci: deploy-kit build 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
             tail -20 /tmp/kitbuild.log; exit 1
           fi
-          for t in $_ktags; do [ "$t" = "-t" ] && continue; docker push "$t"; done
+          _pushfail=0
+          for t in $_ktags; do
+            [ "$t" = "-t" ] && continue
+            if ! docker push "$t" 2>&1 | tee /tmp/kitpush.log; then _pushfail=1; fi
+          done
+          if [ "$_pushfail" = "1" ]; then
+            tail -40 /tmp/kitpush.log > kit-push-failure.log || true
+            git config user.name "ci-log-bot"; git config user.email "zeek.zhao@foxmail.com"
+            git add kit-push-failure.log && git commit -m "ci: kit push 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
+            exit 1
+          fi
           echo "### devbox-ssh-kit 构建推送 ✅（${_ktags}）" >> "$GITHUB_STEP_SUMMARY"
       - name: kit 冒烟（镜像内工具与入口可达）
         run: |
