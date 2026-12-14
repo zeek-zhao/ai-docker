@@ -47,14 +47,20 @@ COPY --from=plugins-build /out/plugins /opt/magpie-seed/plugins
 COPY magpie/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # v20-P4.3（用户批示）：构建期烘焙插件——临时 HOME 里 plugin add 真实注册（plugins.yml+plugins/），
 # 运行时整树拷贝零下载；每个插件 fail-soft（60s 超时），烘焙失败自动回退运行时下载兜底。
+# v20-P4.6（用户批示：镜像内置插件）：烘焙=构建期 add 出注册表（plugins.yml）+整树。
+# RF-005 M1 实锤：0.1.59xx 只认 plugins.yml 注册表，纯拷树不注册。
+# 可靠化：timeout 180s + 失败重试 1 次；MAGPIE_PLUGIN_REGISTRY 构建参数可指国内镜像源。
+ARG MAGPIE_PLUGIN_REGISTRY=""
 RUN set -eu; mkdir -p /opt/magpie-baked; \
     export HOME=/opt/magpie-baked; \
+    if [ -n "$MAGPIE_PLUGIN_REGISTRY" ]; then /magpie plugin registry "$MAGPIE_PLUGIN_REGISTRY" >/dev/null 2>&1 || true; fi; \
     if [ -f /opt/magpie-seed/plugins/package.json ]; then \
       sed -n 's/^\s*"\([^"]*\)":.*/\1/p' /opt/magpie-seed/plugins/package.json | while IFS= read -r _p; do \
         [ -n "$_p" ] || continue; \
         echo "[bake] plugin add $_p"; \
-        timeout 60 /magpie plugin add "$_p" >/dev/null 2>&1 \
-          || echo "[bake][WARN] $_p 烘焙失败（运行时兜底下载）"; \
+        timeout 180 /magpie plugin add "$_p" >/dev/null 2>&1 \
+          || { echo "[bake] retry $_p"; timeout 180 /magpie plugin add "$_p" >/dev/null 2>&1 \
+               || echo "[bake][WARN] $_p 烘焙失败（运行时兜底下载）"; }; \
       done; \
     fi; \
     du -sh /opt/magpie-baked 2>/dev/null || true

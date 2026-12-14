@@ -38,11 +38,11 @@ fi
 
 # v20-P4.3（用户批示①）：构建期烘焙插件整树拷贝（卷空才拷，本地升级不被覆盖）——运行时零下载
 _BAKED=/opt/magpie-baked/.config/magpie
-if [ -d "$_BAKED/plugins" ] && [ ! -e "$MAGPIE_HOME/.config/magpie/plugins.yml" ]; then
+if [ -d "$_BAKED/plugins" ] && [ -e "$_BAKED/plugins/plugins.yml" ]; then
   echo "[magpie] 烘焙插件就位（免下载）"
   mkdir -p "$MAGPIE_HOME/.config/magpie"
-  cp -a "$_BAKED/plugins" "$MAGPIE_HOME/.config/magpie/plugins" 2>/dev/null || true
-  [ -f "$_BAKED/plugins.yml" ] && cp -a "$_BAKED/plugins.yml" "$MAGPIE_HOME/.config/magpie/plugins.yml" || true
+  cp -a "$_BAKED/plugins.yml" "$MAGPIE_HOME/.config/magpie/plugins.yml" 2>/dev/null || true
+  cp -a "$_BAKED/plugins/." "$MAGPIE_HOME/.config/magpie/plugins/" 2>/dev/null || true
 fi
 mkdir -p "$MAGPIE_HOME/plugins"
 

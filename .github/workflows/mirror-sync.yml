@@ -161,6 +161,7 @@ jobs:
           build-args: |
             UPSTREAM_IMAGE=${{ steps.upstream.outputs.ref }}
             MAGPIE_VER=${{ steps.upstream.outputs.version }}
+            MAGPIE_PLUGIN_REGISTRY=${{ vars.MAGPIE_PLUGIN_REGISTRY }}
           tags: magpie:ci
           load: true
 
