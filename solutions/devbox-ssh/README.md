@@ -19,14 +19,26 @@ Caddy 面板 + File Browser + Web 终端 + HomePage + VPN(VLESS-WS) + auth 登�
 
 ```bash
 # 初始化（交互）
-docker run --rm -it -e GH_TOKEN=xxx ghcr.io/zeek-zhao/devbox:v21 init
+docker run --rm -it -e GH_TOKEN=xxx ghcr.io/zeek-zhao/devbox-ssh:latest init
 # 部署（备份仓模式，零挂载）
 CONFIG_REPO=owner/devbox-backup CONFIG_PATH=devbox-ssh/config.yaml GH_TOKEN=xxx \
   docker compose up -d
 # 分服务自检
-docker exec devbox-v21 devbox-verify all
+docker exec devbox-ssh devbox-verify all
 ```
+
+## 部署入口与自检（docs/16 G-02）
+
+三处入口职责固定（收敛拍板见 GAP-02/T-13，本节先固化现状口径）：
+
+| 入口 | 职责 | 调用关系 |
+|---|---|---|
+| `deploy/oneclick.sh` | **一键部署首选**：init 配置生成（备份仓/本地）→ compose up → 等 healthy → 容器内 verify → 宿主冒烟 | 宿主 `bash deploy/oneclick.sh`；内部调 `docker compose -p devbox-ssh` |
+| `deploy-kit/` | 离线分发形态（kit 独立包 `devbox-ssh-kit`）：`installer/install.sh` 从 kit 内引导装配置+拉起+验收 | 生产链不经 kit（docs/18 拍板：生产=部署壳，kit 仅分发） |
+| `deploy-up.sh`（仓库根） | v17-v20 旧两容器栈编排**遗留**（MAGPIE_*/TS_*/ts serve 段未清，登记 GAP-11）；v21 单容器生产链**不经此入口** | 待 T-13 模板化收敛 |
+
+自检映射：宿主薄壳 `deploy/verify.sh` → `docker exec <容器> /usr/local/share/devbox/tools/v21/verify`（**镜像内唯一实现**，Dockerfile.app 软链 `/usr/local/bin/devbox-verify`）；`tests/v21.bats` 与其共享断言口径（方案 AGENTS.md「测试随镜像」）。容器名默认 `devbox-ssh`（compose `container_name` 同源，`DEVBOX_NAME` 可覆写）。
 
 ## 构建
 
-分层引擎 `common/layered-image-build/`；本方案单层链：`app`（FROM 既有 base 层 digest，见 layered/config/layers.yaml）→ tag `devbox:v21-<hash>`，滚动别名 `devbox:v21`。
+分层引擎 `common/layered-image-build/`；本方案单层链：`app`（FROM v20 冻结 base 层 digest，见 layered/config/layers.yaml）→ 内容 tag `devbox-ssh:app-<hash12>`，滚动别名 `devbox-ssh:app`（镜像名已统一 devbox-ssh，2026-12-14 拍板 B-5）。
