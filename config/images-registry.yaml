@@ -1,0 +1,300 @@
+# =============================================================================
+# config/images-registry.yaml —— 全仓库镜像集中登记册（唯一事实源缩影）
+# 版本：v1.0 · 2026-12-14 · 维护人：zeek.zhao
+#
+# 定位（docs/01-镜像管理规范.md v3.1 §14）：
+#   本文件是全仓库镜像的【唯一事实源】缩影。镜像命名规则（docs/01 §4.2/§6.1/§7.2）、
+#   CI 命名校验（name-check）、GC 保留策略（docs/01 §11）、发布流水线 tag 产出
+#   （release-publish）均以本文件为输入。修改本文件必须同步修订 docs/01
+#   （§8/§9 表格由本文件生成，历史表保留，以登记册为准）。
+#
+# 通道与门禁规则（与 docs/01 §4.3/§6.2/§10.2 口径一致）：
+#   · 仅 main 可发：stable / latest（过渡，待裁定 §13-K1）/ 日期快照
+#     （stable-<date>、kit-<ts>）/ kit 通道 —— 仅 main push 或发布性
+#     workflow_dispatch；红不入库（测试全绿才推）。
+#   · 分支可发：dev-<分支>（分支名 "/" 归一为 "-"）；PR 通道不推 GHCR 正式 tag
+#     （现状 devbox-ssh PR 推 dev-<编号>-merge，待收敛，§10.2-5/§13-K5）。
+#   · kit 双轨：kit（rolling）+ kit-<short7>（commit 锚点）+ kit-<yyyymmdd>-<hhmm>
+#     （UTC 快照）三形态并存，各形态滚动保留 3（docs/01 §6.2）。
+#   · 缓存层 tag 仅 layer-<层名>-<hash12>（目标态；现状为 <层名>-<hash12>，
+#     "layer-" 前缀改造待执行，触发哈希级联全量重建，§13-K4）。
+#   · mirror 镜像名称与 tag 原样不动（docs/01 §5）；时间 tag 是否纳统一 GC 待裁定
+#     （§13-K6）。
+#
+# CI 读取点（defaults.ci_read 三处，均【待接入】，接入前以各 workflow 现行硬编码为准）：
+#   1) name-check：CI 命名校验步骤读取 images[].tags 通道白名单，校验产 tag 合规。
+#   2) gc：gc-tags.sh / tag-retention.sh 的 KEEP 与 GC_PROTECT_REGEX 参数来源
+#      （现行 KEEP=3 散落 workflow env，收敛为 defaults.solution_retention）。
+#   3) release-publish：发布流水线按 images[].tags.target 通道产出 tag。
+#
+# digest 口径：能从 mirrors.lock.json / layers.yaml 等锁文件拿到的填实值；拿不到的
+#   填 pending（注明待 CI 回填 / 待勘查）。digest 仅作参考快照，部署锁定以引用侧
+#   锁定机制（mirrors.lock.json / BASE_LAYER_TAG）为准。
+# =============================================================================
+
+schema_version: 1
+updated_at: "2026-12-14"
+updated_by: "zeek.zhao"
+
+defaults:            # 全局默认（可被镜像条目覆盖）
+  solution_retention: { stable: 3, kit: 3, dev: 3 }   # 每 tag 通道滚动保留最新 3（docs/01 §11.1；gc-tags.sh/tag-retention.sh KEEP 默认 3）
+  snapshot_retention: 3           # 日期/时间快照 tag 与 rolling 别名分形态计数，快照保留 3（§11.1-2）
+  cache_retention: 3              # 缓存 layer-<层名>-* 按 family 保留最新 3（tag-retention.sh family 判定口径）
+  ci_read: ["name-check", "gc", "release-publish"]   # 消费本文件的 CI 读取点（三处均待接入）
+
+images:
+
+  # ===================== mirror 类（3，owner=ops，名称版本原样不动） =====================
+
+  - name: "ghcr.io/zeek-zhao/tailscale"
+    type: mirror
+    owner: ops
+    upstream: docker.io/tailscale/tailscale:stable
+    tags:
+      pattern: "latest + stable-<yyyymmdd>-<hhmm>（UTC 到分）"   # crane 直拷，多架构保留
+      retention: keep-all            # 滚动别名豁免；时间 tag 保留 3，是否纳统一 GC 待裁定（§13-K6）
+    digest: "sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4"   # mirrors.lock.json（copy_tag stable-20261208-1604，2026-12-08 同步）
+    produced_by: .github/workflows/mirror-sync.yml
+    refs:
+      - solutions/magpie-gw/docker-compose.yml    # ts 容器默认引用 :latest
+      - solutions/devbox-dsh/docker-compose.yml   # TS_IMAGE 默认 :latest
+    notes: "通用 mirror 镜像：crane 直拷（多架构保留），名称版本原样不动"
+
+  - name: "ghcr.io/zeek-zhao/magpie"
+    type: mirror
+    owner: ops
+    upstream: ghcr.io/yetone/magpie   # stable release 优先，semver 兜底；自研烘焙（官方版+插件，输入指纹去重）
+    tags:
+      pattern: "stable + <官方版本>-<yyyymmdd>-<hhmm>（UTC 到分；弃 latest）"
+      retention: keep-all            # 别名豁免；版本-时间 tag 是否纳统一 GC 待裁定（§13-K6）
+    digest: "sha256:8861b68e7c56276b5cb69d069eee5930628e4d410013de4b3acd33624b55f678"   # mirrors.lock.json（built_tag 0.1.5951-20261208-1606）
+    produced_by: .github/workflows/mirror-sync.yml
+    refs:
+      - .github/workflows/magpie-gw-build.yml     # magpie-gw 构建基座（yetone 原仓 digest 兜底）
+      - solutions/magpie-gw/docker-compose.yml    # MAGPIE_RUNTIME_IMAGE 默认 :stable
+      - solutions/devbox-stack-ci.yml             # wait-digest magpie:stable + 栈 e2e
+      - solutions/devbox-stack/manifest.yaml      # MAGPIE_IMAGE=:stable
+      - solutions/magpie-gw/deploy-kit/installer/install.sh   # 部署器默认 :stable
+    notes: "通用 mirror 镜像：自研烘焙副本（crane mutate 注入 input-fingerprint），名称版本原样不动"
+
+  - name: "ghcr.io/zeek-zhao/caddy"
+    type: mirror
+    owner: ops
+    upstream: caddy:2                # crane 直拷（docker.io/library/caddy:2）
+    tags:
+      pattern: "2 + 2-<yyyymmdd>-<hhmm>（UTC 到分）"
+      retention: keep-all            # 别名豁免；时间 tag 是否纳统一 GC 待裁定（§13-K6）
+    digest: pending                  # 待 CI 回填：mirrors.lock.json 未记录 caddy，mirror-sync 仅在 Step Summary 打印 digest
+    produced_by: .github/workflows/mirror-sync.yml
+    refs:
+      - solutions/magpie-gw/docker-compose.yml    # CADDY_IMAGE 默认 :2
+      - solutions/magpie-gw/deploy-kit/installer/install.sh   # 部署器默认 :2
+    notes: "通用 mirror 镜像：crane 直拷，名称版本原样不动"
+
+  # ===================== solution 类（9） =====================
+
+  - name: "ghcr.io/zeek-zhao/devbox-ssh"
+    type: solution
+    owner: devbox-ssh
+    tags:
+      current:                       # 勘查 devbox-ssh-build.yml，2026-12-14
+        stable: "latest（main）——待迁 stable，双推过渡（§6.3/§13-K1）"
+        snapshot: "YYYYMMDD（main）"
+        dev: "dev-<分支>（分支 push）"
+        pr: "dev-<编号>-merge（PR 通道，待收敛：停推或纳滚动 3，二选一随 §13-K5）"
+      target:                        # §6.2 通道矩阵
+        stable: "stable（仅 main）"
+        snapshot: "stable-<YYYYMMDD>（仅 main）"
+        dev: "dev-<分支>"
+        pr: "不推（待裁定 §13-K5）"
+    retention: { stable: 3, kit: 3, dev: 3 }   # 沿用 defaults
+    digest: pending                  # 待 CI 回填：工作流不回写 digest（mirrors.lock.json devbox_self 为历史 solutions/devbox 构建，见 devbox 条目）
+    produced_by: .github/workflows/devbox-ssh-build.yml
+    refs:
+      - solutions/devbox-ssh/docker-compose.yml          # DEVBOX_IMAGE 默认 :latest（待迁 stable，§9-14）
+      - solutions/devbox-ts/layered/config/layers.yaml   # from_external devbox:ssh（别名引用，R3）
+      - solutions/devbox-dsh/layered/config/layers.yaml  # from_external devbox:ssh（别名引用，R3）
+      - .github/workflows/devbox-ts-build.yml            # wait-digest devbox:ssh
+      - .github/workflows/devbox-dsh-build.yml           # wait-digest devbox:ssh
+    gc: "无挂接（注释挂 weekly patrol，patrol 工作流不存在，待勘查 E1/待补建）"
+    notes: "基座方案（业务本体 + 部署编排面）；kit 载体见独立包 devbox-ssh-kit"
+
+  - name: "ghcr.io/zeek-zhao/devbox-ssh-kit"
+    type: solution
+    owner: devbox-ssh
+    tags:
+      current:
+        stable: "latest（main）——待迁 stable（§13-K1）"
+        snapshot: "YYYYMMDD（main）"
+        dev: "dev-<分支>"
+      target:
+        stable: "stable（仅 main）"
+        snapshot: "stable-<YYYYMMDD>（仅 main）"
+        dev: "dev-<分支>"
+    retention: { stable: 3, kit: 3, dev: 3 }
+    digest: pending                  # 待 CI 回填
+    produced_by: .github/workflows/devbox-ssh-build.yml
+    refs:
+      - .github/workflows/devbox-ssh-build.yml   # kit 构建+冒烟后推送（同 workflow 双包产出）
+    gc: "无挂接（随 weekly patrol 补建，待勘查 E1）"
+    notes: "kit 部署载体独立包（installer+编排+工具，与业务本体异构，§6.4；并入方案包备选挂 §13-K3）"
+
+  - name: "ghcr.io/zeek-zhao/devbox-stack"
+    type: solution
+    owner: devbox-stack
+    tags:
+      current:                       # kit 通道达标（§9-6），原样不动
+        kit: "kit（rolling）+ kit-<short7>（commit 锚点）+ kit-<yyyymmdd>-<hhmm>（UTC 到分）"
+      target: "原样（kit 通道达标）"
+    retention: { kit: 3 }            # gc-tags.sh KEEP=3（已挂接）
+    digest: pending                  # 待 CI 回填
+    produced_by: .github/workflows/devbox-stack-ci.yml
+    refs:
+      - solutions/devbox-stack/manifest.yaml    # 栈部署清单（两阶段 config/deploy）
+      - solutions/devbox-stack-ci.yml           # push-kit 仅 main/dispatch，红不入库
+    gc: "gc-tags.sh KEEP=3（已挂接）"
+    notes: "本体即 kit（两阶段 config/deploy，§6.4-2），kit 通道唯一合规样板"
+
+  - name: "ghcr.io/zeek-zhao/magpie-gw-deploy-kit"
+    type: solution
+    owner: magpie-gw
+    tags:
+      current:
+        stable: "latest（无条件推，不合规 §13-L5）"
+        snapshot: "<run_number>（非通道形态，不合规 §13-L5）"
+      target:
+        stable: "stable（仅 main）"
+        snapshot: "kit-<yyyymmdd>-<hhmm> 快照并入 kit 通道（滚动 3）"
+    retention: { stable: 3, kit: 3 }   # 目标态；现状无 GC（待执行挂接）
+    digest: pending                  # 待 CI 回填
+    produced_by: .github/workflows/magpie-gw-build.yml
+    refs:
+      - solutions/magpie-gw/deploy-kit/installer/install.sh   # KIT_IMAGE 默认 :latest（双轨期引用，待迁）
+    gc: "无（待执行，§10.2-3）"
+    notes: "kit 部署载体独立包；run_number tag 改通道待执行（存量清理量待勘查 E5）"
+
+  - name: "ghcr.io/zeek-zhao/magpie-gw"
+    type: solution
+    owner: magpie-gw
+    tags:
+      current:
+        stable: "无产出——业务镜像仅验证可构建，CI 从未推 tag（不合规 §13-L3）"
+      target:
+        stable: "stable + stable-<yyyymmdd>-<hhmm>（仅 main，补产出待执行）"
+        dev: "dev-<分支>"
+    retention: { stable: 3, dev: 3 }   # 目标态；现状无 GC
+    digest: pending                  # 待勘查 E4（包从未有 CI 产出版本）
+    produced_by: .github/workflows/magpie-gw-build.yml
+    refs:
+      - solutions/devbox-stack/manifest.yaml   # GATEWAY_IMAGE=…magpie-gw:gw 悬空引用（gw 从未产出，待迁 stable，§9-17）
+    gc: "无（待执行）"
+    notes: "Magpie 独立网关业务本体；基座引用 mirror 包 magpie（不在本包通道内）"
+
+  - name: "ghcr.io/zeek-zhao/mcp-gw"
+    type: solution
+    owner: mcp-gw
+    tags:
+      current:
+        snapshot: "final-<UTC 到分>（全分支推，无 main 门禁、无保留，不合规 §13-L1）"
+      target:
+        stable: "stable + stable-<yyyymmdd>-<hhmm>（仅 main，门禁待建）"
+        dev: "dev-<分支>"
+    retention: { stable: 3, dev: 3 }   # 目标态；现状无 GC
+    digest: pending                  # 待 CI 回填
+    produced_by: .github/workflows/mcp-gw-build.yml
+    refs:
+      - solutions/mcp-gw/            # 直构单镜像（无 layers.yaml；是否接入分层引擎待确认 §13-K5/E6）
+    gc: "无（待执行）"
+    notes: "直构方案；全分支推正式 tag 收敛为 main 门禁通道待执行（§10.2-2）"
+
+  - name: "ghcr.io/zeek-zhao/mcp-suite"
+    type: solution
+    owner: mcp-suite
+    tags:
+      current:                       # 出口=final（聚合层），与缓存层同包混装
+        stable: "无稳定通道（final 无 rolling 发布指针，不合规 §9-10）"
+        cache: "层名别名 ×7（base…final，main ALIAS_PUSH=1）+ <层>-<hash12> 内容 tag ×7"
+      target:
+        stable: "stable（=layer-final-<hash> 同 digest，仅 main）"
+        cache: "layer-<层名>-<hash12> ×7（别名废弃，前缀改造待执行 §13-K4）"
+    retention: { stable: 3, cache: 3 }
+    digest: pending                  # 待 CI 回填
+    cache:
+      chain: [base, runtime, gerrit, atlassian, github, jenkins, final]   # layers.yaml 勘查实况
+      from: "base←外部；runtime←base；四插件←runtime；final←runtime+extra_from 四插件层"
+    produced_by: .github/workflows/mcp-suite-build.yml
+    refs:
+      - solutions/mcp-suite/layered/config/layers.yaml   # 七层链清单
+      - solutions/mcp-suite/scripts/build.sh             # 引擎调用（hash SKIP=缓存）
+    gc: "无挂接（§13-L2，retention/GC 尾步待补）"
+    notes: "解决方案（出口 final）+ 缓存混包；层别名混占解决方案命名空间待治理（§9-10）"
+
+  - name: "ghcr.io/zeek-zhao/devbox-ts"
+    type: solution
+    owner: devbox-ts
+    tags:
+      current:                       # 解决方案 + 缓存混包（§9-12）
+        stable: "无稳定通道（:ts 层别名作业务引用，不合规）"
+        dev: "非 main 仅内容 tag（ALIAS_PUSH=0）"
+        cache: "ts-<hash12> + :ts 别名 + ts-<yyyymmdd>-<hhmm>"
+      target:
+        stable: "stable（仅 main）"
+        dev: "dev-<分支>"
+        cache: "layer-ts-<hash12>（别名废弃）"
+    retention: { stable: 3, dev: 3, cache: 3 }
+    digest: pending                  # 待 CI 回填
+    cache:
+      chain: [ts]
+      from: "ts←from_external devbox:ssh（digest 固定）+ TAILSCALE_VERSION=1.106.4"
+    produced_by: .github/workflows/devbox-ts-build.yml
+    refs:
+      - solutions/devbox-ts/layered/config/layers.yaml   # 单层链清单
+      - solutions/devbox-ts/deploy-state.example         # TS_IMAGE=…devbox-ts:ts（层别名作业务引用，待迁 stable，§9-16）
+    gc: "gc-tags.sh KEEP=3（已挂接，PR 跳过）"
+    notes: "Tailscale sidecar（多机可选 TS 接入）；上游 devbox-ssh paths 触发"
+
+  - name: "ghcr.io/zeek-zhao/devbox-dsh"
+    type: solution
+    owner: devbox-dsh
+    tags:
+      current:                       # 解决方案 + 缓存混包（§9-13）
+        stable: "无稳定通道（:dsh 层别名；compose 默认 :latest 从未产出，悬空 §13-L4）"
+        dev: "非 main 仅内容 tag（ALIAS_PUSH=0）"
+        cache: "tools-/dsh-<hash12> + :tools/:dsh 别名 + dsh-<yyyymmdd>-<hhmm>（链末层）"
+      target:
+        stable: "stable（仅 main）"
+        dev: "dev-<分支>"
+        cache: "layer-tools-<hash12> / layer-dsh-<hash12>（别名废弃）"
+    retention: { stable: 3, dev: 3, cache: 3 }
+    digest: pending                  # 待 CI 回填
+    cache:
+      chain: [tools, dsh]
+      from: "tools←from_external devbox:ssh（digest 固定）；dsh←from_layer tools"
+    produced_by: .github/workflows/devbox-dsh-build.yml
+    refs:
+      - solutions/devbox-dsh/layered/config/layers.yaml  # 两层链清单
+      - solutions/devbox-dsh/docker-compose.yml          # 两处 DEVBOX_IMAGE 默认 :latest（悬空，待迁 stable，§9-15）
+    gc: "tag-retention.sh KEEP=3 APPLY=1（已挂接）"
+    notes: "DSH 应用层（devbox-dsh → devbox-ssh:ssh 镜像依赖链）；Chromium/playwright 烘焙于 tools 层"
+
+  # ===================== cache 类（1，历史包） =====================
+
+  - name: "ghcr.io/zeek-zhao/devbox"
+    type: cache
+    owner: devbox-ssh
+    tags:
+      current:                       # v20 引擎通道（历史），冻结层不动
+        cache: "冻结 core-/toolchain-/base-/ssh-<hash12>（BASE_LAYER_TAG digest 锁定沿用）"
+        legacy: "v21-<hash12> + :v21 滚动别名（v21 引擎通道，待迁 devbox-ssh:layer-app-<hash>）"
+      target: "冻结层不动（digest 沿用至 §13-K2 裁定）；v21 通道迁移后本包退役（挂 §13-K2）"
+    retention: { cache: 3 }          # family 口径沿用 tag-retention.sh；冻结层命中保护豁免
+    digest: "sha256:0f460c9717f4112b5e7532045d40088aba838000735194fed0fa91825d8cb5fa"   # v20 base 冻结层（devbox-ssh layers.yaml BASE_LAYER_TAG 锁定，2026-12-12 产物）；另 v6.5 自研镜像 sha256:46471aa0f901852755ad70e8606b268e82359c6a5fb6f8cd0ddc3c684285aee5（mirrors.lock.json devbox_self，built_tag 20261209-2027）
+    produced_by: "（历史）v20 引擎通道构建；现行 CI 不再产出本包（devbox 方案退役中，AGENTS.md §2.1）"
+    refs:
+      - solutions/devbox-ssh/layered/config/layers.yaml   # BASE_LAYER_TAG=devbox@sha256:0f460c97…（digest 锁定）
+      - solutions/devbox-ts/layered/config/layers.yaml    # from_external devbox:ssh（R3 断链风险）
+      - solutions/devbox-dsh/layered/config/layers.yaml   # from_external devbox:ssh（R3 断链风险）
+      - .github/workflows/devbox-ts-build.yml             # wait-digest devbox:ssh
+      - .github/workflows/devbox-dsh-build.yml            # wait-digest devbox:ssh
+    gc: "无（冻结层豁免；存量 tag 清单待勘查 E2）"
+    notes: "历史缓存包（包名 devbox ≠ 方案名 devbox-ssh，不合规 §9-11）；包名退役与 BASE_LAYER_TAG 迁移时机挂 §13-K2"
