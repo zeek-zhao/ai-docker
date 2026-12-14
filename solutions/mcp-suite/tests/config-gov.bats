@@ -87,3 +87,6 @@ PY
   [[ "$output" == *"[dry-run]"* ]]
   [[ "$output" == *"RSZ-ci-runner-"* ]]
 }
+@test "BK-03: 方案侧运行时无 BK_KEEP 覆写（统一走默认 5；保留口径见 docs/02 §7.2 第 6 条）" {
+  ! grep -rq 'BK_KEEP' tools/
+}

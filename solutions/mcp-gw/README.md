@@ -14,6 +14,7 @@ bash deploy-up.sh --init-from-legacy          # 需要 BK_TOKEN_FILE 或 GH_TOKE
 
 # 备份快照通道
 bash deploy-up.sh --from-backup
+# 保留口径（BK-03）：目录型快照 <子域>/<主机名>/<时间戳>，BK_KEEP 默认 5 份滚动；同子域双主机名互不覆盖
 
 # 本地已有 deploy/mcp-gw.yaml
 bash deploy-up.sh

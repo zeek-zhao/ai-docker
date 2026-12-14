@@ -19,3 +19,7 @@ LIB_KIT=/kit/common/backup-lib.sh
   [ ! -e "$BATS_TEST_DIRNAME/../lib/config-lib.sh" ]
   ! grep -rq 'api.github.com' "$BATS_TEST_DIRNAME/../lib/" "$BATS_TEST_DIRNAME/../tools/v21/config-push" "$BATS_TEST_DIRNAME/../tools/v21/config-fetch"
 }
+
+@test "BK-03: 方案侧运行时无 BK_KEEP 覆写（统一走默认 5；保留口径见 docs/00-v21方案书 D3-修订）" {
+  ! grep -rq 'BK_KEEP' "$BATS_TEST_DIRNAME/../tools/"
+}

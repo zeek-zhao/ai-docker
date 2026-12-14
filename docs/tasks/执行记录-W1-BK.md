@@ -46,3 +46,33 @@ config-lib 两份本地副本均无外部消费方（grep tools/entrypoint.sh/.d
 ### 删除清单
 
 `solutions/devbox-ssh/lib/config-lib.sh`、`solutions/mcp-gw/tools/lib/backup-lib.sh`、`solutions/mcp-gw/tools/lib/config-lib.sh`（`lib/backup-lib.sh` 与 `mcp-suite/tools/{backup,fetch}-config.sh` 为重写非删除；git 记 D3 删 + M 重写）。
+
+---
+
+## BK-03 保留策略落地（2026-12-15）
+
+**口径**：`BK_KEEP=5` 默认滚动保留 + 同子域双主机名不互覆（common/backup-lib.sh `bk_keep/bk_snapshot_push/bk_snapshot_prune` 已实现，本任务只做调用点核对、功能断言与文档统一）。
+
+### 调用点传参核对
+
+方案侧 tools/ 运行时域 grep `BK_KEEP`：devbox-ssh / mcp-gw / mcp-suite / magpie-gw **零覆写**——全部调用点走正源默认 5，无需改传参。语义边界：BK_KEEP 仅作用于目录型快照（`bk_snapshot_*`，布局 `<子域>/<主机名>/<时间戳>`）；单文件快照链 mcp/RSZ-* 为全量历史，口径见 docs/02 §7.2 第 6 条。
+
+### 功能断言（mcp-gw tests/config-gov.bats 新增，宿主侧直驱 common 正源）
+
+- `HOSTNAME=h1/h2 bk_snapshot_push gw …` → `$BK_SNAPSHOT_DIR/gw/` 下 h1、h2 两目录互不覆盖、各含自家文件；
+- h1 造 7 份时间戳目录（20260101-000001…7）→ `bk_snapshot_prune gw h1` → 剩 **5**；
+- `BK_KEEP=2 bk_snapshot_prune gw h1` → 剩 **2**（env 覆写生效）。
+
+### 文档口径统一（保留 5 份）
+
+- solutions/mcp-gw/README.md:17（备份快照通道注释）
+- solutions/devbox-ssh/docs/00-v21方案书.md:17（D3-修订行）
+- solutions/mcp-suite/docs/02-部署运维.md:87-89（§7.2 第 4/5 步薄壳化描述 + 新增第 6 条保留口径）
+- 本记录（调用点核对结论）
+
+### 断言（验收）
+
+- bats：mcp-gw **14/14**（BK-03 功能断言 + 调用点无覆写断言在内）、mcp-suite **8/8**、devbox-ssh **3/3**、magpie-gw 6/6（本任务未动）；
+- 文档 grep：`BK_KEEP … 5 份` 于上述三处命中，保留数口径一致；
+- 遗留：保留数巡检项归 KEY-02 patrol 工具（下节）。
+

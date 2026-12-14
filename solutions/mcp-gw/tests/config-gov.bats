@@ -95,6 +95,30 @@ PYEOF
   [[ "$output" == "OK-5" ]]
 }
 
+# ---------- BK-03 保留策略 ----------
+@test "BK-03: 快照保留=5（默认）+ 同子域双主机名互不覆盖 + BK_KEEP 覆写生效" {
+  run bash -c "
+_l='$ROOT/../../common/backup-lib.sh'; [ -f \"\$_l\" ] || _l=/kit/common/backup-lib.sh
+source \"\$_l\"
+D=\$(mktemp -d); export BK_SNAPSHOT_DIR=\"\$D\"
+echo a > \"\$D/a.yaml\"; echo b > \"\$D/b.yaml\"
+HOSTNAME=h1 bk_snapshot_push gw \"\$D/a.yaml\" >/dev/null || exit 9
+HOSTNAME=h2 bk_snapshot_push gw \"\$D/b.yaml\" >/dev/null || exit 9
+[ \"\$(ls \"\$D/gw\" | sort | tr '\n' ' ')\" = 'h1 h2 ' ] || exit 8
+[ -f \"\$D\"/gw/h1/*/a.yaml ] && [ -f \"\$D\"/gw/h2/*/b.yaml ] || exit 7
+for i in 1 2 3 4 5 6 7; do mkdir -p \"\$D/gw/h1/20260101-00000\$i\"; echo x > \"\$D/gw/h1/20260101-00000\$i/f\"; done
+bk_snapshot_prune gw h1 >/dev/null || exit 6
+[ \"\$(ls \"\$D/gw/h1\" | wc -l)\" = 5 ] || { echo \"prune5 got: \$(ls \"\$D/gw/h1\" | wc -l)\"; exit 5; }
+BK_KEEP=2 bk_snapshot_prune gw h1 >/dev/null || exit 4
+[ \"\$(ls \"\$D/gw/h1\" | wc -l)\" = 2 ] || exit 3
+echo RETAIN5-ISO-OK"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"RETAIN5-ISO-OK"* ]]
+}
+@test "BK-03: 方案侧运行时无 BK_KEEP 覆写（统一走默认 5）" {
+  ! grep -rq 'BK_KEEP' "$ROOT/tools/"
+}
+
 # ---------- b5 verify 引擎（本地 HTTP）----------
 @test "verify http 探针: expect_status 200 → PASS" {
   (cd "$T" && python3 -m http.server 18133 --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > "$T/pid")
