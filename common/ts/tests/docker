@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# mock docker（W0-4 离线桩）：仅覆盖 `docker exec <容器> tailscale <子命令>...`
+# 透传到同目录 mock-tailscale；其余 docker 子命令输出桩标记。
+if [ "${1:-}" = "exec" ]; then
+  shift; shift; shift   # 去掉 exec、<容器名>、tailscale 字面量
+  exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mock-tailscale" "$@"
+fi
+echo "[mock-docker] $*（桩未覆盖）"
+exit 0

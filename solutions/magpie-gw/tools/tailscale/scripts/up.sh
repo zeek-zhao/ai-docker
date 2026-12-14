@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# 节点上线：./up.sh [--hostname <名称>] [--container <容器名>]
+# 薄壳（W0-2 / TS-01）：实现已迁移 common/ts/up.sh，本文件仅参数透传执行
 set -euo pipefail
-. "$(dirname "$0")/lib.sh"
-
-HOSTNAME_ARG="" TARGET=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --hostname) HOSTNAME_ARG="--hostname=$2"; shift 2 ;;
-    --container) TARGET="$2"; shift 2 ;;
-    *) echo "未知参数: $1" >&2; exit 2 ;;
-  esac
-done
-
-TS_CLI=(tailscale)
-[ -n "$TARGET" ] && TS_CLI=(docker exec "$TARGET" tailscale)
-${TS_SUDO} "${TS_CLI[@]}" up ${HOSTNAME_ARG}
-"${TS_CLI[@]}" status
+_ts_common="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../../common/ts" && pwd)" || exit 1
+[ -f "$_ts_common/up.sh" ] || { echo "薄壳：未找到 $_ts_common/up.sh" >&2; exit 1; }
+exec bash "$_ts_common/up.sh" "$@"

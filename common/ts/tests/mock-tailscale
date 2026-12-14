@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# mock tailscale 二进制（W0-4 / TS-05 离线桩）
+# 覆盖子命令：status [--json] / ip [-4] / up / down / set / ping
+# fixture：内联默认（Self=mockhost@100.64.0.10，Peer=mockpeer@100.64.0.11）；
+# 可用 env MOCK_TS_JSON 指向自定义 status --json fixture 文件覆写。
+set -u
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+
+status_json() {
+  if [ -n "${MOCK_TS_JSON:-}" ] && [ -f "$MOCK_TS_JSON" ]; then cat "$MOCK_TS_JSON"; return 0; fi
+  cat <<'EOF'
+{"Self":{"ID":"1111","HostName":"mockhost","DNSName":"mockhost.example.ts.net.","Online":true,"Addresses":["100.64.0.10"]},"Peer":[{"ID":"2222","HostName":"mockpeer","DNSName":"mockpeer.example.ts.net.","Online":true,"TailscaleIPs":["100.64.0.11"]}]}
+EOF
+}
+
+case "$cmd" in
+  status)
+    if [ "${1:-}" = "--json" ]; then status_json; else
+      echo "mockhost    100.64.0.10  mockuser  linux   -"
+      echo "mockpeer    100.64.0.11  mockuser  linux   offline"
+    fi ;;
+  ip) echo "100.64.0.10" ;;
+  up) echo "[mock-tailscale] up $*" ;;
+  down) echo "[mock-tailscale] down" ;;
+  set) echo "[mock-tailscale] set $*" ;;
+  ping) echo "pong from mockpeer via 100.64.0.11 in 3ms" ;;
+  logout) echo "[mock-tailscale] logout" ;;
+  version) echo "1.999.0-mock" ;;
+  *) echo "[mock-tailscale] 未知子命令: $cmd $*（桩未覆盖）" >&2; exit 2 ;;
+esac

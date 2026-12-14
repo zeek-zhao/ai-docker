@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# 按名称查询节点 ID（控制面延迟重试）：./find-device.sh <节点名>
+# 薄壳（W0-2 / TS-01）：实现已迁移 common/ts/find-device.sh，本文件仅参数透传执行
 set -euo pipefail
-. "$(dirname "$0")/lib.sh"
-load_dev_vars
-
-NAME="${1:?用法: $0 <节点名>}"
-if find_device_id "$NAME" 120; then
-  exit 0
-else
-  echo "[find-device] ${total:-120}s 内未查到节点 $NAME" >&2
-  exit 1
-fi
+_ts_common="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../../common/ts" && pwd)" || exit 1
+[ -f "$_ts_common/find-device.sh" ] || { echo "薄壳：未找到 $_ts_common/find-device.sh" >&2; exit 1; }
+exec bash "$_ts_common/find-device.sh" "$@"

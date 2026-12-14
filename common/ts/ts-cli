@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# ts-cli — Tailscale 节点运维统一入口（W0-3 / TS-02）
+#
+# 子命令（CLI 类走 tailscale 二进制；API 类走 lib.sh ts_api = Admin API）：
+#   up / down / status                 CLI 类
+#   list-devices / expire / authorize / rename / routes   API 类（新增五命令）
+#   create-node / find-device / remove-node             生命周期（CLI+API 混合，委托同目录脚本）
+#
+# 离线测试：env TS_API_ENDPOINT 覆写 API 基址 + PATH 注入 mock tailscale/curl/sudo/docker
+# （见 common/ts/tests/）；生产环境无需任何 mock。
+# shellcheck shell=bash
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<'EOF'
+ts-cli — Tailscale 节点运维统一入口
+
+用法: ts-cli <子命令> [参数]
+      ts-cli <子命令> --help   查看该子命令用法
+
+子命令:
+  CLI 类（tailscale 二进制）
+    up [--hostname <名称>] [--container <容器名>]
+                            节点上线
+    down [--container <容器名>]
+                            节点下线（保留身份，可 up 恢复）
+    status [--container <容器名>] [--json] [tailscale status 原生参数...]
+                            查看节点状态
+
+  API 类（Admin API）
+    list-devices           列出 tailnet 全部设备（表格：NAME/ID/ADDRESSES/LASTSEEN）
+    expire <id|节点名>     使设备密钥过期（POST /device/<id>/expire）
+    authorize <id|节点名>  授权设备（POST /device/<id>/authorize）
+    rename <id|节点名> <新名>
+                           设备改名（POST /device/<id>/rename，body name=）
+    routes                 列出 tailnet 子网路由（GET /tailnet/-/routes）
+
+  生命周期（委托 common/ts 同名脚本）
+    create-node --name <节点名> [--authkey <KEY>] [--container <容器名>]
+                           创建节点（同名冲突处理）
+    find-device <节点名>   按名称查设备 ID（控制面延迟重试）
+    remove-node <节点名>   从 tailnet 删除节点（释放名称）
+
+环境变量:
+  TS_API_KEY       Admin API 凭证（env 优先；或 common/ts/.dev.vars，登记见 docs/19）
+  TS_API_ENDPOINT  API 基址覆写（默认 https://api.tailscale.com/api/v2；测试用）
+
+示例:
+  ts-cli status --json
+  ts-cli list-devices
+  ts-cli create-node --name gw-node --container magpie-gw-ts
+EOF
+}
+
+usage_up() {
+  cat <<'EOF'
+用法: ts-cli up [--hostname <名称>] [--container <容器名>]
+  节点上线。--container 经 docker exec 在指定容器内操作；否则操作本机（非 root 自动加 sudo）。
+EOF
+}
+usage_down() {
+  cat <<'EOF'
+用法: ts-cli down [--container <容器名>]
+  节点下线，保留身份可随时 up 恢复。--container 经 docker exec 在指定容器内操作。
+EOF
+}
+usage_status() {
+  cat <<'EOF'
+用法: ts-cli status [--container <容器名>] [tailscale status 原生参数...]
+  查看 Tailscale 状态；如 ts-cli status --json（输出 JSON）、ts-cli status（简要表）。
+EOF
+}
+usage_list_devices() {
+  cat <<'EOF'
+用法: ts-cli list-devices
+  列出 tailnet 全部设备，表格列：NAME / ID / ADDRESSES / LASTSEEN。
+  走 Admin API GET /tailnet/-/devices（需 TS_API_KEY）。
+EOF
+}
+usage_expire() {
+  cat <<'EOF'
+用法: ts-cli expire <id|节点名>
+  使设备密钥过期（节点将掉线直至重新认证）。走 POST /device/<id>/expire。
+  参数可传数字设备 ID，或节点名（自动查 ID，无重试）。
+EOF
+}
+usage_authorize() {
+  cat <<'EOF'
+用法: ts-cli authorize <id|节点名>
+  授权设备接入。走 POST /device/<id>/authorize。
+  参数可传数字设备 ID，或节点名（自动查 ID，无重试）。
+EOF
+}
+usage_rename() {
+  cat <<'EOF'
+用法: ts-cli rename <id|节点名> <新名>
+  设备改名。走 POST /device/<id>/rename，请求体 name=<新名>。
+  第 1 参数可传数字设备 ID，或节点名（自动查 ID，无重试）。
+EOF
+}
+usage_routes() {
+  cat <<'EOF'
+用法: ts-cli routes
+  列出 tailnet 子网路由，表格列：ID / PREFIX / NODE / APPROVED / ADVERTISED。
+  走 Admin API GET /tailnet/-/routes（需 TS_API_KEY）。
+EOF
+}
+usage_create_node() {
+  cat <<'EOF'
+用法: ts-cli create-node --name <节点名> [--authkey <KEY>] [--container <容器名>]
+  创建/注册节点（固定名，含同名冲突处理：非本机同名 → API 删除后重建；本机同名 → 复用）。
+  名称约束：仅字母、数字、连字符。
+EOF
+}
+usage_find_device() {
+  cat <<'EOF'
+用法: ts-cli find-device <节点名>
+  按名称查询设备 ID，输出纯 ID（控制面延迟重试，默认上限 120s）。
+EOF
+}
+usage_remove_node() {
+  cat <<'EOF'
+用法: ts-cli remove-node <节点名>
+  从 tailnet 删除节点释放名称（仅网络侧；本机注销另行 tailscale logout）。
+  前缀匹配同名节点全部删除，删除后复检。
+EOF
+}
+
+# 数字参数视为设备 ID 直接使用；否则按节点名查 ID（单次查询，无重试）
+resolve_id() {
+  local arg="$1"
+  if [[ "$arg" =~ ^[0-9]+$ ]]; then
+    echo "$arg"; return 0
+  fi
+  find_device_id "$arg" 0 || { echo "[ts-cli] 未找到设备: $arg（可传数字 ID 或节点名）" >&2; return 1; }
+}
+
+# API 类：设备列表表格（NAME/ID/ADDRESSES/LASTSEEN）
+print_devices_table() {
+  printf '%-42s %-20s %-40s %s\n' NAME ID ADDRESSES LASTSEEN
+  jq -r '.devices[]? | [.name, .id, ((.addresses // []) | join(",")), (.lastSeen // "-")] | @tsv' |
+    while IFS=$'\t' read -r n i a l; do
+      printf '%-42s %-20s %-40s %s\n' "$n" "$i" "$a" "$l"
+    done
+}
+
+# API 类：路由列表表格（ID/PREFIX/NODE/APPROVED/ADVERTISED）
+print_routes_table() {
+  printf '%-24s %-20s %-30s %-10s %s\n' ID PREFIX NODE APPROVED ADVERTISED
+  jq -r '.routes[]? | [.id, .prefix, .node, (.approved | tostring), (.advertised | tostring)] | @tsv' |
+    while IFS=$'\t' read -r i p n ap ad; do
+      printf '%-24s %-20s %-30s %-10s %s\n' "$i" "$p" "$n" "$ap" "$ad"
+    done
+}
+
+cmd_status() {
+  local help=0 target="" args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h|--help) help=1; shift ;;
+      --container) target="$2"; shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  if [ "$help" = 1 ]; then usage_status; return 0; fi
+  if [ -n "$target" ]; then
+    # 容器路径不加 sudo（213 实证 sudo 挂死；容器内本身 root）
+    docker exec "$target" tailscale status "${args[@]}"
+  else
+    ${TS_SUDO} tailscale status "${args[@]}"
+  fi
+}
+
+cmd_expire() {
+  [ $# -ge 1 ] || { usage_expire >&2; return 2; }
+  local id; id=$(resolve_id "$1")
+  ts_api POST "/device/$id/expire"
+  echo "[ts-cli] 已请求密钥过期: $id"
+}
+
+cmd_authorize() {
+  [ $# -ge 1 ] || { usage_authorize >&2; return 2; }
+  local id; id=$(resolve_id "$1")
+  ts_api POST "/device/$id/authorize"
+  echo "[ts-cli] 已请求授权: $id"
+}
+
+cmd_rename() {
+  [ $# -ge 2 ] || { usage_rename >&2; return 2; }
+  local id name; id=$(resolve_id "$1"); name="$2"
+  ts_api POST "/device/$id/rename" "{\"name\":\"$name\"}"
+  echo "[ts-cli] 已请求改名: $id → $name"
+}
+
+cmd_list_devices() {
+  ts_api GET /tailnet/-/devices | print_devices_table
+}
+
+cmd_routes() {
+  ts_api GET /tailnet/-/routes | print_routes_table
+}
+
+# 委托生命周期脚本；先拦截 -h/--help（被委托脚本自身不解析 --help）
+delegate() {
+  local usage_fn="$1" script="$2"; shift 2
+  if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    "$usage_fn"; return 0
+  fi
+  exec bash "$(dirname "${BASH_SOURCE[0]}")/$script" "$@"
+}
+
+# 内联 API 命令执行；同样拦截 -h/--help（否则会被当位置参数误发 API 请求）
+run_inline() {
+  local usage_fn="$1" cmd_fn="$2"; shift 2
+  if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    "$usage_fn"; return 0
+  fi
+  "$cmd_fn" "$@"
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  "") usage ;;
+  -h|--help|help) usage ;;
+  up) shift; delegate usage_up up.sh "$@" ;;
+  down) shift; delegate usage_down down.sh "$@" ;;
+  status) shift; cmd_status "$@" ;;
+  list-devices) shift; run_inline usage_list_devices cmd_list_devices "$@" ;;
+  expire) shift; run_inline usage_expire cmd_expire "$@" ;;
+  authorize) shift; run_inline usage_authorize cmd_authorize "$@" ;;
+  rename) shift; run_inline usage_rename cmd_rename "$@" ;;
+  routes) shift; run_inline usage_routes cmd_routes "$@" ;;
+  create-node) shift; delegate usage_create_node create-node.sh "$@" ;;
+  find-device) shift; delegate usage_find_device find-device.sh "$@" ;;
+  remove-node) shift; delegate usage_remove_node remove-node.sh "$@" ;;
+  *) echo "[ts-cli] 未知子命令: $cmd" >&2; usage >&2; exit 2 ;;
+esac

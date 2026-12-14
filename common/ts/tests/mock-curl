@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# mock curl（W0-4 / TS-05 离线桩）：拦截 ts_api 发出的 curl 请求
+# - 请求日志：METHOD + path（截取 /api/v2 之后）+ 可选 body，追加到 $MOCK_CURL_LOG
+# - 回放数据：$MOCK_CURL_STATE 持有设备表 JSON（首次自动内联初始化）
+#   - GET  /tailnet/-/devices → 设备表
+#   - GET  /tailnet/-/routes  → 路由表（内联桩）
+#   - DELETE /device/<id>     → 有状态：从设备表移除该设备（模拟删除传播）
+#   - POST /device/<id>/expire|authorize|rename → 空响应体
+# 需 env：MOCK_CURL_LOG、MOCK_CURL_STATE（由 run-tests.sh / mock.bats 注入）
+set -u
+method="GET"; body=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    -u|--user) shift 2 ;;
+    -H|--header) shift ;;
+    -d|--data) body="$2"; shift 2 ;;
+    -s|--silent) shift ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+[ -n "$url" ] || { echo "[mock-curl] 无 URL 参数" >&2; exit 2; }
+path="${url#*api/v2}"; path="${path%%\?*}"
+log="${MOCK_CURL_LOG:?需设置 MOCK_CURL_LOG}"
+state="${MOCK_CURL_STATE:?需设置 MOCK_CURL_STATE}"
+printf '%s %s%s\n' "$method" "$path" "${body:+ body=$body}" >> "$log"
+
+if [ ! -s "$state" ]; then
+  cat > "$state" <<'EOF'
+{"devices":[{"id":"1111","name":"mockhost.example.ts.net","addresses":["100.64.0.10"],"lastSeen":"2026-12-14T16:00:00Z"},{"id":"2222","name":"mockpeer.example.ts.net","addresses":["100.64.0.11"],"lastSeen":"2026-12-14T15:00:00Z"}]}
+EOF
+fi
+
+case "$path" in
+  /tailnet/-/devices)
+    cat "$state" ;;
+  /tailnet/-/routes)
+    cat <<'EOF'
+{"routes":[{"id":"r-1","node":"mockhost","prefix":"10.66.0.0/24","advertised":true,"approved":true},{"id":"r-2","node":"mockpeer","prefix":"10.77.0.0/24","advertised":true,"approved":false}]}
+EOF
+    ;;
+  /device/*)
+    id="${path#/device/}"; id="${id%%/*}"
+    if [ "$method" = "DELETE" ]; then
+      jq --arg id "$id" '.devices |= map(select(.id != $id))' "$state" > "$state.tmp" \
+        && mv "$state.tmp" "$state"
+    fi
+    ;;  # POST expire/authorize/rename、DELETE 均回空响应体
+  *)
+    echo "[mock-curl] 未覆盖路径: $method $path" >&2; exit 2 ;;
+esac
+exit 0

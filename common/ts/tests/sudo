@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# mock sudo（W0-4 离线桩）：直接执行被包装命令（离线环境无真实提权）
+exec "$@"

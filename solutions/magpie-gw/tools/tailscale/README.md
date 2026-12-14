@@ -3,6 +3,7 @@
 > **来源**：移植自 zeek-zhao/ai-tools `tailscale/`（scripts 6 件 + tests 15 用例；2026-12-12 v20-P3 方案四）。
 > **与原仓差异**：① `.dev.vars` 可选——部署形态下 `TS_API_KEY`/`TS_AUTHKEY` 由 deploy-up.sh 从备份 state 渲染注入环境变量，独立调试才需本目录 `.dev.vars`；② 未移植 `docker-compose.yml`/`www`（本方案有自己的 compose 栈）；③ tests 为 live 用例（真实 tailnet），不进 CI，手动 `tests/run-tests.sh` 执行。
 > **create-node.sh 语义（方案三批示）**：固定名注册；同名冲突时**非本机同名 → Admin API 删除占用后重建**（控制面延迟重试 1–60s），本机同名 → 直接复用身份。
+> **迁移说明（2026-12-14 Wave-0 W0-2，见 docs/tasks/实施计划-v2-20261214.md §5.5）**：六件实现已迁至仓库 `common/ts/`，本目录 `scripts/` 六件改为薄壳（仅转发到 `common/ts/` 对应文件，参数原样透传，函数签名与调用约定不变）。统一命令行入口为 `common/ts/ts-cli`（up/down/status/list-devices/expire/authorize/rename/routes/create-node/find-device/remove-node）；离线测试在 `common/ts/tests/`（`bash run-tests.sh`）。
 
 # tailscale
 

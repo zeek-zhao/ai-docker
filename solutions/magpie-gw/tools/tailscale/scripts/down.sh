@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# 节点下线（保留身份，可随时 up 恢复）：./down.sh [--container <容器名>]
+# 薄壳（W0-2 / TS-01）：实现已迁移 common/ts/down.sh，本文件仅参数透传执行
 set -euo pipefail
-. "$(dirname "$0")/lib.sh"
-
-TARGET=""
-[ "$1" = "--container" ] 2>/dev/null && { TARGET="$2"; shift 2; } || true
-
-TS_CLI=(tailscale)
-[ -n "$TARGET" ] && TS_CLI=(docker exec "$TARGET" tailscale)
-${TS_SUDO} "${TS_CLI[@]}" down
-echo "已下线（管理后台节点仍保留，scripts/up.sh 可恢复）"
+_ts_common="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../../common/ts" && pwd)" || exit 1
+[ -f "$_ts_common/down.sh" ] || { echo "薄壳：未找到 $_ts_common/down.sh" >&2; exit 1; }
+exec bash "$_ts_common/down.sh" "$@"
