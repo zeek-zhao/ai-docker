@@ -27,6 +27,9 @@ COPY tools/runtime/ts-cleanup.sh /usr/local/share/devbox/tools/runtime/ts-cleanu
 # TS-04（2026-12-15 拍板 构建期 COPY）：common/ts 技术库整体进镜像（唯一实现，GAP-06 双轨并轨）；
 # 仓库侧 build.sh 已将其镜像至 layered/context/common-ts/（构建上下文相对路径）
 COPY context/common-ts/ /opt/devbox/common/ts/
+# KEY-03（2026-12-15）：凭证通道库进镜像（入口/ts-cleanup 运行期 source；
+# 仓库侧 build.sh 已将其镜像至 layered/context/credentials/）
+COPY context/credentials/credentials.sh /opt/devbox/common/config/credentials.sh
 RUN chmod 755 /usr/local/bin/ts-entrypoint.sh \
               /usr/local/share/devbox/tools/runtime/ts-cleanup.sh \
               /opt/devbox/common/ts/*.sh /opt/devbox/common/ts/ts-cli \

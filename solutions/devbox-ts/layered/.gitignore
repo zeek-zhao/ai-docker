@@ -1,6 +1,5 @@
 # 构建期宿主侧 staging（scripts/build.sh 生成，不入库）
-# state/：引擎构建状态；context/common-ts/：common/ts 进镜像镜像件（TS-04）；
-# context/ca/：宿主 CA 注入件（如需随镜像分发组织根证书，可 git add -f 显式纳入）
+# state/：引擎构建状态；context/：进镜像镜像件整域（TS-04 common-ts / KEY-03 credentials /
+# ca 宿主 CA 注入件——如需随镜像分发组织根证书，可 git add -f 显式纳入）
 state/
-context/common-ts/
-context/ca/
+context/

@@ -14,9 +14,11 @@
 #   connected=true 的设备即使同名也不删，只告警（S3）。
 # 不再使用"目标名+数字后缀"正则匹配（S8 脆弱正则已移除）——旧孤儿按前缀规则统一清理。
 #
-# 凭证来源（按优先级）：
-#   1) 环境变量 TAILSCALE_API_KEY（.env 直接注入）
-#   2) 明文文件 TS_API_KEY_FILE（默认 ~/.config/devbox/tailscale-api-key，render-config 渲染落位）
+# 凭证来源（KEY-03 · 2026-12-15 通道对齐 common/config/credentials.sh，env 优先三级通道）：
+#   1) 环境变量 TAILSCALE_API_KEY（docs/19 登记注入名；compose -e 注入同属此级）
+#   2) TS_API_KEY（credentials.sh 归一名）→ TS_API_KEY_FILE（env 可覆盖路径）→ 默认
+#      ~/.config/devbox/tailscale-api-key（渲染产物/手工放置）——cred_ts_api_key 三级通道语义
+#   3) credentials.sh 镜像内副本缺席时保留 TS_API_KEY_FILE 直读兜底（向后兼容）
 #   两者皆无 → 跳过清理（警告，不阻塞启动）
 # API 地址：TS_API_BASE 覆盖（默认 https://api.tailscale.com/api/v2；隔离测试注入 mock）
 # =============================================================================
@@ -26,7 +28,8 @@ HOST="${1:-}"
 LOOP=0
 [ "${2:-}" = "--loop" ] && LOOP=1
 KEY="${TAILSCALE_API_KEY:-}"
-KEY_FILE="${TS_API_KEY_FILE:-$HOME/.config/devbox/tailscale-api-key}"
+KEY_FILE="${TS_API_KEY_FILE:-${HOME:-}/.config/devbox/tailscale-api-key}"
+CRED_LIB="${DEVBOX_CRED_LIB:-/opt/devbox/common/config/credentials.sh}"
 API="${TS_API_BASE:-https://api.tailscale.com/api/v2}"
 MAX_AGE_H="${TS_ORPHAN_MAX_AGE_H:-24}"
 SELF_ID="${TS_SELF_ID:-}"
@@ -36,13 +39,20 @@ LOCAL_HOSTNAME="${TS_SELF_HOSTNAME:-$(hostname -s 2>/dev/null || echo '')}"
 log() { printf '[ts-cleanup] %s\n' "$*"; }
 warn() { printf '[ts-cleanup][warn] %s\n' "$*" >&2; }
 
-# 凭证解析：env > 渲染产物文件
+# 凭证解析（KEY-03 · 2026-12-15）：TAILSCALE_API_KEY（登记注入名）优先 →
+# credentials.sh 三级通道（TS_API_KEY env → TS_API_KEY_FILE → 默认渲染路径）→ 文件直读兜底
+if [ -z "$KEY" ] && [ -f "$CRED_LIB" ]; then
+  # shellcheck source=/dev/null
+  . "$CRED_LIB"
+  KEY=$(cred_ts_api_key 2>/dev/null || true)
+  [ -n "$KEY" ] && log "已经 credentials.sh 三级通道取得 API Key（TS_API_KEY/TS_API_KEY_FILE）"
+fi
 if [ -z "$KEY" ] && [ -n "$KEY_FILE" ] && [ -f "$KEY_FILE" ]; then
   KEY=$(tr -d '[:space:]' < "$KEY_FILE" 2>/dev/null)
   [ -n "$KEY" ] && log "已从 $KEY_FILE 读取 API Key"
 fi
 if [ -z "$KEY" ]; then
-  warn "无可用 API Key（env TAILSCALE_API_KEY 或 $KEY_FILE 均缺失），跳过孤儿设备清理"
+  warn "无可用 API Key（TAILSCALE_API_KEY / TS_API_KEY / $KEY_FILE 均缺失），跳过孤儿设备清理"
   # 常驻模式空转（unless-stopped 下 exit 会导致 Restarting 循环刷日志）；一次性调用直接返回
   [ "$LOOP" = "1" ] && exec sleep 2147483647
   exit 0

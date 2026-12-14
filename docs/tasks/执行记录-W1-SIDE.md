@@ -75,3 +75,57 @@ ts-5c0b91f0eaae                   # context/common-ts 参与 hash，entry 解析
 TS-04 完成：devbox-ts 构建期经 context/ 语义携带 `common/ts` 真实副本进镜像，运行期按名（PATH）与符号链接双通道可调用；仓库薄壳退化为纯路径转发；`ts-lan.bats` 归属迁入本方案（GAP-02 落地）；G-06 测试入口与冒烟 bats 同步落地。**遗留**：①真实镜像构建未在 213 宿主执行（无外网拉取 tgz/基础镜像条件），`hadolint` 未安装——均**待执行**于 CI（`.github/workflows/devbox-ts-build.yml`）；②该 workflow `paths` 监听未含 `common/ts/**`（仓库根级文件超出本子代理授权域，登记待 lead/T-19 域收口）；③up 重试缝测试曾因垫片按 `$1` 匹配子命令误判（入口实为 `tailscale --socket=<path> up` 旗标先行形态）返工一次，垫片已改逐参数扫描（缺陷在垫片非入口，已在 1.2 记录）。
 
 ---
+
+## 2. KEY-03 TS 凭证注入链对齐 common/config/credentials.sh
+
+### 2.1 口径对齐设计（docs/19 登记名 × credentials.sh 三级通道）
+
+| 凭证 | 登记注入名（docs/19，compose -e 注入） | 归一名（credentials.sh） | 文件指针 | 默认文件（渲染产物） |
+| --- | --- | --- | --- | --- |
+| authkey（#16） | `TS_AUTHKEY`（env 优先） | 同名经 `cred_channel_get` | `TS_AUTHKEY_FILE`（新增通道，KEY-03 前 entry 无文件通道） | `~/.config/devbox/tailscale-authkey` |
+| apiKey（#17） | `TAILSCALE_API_KEY`（cleanup 首选，保持既有 compose 注入面不变） | `TS_API_KEY`（经 `cred_ts_api_key`） | `TS_API_KEY_FILE` | `~/.config/devbox/tailscale-api-key` |
+
+- 通道语义统一为 credentials.sh 三级：**env → VAR_FILE/默认渲染路径 → manual（`ALLOW_CRED_PROMPT=1` 且 tty，容器运行态天然不触发）**；逐级落空保持既有守卫语义（authkey→身份门控仅启 tailscaled；apiKey→warn 跳过清理不阻塞）。
+- 镜像内消费副本固定路径 `/opt/devbox/common/config/credentials.sh`（构建期 COPY）；测试缝 `DEVBOX_CRED_LIB`（env 可覆盖，默认镜像路径）供仓库形态用例直连真库。
+- 向后兼容：credentials.sh 副本缺席时保留 env 直值（entry）与 `TS_API_KEY_FILE` 直读（cleanup）兜底，行为与 KEY-03 前一致。
+
+### 2.2 改动清单
+
+| 文件 | 性质 | 说明 |
+| --- | --- | --- |
+| `solutions/devbox-ts/scripts/build.sh` | 改 | staging 增 `common/config/credentials.sh → layered/context/credentials/`（context/ 语义，参与内容寻址） |
+| `solutions/devbox-ts/layered/config/layers.yaml` | 改 | copy_entries 增 `context/credentials/`（KEY-03 注记） |
+| `solutions/devbox-ts/dockerfiles/Dockerfile.ts` | 改 | 增 `COPY context/credentials/credentials.sh /opt/devbox/common/config/credentials.sh` |
+| `solutions/devbox-ts/dockerfiles/ts-entrypoint.sh` | 改 | 凭证通道块：env `TS_AUTHKEY` 优先 → source credentials.sh `cred_channel_get TS_AUTHKEY TS_AUTHKEY_FILE ~/.config/devbox/tailscale-authkey`；`--authkey` 调用点与身份门控消息改走解析结果；头注补注入链文档注记 |
+| `solutions/devbox-ts/tools/runtime/ts-cleanup.sh` | 改 | 凭证解析段：`TAILSCALE_API_KEY`（登记名）→ credentials.sh `cred_ts_api_key`（`TS_API_KEY` 归一名 → `TS_API_KEY_FILE` → 默认渲染路径）→ 文件直读兜底；判定四条/API 语义/S7 全未动；头注补注入链文档注记 |
+| `solutions/devbox-ts/tests/ts-credentials.bats` | 新建 | KEY-03 断言 9 用例（staging 链/cleanup 四通道优先级/库级通道/entry 文件通道端到端/secret-scan） |
+| `solutions/devbox-ts/tests/bin/curl` | 新建 | curl 垫片：记录请求 argv 后模拟不可达（`MOCK_CURL_REC` 指定记录路径） |
+| `solutions/devbox-ts/tests/run-tests.sh` | 改 | 套件清单增 `ts-credentials.bats`；凭证卫生 unset 增 `TS_AUTHKEY_FILE`、`DEVBOX_CRED_LIB` |
+| `solutions/devbox-ts/tests/ts-common.bats` | 改 | 007 扫描排除 `layered/`（staging 镜像副本为 gitignore 构建产物，非仓库实现） |
+
+### 2.3 断言命令与输出摘录
+
+**① bats 全绿**（29/29：ts-common 9 + ts-entry 4 + ts-credentials 9 + ts-lan 7）：
+
+```
+ok 14 001 KEY-03 staging 链：credentials.sh 进镜像（build.sh 镜像+layers 条目+Dockerfile COPY）
+ok 15 002 cleanup env 优先（登记名 TAILSCALE_API_KEY 赢过 credentials.sh 归一名）
+ok 16 003 cleanup 归一名通道：TS_API_KEY 经 credentials.sh cred_ts_api_key 取值
+ok 17 004 cleanup 文件兜底：credentials.sh 缺席时 TS_API_KEY_FILE 直读仍在（向后兼容）
+ok 18 005 cleanup 全空：跳过语义不变（warn 均缺失 + 一次性调用退出 0）
+ok 19 006 credentials.sh 库级：TS_AUTHKEY 文件通道取值 + env 优先于文件
+ok 20 007 entry 文件通道端到端：TS_AUTHKEY_FILE 经 cred_channel_get 喂 up（mock tailscale 记录 argv）
+ok 21 008 entry env 优先回归：env 直值赢过 TS_AUTHKEY_FILE
+ok 22 009 secret-scan（验收①）：方案内无裸凭证变量默认值/真实密钥形态
+========== devbox-ts 离线汇总: pass=29 fail=0 ==========
+```
+
+**② secret-scan（验收①，grep 断言）**：`grep -rInE 'tskey-[a-z0-9]'` 与裸默认值模式（`(TS_AUTHKEY|TAILSCALE_API_KEY|TS_API_KEY|GH_TOKEN|TS_AUTHKEY_FILE)="?[A-Za-z0-9+/_-]{8,}`，限 *.sh/*.yaml/*.json）在 `solutions/devbox-ts` 全零命中。
+
+**③ 引擎级 staging/hash 实证**：`cp common/config/credentials.sh → layered/context/credentials/` 后 `hash.sh devbox-ts ts` 由 `ts-5c0b91f0eaae`（TS-04 后基线）变为 **`ts-937a612dc7f8`**——新 copy_entries 如实进入内容寻址。
+
+### 2.4 结论
+
+KEY-03 完成：devbox-ts 双凭证（authkey/apiKey）注入链全部收敛到 credentials.sh 三级通道语义，docs/19 登记名保持不变（compose 注入面零改动），密钥零硬编码（scan 断言零命中）。**遗留**：①真实镜像内 source 路径 `/opt/devbox/common/config/credentials.sh` 待 CI 镜像构建后验证（本地无外网构建条件，**待执行**）；②README 注入链节随 G-07（DOM-02）落地；③测试返工记录：`VAR=x . file && cmd` 前缀赋值在 bash 默认模式不延续到后续命令（006 首跑失败根因，生产 env 本就导出可见，纯测试构造差异）；staging 镜像副本曾误伤 007 实现唯一性扫描（已排除 `layered/`）。
+
+---

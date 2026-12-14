@@ -20,3 +20,5 @@ ts:
     - context/common-ts/   # TS-04（2026-12-15 拍板 构建期 COPY）：common/ts 技术库进镜像；
                            # scripts/build.sh 构建前镜像至 layered/context/common-ts/（context/ 语义：
                            # 参与 hash 且真实 COPY 进镜像，见引擎 build-layer.sh assemble_ctx 注释）
+    - context/credentials/ # KEY-03（2026-12-15）：凭证通道库 common/config/credentials.sh 进镜像
+                           # （COPY 至 /opt/devbox/common/config/credentials.sh；入口/清理运行期 source）

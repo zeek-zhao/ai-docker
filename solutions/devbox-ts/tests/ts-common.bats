@@ -34,7 +34,8 @@ ENTRY="$TS_SOL_ROOT/dockerfiles/ts-entrypoint.sh"
 }
 
 @test "007 无第二套 extract-hosts 实现（TailscaleIPs 解析逻辑仅存 common/ts）" {
-  [ -z "$(grep -rl 'Self\.TailscaleIPs' "$TS_SOL_ROOT" 2>/dev/null || true)" ]
+  # 排除 layered/（构建产物 staging 镜像副本，gitignore 不入库）；tests/ 内无该实现引用
+  [ -z "$(grep -rl 'Self\.TailscaleIPs' "$TS_SOL_ROOT" --exclude-dir=layered 2>/dev/null || true)" ]
 }
 
 @test "008 入口 ts-cleanup 调用点为镜像内副本路径且 Dockerfile 有对应 COPY" {

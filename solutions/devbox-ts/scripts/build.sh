@@ -24,5 +24,12 @@ mkdir -p "${HERE}/layered/context/common-ts"
 cp -a "${REPO_ROOT}/common/ts/." "${HERE}/layered/context/common-ts/"
 echo "[build] 已镜像 common/ts → layered/context/common-ts/（$(find "${HERE}/layered/context/common-ts" -type f | wc -l) 个文件，参与内容寻址）"
 
+# KEY-03（2026-12-15）：凭证通道库 common/config/credentials.sh → layered/context/credentials/
+# （同 context/ 语义进镜像；入口/ts-cleanup 运行期 source /opt/devbox/common/config/credentials.sh）
+rm -rf "${HERE}/layered/context/credentials"
+mkdir -p "${HERE}/layered/context/credentials"
+cp -a "${REPO_ROOT}/common/config/credentials.sh" "${HERE}/layered/context/credentials/credentials.sh"
+echo "[build] 已镜像 common/config/credentials.sh → layered/context/credentials/（参与内容寻址）"
+
 LAYER="${LAYER:-${1:-ts}}"
 exec bash "${ENGINE}/build-layer.sh" devbox-ts "${LAYER}"

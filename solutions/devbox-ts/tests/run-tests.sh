@@ -11,10 +11,10 @@ TS_SOL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export TS_SOL_ROOT
 tests_dir="$TS_SOL_ROOT/tests"
 export PATH="$tests_dir/bin:$TS_SOL_ROOT/tools/runtime:$PATH"   # mock 垫片 + 薄壳/入口按名可达
-unset TS_AUTHKEY TAILSCALE_API_KEY TS_API_KEY TS_API_KEY_FILE TS_API_ENDPOINT 2>/dev/null || true
+unset TS_AUTHKEY TS_AUTHKEY_FILE TAILSCALE_API_KEY TS_API_KEY TS_API_KEY_FILE TS_API_ENDPOINT DEVBOX_CRED_LIB 2>/dev/null || true
 
 rc=0
-out="$(bats --tap "$tests_dir/ts-common.bats" "$tests_dir/ts-entry.bats" "$tests_dir/ts-lan.bats" 2>&1)" || rc=$?
+out="$(bats --tap "$tests_dir/ts-common.bats" "$tests_dir/ts-entry.bats" "$tests_dir/ts-credentials.bats" "$tests_dir/ts-lan.bats" 2>&1)" || rc=$?
 printf '%s\n' "$out"
 p="$(printf '%s\n' "$out" | grep -c '^ok' || true)"
 f="$(printf '%s\n' "$out" | grep -c '^not ok' || true)"
