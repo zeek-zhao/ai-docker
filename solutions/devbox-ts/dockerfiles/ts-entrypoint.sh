@@ -11,8 +11,14 @@
 #   TS_EXTRA_ARGS       tailscale up 附加参数（默认 --accept-routes）
 #   TS_TAILSCALED_EXTRA tailscaled 附加参数
 #   TS_CLEANUP_ENABLE / TS_CLEANUP_HOSTNAME  孤儿设备清理常驻开关/目标（默认关）
+#   TS_UP_RETRY_SLEEP    up 重试间隔秒（默认 10；测试缝，离线桩用例可调小）
+#   TS_SERVE_DELAY       serve 前等待秒（默认 3；测试缝，同上）
+# 工具调用点（TS-04）：ts-cleanup 为镜像内副本固定路径；common/ts 技术库位于
+# /opt/devbox/common/ts（构建期 COPY，PATH 已注入，可按名调用 ts-cli/extract-hosts.sh）。
 # =============================================================================
 set -uo pipefail
+TS_UP_RETRY_SLEEP="${TS_UP_RETRY_SLEEP:-10}"
+TS_SERVE_DELAY="${TS_SERVE_DELAY:-3}"
 TS_STATE_DIR="${TS_STATE_DIR:-/var/lib/tailscale}"
 TS_SOCKET="${TS_SOCKET:-${TS_STATE_DIR}/tailscaled.sock}"
 TS_SERVE_CONFIG="${TS_SERVE_CONFIG:-/opt/devbox/ts/config/ts-serve.json}"
@@ -32,11 +38,11 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
       echo "[ts-entrypoint] tailscale up 完成（node=${TS_NODE_NAME:-devbox-ts}）"
       _ok=1; break
     fi
-    echo "[ts-entrypoint] tailscale up 失败（${_i}/30），10s 后重试"; sleep 10
+    echo "[ts-entrypoint] tailscale up 失败（${_i}/30），${TS_UP_RETRY_SLEEP}s 后重试"; sleep "${TS_UP_RETRY_SLEEP}"
   done
   # serve：登录成功后生效（证书由 Tailscale 自动管理）
   if [ "${_ok}" = "1" ] && [ -f "${TS_SERVE_CONFIG}" ]; then
-    sleep 3
+    sleep "${TS_SERVE_DELAY}"
     if tailscale --socket="${TS_SOCKET}" serve --config="${TS_SERVE_CONFIG}"; then
       echo "[ts-entrypoint] serve 已生效：${TS_SERVE_CONFIG}（443 → 127.0.0.1:8000）"
     else

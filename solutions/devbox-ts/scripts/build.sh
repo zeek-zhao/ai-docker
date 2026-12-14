@@ -16,5 +16,13 @@ for ca in /usr/local/share/ca-certificates/*.crt; do
   cp -f "${ca}" "${HERE}/layered/context/ca/" && echo "[build] 注入宿主机私有 CA: $(basename "${ca}")"
 done
 
+# TS-04（2026-12-15 拍板 构建期 COPY）：common/ts 技术库 → layered/context/common-ts/
+# 引擎 resolve_entry 无仓根级 common/* 形态，按 context/ 语义在构建前做宿主侧镜像
+# （先清后拷，保证 common/ts 上游变更如实进入内容哈希；本目录已 gitignore，不入库）
+rm -rf "${HERE}/layered/context/common-ts"
+mkdir -p "${HERE}/layered/context/common-ts"
+cp -a "${REPO_ROOT}/common/ts/." "${HERE}/layered/context/common-ts/"
+echo "[build] 已镜像 common/ts → layered/context/common-ts/（$(find "${HERE}/layered/context/common-ts" -type f | wc -l) 个文件，参与内容寻址）"
+
 LAYER="${LAYER:-${1:-ts}}"
 exec bash "${ENGINE}/build-layer.sh" devbox-ts "${LAYER}"

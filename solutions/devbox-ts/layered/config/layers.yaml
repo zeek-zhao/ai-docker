@@ -17,4 +17,6 @@ ts:
     - config/ts-serve.json
     - dockerfiles/ts-entrypoint.sh
     - tools/runtime/ts-cleanup.sh
-    - tools/runtime/ts-extract-hosts.sh
+    - context/common-ts/   # TS-04（2026-12-15 拍板 构建期 COPY）：common/ts 技术库进镜像；
+                           # scripts/build.sh 构建前镜像至 layered/context/common-ts/（context/ 语义：
+                           # 参与 hash 且真实 COPY 进镜像，见引擎 build-layer.sh assemble_ctx 注释）
