@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 10-base.sh —— 用户/目录/权限/SSH/auth-gate/ttyd + Caddy 网关
+# 10-base.sh —— 用户/目录/权限/SSH/ttyd + Caddy 网关
 # 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
 # shellcheck source=/dev/null
 
@@ -124,13 +124,6 @@ ssh-keygen -A >/dev/null
 /usr/sbin/sshd
 log "sshd 已启动（容器内 :22）"
 
-# 5.2 auth-gate 统一会话鉴权（Cookie 签名密钥持久化，重启不失效；v8 R1 共用凭证库分场景）
-COOKIE_SECRET="$(ensure_credential 'cookie-secret' sessionsecret '' 'cookie-secret（会话签名密钥）')"
-AUTH_USER="$DEV_USER" AUTH_PASSWORD="$DEV_PASSWORD" \
-SESSION_TTL_HOURS="${SESSION_TTL_HOURS:-168}" COOKIE_SECRET="$COOKIE_SECRET" \
-SSO_PEERS_FILE=/run/devbox/dsh/trusted-hosts.txt SSO_PORT="${WEB_PORT:-8000}" LISTEN_ADDR=127.0.0.1:9090 /usr/local/bin/auth-gate &
-log "auth-gate 已启动 (127.0.0.1:9090, 会话 ${SESSION_TTL_HOURS:-168}h, SSO 同步开)"
-
 # 5.3 ttyd Web 终端（以 dev 身份，禁 root 会话，PLAN §6.1）
 # ttyd 修正：-w 工作目录 + 字号/回滚/光标/去关页弹窗参数（2026-12-09 EXEC-HANDOFF-R36R37）。
 # 注意必须用 `zsh -l` 而非 `zsh -li`：实测（新旧镜像一致）ttyd 1.7.7 在本宿主派生 interactive
@@ -225,6 +218,7 @@ site=':{$WEB_PORT:'+os.environ['WEB_PORT']+'}'
 hosts=[h.strip().replace('https://','').replace('http://','') for h in os.environ['CADDY_HOSTS'].split(',') if h.strip()]
 hosts=[h.split(':')[0] if ':' in h and not h.endswith(']') else h for h in hosts]   # v21-M3：裸地址+统一端口（带 scheme/端口的 config 值归一化；Caddy 裸地址+tls 文件指令=无 ACME）
 newline=', '.join(('*.ts.net:'+os.environ['WEB_PORT']) if h.startswith('*') else h+':'+os.environ['WEB_PORT'] for h in hosts if h)
+newline+=', :'+os.environ['WEB_PORT']   # 无 SNI/IP 直连兜底（curl 连 IP 不发 SNI；m26079 TLS internal error 修复）
 out=[]
 done=False
 for l in ls:
@@ -250,6 +244,17 @@ else
 fi
 log "Caddy 启动（对外 :$WEB_PORT，${SCHEME}，统一会话鉴权；v15 全站 https）"
 /usr/local/bin/caddy run --config "$CADDY_CONF" --adapter caddyfile &
+# caddy 监听自检（m26079：防 gen 后旧进程/半启动竞态——15s 内 :WEB_PORT 必须监听，否则报错并展示 caddy 日志尾部）
+(
+  _cw=0
+  while [ $_cw -lt 15 ]; do
+    sleep 1; _cw=$((_cw+1))
+    if ss -tln 2>/dev/null | grep -q ":${WEB_PORT} "; then
+      log "caddy 已监听 :${WEB_PORT}（${_cw}s）"; exit 0
+    fi
+  done
+  log "错误：caddy ${_cw}s 内未监听 :${WEB_PORT}（配置见 $CADDY_CONF）"
+) &
 CADDY_PID=$!
 _wait_i=0
 while [ "$_wait_i" -lt 30 ]; do

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
 # gen-services-md.sh —— v21 SERVICES.md 凭据视图生成（纯化版：无 Magpie/Tailscale/DSH）
-# 输入：RUN_DIR / WEB_PORT / DEV_USER / DEV_PASSWORD / ROOT_PASSWORD / PORTAL_PASSWORD
-#       CADDY_HOSTS / ENABLE_PORTAL_AUTH / ENABLE_VPN / SCHEME
+# 输入：RUN_DIR / WEB_PORT / DEV_USER / DEV_PASSWORD / ROOT_PASSWORD
+#       CADDY_HOSTS / ENABLE_VPN / SCHEME
 # 输出：$RUN_DIR/SERVICES.md（唯一凭据视图；80-services 追加磁盘/源策略段）
 # 文档编号：IMG-V21-GSM · 版本：v1.0 · 2026-12-13 · 维护人：zeek.zhao
 # =============================================================================
@@ -12,9 +12,7 @@ WEB_PORT="${WEB_PORT:-8443}"
 DEV_USER="${DEV_USER:-dev}"
 DEV_PASSWORD="${DEV_PASSWORD:-}"
 ROOT_PASSWORD="${ROOT_PASSWORD:-}"
-PORTAL_PASSWORD="${PORTAL_PASSWORD:-}"
 SCHEME="${SCHEME:-https}"
-ENABLE_PORTAL_AUTH="${ENABLE_PORTAL_AUTH:-1}"
 ENABLE_VPN="${ENABLE_VPN:-0}"
 mkdir -p "$RUN_DIR"
 
@@ -30,7 +28,7 @@ cat > "${RUN_DIR}/SERVICES.md" <<MD
 
 ## 入口
 
-- 面板入口：${BASE}（登录页；auth 门${ENABLE_PORTAL_AUTH:+已启}${ENABLE_PORTAL_AUTH:-未启（直通）}）
+- 面板入口：${BASE}（各服务各自凭证，无统一会话门）
 - 站点地址：${CADDY_HOSTS:-<端口通配>}，端口 ${WEB_PORT}（${SCHEME} 自签，浏览器首次访问需信任）
 
 ## 凭据
@@ -39,7 +37,6 @@ cat > "${RUN_DIR}/SERVICES.md" <<MD
 |---|---|---|
 | dev | ${DEV_PASSWORD:+（见 config.yaml）}${DEV_PASSWORD:-（见 config.yaml）} | 面板登录 / FileBrowser / SSH 密码登录 |
 | root | （见 config.yaml） | 容器 root（su/sudo） |
-| portal | （见 config.yaml） | 面板访问门（auth-gate） |
 
 > 安全口径：凭据明文仅存于唯一配置源（本地 600 / 私有备份仓）；本视图只提示位置不回显明文。
 
@@ -51,7 +48,6 @@ cat > "${RUN_DIR}/SERVICES.md" <<MD
 | FileBrowser | 8081（经面板 /file-share/） | 文件共享（dev 登录） |
 | HomePage | 3000（面板首页） | 服务卡片 |
 | Web 终端（ttyd） | 7681（经面板 /term） | dev 登录后直开 |
-| auth-gate | 9090（仅回环） | 会话门 |
 | sshd | 22（宿主发布见 config network.ssh_bind） | SSH（给了 ssh_pubkey 则关闭密码登录） |
 MD
 

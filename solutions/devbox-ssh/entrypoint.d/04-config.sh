@@ -37,12 +37,9 @@ load_config() {
   DEV_PASSWORD="$(cfg_yq '.auth.users[0].password' '')"
   DEV_SSH_PUBKEY="$(cfg_yq '.auth.users[0].ssh_pubkey' '')"
   ROOT_PASSWORD="$(cfg_yq '.auth.users[1].password' '')"
-  PORTAL_PASSWORD="$(cfg_yq '.auth.portal_password' '')"
-  # ---- 服务开关 ----
   SVC_FILEBROWSER="$(cfg_yq '.services.filebrowser' 'true')"
   SVC_HOMEPAGE="$(cfg_yq '.services.homepage' 'true')"
   SVC_TERMINAL="$(cfg_yq '.services.terminal' 'true')"
-  SVC_PORTAL_AUTH="$(cfg_yq '.services.portal_auth' 'true')"
   VPN_ENABLED="$(cfg_yq '.services.vpn.enabled' 'false')"
   VPN_UUID="$(cfg_yq '.services.vpn.uuid' '')"
   VPN_SHARECODE="$(cfg_yq '.services.vpn.sharecode' '')"
@@ -52,9 +49,8 @@ load_config() {
   BK_PATH="$(cfg_yq '.backup.path' '')"
 
   # ---- 派生运行变量（与既有模块约定对齐） ----
-  export DEV_PASSWORD ROOT_PASSWORD PORTAL_PASSWORD WEB_PORT CONFIG_FILE
+  export DEV_PASSWORD ROOT_PASSWORD WEB_PORT CONFIG_FILE
   export ENABLE_TLS=$([ "$TLS_MODE" = "none" ] && echo 0 || echo 1)
-  export ENABLE_PORTAL_AUTH=$([ "$SVC_PORTAL_AUTH" = "true" ] && echo 1 || echo 0)
   export ENABLE_VPN=$([ "$VPN_ENABLED" = "true" ] && echo 1 || echo 0)
   export VPN_UUID VPN_SHARECODE SSH_BIND CADDY_HOSTS
   log "配置已加载：$CONFIG_FILE（name=$CFG_NAME port=$WEB_PORT tls=$TLS_MODE hosts=${CADDY_HOSTS:-<通配>} vpn=$ENABLE_VPN）"

@@ -18,7 +18,9 @@ concurrency:
 
 env:
   REG_FULL: ghcr.io/${{ github.repository_owner }}
-  IMAGE: devbox-ssh   # v21 独立包（方案名=镜像名；勿复用 v20 devbox 包，避免 tag 污染）
+  IMAGE: devbox-ssh      # 方案名=镜像名（v21 命名规范：无版本后缀）
+  KIT_IMAGE: devbox-ssh-kit   # 部署载体 kit 独立包
+  # tag 通道：main → latest+YYYYMMDD（不可变快照）；分支 → dev-<分支名>（分支内滚动）
 
 permissions:
   contents: write
@@ -43,8 +45,8 @@ jobs:
       - name: compose config 校验
         run: |
           cd solutions/devbox-ssh
-          WEB_PORT=8443 SSH_PUBLISH= DEVBOX_IMAGE=devbox:ci \
-          docker compose -f docker-compose.yml -p devbox-ssh-v21 config --quiet
+          WEB_PORT=8443 SSH_PUBLISH= DEVBOX_IMAGE=devbox-ssh:ci \
+          docker compose -f docker-compose.yml -p devbox-ssh config --quiet
 
   build:
     runs-on: ubuntu-latest
@@ -63,25 +65,29 @@ jobs:
         run: |
           _tag="$(python3 -c "import yaml;print(yaml.safe_load(open('solutions/devbox-ssh/layered/config/layers.yaml'))['app']['args']['BASE_LAYER_TAG'])")"
           echo "tag=$_tag" >> "$GITHUB_OUTPUT"
-      - name: 构建 app 层（devbox-ssh-v21）
+      - name: 构建 app 层（tag 矩阵：latest+日期 / dev-<分支>）
+        id: buildapp
         # steps.base.outputs.tag 已是完整 digest ref，不再加前缀
         run: |
-          _sha="$(git rev-parse --short=8 HEAD)"
+          _date="$(date -u +%Y%m%d)"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            _tags="-t ${REG_FULL}/${IMAGE}:latest -t ${REG_FULL}/${IMAGE}:${_date}"
+            _label="latest + ${_date}（快照）"
+          else
+            _branch="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+            _tags="-t ${REG_FULL}/${IMAGE}:dev-${_branch}"
+            _label="dev-${_branch}"
+          fi
           docker build -f solutions/devbox-ssh/Dockerfile.app \
             --build-arg BASE_LAYER_TAG="${{ steps.base.outputs.tag }}" \
-            -t "${REG_FULL}/${IMAGE}:v21-app-${_sha}" solutions/devbox-ssh
-          docker push "${REG_FULL}/${IMAGE}:v21-app-${_sha}"
-          echo "sha_tag=v21-app-${_sha}" >> "$GITHUB_OUTPUT" && echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:v21-app-${_sha}" >> "$GITHUB_ENV"
-      - name: 别名 v21
-        run: |
-          docker pull "$IMAGE_TAG"
-          docker tag "$IMAGE_TAG" "${REG_FULL}/${IMAGE}:v21"
-          docker push "${REG_FULL}/${IMAGE}:v21"
+            $_tags solutions/devbox-ssh
+          for t in $_tags; do docker push "${t#-t }"; done
+          echo "IMAGE_TAG=${REG_FULL}/${IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-') )" >> "$GITHUB_ENV"
       - name: 镜像内静态 bats（运行时用例自动 skip）
         run: |
-          docker run --rm --entrypoint bats "$IMAGE_TAG" /usr/local/share/devbox/tests/v21.bats
+          docker run --rm --entrypoint bats "${REG_FULL}/${IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-') )" /usr/local/share/devbox/tests/v21.bats
       - name: 摘要
-        run: echo "### devbox-ssh-v21 构建 ✅ $IMAGE_TAG" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "### devbox-ssh 构建 ✅（tag 见上，矩阵=latest+YYYYMMDD/dev-<分支>）" >> "$GITHUB_STEP_SUMMARY"
 
   deploy-kit:
     runs-on: ubuntu-latest
@@ -97,21 +103,24 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 构建 deploy-kit（上下文=仓库根，COPY common/）
         run: |
-          _sha="$(git rev-parse --short=8 HEAD)"
+          _date="$(date -u +%Y%m%d)"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            _ktags="-t ${REG_FULL}/${KIT_IMAGE}:latest -t ${REG_FULL}/${KIT_IMAGE}:${_date}"
+          else
+            _ktags="-t ${REG_FULL}/${KIT_IMAGE}:dev-$( echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+          fi
           if ! docker build -f solutions/devbox-ssh/deploy-kit/Dockerfile \
-            -t "${REG_FULL}/devbox-ssh:kit-${_sha}" \
-            -t "${REG_FULL}/devbox-ssh:kit" . > /tmp/kitbuild.log 2>&1; then
+            $_ktags . > /tmp/kitbuild.log 2>&1; then
             tail -80 /tmp/kitbuild.log > build-failure.log || true
             git config user.name "ci-log-bot"; git config user.email "zeek.zhao@foxmail.com"
             git add build-failure.log && git commit -m "ci: deploy-kit build 失败日志（自动诊断，修复后删除）" && git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }} || true
             tail -20 /tmp/kitbuild.log; exit 1
           fi
-          docker push "${REG_FULL}/devbox-ssh:kit-${_sha}"
-          docker push "${REG_FULL}/devbox-ssh:kit"
-          echo "### devbox-ssh:kit 构建推送 ✅（${_sha}）" >> "$GITHUB_STEP_SUMMARY"
+          for t in $_ktags; do docker push "${t#-t }"; done
+          echo "### devbox-ssh-kit 构建推送 ✅（${_ktags}）" >> "$GITHUB_STEP_SUMMARY"
       - name: kit 冒烟（镜像内工具与入口可达）
         run: |
-          docker run --rm "${REG_FULL}/devbox-ssh:kit" -c '[ -x /kit/installer/install.sh ] && bash -n /kit/installer/install.sh && [ -x /kit/tools/v21/init ] && echo kit-ok'
+          docker run --rm "${REG_FULL}/${KIT_IMAGE}:$( [ "${GITHUB_REF_NAME}" = "main" ] && echo latest || echo dev-$( echo "${GITHUB_REF_NAME}" | tr "/" "-") )" -c '[ -x /kit/installer/install.sh ] && bash -n /kit/installer/install.sh && [ -x /kit/tools/v21/init ] && echo kit-ok'
       - name: kit tag GC（滚动保留由 weekly patrol 统一清理）
         run: |
-          echo "kit 日期 tag 滚动清理挂 weekly patrol（与 gw kit GC 同机制）；latest+kit 双别名已更新"
+          echo "kit tag：latest+YYYYMMDD（main）/ dev-<分支>；快照滚动清理挂 weekly patrol"

@@ -18,7 +18,6 @@ cat <<'EOF'
 
 | 服务 | 监听 | 反代入口（tsipv 主 / tsipv4 补充） |
 |---|---|---|
-| portal(auth-gate) | 127.0.0.1:9090 | `/` `/sso-*` `/console*` |
 | caddy 汇聚 | :8080 (TS ipv4) / MagicDNS 443 | `https://<ts域名>/<path>` 与 `http://<100.x>:8080/<path>` |
 | dsh web | 127.0.0.1:3081 | `/dsh/*`（ENABLE_DSH=1） |
 | magpie web | 127.0.0.1:3430 | `/magpie/*`（ENABLE_MAGPIE=1） |

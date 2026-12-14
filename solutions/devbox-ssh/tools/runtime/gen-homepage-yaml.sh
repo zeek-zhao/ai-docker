@@ -3,7 +3,7 @@
 # gen-homepage-yaml.sh —— v21 HomePage services.yaml 生成（v2）
 # 修复（m25715）：①两层结构（组→服务，gethomepage 规范）②icon 改 mdi-*（内置）
 #                ③href host 取值链 CADDY_HOSTS 首项 → LAN_IP → 127.0.0.1+警告
-# 输入 env：WEB_PORT / SCHEME / CADDY_HOSTS / LAN_IP / ENABLE_PORTAL_AUTH /
+# 输入 env：WEB_PORT / SCHEME / CADDY_HOSTS / LAN_IP /
 #           ENABLE_VPN / SVC_FILEBROWSER / SVC_TERMINAL / HOMEPAGE_CONFIG_DIR
 # 输出：/opt/homepage/config/services.yaml
 # 文档编号：IMG-V21-GHP · 版本：v2.0 · 2026-12-13 · 维护人：zeek.zhao
@@ -13,7 +13,6 @@ WEB_PORT="${WEB_PORT:-8443}"
 SCHEME="${SCHEME:-https}"
 CADDY_HOSTS="${CADDY_HOSTS:-}"
 LAN_IP="${LAN_IP:-}"
-ENABLE_PORTAL_AUTH="${ENABLE_PORTAL_AUTH:-0}"
 ENABLE_VPN="${ENABLE_VPN:-0}"
 SVC_FILEBROWSER="${SVC_FILEBROWSER:-true}"
 SVC_TERMINAL="${SVC_TERMINAL:-true}"
@@ -35,7 +34,6 @@ mkdir -p "$OUT_DIR"
   echo "    - 面板入口:"
   echo "        icon: mdi-server"
   echo "        href: ${BASE}"
-  echo "        description: "统一会话门（portal_auth $([ "$ENABLE_PORTAL_AUTH" = 1 ] && echo 已启 || echo 未启)）""
   if [ "$SVC_FILEBROWSER" = "true" ]; then
     echo "    - 文件共享:"
     echo "        icon: mdi-folder-open"

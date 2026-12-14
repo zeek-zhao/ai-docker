@@ -18,24 +18,20 @@ ck() { # ck <名称> <命令…> —— 0 即 PASS
 }
 
 v_caddy() {
-  ck "caddy:面板登录页" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/login | grep -qE '200|302'"
+  ck "caddy:入口直达" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -q 200"   # m25967：无会话门，入口即首页
   local hosts
   hosts="$(yq eval '.network.hosts // [] | .[]' "$CFG" 2>/dev/null | sed '/^--$/d' || true)"
   local h n=0
   for h in $hosts; do
     n=$((n+1))
-    ck "caddy:host#${n}(${h})" sh -c "$CURL --resolve '${h}:${WEB_PORT}:127.0.0.1' -o /dev/null -w '%{http_code}' https://${h}:${WEB_PORT}/login | grep -qE '200|302'"
+    ck "caddy:host#${n}(${h})" sh -c "$CURL --resolve '${h}:${WEB_PORT}:127.0.0.1' -o /dev/null -w '%{http_code}' https://${h}:${WEB_PORT}/ | grep -qE '200|302'"
   done
 }
-v_auth() {
-  local pa; pa="$(yq eval '.services.portal_auth // true' "$CFG" 2>/dev/null)"
-  if [ "$pa" = "true" ]; then
-    local _h; _h="$(awk 'NR==1{print $1}' /run/devbox/caddy-hosts 2>/dev/null)"
-    # auth-gate 语义：未授权连接 TCP 层拒绝（curl 000）；已授权/localhost 放行 200。判据=非 200。
-    ck "auth:未登录被拦" sh -c "! $CURL -o /dev/null -w '%{http_code}' \"https://${_h:-127.0.0.1}:${WEB_PORT}/\" | grep -q '^200$'"
-  else
-    ck "auth:直通模式" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -qE '200|302'"
-  fi
+v_direct() {
+  # m25967：无会话门——服务各自凭证直达
+  ck "direct:homepage 200" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/ | grep -q 200"
+  ck "direct:file-share 200" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/file-share/ | grep -qE '200|302'"
+  ck "direct:term 200" sh -c "$CURL -o /dev/null -w '%{http_code}' https://127.0.0.1:${WEB_PORT}/term/ | grep -qE '200'"
 }
 v_filebrowser() {
   ck "filebrowser:服务在线" sh -c "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/ | grep -qE '200|302'"
@@ -68,12 +64,12 @@ v_vpn() {
   ck "vpn:xray 进程" sh -c "pgrep -x xray >/dev/null"
   ck "vpn:10000 监听" sh -c "ss -ltn 2>/dev/null | grep -q ':10000'"
 }
-CASES="caddy auth filebrowser homepage terminal ssh vpn"
+CASES="caddy direct filebrowser homepage terminal ssh vpn"
 target="${1:-all}"
 [ "$target" = "all" ] || CASES="$target"
 for c in $CASES; do
   case "$c" in
-    caddy) v_caddy;; auth) v_auth;; filebrowser) v_filebrowser;; homepage) v_homepage;;
+    caddy) v_caddy;; direct) v_direct;; filebrowser) v_filebrowser;; homepage) v_homepage;;
     terminal) v_terminal;; ssh) v_ssh;; vpn) v_vpn;;
     *) echo "未知服务：$c（可选：$CASES all）"; exit 1;;
   esac

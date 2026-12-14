@@ -5,17 +5,17 @@
 #   docker run -it --rm --network host --pull always \
 #     -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work \
 #     -e DEVBOX_UID="$(id -u)" -e DEVBOX_GID="$(id -g)" -e GH_TOKEN \
-#     ghcr.io/zeek-zhao/devbox-ssh:kit
+#     ghcr.io/zeek-zhao/devbox-ssh-kit:latest
 # 流程：模式选择 → 生成/拉取配置 → 产物落 /work/devbox-data/ → compose 拉起 → verify
 # 口径（用户 2026-12-13 批示）：
 #   · 备份路径 = devbox-ssh/config.<主机短名>.<YYYYMMDD-HHMMSS>.yaml（每次推送带短名+时间，保留历史）
-#   · 镜像 = ghcr.io/zeek-zhao/devbox-ssh:kit；devbox 主镜像 = ghcr.io/zeek-zhao/devbox-ssh:v21
+#   · 镜像 = ghcr.io/zeek-zhao/devbox-ssh-kit:latest；devbox 主镜像 = ghcr.io/zeek-zhao/devbox-ssh:latest（pull_policy always）
 # =============================================================================
 set -u
 
 KIT=/kit
 WORK=${WORK_DIR:-/work}
-PROJECT=${DEVBOX_PROJECT:-devbox-v21}
+PROJECT=${DEVBOX_PROJECT:-devbox-ssh}
 WEB_DEFAULT=${WEB_PORT_DEFAULT:-8443}
 SSH_DEFAULT=${SSH_PUBLISH_DEFAULT:-2222}
 DATA="$WORK/devbox-data"
@@ -26,7 +26,7 @@ SHORT=$(hostname -s 2>/dev/null || cat /etc/hostname 2>/dev/null || echo unknown
 BACKUP_REPO=${CONFIG_REPO:-zeek-zhao/devbox-backup}
 BACKUP_BRANCH=${CONFIG_BRANCH:-main}
 BACKUP_PATH_PREFIX="devbox-ssh"
-IMAGE=${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-ssh:v21}
+IMAGE=${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-ssh:latest}
 
 say()  { printf '\033[1;32m[install]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*"; }
@@ -104,9 +104,11 @@ for k in os.environ["CONFIG_KEY"].split("."):
     if v is None: break
 print(v if v is not None else "")'; }
 WEB_PORT=$(read_cfg "$CONFIG" network.web_port); WEB_PORT=${WEB_PORT:-8443}
+PULL_POLICY=always; case "$IMAGE" in ghcr.io/*) ;; *) PULL_POLICY=missing;; esac   # 非 ghcr 镜像（本地/CI）不拉远端
 SSH_PUBLISH=$(read_cfg "$CONFIG" network.ssh_bind); SSH_PUBLISH=${SSH_PUBLISH:-2222}
 cat > "$ENVF" <<EOF
 DEVBOX_IMAGE=$IMAGE
+PULL_POLICY=$PULL_POLICY
 DEVBOX_NAME=$PROJECT
 CONFIG_FILE=$HOST_SRC/devbox-data/config.yaml
 WEB_PORT=$WEB_PORT
@@ -122,7 +124,7 @@ say "渲染完成 $ENVF（CONFIG_FILE 按宿主绝对路径注入 compose）"
 
 say "compose 拉起（devbox 单容器，端口 $WEB_PORT / SSH $SSH_PUBLISH）"
 docker compose -f "$KIT/docker-compose.yml" --env-file "$ENVF" -p "$PROJECT" up -d --force-recreate \
-  || die "compose 拉起失败（回查：docker compose -f $KIT/docker-compose.yml --env-file $ENVF -p devbox-v21 up -d）"
+  || die "compose 拉起失败（回查：docker compose -f $KIT/docker-compose.yml --env-file $ENVF -p devbox-ssh up -d）"
 
 # ---- 5. verify + 凭证清单 -------------------------------------------------------
 say "等待 healthy（最长 60s）"

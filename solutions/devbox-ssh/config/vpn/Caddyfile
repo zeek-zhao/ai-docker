@@ -1,8 +1,7 @@
 # =============================================================================
 # Caddyfile v21 —— devbox-ssh 单端口统一反代 + VPN（纯化版，IMG-V21）
-# v21 口径：无 Magpie/DSH（归各自方案）。路由：/_auth 登录 → forward_auth 统一会话
-# → /（HomePage） /term /file-share /sys-share /sso-sync /sso-ticket
-# → /vless/*（免 web 会话鉴权，交 Xray UUID 校验）
+# v21 口径：无 Magpie/DSH（归各自方案）、无会话门（UI 登录即各自凭证，m25967）。
+# 路由：/（HomePage） /term /file-share /sys-share /vless/*
 # 基于 v20 版删减：/v1/*、/dsh、/magpie、/console*、@magpie_api、@dsh_xhr 全部移除
 # =============================================================================
 {
@@ -14,17 +13,6 @@
 	encode zstd gzip
 
 	route {
-		# 登录/登出页直连 auth-gate（免鉴权区）
-		@auth_free path /login /logout
-		handle @auth_free {
-			reverse_proxy 127.0.0.1:9090
-		}
-
-		# 登录/登出（兼容别名）
-		handle_path /_auth/* {
-			reverse_proxy 127.0.0.1:9090
-		}
-
 		handle /vws {
 			reverse_proxy 127.0.0.1:10001
 		}
@@ -39,11 +27,6 @@
 		}
 		handle /vless/* {
 			reverse_proxy 127.0.0.1:10000
-		}
-
-		# 统一登录态会话鉴权
-		forward_auth 127.0.0.1:9090 {
-			uri /verify
 		}
 
 		# /term → ttyd Web 终端
@@ -64,14 +47,6 @@
 			reverse_proxy 127.0.0.1:8082
 		}
 
-
-		# ---------- 跨入口会话同步（票换登，需已登录） ----------
-		handle /sso-sync {
-			reverse_proxy 127.0.0.1:9090
-		}
-		handle /sso-ticket {
-			reverse_proxy 127.0.0.1:9090
-		}
 
 
 		# / → HomePage 导航首页（兜底，必须置于 route 末位）

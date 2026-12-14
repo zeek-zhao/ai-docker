@@ -76,7 +76,6 @@ fi
 echo "── 本地生成模式（随机密码逐项确认） ──"
 PW_DEV="$(ask_secret 'dev 密码（面板/FileBrowser/SSH 登录）' "$(gen_pw)")"
 PW_ROOT="$(ask_secret 'root 密码' "$(gen_pw)")"
-PW_PORTAL="$(ask_secret 'portal 访问密码' "$(gen_pw)")"
 UUID_VPN="${SETV[vpn_uuid]:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || echo "$(gen_pw)-v21")}"
 HOSTS_DEFAULT="${SETV[hosts]:-$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -1)}"
 HOSTS="$(ask '站点地址列表（逗号分隔，IP/域名/通配；空=端口通配）' "$HOSTS_DEFAULT")"
@@ -100,7 +99,6 @@ network:
   hosts:$( [ -n "$HOSTS" ] && printf '\n    - "%s"\n' $(echo "$HOSTS" | tr ',' ' ') || echo " []")
   tls: { mode: self-signed }
 auth:
-  portal_password: "$PW_PORTAL"
   users:
     - name: dev
       password: "$PW_DEV"
@@ -123,7 +121,7 @@ backup:
 YAML
 chmod 600 "$OUT"
 echo "已生成：$OUT（$(wc -c < "$OUT") bytes，600）"
-echo "凭据摘要：dev=$PW_DEV  root=$PW_ROOT  portal=$PW_PORTAL  vpn-uuid=$UUID_VPN"
+echo "凭据摘要：dev=$PW_DEV  root=$PW_ROOT  vpn-uuid=$UUID_VPN"
 if confirm "推送备份仓（本地文件 ≡ 远端文件，哈希比对）？"; then
   CONFIG_REPO="${CONFIG_REPO:-$(ask '备份仓库（owner/repo）' '')}"
   CONFIG_PATH="${CONFIG_PATH:-$(ask '仓库内配置文件路径' 'devbox-ssh/config.yaml')}"

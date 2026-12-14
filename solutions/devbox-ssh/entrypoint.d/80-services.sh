@@ -7,7 +7,7 @@
 gen_services() {
 # ---------- 6.1) 服务汇总文件（gen-services-md.sh 统一生成+即用链接） ----------
 SUMMARY="${RUN_DIR}/SERVICES.md"
-WEB_PORT="${WEB_PORT}" PORTAL_PASSWORD="${PORTAL_PASSWORD}" \
+WEB_PORT="${WEB_PORT}" \
   /usr/local/share/devbox/tools/runtime/gen-services-md.sh || log "警告：SERVICES.md 生成失败（gen-services-md.sh 非 0 退出）"
 
 # v13 §5.4.2：磁盘水位写入 SERVICES.md
@@ -33,7 +33,7 @@ HOMEPAGE_GEN=/usr/local/share/devbox/tools/runtime/gen-homepage-yaml.sh
 if [ -f "$HOMEPAGE_GEN" ]; then
   RUN_DIR="$RUN_DIR" WB_SECRET_PERSIST_DIR="${WB_SECRET_PERSIST_DIR:-/var/lib/devbox}" DEV_USER="$DEV_USER" \
     DEV_PASSWORD="$DEV_PASSWORD" SCHEME="$SCHEME" WEB_PORT="${WEB_PORT}" \
-    CADDY_HOSTS="${CADDY_HOSTS}" LAN_IP="${LAN_IP:-}" ENABLE_PORTAL_AUTH="${ENABLE_PORTAL_AUTH}" ENABLE_VPN="${ENABLE_VPN}" \
+    CADDY_HOSTS="${CADDY_HOSTS}" LAN_IP="${LAN_IP:-}" ENABLE_VPN="${ENABLE_VPN}" \
     SVC_FILEBROWSER="$SVC_FILEBROWSER" SVC_HOMEPAGE="$SVC_HOMEPAGE" SVC_TERMINAL="$SVC_TERMINAL" \
     bash "$HOMEPAGE_GEN" || log "警告：HomePage services.yaml 生成失败（gen-homepage-yaml.sh）"
 else
