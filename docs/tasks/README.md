@@ -1,8 +1,8 @@
 # docs/tasks/ —— 治理任务并行拆分总索引
 
 > 生成口径：本轮（2026-12-14）对治理体系全部「待执行实施任务」做并行拆分。
-> **全部任务状态均为 pending，本轮只做计划文档，未执行任何任务**（诚实性红线，
-> 见仓库根 `AGENTS.md` §3.5）。
+> 状态口径：初始全 pending（诚实性红线，见仓库根 `AGENTS.md` §3.5）；执行状态随
+> 波次回填，核对记录见 `执行核对-20261214.md`。
 
 ## 1 定位与分工（目录名冲突说明）
 
@@ -17,22 +17,22 @@
 
 | 编号 | 名称（文件） | 来源主线 | 前置依赖 | 并发批次 | 状态 |
 |---|---|---|---|---|---|
-| T-01 | `T-01-cleanup-pre.md` | docs/14 P0 | 无 | Batch 1 | pending |
+| T-01 | `T-01-cleanup-pre.md` | docs/14 P0 | 无 | Batch 1 | done（16ea764+d4e4ad0） |
 | T-02 | `T-02-retire-mcp-suite.md` | docs/14 P1+P4、docs/10 P6 | T-01 | Batch 2 | pending |
-| T-03 | `T-03-devbox-stack-removal.md` | docs/18 S1~S6 | 外部 D-1~D-4 批示 | Batch 2 | pending |
+| T-03 | `T-03-devbox-stack-removal.md` | docs/18 S1~S6 | 外部 D-1~D-4 批示 | Batch 2 | done（16ea764） |
 | T-04 | `T-04-devbox-stack-followup.md` | docs/18 S7+S8 | T-03、外部 D-2/D-3 | Batch 3 | pending |
 | T-05 | `T-05-image-channel-migration.md` | docs/01 §9/§10.2 | （改造段在 T-08 后） | Batch 2→3 | pending |
 | T-06 | `T-06-engine-layer-prefix.md` | docs/01 §7.3 | T-05、外部 K4 | Batch 3 | pending |
-| T-07 | `T-07-ci-p0-survey.md` | docs/10 P0 | 无 | Batch 1 | pending |
+| T-07 | `T-07-ci-p0-survey.md` | docs/10 P0 | 无 | Batch 1 | done（16ea764） |
 | T-08 | `T-08-ci-p1-naming.md` | docs/10 P1 | T-07 | Batch 2 | pending |
 | T-09 | `T-09-ci-p2-p3-release-trigger.md` | docs/10 P2+P3 | T-08、≥1 周观察 | Batch 3 | pending |
 | T-10 | `T-10-ci-p5-p7-policy.md` | docs/10 P5+P7 | T-09 | Batch 4 | pending |
-| T-11 | `T-11-commonlib-batch1.md` | docs/13 §9 批次一 | 无 | Batch 1 | pending |
+| T-11 | `T-11-commonlib-batch1.md` | docs/13 §9 批次一 | 无 | Batch 1 | done（16ea764） |
 | T-12 | `T-12-commonlib-batch2-copy.md` | docs/13 §9 批次二、docs/14 P2 | T-11、外部和解拍板（副本-2） | Batch 2 | pending |
 | T-13 | `T-13-deploy-shell-templating.md` | docs/14 P3、docs/13.3 KIT-1/3/4 | T-11 | Batch 2 | pending |
 | T-14 | `T-14-commonlib-batch3-upgrade.md` | docs/13 §9 批次三 | T-12+T-13、外部案 A 拍板 | Batch 3 | pending |
-| T-15 | `T-15-engine-to-common.md` | docs/10.5（进行中）、docs/13.5 CI-4 | 迁移主体进行中 | Batch 1 登记→Batch 4 收口 | pending |
-| T-16 | `T-16-restore-sh-adaptation.md` | docs/15 §4.9/§4.10 | 无 | Batch 1 | pending |
+| T-15 | `T-15-engine-to-common.md` | docs/10.5（进行中）、docs/13.5 CI-4 | 迁移主体进行中 | Batch 1 登记→Batch 4 收口 | done 主体（16ea764，收口挂 Batch 4） |
+| T-16 | `T-16-restore-sh-adaptation.md` | docs/15 §4.9/§4.10 | 无 | Batch 1 | done（7f69818） |
 | T-17 | `T-17-registry-ci-readpoints.md` | docs/01 §14.3 | T-07（name-check）、T-09（gc/release-publish） | Batch 4 | pending |
 | T-18 | `T-18-rectify-devbox-family.md` | docs/16 G-01~08/12/13/20/23/24 | 无（联动协调见任务文档） | Batch 1 | pending |
 | T-19 | `T-19-rectify-magpie-mcpgw.md` | docs/16 G-14~19 | T-12/T-13 协调、G-17 挂 T-04（K-1） | Batch 3 | pending |
