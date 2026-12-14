@@ -34,8 +34,8 @@
 | T-15 | `T-15-engine-to-common.md` | docs/10.5（进行中）、docs/13.5 CI-4 | 迁移主体进行中 | Batch 1 登记→Batch 4 收口 | done 主体（16ea764，收口挂 Batch 4） |
 | T-16 | `T-16-restore-sh-adaptation.md` | docs/15 §4.9/§4.10 | 无 | Batch 1 | done（7f69818） |
 | T-17 | `T-17-registry-ci-readpoints.md` | docs/01 §14.3 | T-07（name-check）、T-09（gc/release-publish） | Batch 4 | pending |
-| T-18 | `T-18-rectify-devbox-family.md` | docs/16 G-01~08/12/13/20/23/24 | 无（联动协调见任务文档） | Batch 1 | pending |
-| T-19 | `T-19-rectify-magpie-mcpgw.md` | docs/16 G-14~19 | T-12/T-13 协调、G-17 挂 T-04（K-1） | Batch 3 | pending |
+| T-18 | `T-18-rectify-devbox-family.md` | docs/16 G-01~08/12/13/20/23/24 + 拍板项 GAP-03/GAP-04（域 A devbox-ssh + 域 B devbox-dsh/ts + 引擎/全局） | 无硬依赖（联动协调见任务文档；GAP-04 与实施计划-v2 Wave-IMG 同批） | Batch 1 | pending（已拍板四域拆分 2026-12-14 B-10，任务书 v1.1） |
+| T-19 | `T-19-rectify-magpie-mcpgw.md` | docs/16 G-14~19 + 渲染归属迁移（docs/10.5 引用修正余量）（域 C magpie-gw + 域 D mcp-gw/渲染归属） | T-12/T-13 协调、G-17 挂 T-04（K-1）；引擎接入联动实施计划-v2 Wave-IMG | Batch 3 | pending（已拍板四域拆分 2026-12-14 B-10，任务书 v1.1） |
 | T-20 | `T-20-key-rotation.md` | key-management.md → docs/19 | 外部 docs/19 产出完成 | 挂外部时点 | pending |
 
 ## 3 依赖关系图

@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 |---|---|
 | 文档编号 | 19 |
-| 版本 | v1.0 |
+| 版本 | v1.1 |
 | 日期 | 2026-12-14 |
-| 状态 | 生效（轮换周期建议与负责人归属含「待确认」项，需求方批示后升版） |
+| 状态 | 生效 v1.1（2026-12-14 轮换周期三档制已拍板回填；负责人归属等其余待确认项仍在） |
 | 编制 | zeek.zhao |
 
 > **脱敏声明**：本文为全仓 Key（密钥/凭证）登记与规范文档，**全文不含任何真实密钥值**。
@@ -104,7 +104,7 @@
 | 注入方式 | 进入运行时的通道（§7） |
 | 负责人 | 默认 zeek.zhao；无法归属处标「待确认」 |
 | 管理方式 | 生成机制：随机生成 / 上游签发 / 手动创建 / CI 内置 |
-| 轮换周期建议 | §8.2 建议值 + 「[待补充：轮换周期]」标注，待需求方批示 |
+| 轮换周期建议 | 2026-12-14 拍板三档制回填（档①SSH/密码类 90 天、档②API key 类 GH/TS 180 天、档③会话类随登出轮换；三档未单列类目维持原建议），详见 §8.2 |
 
 > 下列各表 **不含任何 Key 值**；「值」一律见对应存放位置。
 
@@ -112,29 +112,29 @@
 
 | # | Key 名称 | 用途 | 所属方案/域 | 存放位置（不入库） | 注入方式 | 负责人 | 管理方式 | 轮换周期建议 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | devbox 面板 web_key（MAGPIE_WEB_KEY） | devbox 面板（Magpie）登录 | devbox-dsh / magpie 全链 | devbox-dsh kit values `credentials.magpie_web_key`；magpie-gw `deploy/config.yaml`；devbox 侧持久化 `/var/lib/devbox/magpie-web-key` | compose env（MAGPIE_WEB_KEY） | zeek.zhao | 随机生成（entrypoint.d/45-gw.sh 自动生成并持久化；占位示例见 `deploy-values.example.yaml`） | 面板密码类 180 天 [待补充：轮换周期] |
-| 2 | magpie-gw 面板 web_key（deploy `credentials.web_key`） | magpie-gw 独立栈面板登录 | magpie-gw | `solutions/magpie-gw/deploy/config.yaml`（唯一源） | compose env | zeek.zhao | 随机生成/手动创建 | 面板密码类 180 天 [待补充：轮换周期] |
-| 3 | magpie-gw 网关主 Key（`gateway_key_usage`，env MAGPIE_GATEWAY_KEY） | magpie `/v1` 网关鉴权（Bearer）；远端 DSH 同值引用 | magpie-gw / devbox-dsh | `deploy/config.yaml`（唯一源）；devbox-dsh kit values `MAGPIE_GW_USAGE_KEY`；devbox 侧 `/var/lib/devbox/magpie-gateway-key` | compose env | zeek.zhao | 随机生成（16 字符以上，D5 教训：magpie 最短 16 字符） | 服务间 key 180 天 [待补充：轮换周期] |
-| 4 | magpie-gw 部署 Key（`gateway_key_deploy`，deploy- 前缀） | Caddy 反代入口鉴权（部署面） | magpie-gw | `deploy/config.yaml`（唯一源） | compose env（并入 CADDY_GATEWAY_KEYS） | zeek.zhao | 随机生成 | 服务间 key 180 天 [待补充：轮换周期] |
-| 5 | magpie-gw 开发 Key（`gateway_key_dev`，dev- 前缀） | Caddy 反代入口鉴权（开发面） | magpie-gw | `deploy/config.yaml`（唯一源） | compose env（并入 CADDY_GATEWAY_KEYS） | zeek.zhao | 随机生成 | 服务间 key 180 天 [待补充：轮换周期] |
-| 6 | magpie-gw 帮助页账号（`help_user` / `help_password`） | Caddy basic_auth `/help` 帮助页 | magpie-gw | `deploy/config.yaml`（唯一源）；Caddyfile 渲染产物 `deploy/generated/`（bcrypt 哈希，`$2a$14$` 前缀） | Caddy basic_auth（文件） | zeek.zhao | 手动创建（用户名 `help` 非秘密；密码 <masked>） | 面板密码类 180 天 [待补充：轮换周期] |
-| 7 | magpie-gw TS_AUTHKEY（`deploy.authkey`） | magpie-gw 加入 Tailscale 网络 | magpie-gw | `deploy/config.yaml`（唯一源）；可空=无 TS 模式 | compose env | zeek.zhao | 上游签发（Tailscale 管理台，一次性 key） | revoke-制 [待补充：轮换周期] |
-| 8 | mcp-gw 遗留 gw-state 凭证集（web_key / gateway_key_deploy / gateway_key_usage / gateway_key_dev / help_user / help_password） | 迁移自 magpie deploy-state 的兼容字段（config-lib.sh:170），仅供存量渲染 | mcp-gw | 部署宿主 `solutions/mcp-gw/deploy/`（目录整目录 gitignore 拦截，仓内仅 `.gitkeep`） | MCP_GW_CONFIG_FILE 单文件挂载（/run tmpfs 渲染，凭证不落盘） | zeek.zhao | 随机生成（迁移继承） | 服务间 key 180 天 [待补充：轮换周期] |
-| 9 | mcp-gw MCP 上游实例凭证 | gerrit http_password、jenkins api_token、github pat、confluence pat、atlassian 凭据等 | mcp-gw | 部署宿主 `solutions/mcp-gw/deploy/` 配置（`deploy/**` 不入库；`.example` 占位为 `<API token>` 形态） | MCP_GW_CONFIG_FILE 挂载 + tmpfs 渲染 | zeek.zhao | 上游签发（各平台管理台） | 跟随上游平台策略，建议 ≤180 天 [待补充：轮换周期] |
-| 10 | DSH 门户链接令牌（DSH token） | 门户 `/dsh/?token=` 免登链接 | devbox-dsh | `/run/devbox/dsh/url.txt`（运行时）；汇总于 `SERVICES.md`（权限 600） | file（运行时生成，不注入） | zeek.zhao | 随机生成（容器重建重签发，旧 token 401/新 303） | 随容器重建自然轮换；不设固定周期 [待补充：轮换周期] |
-| 11 | devbox 门户 dev 密码（DEV_PASSWORD） | devbox 门户 dev 账号登录 | devbox-ssh / devbox-dsh | devbox `config/values.yaml`（唯一源）；portal `.env` 与 `portal/credentials.json`（两处须一致，R35 教训）；汇总于 SERVICES.md | compose env（DEV_PASSWORD） | zeek.zhao | 随机生成（start-devbox.sh 默认 24 位；v20 起支持 values 固定密码渲染） | 面板密码类 180 天 [待补充：轮换周期] |
-| 12 | devbox 容器 root 密码（ROOT_PASSWORD） | 容器内 root 账号 | devbox-dsh | `config/values.yaml`（唯一源） | compose env（ROOT_PASSWORD） | zeek.zhao | 随机生成（start-devbox.sh 默认 24 位） | 面板密码类 180 天 [待补充：轮换周期] |
-| 13 | 部署宿主（213）SSH root 口令 | 部署宿主登录（仓外资产） | 部署宿主域 | 本地凭证文件（不入库、不入备份仓） | 不注入（人工使用） | 待确认 | 手动创建 | 面板密码类 180 天 [待补充：轮换周期] |
-| 14 | devbox SSH 私钥（rsa / ed25519 / ecdsa 三算法密钥对） | 容器内 SSH 服务 host key 与用户密钥 | devbox-ssh | `config/values.yaml` `devbox.ssh.*`（唯一源） | manifest 渲染器 → `~/.ssh/id_rsa`、`id_ed25519`（含 .pub，0600） | zeek.zhao | 手动创建/随机生成（values 固定口径） | SSH key 365 天 [待补充：轮换周期] |
-| 15 | devbox GH_TOKEN（GitHub PAT，ghp_ 前缀拆分存储） | 容器内 gh/GitHub 操作；magpie 备份仓推送（magpie-backup.sh） | devbox-ssh / devbox-dsh | `config/values.yaml` `devbox.tokens.GH_TOKEN`（唯一源）→ 渲染 `~/.config/devbox/tokens.env` | env file（GH_TOKEN） | zeek.zhao | 上游签发（GitHub fine-grained PAT；ghp_ 前缀拆分存储以避 push protection 拦截） | 个人 fine-grained token 90 天 [待补充：轮换周期] |
-| 16 | devbox TS authKey（`devbox.tailscale.authKey`） | devbox 容器加入 Tailscale 网络 | devbox-ssh / devbox-dsh | `config/values.yaml`（唯一源） | manifest 渲染器 → `~/.config/devbox/tailscale-authkey`（0600）；compose env（TS_AUTHKEY，可空=打印登录 URL） | zeek.zhao | 上游签发（Tailscale 管理台） | revoke-制 [待补充：轮换周期] |
-| 17 | devbox TS apiKey（`devbox.tailscale.apiKey`，TAILSCALE_API_KEY） | Tailscale Admin API（ts-cleanup 等运维脚本；≠authKey，两者互不通用） | devbox-ssh / devbox-dsh | `config/values.yaml`（唯一源） | file → `~/.config/devbox/tailscale-api-key`；env 通道 TS_API_KEY_FILE | zeek.zhao | 上游签发（管理台生成，默认 90 天过期） | 到期即换（管理台默认 90 天）[待补充：轮换周期] |
-| 18 | devbox 门户 session.secret | 门户会话签名与订阅 token 派生 | devbox-ssh | `config/values.yaml`（唯一源） | compose env / 渲染器 | zeek.zhao | 随机生成 | 面板密码类 180 天 [待补充：轮换周期] |
-| 19 | vpn.uuid（VLESS UUID） | VPN 链路用户标识 | devbox-ssh | `config/values.yaml`（唯一源） | manifest 渲染器 → 运行时配置 | zeek.zhao | 随机生成（UUID） | 365 天 [待补充：轮换周期] |
-| 20 | gateway.sharecode（WB_SHARECODE） | L1 分享码 | devbox-ssh | `config/values.yaml`（唯一源） | compose env | zeek.zhao | 随机生成/手动创建 | 365 天 [待补充：轮换周期] |
-| 21 | magpie 面板模型/供应商 Key | 上游 LLM 供应商密钥（zhipu `sk-<masked>` 等） | magpie（devbox-dsh / magpie-gw 共用面板） | magpie 面板录入 → `/data` 卷（容器卷，不入库） | 面板录入 | zeek.zhao | 上游签发（供应商控制台） | 跟随供应商策略 [待补充：轮换周期]（分级按 S1 暂记，待确认） |
-| 22 | magpie 面板 MCP 凭据 | 面板侧 Gerrit/Jenkins/GitHub/Confluence 连接凭据 | magpie（面板） | magpie 面板设置录入 → `/data` 卷 | 面板录入 | zeek.zhao | 上游签发 | 跟随上游平台策略 [待补充：轮换周期]（分级按 S1 暂记，待确认） |
-| 23 | devbox-stack WEB_KEY / TS_AUTHKEY（退役中） | devbox-stack 面板与 TS 入网（docs/18 移除方案，退役中） | devbox-stack | `/stack/values/values.yaml`（唯一源） | compose env | zeek.zhao（待确认） | 随机生成/上游签发 | 随退役注销，不再轮换 [待补充：轮换周期] |
+| 1 | devbox 面板 web_key（MAGPIE_WEB_KEY） | devbox 面板（Magpie）登录 | devbox-dsh / magpie 全链 | devbox-dsh kit values `credentials.magpie_web_key`；magpie-gw `deploy/config.yaml`；devbox 侧持久化 `/var/lib/devbox/magpie-web-key` | compose env（MAGPIE_WEB_KEY） | zeek.zhao | 随机生成（entrypoint.d/45-gw.sh 自动生成并持久化；占位示例见 `deploy-values.example.yaml`） | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 2 | magpie-gw 面板 web_key（deploy `credentials.web_key`） | magpie-gw 独立栈面板登录 | magpie-gw | `solutions/magpie-gw/deploy/config.yaml`（唯一源） | compose env | zeek.zhao | 随机生成/手动创建 | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 3 | magpie-gw 网关主 Key（`gateway_key_usage`，env MAGPIE_GATEWAY_KEY） | magpie `/v1` 网关鉴权（Bearer）；远端 DSH 同值引用 | magpie-gw / devbox-dsh | `deploy/config.yaml`（唯一源）；devbox-dsh kit values `MAGPIE_GW_USAGE_KEY`；devbox 侧 `/var/lib/devbox/magpie-gateway-key` | compose env | zeek.zhao | 随机生成（16 字符以上，D5 教训：magpie 最短 16 字符） | 服务间 key 180 天（三档制未单列，维持原建议） |
+| 4 | magpie-gw 部署 Key（`gateway_key_deploy`，deploy- 前缀） | Caddy 反代入口鉴权（部署面） | magpie-gw | `deploy/config.yaml`（唯一源） | compose env（并入 CADDY_GATEWAY_KEYS） | zeek.zhao | 随机生成 | 服务间 key 180 天（三档制未单列，维持原建议） |
+| 5 | magpie-gw 开发 Key（`gateway_key_dev`，dev- 前缀） | Caddy 反代入口鉴权（开发面） | magpie-gw | `deploy/config.yaml`（唯一源） | compose env（并入 CADDY_GATEWAY_KEYS） | zeek.zhao | 随机生成 | 服务间 key 180 天（三档制未单列，维持原建议） |
+| 6 | magpie-gw 帮助页账号（`help_user` / `help_password`） | Caddy basic_auth `/help` 帮助页 | magpie-gw | `deploy/config.yaml`（唯一源）；Caddyfile 渲染产物 `deploy/generated/`（bcrypt 哈希，`$2a$14$` 前缀） | Caddy basic_auth（文件） | zeek.zhao | 手动创建（用户名 `help` 非秘密；密码 <masked>） | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 7 | magpie-gw TS_AUTHKEY（`deploy.authkey`） | magpie-gw 加入 Tailscale 网络 | magpie-gw | `deploy/config.yaml`（唯一源）；可空=无 TS 模式 | compose env | zeek.zhao | 上游签发（Tailscale 管理台，一次性 key） | revoke-制（一次性签发用毕吊销；三档制未单列，不设固定周期） |
+| 8 | mcp-gw 遗留 gw-state 凭证集（web_key / gateway_key_deploy / gateway_key_usage / gateway_key_dev / help_user / help_password） | 迁移自 magpie deploy-state 的兼容字段（config-lib.sh:170），仅供存量渲染 | mcp-gw | 部署宿主 `solutions/mcp-gw/deploy/`（目录整目录 gitignore 拦截，仓内仅 `.gitkeep`） | MCP_GW_CONFIG_FILE 单文件挂载（/run tmpfs 渲染，凭证不落盘） | zeek.zhao | 随机生成（迁移继承） | 服务间 key 180 天（三档制未单列，维持原建议） |
+| 9 | mcp-gw MCP 上游实例凭证 | gerrit http_password、jenkins api_token、github pat、confluence pat、atlassian 凭据等 | mcp-gw | 部署宿主 `solutions/mcp-gw/deploy/` 配置（`deploy/**` 不入库；`.example` 占位为 `<API token>` 形态） | MCP_GW_CONFIG_FILE 挂载 + tmpfs 渲染 | zeek.zhao | 上游签发（各平台管理台） | 跟随上游平台策略，建议 ≤180 天（三档制未单列，维持跟随上游） |
+| 10 | DSH 门户链接令牌（DSH token） | 门户 `/dsh/?token=` 免登链接 | devbox-dsh | `/run/devbox/dsh/url.txt`（运行时）；汇总于 `SERVICES.md`（权限 600） | file（运行时生成，不注入） | zeek.zhao | 随机生成（容器重建重签发，旧 token 401/新 303） | 会话类：随登出/容器重建轮换（2026-12-14 拍板三档制③） |
+| 11 | devbox 门户 dev 密码（DEV_PASSWORD） | devbox 门户 dev 账号登录 | devbox-ssh / devbox-dsh | devbox `config/values.yaml`（唯一源）；portal `.env` 与 `portal/credentials.json`（两处须一致，R35 教训）；汇总于 SERVICES.md | compose env（DEV_PASSWORD） | zeek.zhao | 随机生成（start-devbox.sh 默认 24 位；v20 起支持 values 固定密码渲染） | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 12 | devbox 容器 root 密码（ROOT_PASSWORD） | 容器内 root 账号 | devbox-dsh | `config/values.yaml`（唯一源） | compose env（ROOT_PASSWORD） | zeek.zhao | 随机生成（start-devbox.sh 默认 24 位） | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 13 | 部署宿主（213）SSH root 口令 | 部署宿主登录（仓外资产） | 部署宿主域 | 本地凭证文件（不入库、不入备份仓） | 不注入（人工使用） | 待确认 | 手动创建 | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 14 | devbox SSH 私钥（rsa / ed25519 / ecdsa 三算法密钥对） | 容器内 SSH 服务 host key 与用户密钥 | devbox-ssh | `config/values.yaml` `devbox.ssh.*`（唯一源） | manifest 渲染器 → `~/.ssh/id_rsa`、`id_ed25519`（含 .pub，0600） | zeek.zhao | 手动创建/随机生成（values 固定口径） | SSH key 90 天（2026-12-14 拍板三档制①；原草案 365 天作废） |
+| 15 | devbox GH_TOKEN（GitHub PAT，ghp_ 前缀拆分存储） | 容器内 gh/GitHub 操作；magpie 备份仓推送（magpie-backup.sh） | devbox-ssh / devbox-dsh | `config/values.yaml` `devbox.tokens.GH_TOKEN`（唯一源）→ 渲染 `~/.config/devbox/tokens.env` | env file（GH_TOKEN） | zeek.zhao | 上游签发（GitHub fine-grained PAT；ghp_ 前缀拆分存储以避 push protection 拦截） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 16 | devbox TS authKey（`devbox.tailscale.authKey`） | devbox 容器加入 Tailscale 网络 | devbox-ssh / devbox-dsh | `config/values.yaml`（唯一源） | manifest 渲染器 → `~/.config/devbox/tailscale-authkey`（0600）；compose env（TS_AUTHKEY，可空=打印登录 URL） | zeek.zhao | 上游签发（Tailscale 管理台） | revoke-制（一次性签发用毕吊销；三档制未单列，不设固定周期） |
+| 17 | devbox TS apiKey（`devbox.tailscale.apiKey`，TAILSCALE_API_KEY） | Tailscale Admin API（ts-cleanup 等运维脚本；≠authKey，两者互不通用） | devbox-ssh / devbox-dsh | `config/values.yaml`（唯一源） | file → `~/.config/devbox/tailscale-api-key`；env 通道 TS_API_KEY_FILE | zeek.zhao | 上游签发（管理台生成，默认 90 天过期） | API key 类 180 天（2026-12-14 拍板三档制②；上游默认 90 天到期，以先到者为准） |
+| 18 | devbox 门户 session.secret | 门户会话签名与订阅 token 派生 | devbox-ssh | `config/values.yaml`（唯一源） | compose env / 渲染器 | zeek.zhao | 随机生成 | 密码类 90 天（2026-12-14 拍板三档制①） |
+| 19 | vpn.uuid（VLESS UUID） | VPN 链路用户标识 | devbox-ssh | `config/values.yaml`（唯一源） | manifest 渲染器 → 运行时配置 | zeek.zhao | 随机生成（UUID） | 密码类共享参数 90 天（2026-12-14 拍板三档制①；原草案 365 天作废） |
+| 20 | gateway.sharecode（WB_SHARECODE） | L1 分享码 | devbox-ssh | `config/values.yaml`（唯一源） | compose env | zeek.zhao | 随机生成/手动创建 | 密码类共享参数 90 天（2026-12-14 拍板三档制①；原草案 365 天作废） |
+| 21 | magpie 面板模型/供应商 Key | 上游 LLM 供应商密钥（zhipu `sk-<masked>` 等） | magpie（devbox-dsh / magpie-gw 共用面板） | magpie 面板录入 → `/data` 卷（容器卷，不入库） | 面板录入 | zeek.zhao | 上游签发（供应商控制台） | 跟随供应商策略（三档制未单列，维持跟随上游）（分级按 S1 暂记，待确认） |
+| 22 | magpie 面板 MCP 凭据 | 面板侧 Gerrit/Jenkins/GitHub/Confluence 连接凭据 | magpie（面板） | magpie 面板设置录入 → `/data` 卷 | 面板录入 | zeek.zhao | 上游签发 | 跟随上游平台策略（三档制未单列，维持跟随上游）（分级按 S1 暂记，待确认） |
+| 23 | devbox-stack WEB_KEY / TS_AUTHKEY（退役中） | devbox-stack 面板与 TS 入网（docs/18 移除方案，退役中） | devbox-stack | `/stack/values/values.yaml`（唯一源） | compose env | zeek.zhao（待确认） | 随机生成/上游签发 | 随退役注销，不再轮换（三档制不适用） |
 
 > 勘误说明：任务口径中的 `acceptance-values.yaml` 未在仓内发现；上表以现仓 values 类文件
 > （`config/values.yaml`、`deploy/config.yaml`、kit values、devbox-stack values）实际勘查为准。
@@ -145,19 +145,19 @@
 
 | # | Key 名称 | 用途 | 所属方案/域 | 存放位置（不入库） | 注入方式 | 负责人 | 管理方式 | 轮换周期建议 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | CADDY_GATEWAY_KEYS（三把组，`deploy`/`usage`/`dev` 以「\|」分隔） | magpie-gw Caddy → magpie 服务入口统一鉴权 | magpie-gw | `deploy/config.yaml`（唯一源） | compose env（deploy-up.sh:114-116 注出） | zeek.zhao | 随机生成 | 服务间 key 180 天 [待补充：轮换周期] |
-| 2 | MAGPIE_GATEWAY_KEY（devbox-dsh 侧引用） | devbox-dsh 应用层（cordis，`config/dsh/settings.yaml` apiKeyEnv）→ magpie `/v1` | devbox-dsh ↔ magpie | devbox 侧 `/var/lib/devbox/magpie-gateway-key`（45-gw.sh 持久化）；kit values `MAGPIE_GW_USAGE_KEY` | compose env | zeek.zhao | 随机生成（与 magpie-gw `gateway_key_usage` 同值） | 服务间 key 180 天 [待补充：轮换周期] |
-| 3 | /var/lib/devbox/magpie-web-key（devbox 侧面板副本） | devbox-dsh 面板跳转（Magpie `?k=` 即用链接）用面板副本 | devbox-dsh ↔ magpie | `/var/lib/devbox/magpie-web-key`（45-gw.sh 自动生成持久化，0600） | file 挂载 | zeek.zhao | 随机生成（与面板 web_key 保持一致口径） | 面板密码类 180 天 [待补充：轮换周期] |
+| 1 | CADDY_GATEWAY_KEYS（三把组，`deploy`/`usage`/`dev` 以「\|」分隔） | magpie-gw Caddy → magpie 服务入口统一鉴权 | magpie-gw | `deploy/config.yaml`（唯一源） | compose env（deploy-up.sh:114-116 注出） | zeek.zhao | 随机生成 | 服务间 key 180 天（三档制未单列，维持原建议） |
+| 2 | MAGPIE_GATEWAY_KEY（devbox-dsh 侧引用） | devbox-dsh 应用层（cordis，`config/dsh/settings.yaml` apiKeyEnv）→ magpie `/v1` | devbox-dsh ↔ magpie | devbox 侧 `/var/lib/devbox/magpie-gateway-key`（45-gw.sh 持久化）；kit values `MAGPIE_GW_USAGE_KEY` | compose env | zeek.zhao | 随机生成（与 magpie-gw `gateway_key_usage` 同值） | 服务间 key 180 天（三档制未单列，维持原建议） |
+| 3 | /var/lib/devbox/magpie-web-key（devbox 侧面板副本） | devbox-dsh 面板跳转（Magpie `?k=` 即用链接）用面板副本 | devbox-dsh ↔ magpie | `/var/lib/devbox/magpie-web-key`（45-gw.sh 自动生成持久化，0600） | file 挂载 | zeek.zhao | 随机生成（与面板 web_key 保持一致口径） | 密码类 90 天（2026-12-14 拍板三档制①） |
 
 ### 5.4 S3 CI/自动化凭证
 
 | # | Key 名称 | 用途 | 所属方案/域 | 存放位置（不入库） | 注入方式 | 负责人 | 管理方式 | 轮换周期建议 |
 |---|---|---|---|---|---|---|---|---|
 | 1 | GITHUB_TOKEN（workflow 内置） | ghcr 登录（actor 口径）、ci-log-bot 回推日志（`x-access-token:${{ secrets.GITHUB_TOKEN }}`）、mirror-sync crane 推副本 | 仓库根 `.github/workflows/` 全部工作流 | Actions 运行时内置，仓库不存储 | CI secret（内置） | 待确认 | CI 内置（workflow 生命周期，run 结束失效） | workflow 生命周期，无需轮换（不适用） |
-| 2 | secrets.REGISTRY_PAT（user PAT） | 镜像 tag GC：tag-retention 段与 gc-tags.sh（`GH_TOKEN=<user PAT>`；GITHUB_TOKEN 仅具 docker 推拉权限，2026-12-11 实锤） | devbox-ts / devbox-dsh / mirror-sync GC | GitHub Actions secrets（仓库存放于平台侧，值不入库） | CI secret | 待确认 | 上游签发（user PAT） | 个人 token 90 天 [待补充：轮换周期] |
-| 3 | secrets.GH_PAT | mcp-suite 私有层拉取回退（`password: secrets.GH_PAT \|\| secrets.GITHUB_TOKEN`；PAT 推的私有层 GITHUB_TOKEN 无权拉） | mcp-suite | GitHub Actions secrets | CI secret | 待确认 | 上游签发（user PAT） | 个人 token 90 天 [待补充：轮换周期] |
-| 4 | secrets.MAGPIE_WEB_KEY | magpie-gw-build 冒烟用面板 key | magpie-gw | GitHub Actions secrets | CI secret | 待确认 | 上游签发（测试用途） | 个人 token 90 天 [待补充：轮换周期] |
-| 5 | GIT_PUSH_CRED（fine-grained 个人 token，`user:token` 形态） | devbox-ssh `lib/backup-lib.sh` git 链路 push（v21-M6；213 出站代理下 api.github.com 写路径 404 规避）；读链路 `git clone --depth 1` 免凭证 | devbox-ssh 备份链路 | 本地凭证文件（不入库） | env（GIT_PUSH_CRED） | zeek.zhao | 上游签发（fine-grained PAT） | 个人 fine-grained token 90 天 [待补充：轮换周期] |
+| 2 | secrets.REGISTRY_PAT（user PAT） | 镜像 tag GC：tag-retention 段与 gc-tags.sh（`GH_TOKEN=<user PAT>`；GITHUB_TOKEN 仅具 docker 推拉权限，2026-12-11 实锤） | devbox-ts / devbox-dsh / mirror-sync GC | GitHub Actions secrets（仓库存放于平台侧，值不入库） | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 3 | secrets.GH_PAT | mcp-suite 私有层拉取回退（`password: secrets.GH_PAT \|\| secrets.GITHUB_TOKEN`；PAT 推的私有层 GITHUB_TOKEN 无权拉） | mcp-suite | GitHub Actions secrets | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 4 | secrets.MAGPIE_WEB_KEY | magpie-gw-build 冒烟用面板 key | magpie-gw | GitHub Actions secrets | CI secret | 待确认 | 上游签发（测试用途） | 密码类 90 天（2026-12-14 拍板三档制①；面板 key 归档①） |
+| 5 | GIT_PUSH_CRED（fine-grained 个人 token，`user:token` 形态） | devbox-ssh `lib/backup-lib.sh` git 链路 push（v21-M6；213 出站代理下 api.github.com 写路径 404 规避）；读链路 `git clone --depth 1` 免凭证 | devbox-ssh 备份链路 | 本地凭证文件（不入库） | env（GIT_PUSH_CRED） | zeek.zhao | 上游签发（fine-grained PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 6 | devbox-stack-ci 临时 TS_AUTHKEY / WEB_KEY | e2e 测试值（CI 内临时生成，run 结束失效） | devbox-stack（退役中） | workflow 运行时内存（`devbox-stack-ci.yml:80`） | CI 运行时生成 | zeek.zhao（待确认） | 随机生成（一次性测试值） | run 生命周期，无需轮换（不适用） |
 
 > 红线教训（docs/13.5）：ghcr Basic 登录的 username 必须等于 token 属主，否则 403；
@@ -167,8 +167,8 @@
 
 | # | Key 名称 | 用途 | 所属方案/域 | 存放位置（不入库） | 注入方式 | 负责人 | 管理方式 | 轮换周期建议 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 备份仓访问 token（`bk_token_resolve` 四级） | 向 `github.com/<owner>/backup` 私有仓推送备份快照 | magpie-gw / mcp-gw / devbox 备份链 | 四级解析（docs/13.1:89）：GH_TOKEN > GITHUB_TOKEN > 配置 `deploy.gh_token` > 本地 token 文件 `BK_TOKEN_FILE`（默认 `~/.config/magpie-gw/backup.token`；mcp-gw 侧 `~/.config/mcp-gw/backup.token`） | env / file（BK_TOKEN_FILE、MCP_GW_TOKEN_FILE） | zeek.zhao | 上游签发（PAT） | 个人 fine-grained token 90 天 [待补充：轮换周期] |
-| 2 | magpie-gw `deploy.gh_token` | 备份仓 PAT 的 yaml 唯一来源（备份快照自包含该字段） | magpie-gw | `deploy/config.yaml`（唯一源；随快照入备份仓，仓必须私有，见 §6.3） | env（GH_TOKEN= 兜底链） | zeek.zhao | 上游签发 | 个人 fine-grained token 90 天 [待补充：轮换周期] |
+| 1 | 备份仓访问 token（`bk_token_resolve` 四级） | 向 `github.com/<owner>/backup` 私有仓推送备份快照 | magpie-gw / mcp-gw / devbox 备份链 | 四级解析（docs/13.1:89）：GH_TOKEN > GITHUB_TOKEN > 配置 `deploy.gh_token` > 本地 token 文件 `BK_TOKEN_FILE`（默认 `~/.config/magpie-gw/backup.token`；mcp-gw 侧 `~/.config/mcp-gw/backup.token`） | env / file（BK_TOKEN_FILE、MCP_GW_TOKEN_FILE） | zeek.zhao | 上游签发（PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 2 | magpie-gw `deploy.gh_token` | 备份仓 PAT 的 yaml 唯一来源（备份快照自包含该字段） | magpie-gw | `deploy/config.yaml`（唯一源；随快照入备份仓，仓必须私有，见 §6.3） | env（GH_TOKEN= 兜底链） | zeek.zhao | 上游签发 | API key 类 180 天（2026-12-14 拍板三档制②） |
 
 **备份仓目录登记**（docs/13.1 §3：私有仓 main 分支，方案名分目录）：
 `magpie-gw/`（magpie-gw 快照）、`mcp/`（mcp-gw 快照）、
@@ -244,23 +244,25 @@
 | ③ 验证 | 逐链路验证新值生效：面板登录、/v1 Bearer 调用、Caddy 反代、TS 入网、备份仓推送；devbox 侧核对 SERVICES.md 与 portal `.env`/`credentials.json` 一致（R35 教训） | 验证结论记入本文修订历史或方案变更记录；「已验证」仅写实际执行过的 |
 | ④ 失效旧值 | 撤销/删除旧值：面板旧 key 删除、平台旧 token revoke、备份仓快照中的旧值随下次快照覆盖 | 上游签发类必须显式 revoke，不可只删本地；确认旧值不可用后收尾 |
 
-### 8.2 轮换周期建议表（待需求方批示）
+### 8.2 轮换周期建议表（2026-12-14 已拍板三档制）
+
+> **拍板来源**：docs/tasks/待确认清单-20261214.md B-7（2026-12-14）——三档制：①SSH/密码类 90 天；②API key 类（GH/TS）180 天；③会话类随登出轮换；三档未单列类目维持原建议。§5 登记册逐行已同步回填。
 
 | Key 类别 | 代表 Key | 建议周期 |
 |---|---|---|
-| 个人 fine-grained token | GIT_PUSH_CRED、devbox GH_TOKEN、备份仓 PAT、REGISTRY_PAT、GH_PAT、secrets.MAGPIE_WEB_KEY | 建议 90 天 [待补充：轮换周期] |
-| 服务间 key（gateway/web） | CADDY_GATEWAY_KEYS、gateway_key_deploy/usage/dev、devbox-dsh 侧 MAGPIE_GATEWAY_KEY 与持久化副本 | 建议 180 天 [待补充：轮换周期] |
-| 面板密码类 | devbox/magpie-gw/mcp-gw web_key、help_user/help_password、dev/root 密码、session.secret | 建议 180 天 [待补充：轮换周期] |
-| TS authKey | devbox TS_AUTHKEY、magpie-gw deploy.authkey | revoke-制：一次性 key 用后即失效；reusable key 用毕 revoke，不设固定周期 [待补充：轮换周期] |
-| TS apiKey（管理 API） | TAILSCALE_API_KEY | 管理台默认 90 天过期，到期即换 [待补充：轮换周期] |
-| SSH 密钥对 | devbox.ssh.* 三算法密钥对 | 建议 365 天 [待补充：轮换周期] |
-| VPN/分享参数 | vpn.uuid、gateway.sharecode | 建议 365 天 [待补充：轮换周期] |
-| mcp-gw 上游实例凭证 | gerrit/jenkins/github/confluence 凭据 | 跟随上游平台策略，建议 ≤180 天 [待补充：轮换周期] |
+| 个人 fine-grained token | GIT_PUSH_CRED、devbox GH_TOKEN、备份仓 PAT、REGISTRY_PAT、GH_PAT、secrets.MAGPIE_WEB_KEY | GH/TS token：API key 类 180 天（拍板档②）；MAGPIE_WEB_KEY 面板 key 归档① 90 天（2026-12-14） |
+| 服务间 key（gateway/web） | CADDY_GATEWAY_KEYS、gateway_key_deploy/usage/dev、devbox-dsh 侧 MAGPIE_GATEWAY_KEY 与持久化副本 | 180 天（三档制未单列，维持原建议） |
+| 面板密码类 | devbox/magpie-gw/mcp-gw web_key、help_user/help_password、dev/root 密码、session.secret | 90 天（拍板档①，2026-12-14；原草案 180 天作废） |
+| TS authKey | devbox TS_AUTHKEY、magpie-gw deploy.authkey | revoke-制：一次性 key 用后即失效；reusable key 用毕 revoke，不设固定周期（三档制未单列，维持 revoke-制） |
+| TS apiKey（管理 API） | TAILSCALE_API_KEY | API key 类 180 天（拍板档②）；上游管理台默认 90 天到期，以先到者为准（2026-12-14） |
+| SSH 密钥对 | devbox.ssh.* 三算法密钥对 | 90 天（拍板档①，2026-12-14；原草案 365 天作废） |
+| VPN/分享参数 | vpn.uuid、gateway.sharecode | 90 天（拍板档①，2026-12-14；原草案 365 天作废） |
+| mcp-gw 上游实例凭证 | gerrit/jenkins/github/confluence 凭据 | 跟随上游平台策略，建议 ≤180 天（三档制未单列，维持跟随上游） |
 | CI 内置 GITHUB_TOKEN | workflow 内置 token | workflow 生命周期，无需轮换（不适用） |
 | CI 一次性测试值 | devbox-stack-ci 临时 TS_AUTHKEY/WEB_KEY | run 生命周期，无需轮换（不适用） |
 
 > magpie-gw 域内的灰度口径（key-management.md §2：测试 key ≤30 天、正式 key ≤180 天）
-> 作为域内细则继续生效，与上表并存；冲突时以本文批示后的版本为准（见 §11、附录 B）。
+> 作为域内细则继续生效，与上表并存；轮换周期以 2026-12-14 拍板三档制（本表）为准（见 §11、附录 B）。
 
 ## 9 泄露处置
 
@@ -346,7 +348,7 @@
 
 | # | 事项 | 现状 | 期望 |
 |---|---|---|---|
-| 1 | §8.2 全部轮换周期建议 | 均为草案，逐行标 [待补充：轮换周期] | 需求方逐类批示后升版 v1.1 |
+| 1 | §8.2 全部轮换周期建议 | 已拍板（2026-12-14 三档制）并回填 §5/§8.2 | 已收敛（v1.1）；三档未单列类目维持原建议 |
 | 2 | 负责人归属（§5.4 #1–#4 CI secrets、§5.2 #13 宿主 root、#23 devbox-stack 遗留） | 默认 zeek.zhao，标「待确认」 | 确认属主后去除标注 |
 | 3 | 面板托管类凭证分级（§5.2 #21/#22） | 按 S1 暂记 | 确认维持 S1 或改 S2 |
 | 4 | key-management.md 灰度口径（test-≤30 天/prod-≤180 天）与 §8.2 并存 | 域内细则继续生效 | 确认合并或维持双口径 |
@@ -355,8 +357,7 @@
 
 ## 工程遗留问题
 
-1. **轮换周期待批示**：§8.2 建议表全部为草案值，逐行标注 [待补充：轮换周期]；
-   需求方批示前不得据其执行强制轮换。
+1. **轮换周期已拍板（2026-12-14 三档制）**：档①SSH/密码类 90 天、档②API key 类（GH/TS）180 天、档③会话类随登出轮换，已回填 §5 登记册与 §8.2（拍板来源：docs/tasks/待确认清单-20261214.md B-7）；三档未单列类目（服务间 key、TS authKey revoke-制、mcp-gw 上游凭证等）维持原建议执行，如需调整另行批示。
 2. **负责人归属未逐一确认**：登记册默认 zeek.zhao，6 处标「待确认」（附录 B #2）。
 3. **任务口径勘误**：`acceptance-values.yaml` 未在仓内发现，登记册以实际勘查的
    values 类文件为准；「mcp-gw Caddy basic auth」实为 magpie-gw `/help` 的
@@ -376,3 +377,4 @@
 | 版本 | 日期 | 作者 | 变更说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：全仓 Key 统一管理规范。勘查登记 32 项（S1 23 项 / S2 3 项 / S3 6 项 / 备份仓 2 项）；确立 S1/S2/S3 分级、存放红线、注入口径、轮换四步流程与周期建议表、泄露处置、登记册维护规则；与 docs/key-management.md 确立「规范层/操作手册层」互引关系；轮换周期与负责人归属含待确认项 |
+| v1.1 | 2026-12-14 | zeek.zhao | 轮换周期回填：需求方拍板三档制（docs/tasks/待确认清单-20261214.md B-7）——档①SSH/密码类 90 天、档②API key 类（GH/TS）180 天、档③会话类随登出轮换；§5 登记册 35 处与 §8.2 8 处待补充占位标记全量回填（三档未单列类目注明维持原建议）；附录 B #1、工程遗留 #1 同步收敛；负责人归属等其余待确认项不变 |

@@ -3,7 +3,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 文档编号 | GAP-REQ-002 |
-| 版本 | v1.1 |
+| 版本 | v1.2 |
 | 日期 | 2026-12-14 |
 | 编写 | zeek.zhao |
 | 配套 | `docs/REQ-002-magpie-gw-设计文档.md` v1.1（六要素拆分后，本文为差距/待办唯一正源） |
@@ -22,7 +22,7 @@
 | G-16 | 方案内 docs 编号化（01-方案总览/04-变更记录），散页归位或 archive（docs/16:310） | docs/ 下 access-and-keys.md、mcp-and-models.md、upgrade-strategy.md、backup-optimization-plan.md 等散页并存 | 无编号骨架、无变更记录页 | 编号化骨架 + 散页归位/存档 | T-19 | 待执行 |
 | G-17 | deploy/ 与 deploy-kit/ 部署口径收敛，README 固定唯一形态（docs/16:311） | deploy-up.sh 在 deploy/ 下，deploy-kit/ 并存 | 两处部署口径并存 | 声明唯一形态与 deploy-up.sh 位置映射（README 注记） | T-04 回填后落地 | 待执行 |
 | K-1 | 方案级 deploy-kit 与全仓唯一编排 kit 收敛拍板 | 已随 devbox-stack 移除关闭（docs/18）；D-2 批示留痕待补签（docs/16:324） | 仅差需求方批示回填 | 需求方补签 D-2 并回填 | T-04 | 待执行（拍板已关闭，回填待执行） |
-| K-3 | 是否纳入 layered-image-build 分层引擎清单（docs/16:326） | magpie-gw 现自行构建（magpie/Dockerfile 单镜像链） | 未拍板 | 按 docs/16 §8.3 议题拍板 | 需求方 | 待确认 |
+| K-3 | 是否纳入 layered-image-build 分层引擎清单（docs/16:326） | magpie-gw 现自行构建（magpie/Dockerfile 单镜像链）【已拍板 2026-12-14 B-2：两者都接入——mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单，推翻「mcp-gw 暂缓」推荐】 | 未拍板→已拍板 | 按 docs/16 §8.3 议题拍板（已拍板，实施归实施计划-v2 Wave-IMG IMG-02） | 需求方 | 已拍板：两者都接入（2026-12-14 B-2）；待执行 |
 | D-1 | deploy-up.sh 模板化（薄壳化）迁移排最后：mcp-gw → devbox-ssh → magpie-gw（docs/14:164、:177） | deploy-up.sh 428 行 v3 全量逻辑在方案内 | 未模板化 | ERR trap/SKIP_UP 上移骨架后薄壳化 | T-13（T-12 先行） | 待执行 |
 | D-2 | backup-lib 多候选探测链回流（BK_GIT_FALLBACK=1、token 参数化）须保证本方案行为不变（docs/14:154-156） | make-backup.sh/fetch-config.sh 为 backup-lib 参照实现（三级探测正源，tools/ 两文件） | 回流改造未启动 | 按文档顺序接入回流 | T-13 范畴 | 待执行 |
 | D-3 | common/config-lib.sh 正源维护，方案不得私拷副本（docs/14 警示） | 方案经三级定位引用正源（quality-check.sh:10-14 等） | 无私拷（合规），风险=副本漂移回潮 | 维持引用正源；复查脚本边界 | T-13 | 已消解（持续约束） |
@@ -47,7 +47,7 @@
 | E-14 | kit 包名与 tag 正式通道（docs/20 §4.1-02/-03；红不入库 §4.3-03） | kit 包名 magpie-gw-deploy-kit 违 <方案名>-kit（registry:160-162）；latest+run_number 非正式通道（magpie-gw-build.yml:141-148；registry:163-164）；deploy-kit-image job 无 needs 无条件 push:true（含 PR），先推无测（:129-148） | kit 命名不合规范；红不入库违例（PR 写 registry） | CI 改造：kit 包名更名＋push 挂 needs 测试门＋tag 通道收敛 stable（随 docs/10.4 批次） | T-07/T-08（CI 改造域） | 待执行 |
 | E-15 | CI GC 尾步与 buildx cache/artifact 规范（docs/20 §4.1-06、§4.3-05） | magpie-gw-build.yml 全文无 GC 步（止于 :112-120 load:true 与 :129-148 push）；无 buildx cache；artifact 无 retention 显式（registry 记 gc=无 ：170-172） | 镜像累积无清理；构建无层缓存复用 | 按 docs/10.4 改造清单补 GC 尾步＋buildx registry cache＋artifact 规范 | T-07（CI 改造域） | 待执行 |
 
-> 状态汇总：待执行 19 项（G-14~G-17、K-1 回填、P-1、P-2、O-1、O-2、E-1/E-2/E-4/E-8/E-9/E-10/E-12/E-13/E-14/E-15）、待确认 1 项（K-3）、进行中 2 项（D-4/E-11 → T-16）、已固化/已消解 4 项（D-3、E-3、E-5、E-6、E-7——记录性保留）。
+> 状态汇总：待执行 19 项（G-14~G-17、K-1 回填、P-1、P-2、O-1、O-2、E-1/E-2/E-4/E-8/E-9/E-10/E-12/E-13/E-14/E-15）、待确认 0 项（K-3 已拍板转待执行）、进行中 2 项（D-4/E-11 → T-16）、已固化/已消解 4 项（D-3、E-3、E-5、E-6、E-7——记录性保留）。
 
 ## 3 迁入遗留问题展开
 
@@ -61,7 +61,7 @@
 ### 3.2 待确认（原 §10.2）
 
 - **K-1**：方案级 deploy-kit 与全仓唯一编排 kit 的收敛——已随 devbox-stack 移除关闭（docs/18），保守默认留痕 D-2 待需求方补签（docs/16:324）。
-- **K-3**：magpie-gw 是否纳入 layered-image-build 分层引擎清单（docs/16:326，现自行构建单镜像链）；议题在 docs/16 §8.3，待需求方拍板。
+- **K-3**：magpie-gw 是否纳入 layered-image-build 分层引擎清单（docs/16:326，现自行构建单镜像链）；议题在 docs/16 §8.3。**已拍板（2026-12-14 B-2）：两者都接入**——mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单（实施排期见 docs/tasks/实施计划-v2-20261214.md Wave-IMG）。状态：已拍板；待执行。
 
 ### 3.3 模板化与共享库债务（原 §10.3，docs/14）
 
@@ -108,7 +108,7 @@
 | T-12 | G-15/G-16 前置排序 | 与 T-19/T-13 联动排期 |
 | T-13（Batch 2） | D-1、D-2、E-10/E-9 顺带 | 部署壳模板化（deploy-lib 四函数 + DU_* 钩子；docs/14 P3、docs/13.3 KIT-1/3/4）；magpie-gw 428 行排最后 |
 | T-16 | D-4、E-11 | restore.sh/restore.bats/mini.bats 落库验收 + docs/15 §4.9 回填 |
-| 需求方 | K-3、E-8 评估、O-1 外部依赖 | 拍板与外部额度 |
+| 需求方 | E-8 评估、O-1 外部依赖（K-3 已拍板 2026-12-14） | 拍板与外部额度 |
 | 文档/配置组（零结构改动） | E-1、E-2、E-4、E-9、E-10、E-12、E-13 | 文案/注释/模板对齐，可即办 |
 | 待办池 | P-1、P-2、O-2 | 低优/运维手工约定 |
 
@@ -124,7 +124,7 @@
 1. 即办（零结构改动）：E-2、E-9、E-10、E-12、E-13（核对+回填）、E-1、E-4。
 2. 批次整改：T-19 批次（G-14~G-17，联动 T-11），样板先行。
 3. 在途收口：T-16（D-4、E-11，restore 链验收 + docs/15 §4.9）。
-4. 拍板后动结构：T-04 回填（K-1）→ G-17；K-3、E-8 评估。
+4. 拍板后动结构：T-04 回填（K-1）→ G-17；K-3 已拍板（2026-12-14 两者都接入）→ 实施计划-v2 Wave-IMG；E-8 评估。
 5. 排期尾部：T-13 模板化薄壳化（D-1、D-2，T-12 先行）。
 6. 池化/外部：P-1、P-2、O-1、O-2。
 
@@ -134,3 +134,4 @@
 | --- | --- | --- | --- |
 | v1.0 | 2026-12-14 | zeek.zhao | 初版：承接设计文档 v1.1 拆分，迁入原 §10 全部遗留问题（G-14~G-17、K-1/K-3、D-1~D-4、P-1/P-2、O-1/O-2、E-1~E-8），复勘新增 E-9~E-13；建差距总表与弥补路线 |
 | v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：E-14（kit 包名/latest-run_number 非正式通道/push:true 无 needs 红不入库违例）、E-15（无 GC 尾步/buildx cache/artifact 规范），总表 13→15 项；随 docs/REQ-002-magpie-gw-设计文档.md v1.2「10 规范符合性」章产出 |
+| v1.2 | 2026-12-14 | zeek.zhao | 需求方拍板回填（docs/tasks/待确认清单-20261214.md B-2）：K-3 已拍板两者都接入（mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单，推翻「mcp-gw 暂缓」推荐），状态列待确认→已拍板（待执行）；附勘误备案：待确认清单 B-3 曾引「本文档 GAP-22」，本文档无该编号，快照条目正源为 GAP-REQ-001 GAP-22；取证正文未动 |

@@ -1,6 +1,6 @@
 # GAP-REQ-003 · devbox-ssh 差距与待办
 
-> **版本**：v1.1 · **日期**：2026-12-14 · **作者**：zeek.zhao · **状态**：v1.1（规范符合性判定新增 GAP-20~GAP-25）
+> **版本**：v1.2 · **日期**：2026-12-14 · **作者**：zeek.zhao · **状态**：v1.2（2026-12-14 需求方拍板回填：GAP-03/04/09/18/19/25 状态更新，取证正文未动）
 > **配套文档**：`docs/REQ-003-devbox-ssh-设计文档.md` v1.1（本文「设计要求」列的条款号均指向该文档）
 > **取证口径**：现状一律附 `file:line`（相对 `solutions/devbox-ssh/`，另注明者除外）；未获需求方拍板事项标「待确认」，未执行事项标「待执行」；真实密钥零出现。
 
@@ -20,13 +20,13 @@
 |---|---|---|---|---|---|---|
 | GAP-01 | 方案目录应有 build/ 分区（docs/16 G-01） | scripts/build.sh:17-36 薄入口 + layered/ 分层声明 | 无独立构建分区 | 按 docs/16 G-01 整改方案归位 | T-18 | 待执行 |
 | GAP-02 | 部署入口应收敛为拍板形态：生产=develop/devbox/local + deploy-up.sh，kit 仅分发形态（§8.2、docs/18） | deploy/oneclick.sh + deploy-kit/ + deploy-up.sh 三入口并存；kit 与部署壳曾共用 compose 项目名/容器名致生产整组停旧建新（docs/18:63 引过程记录:139 事故源） | 入口多形态、事故源未消除 | 按拍板形态收敛并记录事故源处置结论 | T-13/T-18 | 待执行 |
-| GAP-03 | 方案文档族应具备总览性文档（v1.0 §2 曾误引「docs/01-方案总览.md」——该名目不存在；根 docs/01 为镜像管理规范） | v1.1 已改引方案内 docs/00-v21方案书.md（§2） | 方案是否需要独立总览文档未拍板 | 需求方确认后补建或维持现状引用 | T-18 | 待确认 |
-| GAP-04 | 镜像名应统一（docs/16 G-24 族） | 三形态并存：layered/config/layers.yaml:11（devbox）/ .github/workflows/devbox-ssh-build.yml:21（devbox-ssh）/ README.md:22,32 + deploy/oneclick.sh:13（devbox:v21）；与下游 wait-digest 名址差同源（docs/18 C-303） | 名称不统一致 CI/部署面名址差 | 需求方拍板统一名后批量改写 | T-18 | 待确认 |
+| GAP-03 | 方案文档族应具备总览性文档（v1.0 §2 曾误引「docs/01-方案总览.md」——该名目不存在；根 docs/01 为镜像管理规范） | v1.1 已改引方案内 docs/00-v21方案书.md（§2） | 方案是否需要独立总览文档未拍板 | 需求方确认后补建或维持现状引用【已拍板 2026-12-14 B-4：维持现状（引用方案内 00-v21方案书.md，不另建独立总览）】 | T-18（实施计划-v2 域 A） | 已拍板：维持现状（2026-12-14 B-4）；待执行 |
+| GAP-04 | 镜像名应统一（docs/16 G-24 族） | 三形态并存：layered/config/layers.yaml:11（devbox）/ .github/workflows/devbox-ssh-build.yml:21（devbox-ssh）/ README.md:22,32 + deploy/oneclick.sh:13（devbox:v21）；与下游 wait-digest 名址差同源（docs/18 C-303） | 名称不统一致 CI/部署面名址差 | 需求方拍板统一名后批量改写【已拍板 2026-12-14 B-5：统一 devbox-ssh（批量改写 + wait-digest 名址同步）】 | T-18（实施计划-v2 Wave-IMG IMG-01） | 已拍板：统一 devbox-ssh（2026-12-14 B-5）；待执行 |
 | GAP-05 | layered/README 应与 layers.yaml 一致（§6.1） | layered/README.md 描述四层链旧稿，实况 chain=[app] 单层（layers.yaml:11-12） | 文档漂移 | 刷新 README 对齐 layers.yaml | T-18 | 待执行 |
 | GAP-06 | HomePage VPN 卡片应可达（§6.5） | tools/runtime/gen-homepage-yaml.sh:44-48 href 指向 ${BASE}/vpn-sub/，Caddyfile 路由表（10-base.sh 内嵌 :11-61）无该路由 → 点击 404 | 路由缺口 | 补 Caddy /vpn-sub/ 路由或改卡片为「容器内文件交付」语义（二选一待实现任务拍板） | T-18 | 待执行 |
 | GAP-07 | TS 渲染目标应随 REQ-005 归位（§4.4 拍板） | config/manifest.yaml:65-86、config/values.default.yaml:27-32 残留 Tailscale 渲染目标 | 纯化边界未闭环 | 随 REQ-005 归位删除/迁移 | REQ-005 承接任务 | 待确认 |
 | GAP-08 | 仓库不得存游离真实配置（§9.5；docs/14 D5） | 仓库根 devbox-ssh-v21/config.yaml（861B，2026-12-13，含真实凭证，本文不复述值） | 游离件含敏感数据 | 备份链确认（config-push+config-fetch 回读 sha256 双向比对一致）后 git rm -r 并随删空目录，证据记 docs/14 修订历史 | T-01 | 待执行 |
-| GAP-09 | bk_* 应以 common 正源为唯一实现（docs/13.1 §8 下沉清单；docs/14 D2/D3） | lib/backup-lib.sh 为分叉副本（含 v21-M6 git 链路、local-snapshot 失败语义、devbox-v21@local 固定提交身份，docs/13.1 附录 A）；lib/config-lib.sh 为旧版副本（缺 v20-P4.2k 修复，docs/14:69） | 双副本漂移 | BK-1/BK-2 下沉 + 副本-2 和解；git 通道是否上游化待拍板 | T-12 | 待执行（git 通道待确认） |
+| GAP-09 | bk_* 应以 common 正源为唯一实现（docs/13.1 §8 下沉清单；docs/14 D2/D3） | lib/backup-lib.sh 为分叉副本（含 v21-M6 git 链路、local-snapshot 失败语义、devbox-v21@local 固定提交身份，docs/13.1 附录 A）；lib/config-lib.sh 为旧版副本（缺 v20-P4.2k 修复，docs/14:69） | 双副本漂移 | BK-1/BK-2 下沉 + 副本-2 和解；git 通道是否上游化待拍板【已拍板 2026-12-14 B-6：上游化——backup-lib 加 --git 模式开关，v21 改调 common，消除分叉副本】 | T-12（实施计划-v2 Wave-BK BK-04） | 待执行（git 通道已拍板：上游化，2026-12-14 B-6） |
 | GAP-10 | runtime 工具应随 v21 适配（§5.4） | tools/runtime/redeploy-clean.sh:8-12 头注释仍指向已退役 solutions/devbox 与 gw-deploy.env | 适配缺失 | 随 v21 适配或声明退役 | T-18 | 待执行 |
 | GAP-11 | 纯化边界：方案内不得残留 Magpie/DSH/TS 渲染与文案（§4.3） | deploy-up.sh:20-21,24-31,48,51-56,60,73-81 残留 MAGPIE_*/TS_*/ts serve 钩子；10-base.sh:267 日志文案「启动 DSH/Magpie」 | 遗留段未清理 | 清理遗留渲染段与文案 | T-18 | 待执行 |
 | GAP-12 | 环境样例应与 v21 键位一致（§8.2 compose 契约） | .env.example:9-10,27-29,35,38,47-61 为 v20 旧键（WEB_PORT=8080/SSH_PORT=2222/ENABLE_DSH/ENABLE_MAGPIE/ENABLE_TAILSCALE/MAGPIE_*/MAGPIE_BACKUP_* 等）；tools/ops/env-check.sh:27 同旧键口径 | 样例误导部署 | 刷新为 v21 键位（WEB_PORT 8443/SSH_PUBLISH/CONFIG_*）或退役 env-check.sh | T-18 | 待执行 |
@@ -35,14 +35,14 @@
 | GAP-15 | CI 测试门应覆盖方案全部 bats（§7.2） | .github/workflows/devbox-ssh-build.yml:40-44 仅对 tests/v21.bats 计数（≥3），restore.bats 未纳入 | 门禁覆盖不全 | 计数门扩为 tests 目录全集 | T-18 | 待执行 |
 | GAP-16 | restore 在役验证与规范回填（§7.5、§9.7；docs/15 §4.9/§4.10） | tests/restore.bats 8 活 + 6 skip（待在役验证：:86,:89,:92,:95,:98,:101）；docs/15 §4.9 适配矩阵 devbox-ssh 行仍标「restore.sh 待补、锁与执行宿主待勘查」未回填（restore.sh 已落盘 689 行） | 在役证据缺失、规范行滞后 | 在役环境跑通 6 例 + 回填 docs/15 §4.9 行 | T-16 | 待执行 |
 | GAP-17 | 部署壳模板化薄壳化（docs/14 §8、docs/18:93） | deploy-up.sh/deploy-kit 仍为方案特化实现 | 三方案部署壳未统一 | 按既定顺序 mcp-gw→devbox-ssh→magpie-gw 模板化 | T-13 | 待执行 |
-| GAP-18 | 密钥应具备轮换周期（docs/19） | 行 11（dev 密码）/14（SSH 三算法密钥对）/15（GH_TOKEN 拆分）/16-18（TS/DSH session）/19-20（vpn.uuid/sharecode）/GIT_PUSH_CRED（:160）/CONFIG_REPO 三元组（:176）均已登记，轮换周期多处「[待补充]」 | 周期未定 | 需求方拍板周期后回填 | T-20 | 待确认 |
-| GAP-19 | 简报口径应与实况对账（§4.3、§7.1、§8.3 备案） | 五项差异：①「tests 119 用例」无出处 ②「T-19 域」实况 devbox 系归属 T-18（docs/tasks/README.md:37-38）③「面板 8000」实况 8443（D4）④「init --from-backup」实况为 --backup-repo 旗标族 + compose CONFIG_FROM_BACKUP 语义 ⑤「95-config-sync 段」不存在 | 口径错位 | 需求方逐项确认后关闭备案 | lead | 待确认 |
+| GAP-18 | 密钥应具备轮换周期（docs/19） | 行 11（dev 密码）/14（SSH 三算法密钥对）/15（GH_TOKEN 拆分）/16-18（TS/DSH session）/19-20（vpn.uuid/sharecode）/GIT_PUSH_CRED（:160）/CONFIG_REPO 三元组（:176）均已登记，轮换周期多处「[待补充]」 | 周期未定 | 需求方拍板周期后回填【已拍板 2026-12-14 B-7：三档制——SSH/密码类 90d、API key 类（GH/TS）180d、会话类随登出轮换；docs/19 v1.1 已回填】 | T-20（实施计划-v2 Wave-KEY） | 已拍板：三档制（2026-12-14 B-7）；待执行 |
+| GAP-19 | 简报口径应与实况对账（§4.3、§7.1、§8.3 备案） | 五项差异：①「tests 119 用例」无出处 ②「T-19 域」实况 devbox 系归属 T-18（docs/tasks/README.md:37-38）③「面板 8000」实况 8443（D4）④「init --from-backup」实况为 --backup-repo 旗标族 + compose CONFIG_FROM_BACKUP 语义 ⑤「95-config-sync 段」不存在 | 口径错位 | 需求方逐项确认后关闭备案【已拍板 2026-12-14 B-9：五项均按实况修正】 | lead（实施计划-v2 域内备案修正） | 已拍板：按实况修正（2026-12-14 B-9）；待执行 |
 | GAP-20 | tag 通道矩阵：业务 tag 走 stable/stable-<yyyymmdd>，停发 latest/时间戳/分支名 tag（docs/20 §4.1-03） | latest 主通道未停发＋PR dev-<编号>-merge＋快照 YYYYMMDD（devbox-ssh-build.yml:73-85；registry:100-109,15-16） | 正式通道缺位，下游按 latest 取镜像不可控 | 按 docs/10.4 改造清单收敛 stable 通道并停发 latest | T-07/T-08（CI 改造域） | 待执行 |
 | GAP-21 | GC 已挂接且与 registry 登记一致（docs/20 §4.1-06） | kit GC 仅注释挂 weekly patrol 且 patrol 不存在（devbox-ssh-build.yml:134-136；registry:119,139 记 gc=注释/无） | GC 能力实际缺位 | 补实挂 GC 尾步（registry cleanup）并对齐登记册 | T-07（CI 改造域） | 待执行 |
 | GAP-22 | 红不入库：测试先于 push，PR 构建零 registry 写（docs/20 §4.3-03） | 镜像内 bats 于 push 后执行（devbox-ssh-build.yml:84-88）＋PR 亦推 tag（dev-<编号>-merge） | 先推后测：坏镜像已入库 | 顺序改为测试门先于 push；PR 改 load:true | T-07（CI 改造域） | 待执行 |
 | GAP-23 | buildx registry cache 与 artifact 规范（docs/20 §4.3-05、§13-K4） | 无 buildx cache-to/cache-from（devbox-ssh-build.yml:81-84,114-127）＋无 bats 报告 artifact | 构建无层缓存复用；测试结果不可追溯 | 补 buildx registry cache 与测试报告 artifact（retention 规范） | T-07（CI 改造域） | 待执行 |
 | GAP-24 | bats 统一入口 tests/run-tests.sh（docs/20 §4.3-06） | CI 直呼 bats -c tests/v21.bats（devbox-ssh-build.yml:40-44）＋镜像内 bats（:86-88），未走统一入口 | 测试入口分裂，ROOT 注入口径不一 | 建 tests/run-tests.sh 统一入口并改造 CI 与镜像内调用 | T-11（CI 门禁固化域） | 待执行 |
-| GAP-25 | 统一备份仓 <owner>/backup 单仓分支分目录（docs/20 §4.5-01；docs/13.1 §3） | 备份仓为独立仓 owner/devbox-backup（config.example.yaml:34；docs/19:176；docs/13.1 §3 收敛清单） | 违统一单仓分目录制，备份库多仓分裂 | 需求方拍板迁移至 <owner>/backup 分目录或登记认可例外 | T-12/T-20（待确认） | 待确认 |
+| GAP-25 | 统一备份仓 <owner>/backup 单仓分支分目录（docs/20 §4.5-01；docs/13.1 §3） | 备份仓为独立仓 owner/devbox-backup（config.example.yaml:34；docs/19:176；docs/13.1 §3 收敛清单） | 违统一单仓分目录制，备份库多仓分裂 | 需求方拍板迁移至 <owner>/backup 分目录或登记认可例外【已拍板 2026-12-14 B-8：统一 <owner>/backup 单仓分目录（推翻 v21 期「独立 path」拍板，docs/20 §4.5 为准；独立仓 owner/devbox-backup 须迁移适配，数据迁移步骤见实施计划-v2 Wave-BK 风险节）】 | T-12/T-20（实施计划-v2 Wave-BK BK-05） | 已拍板：统一单仓分目录（2026-12-14 B-8）；待执行 |
 
 ## 3 迁入遗留问题展开
 
@@ -100,12 +100,12 @@
 
 1. **T-01（cleanup-pre）**：GAP-08 游离件处置——备份链 sha256 双向比对确认后 git rm，证据记 docs/14 修订历史。
 2. **T-16（restore-sh-adaptation）**：GAP-16 在役验证 6 例 + 回填 docs/15 §4.9；联动 GAP-15（若 CI 门随本任务顺手扩，需与 T-18 划界）。
-3. **T-18（rectify-devbox-family）**：GAP-01/02(部分)/05/06/10/11/12/13/14/15 批量整改；GAP-03/04 需求方拍板后纳入同批。
+3. **T-18（rectify-devbox-family）**：GAP-01/02(部分)/05/06/10/11/12/13/14/15 批量整改；GAP-03/04 已拍板（2026-12-14：B-4 维持现状、B-5 统一 devbox-ssh），纳入实施计划-v2 域 A/Wave-IMG 同批。
 4. **T-13（deploy-shell-templating，T-11 后）**：GAP-02/17 部署入口收敛与模板化（含事故源处置结论）。
-5. **T-12（commonlib-batch2-copy）**：GAP-09 bk_*/config-lib 下沉与副本和解；git 通道上游化拍板为前置。
-6. **T-20（key-rotation）**：GAP-18 轮换周期拍板与回填。
+5. **T-12（commonlib-batch2-copy）**：GAP-09 bk_*/config-lib 下沉与副本和解；git 通道上游化已拍板（2026-12-14 B-6：--git 模式开关）。
+6. **T-20（key-rotation）**：GAP-18 轮换周期已拍板（2026-12-14 B-7 三档制；docs/19 v1.1 已回填，余下为落地实施）。
 7. **REQ-005 承接任务**：GAP-07 TS 渲染目标归位。
-8. **拍板窗口（lead）**：GAP-03/04/07/18/19 五项待确认项集中提请需求方确认，确认后转入对应任务待执行。
+8. **拍板窗口（lead）**：GAP-03/04/18/19 已拍板（2026-12-14，见 docs/tasks/待确认清单-20261214.md 拍板记录），转入对应任务待执行；GAP-07 仍待 REQ-005 归位拍板。
 
 每项完成后：对应行状态更新为「已完成」须附实现证据（file:line 或测试输出），并在本文修订历史与设计文档修订历史各记一行。
 
@@ -115,3 +115,4 @@
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：承接 REQ-003 设计文档 v1.0「工程遗留问题」章拆分迁入（19 项差距：11 项勘查发现 + docs/16/14/18/19/15 衔接项），建差距总表、迁入展开、弥补路线；与设计文档 v1.1 同批产出 |
 | v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-20（tag 通道矩阵未落地）、GAP-21（GC 无实挂）、GAP-22（红不入库违例）、GAP-23（无 buildx cache/artifact）、GAP-24（bats 未统一入口）、GAP-25（备份仓独立 owner/devbox-backup 违统一分目录制），总表 19→25 项；随 docs/REQ-003-devbox-ssh-设计文档.md v1.2「10 规范符合性」章产出 |
+| v1.2 | 2026-12-14 | zeek.zhao | 需求方拍板回填（docs/tasks/待确认清单-20261214.md）：GAP-03 维持现状（B-4）、GAP-04 统一 devbox-ssh（B-5）、GAP-09 git 通道上游化 --git 模式（B-6）、GAP-18 三档制轮换周期（B-7）、GAP-19 五项按实况修正（B-9）、GAP-25 统一 <owner>/backup 单仓分目录（B-8，推翻 v21 期独立 path 拍板，独立仓须迁移适配）；状态列待确认→已拍板（待执行）；取证正文未动 |
