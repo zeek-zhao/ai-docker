@@ -20,7 +20,7 @@ done
 [ -n "$_LIB" ] || { echo "[FATAL] backup-lib.sh 未找到（$SCRIPT_DIR 及上级均无 common/）" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$_LIB"
-type bk_token_resolve >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_LIB）" >&2; exit 1; }
+type bk_token >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_LIB）" >&2; exit 1; }
 cd "$SCRIPT_DIR/.."   # 仓内=方案根；部署目录/容器内=部署根（OUT 相对该根；MAGPIE_GW_WORK 优先）
 OUT="${MAGPIE_GW_WORK:-.}/config.yaml"   # v20-P4⑥：单一 config.yaml（MAGPIE_GW_WORK=WORK 根；旧宿主形态=部署根）
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"

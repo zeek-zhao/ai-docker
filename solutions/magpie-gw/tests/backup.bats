@@ -9,9 +9,11 @@ d="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 setup() {
   LOCALDIR=$(mktemp -d)
   cd "$d"
-  MAGPIE_GW_STATE="$d/tests/fixtures/deploy-state.fixture.yaml" \
-  MAGPIE_GW_LOCALDIR="$LOCALDIR" DRY_RUN=1 GH_TOKEN=dummy \
-    bash tools/make-backup.sh >/dev/null
+  export MAGPIE_GW_STATE="$d/tests/fixtures/deploy-state.fixture.yaml"
+  export MAGPIE_GW_LOCALDIR="$LOCALDIR"
+  export MAGPIE_GEN_DIR="$LOCALDIR/gen"   # 隔离 gen-help 落盘（gen-help.sh:142 chmod 硬编码 /work/generated 缺陷已登记，测试侧绕行）
+  export DRY_RUN=1 GH_TOKEN=dummy
+  bash tools/make-backup.sh >/dev/null
 }
 
 teardown() { rm -rf "$LOCALDIR"; }
@@ -49,7 +51,7 @@ teardown() { rm -rf "$LOCALDIR"; }
 
 @test "backup: gen-help 帮助页含 5 服务/账号/凭证段" {
   bash tools/gen-help.sh --config "$LOCALDIR/backup-latest-local.yaml" >/dev/null
-  H="$d/deploy/generated/help.html"
+  H="$LOCALDIR/gen/help.html"   # MAGPIE_GEN_DIR 隔离目录（实际落盘名 help.html；gen-help 头注释 index.html 与实现不符已登记）
   [ -f "$H" ]
   grep -q '2. 服务清单（5 个服务）' "$H"
   grep -q '账号 <code>help</code>' "$H"

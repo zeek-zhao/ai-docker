@@ -31,8 +31,18 @@ _help_password(){
   mkdir -p deploy; printf '%s\n' "$lp" > "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local"; chmod 600 "${MAGPIE_GW_LOCALDIR:-deploy}/help-password.local" 2>/dev/null || true
   echo "$lp"
 }
-cred(){ # <name> → credentials.<name> 值（骨架唯一凭证源；骨架空时按名回落运行态来源）
+cred(){ # <name> → credentials.<name> 值（扁平键直读；空时回落嵌套 credentials: 块——
+        #  v20-P2 的 v() 文本 grep 只认扁平键，而唯一源真实格式为嵌套块（deploy-up 渲染与
+        #  deploy-state fixture 同形），BK-05 巡检修复：make-backup 此前对嵌套唯一源必误报缺凭据）
   local val; val=$(v "credentials.$1" 2>/dev/null || true)
+  if [ -z "$val" ]; then
+    val=$(awk -v nm="$1" '
+      /^credentials:[[:space:]]*$/ {f=1; next}
+      f && /^[^[:space:]]/ {f=0}
+      f && $0 ~ "^[[:space:]]+" nm ":" {sub(/^[[:space:]]+[^:]*:[[:space:]]*/, ""); print; exit}
+    ' "$CONF" 2>/dev/null || true)
+    val=$(printf '%s' "$val" | sed -E "s/^[\"']+//; s/[\"']+[[:space:]]*\$//; s/[[:space:]]*#.*\$//")
+  fi
   if [ -z "$val" ] && [ "$1" = "help_password" ]; then val=$(_help_password); fi
   printf '%s' "$val"
 }
@@ -48,8 +58,8 @@ done
 [ -n "$_LIB" ] || { echo "[FATAL] backup-lib.sh 未找到" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$_LIB"
-type bk_token_resolve >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常" >&2; exit 1; }
-TOKEN="$(bk_token_resolve)"
+type bk_token >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常" >&2; exit 1; }
+TOKEN="$(bk_token)"
 [ -n "$TOKEN" ] || { echo "缺少备份仓 token（GH_TOKEN 环境变量 / deploy/gw-deploy.env / $GH_TOKEN_FILE）" >&2; exit 1; }
 
 HOST_S="$(hostname -s)"; STAMP="$(date +%Y%m%d-%H%M)"

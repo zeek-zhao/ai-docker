@@ -20,8 +20,8 @@ Caddy 面板 + File Browser + Web 终端 + HomePage + VPN(VLESS-WS) + auth 登�
 ```bash
 # 初始化（交互）
 docker run --rm -it -e GH_TOKEN=xxx ghcr.io/zeek-zhao/devbox-ssh:latest init
-# 部署（备份仓模式，零挂载）
-CONFIG_REPO=owner/devbox-backup CONFIG_PATH=devbox-ssh/config.yaml GH_TOKEN=xxx \
+# 部署（备份仓模式，零挂载；仓=统一单仓 <owner>/backup，配置落 devbox-ssh/ 子目录）
+CONFIG_REPO=owner/backup CONFIG_PATH=devbox-ssh/config.yaml GH_TOKEN=xxx \
   docker compose up -d
 # 分服务自检
 docker exec devbox-ssh devbox-verify all

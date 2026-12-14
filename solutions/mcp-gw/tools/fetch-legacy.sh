@@ -2,14 +2,19 @@
 # =============================================================================
 # fetch-legacy.sh —— 从备份仓 mcp/ 目录拉取旧 mcp-suite RSZ 快照（数据继承源）
 # 用法: fetch-legacy.sh [--out <文件>] [--host <短名>]
-# 依赖: tools/lib/backup-lib.sh（bk_list_dir/bk_pick_latest/bk_download_file）
+# 依赖: common/backup-lib.sh（bk_list_dir/bk_pick_latest/bk_download_file，BK-05 收敛）
 # Token: GH_TOKEN/GITHUB_TOKEN env > BK_TOKEN_FILE（默认 ~/.config/mcp-gw/backup.token）
 # 仓/目录固定：zeek-zhao/backup 的 mcp/（旧 mcp-suite 快照链；可用 BACKUP_REPO/LEGACY_DIR 覆盖）
 # =============================================================================
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# 备份库正源（BK-05 单仓迁移收敛）：common/backup-lib.sh 三级候选（方案局部 common → 仓库根 common → /kit/common 镜像）
+LIB_CAND="${HERE}/tools/../common/backup-lib.sh"
+[ -f "$LIB_CAND" ] || LIB_CAND="${HERE}/../../common/backup-lib.sh"
+[ -f "$LIB_CAND" ] || LIB_CAND="/kit/common/backup-lib.sh"
+[ -f "$LIB_CAND" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（方案局部/仓库根//kit/common）" >&2; exit 1; }
 # shellcheck source=/dev/null
-source "${HERE}/tools/lib/backup-lib.sh"
+source "$LIB_CAND"
 OUT="${HERE}/deploy/.legacy-snapshot.yaml"
 HOST_FILTER=""
 while [ $# -gt 0 ]; do case "$1" in
@@ -19,7 +24,7 @@ while [ $# -gt 0 ]; do case "$1" in
 esac; done
 REPO="${BACKUP_REPO:-zeek-zhao/backup}"
 DIR_IN_REPO="${LEGACY_DIR:-mcp}"
-[ -n "$(bk_token_resolve)" ] || { echo "[FATAL] 缺少备份仓 token（GH_TOKEN/GITHUB_TOKEN/BK_TOKEN_FILE）" >&2; exit 1; }
+[ -n "$(bk_token)" ] || { echo "[FATAL] 缺少备份仓 token（GH_TOKEN/GITHUB_TOKEN/BK_TOKEN_FILE）" >&2; exit 1; }
 
 LIST=$(bk_list_dir "$REPO" "" "$DIR_IN_REPO") || { echo "[FATAL] 备份仓目录读取失败（${REPO}/${DIR_IN_REPO}）" >&2; exit 1; }
 PREFIX="RSZ-"
