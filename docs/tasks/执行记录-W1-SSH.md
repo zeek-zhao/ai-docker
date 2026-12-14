@@ -44,8 +44,33 @@ BASE_LAYER_TAG 冻结依赖 `ghcr.io/<owner>/devbox@sha256:0f460c97…cb5fa`（l
 - 根 config/images-registry.yaml 已核对：devbox-ssh 条目（:102-126）与 devbox-ssh-kit 条目（:128-146）本就登记为 devbox-ssh，无需更正；devbox 历史缓存条目（:288-306）为冻结产物登记，属 §13-K2 域。
 - 根 registry 注记「待迁 devbox-ssh:layer-app-<hash>」与引擎实况「app-<hash12>」存在措辞差，随 T-05/T-06 通道迁移任务收敛，本任务不代改。
 
+## DOM-01 · T-18 域 A（G-01/G-02/G-03/G-24+GAP-03/04）
+
+### G-01 tools/ 分区归位（2026-12-15）
+
+- `git mv tools/ops/update-base-image.sh tools/build/`、`git mv tools/ops/deps-drift.sh tools/build/`（两脚本均为构建期：digest 跟进/版本漂移巡检，rename 保留历史）。ops/ 保留 env-check.sh（部署前 .env 预检=运维面）。runtime/（运行时 7 件）、v21/（镜像内工具五件）不动——v21/ 为镜像内路径契约（Dockerfile.app:24-26 软链、oneclick.sh:62/85、90-verify.sh:4-5、restore.sh:220-221,256,586、deploy-kit/installer/install.sh:76-87,139 硬引用），并入 runtime 属路径契约迁移，登记为新差距转 lead 排期。
+- 断言 B1：tools/ 四分区 build/ops/runtime/v21 在位，build/=2 构建期脚本、ops/=env-check.sh。
+- 断言 B2：`bash -n` build 两脚本+deploy/verify.sh 全 PASS。
+- 断言 B4：旧路径 `tools/ops/update-base-image|tools/ops/deps-drift` 活文件（sh/yml/yaml/Dockerfile）引用=0（docs/ 历史表述豁免；docs/guides/development.md:22 v20 工具清单漂移归 GAP-14 遗留）。
+
+### G-02 部署入口三处职责固定 + verify 映射
+
+- 新增 `deploy/verify.sh` 宿主薄壳（→ `docker exec <CN> /usr/local/share/devbox/tools/v21/verify` 透传；CN 默认 devbox-ssh，DEVBOX_NAME 可覆写）。
+- README 新增「部署入口与自检（docs/16 G-02）」节：oneclick=一键部署首选、deploy-kit=离线分发形态（生产不经 kit，docs/18 拍板）、deploy-up.sh=旧栈遗留（GAP-11，T-13 收敛）；自检映射三层（薄壳→镜像内唯一实现→tests/v21.bats 同口径）。
+- 断言 B3：README 新节关键串 grep 命中（:30/:38/:40）；断言 B5：verify.sh 映射串静态断言（:5-6,:12-13）。
+
+### G-03 / GAP-03 备案（B-4 拍板：维持现状）
+
+- 独立总览文档**维持现状**（引用方案内 docs/00-v21方案书.md，不另建 01-方案总览）——无动作，本节即结论记录。GAP-04 执行结论见上文 IMG-01 节。
+
+### DOM-01 断言汇总
+
+分区断言（B1）/语法（B2）/README 固定（B3）/零旧引用（B4）/映射（B5）全 PASS；docs/16 §10 G 行回填与 GAP-REQ-003 状态回填为根 docs/ 域外白名单，转 lead。
+
+
 ## 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-15 | IMG-01 三件套：镜像名统一 devbox-ssh（7 文件改写点+G-24 注记）；断言 A1-A5 全绿；遗留转 lead 清单 |
+| v1.1 | 2026-12-15 | DOM-01 三件套：G-01 tools/build 分区归位（2 脚本 rename）+G-02 deploy/verify.sh 薄壳+README 三入口固定+G-03/GAP-03 B-4 备案；断言 B1-B5 全 PASS |
