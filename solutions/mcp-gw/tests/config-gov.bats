@@ -9,8 +9,11 @@
 #   b6 入口/外壳语法
 # =============================================================================
 setup() {
-  ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-  FIX="$ROOT/tests/fixtures"
+  # 兼容 bats 1.2–1.11：优先入口注入（run-tests.sh），否则按测试文件路径推导，再退 cwd
+  ROOT="${ROOT:-$(cd "$(dirname "${BATS_TEST_FILENAME:-$0}")/.." && pwd)}"
+  ROOT="${ROOT%/solutions/mcp-gw}/solutions/mcp-gw"   # 兜底 $0 指向 bats 内部时回正
+  [ -d "$ROOT" ] || ROOT="$PWD"
+  FIX="${FIX:-$ROOT/tests/fixtures}"
   T="/tmp/mcp-gw-bats-$$"
   mkdir -p "$T"
 }
