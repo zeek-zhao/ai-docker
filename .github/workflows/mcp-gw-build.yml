@@ -50,11 +50,21 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install bats
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+        run: sudo npm install -g bats@1.11.0
 
       - name: 配置治理测试（本地纯函数 11 用例）
         working-directory: solutions/mcp-gw
-        run: bash tests/run-tests.sh
+        run: |
+          bash tests/run-tests.sh 2>&1 | tee /tmp/mcp-gw-tests.log
+      - name: 上传测试日志（排障用，成功也留档）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-gw-tests-log
+          path: /tmp/mcp-gw-tests.log
+          retention-days: 14
+      - name: 测试门禁（日志含 not ok 即失败）
+        run: '! grep -q "not ok" /tmp/mcp-gw-tests.log'
 
       - name: 镜像冒烟（render+verify 入口）
         run: |
