@@ -43,6 +43,7 @@
 | GAP-23 | buildx registry cache 与 artifact 规范（docs/20 §4.3-05、§13-K4） | 无 buildx cache-to/cache-from（devbox-ssh-build.yml:81-84,114-127）＋无 bats 报告 artifact | 构建无层缓存复用；测试结果不可追溯 | 补 buildx registry cache 与测试报告 artifact（retention 规范） | T-07（CI 改造域） | 待执行 |
 | GAP-24 | bats 统一入口 tests/run-tests.sh（docs/20 §4.3-06） | CI 直呼 bats -c tests/v21.bats（devbox-ssh-build.yml:40-44）＋镜像内 bats（:86-88），未走统一入口 | 测试入口分裂，ROOT 注入口径不一 | 建 tests/run-tests.sh 统一入口并改造 CI 与镜像内调用 | T-11（CI 门禁固化域） | 待执行 |
 | GAP-25 | 统一备份仓 <owner>/backup 单仓分支分目录（docs/20 §4.5-01；docs/13.1 §3） | 备份仓为独立仓 owner/devbox-backup（config.example.yaml:34；docs/19:176；docs/13.1 §3 收敛清单） | 违统一单仓分目录制，备份库多仓分裂 | 需求方拍板迁移至 <owner>/backup 分目录或登记认可例外【已拍板 2026-12-14 B-8：统一 <owner>/backup 单仓分目录（推翻 v21 期「独立 path」拍板，docs/20 §4.5 为准；独立仓 owner/devbox-backup 须迁移适配，数据迁移步骤见实施计划-v2 Wave-BK 风险节）】 | T-12/T-20（实施计划-v2 Wave-BK BK-05） | 已拍板：统一单仓分目录（2026-12-14 B-8）；待执行 |
+| GAP-26 | tools/ 分区语义归一（W1 实施观察项，无设计文档强制要求——G-01 归位后余项） | tools/v21/ 为镜像内路径契约：Dockerfile.app:24-26 软链 devbox-verify、deploy/oneclick.sh:62,85、entrypoint.d/90-verify.sh:4-5、tools/v21/restore.sh:220-221,256,586、deploy-kit/installer/install.sh:76-87,139 硬引用，与 tools/runtime/（宿主运行时）并存 | v21/ 命名分区与 runtime/ 语义并存，新人易混淆 | lead 评估是否并入 runtime（并入属路径契约迁移：镜像内软链兼容期→逐引用切换→tests 复验）或维持现状并注记边界 | lead 排期评估 | 待评估（2026-12-15 W1 登记） |
 
 ## 3 迁入遗留问题展开
 
@@ -116,3 +117,4 @@
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：承接 REQ-003 设计文档 v1.0「工程遗留问题」章拆分迁入（19 项差距：11 项勘查发现 + docs/16/14/18/19/15 衔接项），建差距总表、迁入展开、弥补路线；与设计文档 v1.1 同批产出 |
 | v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-20（tag 通道矩阵未落地）、GAP-21（GC 无实挂）、GAP-22（红不入库违例）、GAP-23（无 buildx cache/artifact）、GAP-24（bats 未统一入口）、GAP-25（备份仓独立 owner/devbox-backup 违统一分目录制），总表 19→25 项；随 docs/REQ-003-devbox-ssh-设计文档.md v1.2「10 规范符合性」章产出 |
 | v1.2 | 2026-12-14 | zeek.zhao | 需求方拍板回填（docs/tasks/待确认清单-20261214.md）：GAP-03 维持现状（B-4）、GAP-04 统一 devbox-ssh（B-5）、GAP-09 git 通道上游化 --git 模式（B-6）、GAP-18 三档制轮换周期（B-7）、GAP-19 五项按实况修正（B-9）、GAP-25 统一 <owner>/backup 单仓分目录（B-8，推翻 v21 期独立 path 拍板，独立仓须迁移适配）；状态列待确认→已拍板（待执行）；取证正文未动 |
+| v1.3 | 2026-12-15 | zeek.zhao | W1（plan-ssh）登记观察项 GAP-26（tools/v21 与 runtime 分区语义并存，G-01 归位后余项；无设计文档强制要求，待 lead 评估）；总表 25→26 项。IMG-01/DOM-01/部署五项修正执行证据见 docs/tasks/执行记录-W1-SSH.md v1.0-v1.2（commit 27c0126/8eb30ee/e133c37） |
