@@ -76,3 +76,35 @@ config-lib 两份本地副本均无外部消费方（grep tools/entrypoint.sh/.d
 - 文档 grep：`BK_KEEP … 5 份` 于上述三处命中，保留数口径一致；
 - 遗留：保留数巡检项归 KEY-02 patrol 工具（下节）。
 
+---
+
+## KEY-02 凭证轮换巡检提醒（2026-12-15）
+
+**落点**：仓内无 weekly patrol workflow（.github/workflows 仅 build/local-ci/mirror-sync），按任务二选一走方案 tools/ops：新增 `solutions/devbox-ssh/tools/ops/credential-patrol.sh`（只读，不自动轮换，零网络调用可离线）。
+
+### 三档制周期口径（docs/19 表常量注明）
+
+脚本头 + 输出头注明：轮换周期三档制 docs/19-Key统一管理规范.md §8.2（2026-12-14 拍板）——档① SSH/密码类 90d、档② API key 类（GH/TS）180d、档③ 会话类随登出（NOFIXED）；三档未单列维持 180d。DUE_SOON 阈值 30d（DUE_SOON_DAYS 常量）。
+
+### 输入与分档
+
+读 make-credential 同构 yaml（`credentials.<名>` 嵌套块）meta 键：`rotate_interval_days`（最高优先）→ `tier: 1|2|3` → 名称启发式（*authkey*/*session*/*dsh*→③；*ssh*/*password*/*web_key*/*secret*/*root*→①；含 token/api/pat/key→②；兜底②）。缺 `last_rotated` → UNKNOWN 缺登记（列入提醒，巡检即补登记入口）。
+
+### 输出格式（可断言）
+
+`OVERDUE|名|周期Nd|上次轮换<date>|应轮换<date>|已超期Nd` / `DUE_SOON|…|剩Nd` / `OK|…|剩Nd` / `UNKNOWN|名|缺登记(...)` / `NOFIXED|名|三档制③会话类/revoke-制: 随登出轮换, 不设固定周期`；末行 `汇总: OVERDUE=n DUE_SOON=n OK=n UNKNOWN=n NOFIXED=n`。仅输出 meta 与状态，绝不输出凭证值。
+
+### 断言（验收：假日期数据离线跑通）
+
+tests/credential-patrol.bats + fixtures/credential-patrol-fixture.yaml（7 项假数据，--date 2026-12-15）：
+- **2/2 绿**：五态格式断言（OVERDUE=2 DUE_SOON=1 OK=2 UNKNOWN=1 NOFIXED=1 全行级精确匹配）+ 零凭证值/零网络/幂等断言；
+- 回归：devbox backup-lib.bats 3/3 + patrol 2/2 = 5 ok 0 fail；
+- 过程教训：awk 输出行分隔初版用 TAB 被 `read` 按 IFS 空白塌缩（双 TAB 连写字段错位）→ 改 `\037` 单元分隔符。
+
+### 遗留
+
+- weekly patrol workflow / 定时接线不在本任务文件域，工具已就绪（`.github/workflows` 未来 patrol job 直接 `bash tools/ops/credential-patrol.sh --file <凭证yaml>`）；
+- 方案侧凭证 yaml 现均无 `last_rotated/rotate_interval_days` meta——首次实跑将全量 UNKNOWN，即「补登记」提醒的预期效果；
+- common/backup-lib.sh 镜像接线（devbox-dsh kit COPY common/）为 W0/接线任务遗留（BK-05 记录已注明）。
+
+
