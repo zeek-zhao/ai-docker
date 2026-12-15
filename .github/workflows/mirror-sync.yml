@@ -262,9 +262,9 @@ jobs:
           for i in 1 2 3; do
             git add solutions/devbox-ssh/config/mirrors.lock.json
             git commit -m "chore(mirror): nightly 同步回写 locks（tailscale=${{ needs.sync-tailscale.outputs.tag || 'skip' }} magpie=${{ needs.build-magpie.outputs.tag || 'skip' }}）" && break || sleep 15
-            git pull --rebase origin refactor/ts-magpie-arch || true
+            git pull --rebase origin main || true
           done
-          git push origin HEAD:refactor/ts-magpie-arch || echo "::warning::mirrors.lock 回写推送失败（分支保护/冲突），已保留在 Step Summary"
+          git push origin HEAD:main || echo "::warning::mirrors.lock 回写推送失败（分支保护/冲突），已保留在 Step Summary"
         env:
           TS_TAG: ${{ needs.sync-tailscale.outputs.tag }}
           TS_DIGEST: ${{ needs.sync-tailscale.outputs.digest }}
