@@ -679,9 +679,10 @@ ins_wait_running() { # <project> [tries=45]：等待全部容器 running
     return 1
 }
 
-ins_run_verify() { # <solution_deploy_dir>：verify 钩子（有则跑，失败仅告警）
-    local sdir="$1"
-    local vf="$sdir/verify.sh" # --solution-dir 语义=方案 deploy 目录（questions.yaml 同级）
+ins_run_verify() { # <deploy_dir> <solution_deploy_dir>：verify 钩子（有则跑，失败仅告警）
+    local ddir="$1" sdir="$2"
+    local vf="$ddir/verify.sh" # 优先部署产物内薄壳；仓内布局回退方案 deploy 目录
+    [ -f "$vf" ] || vf="$sdir/verify.sh"
     if [ -f "$vf" ]; then
         ins_log "运行方案 verify 钩子：$vf"
         if bash "$vf" >/dev/null 2>&1; then
@@ -800,7 +801,7 @@ EOF
     fi
     case "$INS_ACTION" in
         view) ins_view_deployment "$deploy_dir" "$INS_PROJECT"; return 0 ;;
-        rollback) ins_rollback "$deploy_dir" "$INS_PROJECT"; ins_run_verify "$solution_dir"; return 0 ;;
+        rollback) ins_rollback "$deploy_dir" "$INS_PROJECT"; ins_run_verify "$deploy_dir" "$solution_dir"; return 0 ;;
     esac
 
     # 问卷：升级/回滚沿用既有 .env；其余全新作答（DEPLOY_* 覆盖交互）
@@ -835,6 +836,12 @@ EOF
     ins_render_compose "$deploy_dir" "$solution_dir/templates/compose.yml.tmpl"
     ins_render_proxies "$deploy_dir" "$solution_dir" # GW-4：网关路由表落位渲染（无模板跳过）
 
+    # GW-4：verify 薄壳随部署产物落位（手册契约：宿主侧自检薄壳在部署目录内）
+    if [ -f "$solution_dir/verify.sh" ]; then
+        cp "$solution_dir/verify.sh" "$deploy_dir/verify.sh"
+        chmod 755 "$deploy_dir/verify.sh"
+    fi
+
     if [ "$INS_ACTION" = "dryrun" ]; then
         ins_log "dry-run 完成：compose.yml/.env 已生成于 $deploy_dir（未拉起服务栈）"
         ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
@@ -847,7 +854,7 @@ EOF
     else
         ins_warn "容器未全部进入 running（可 docker compose -p $INS_PROJECT logs 排查）"
     fi
-    ins_run_verify "$solution_dir"
+    ins_run_verify "$deploy_dir" "$solution_dir"
     ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
     return 0
 }
