@@ -2,6 +2,7 @@
 
 > 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
 > 来源：原 docs/GAP-REQ-005-devbox-ts-差距与待办.md（v22 整改阶段一迁移并更名，2026-12-15）
+> 文件名随 v22-GW 契约轮同步改名：docs/GAP/GAP-005-devbox-ts-差距与待办.md → docs/GAP/GAP-005-devbox-gw-差距与待办.md（git mv 保历史，2026-12-15 feat/v22-gw-contract）；正文旧名以本注记为准。
 
 | 条目 | 内容 |
 |---|---|
@@ -38,6 +39,10 @@ c) 编号体系：§2 差距总表用 GAP-01～GAP-10；§3 迁入遗留问题�
 | GAP-10 | REQ-005 §6.3：L3 全删重建后节点身份不可恢复、只能重认证；节点历史与 serve CLI 配置随卷删除丢失 | 身份卷为唯一持久化：`solutions/devbox-ts/docker-compose.yml:29-31`（ts-state）、`solutions/devbox-dsh/docker-compose.yml:36-37,148-149`（tailscale-state）；备份壳只覆盖配置/凭据/缓存（`backup-credentials.sh:44-47,:102`），无卷级备份/导出动作 | TS 身份卷备份能力缺位（是否需要属设计决策） | 需求方拍板是否立项卷级备份/导出（tailscaled state 导出或卷快照，挂 docs/13.1 备份库能力域）；未拍板前以 REQ-005 §6.3 重认证流程为唯一恢复路径 | 需求方拍板（立项与否）→ 部署壳域实施 | 待勘查（立项待确认） |
 | GAP-11 | tag 通道矩阵：业务 tag 走 stable/stable-<yyyymmdd>，禁层别名业务引用与镜像缓存混装（docs/20 §4.1-03） | :ts 层别名作业务引用＋无 stable 通道＋镜像与缓存混装（registry:236-243；deploy-state.example TS_IMAGE :ts） | 正式通道缺位，:ts 引用不可控 | 按 docs/10.4 改造清单收敛 stable 通道并解除 :ts 业务引用 | T-07/T-08（CI 改造域） | 待执行 |
 | GAP-12 | 红不入库与 CI 产物出口（docs/20 §4.3-03/-05） | PR 构建推内容 tag（零 registry 写违例）＋verify 于 push 后（devbox-ts-build.yml:63-71）＋无 buildx cache＋无 artifact 产物出口（:63-78） | PR 写 registry、先推后测、构建无缓存 | 改造：PR 改 load:true、verify 前置、补 buildx registry cache 与 artifact | T-07（CI 改造域） | 待执行 |
+| GAP-13 | 网关代理生成器 gw-render：proxies.yaml → Caddy 站点块渲染（三变体 LAN IP/TS IP/短域名；TS=0 仅 LAN 组）与 gw-reload 钩子（caddy reload） | 阶段三未实施：生成器与 reload 钩子均无实现；契约已落 devbox-gw/deploy/proxies.yaml 六条目模板（v22-GW 契约轮） | 集中代理渲染链缺位，网关镜像无法按路由表出站 | 按决议实施阶段三：gw-render 生成器 + gw-reload 钩子 + kit 镜像挂接（supervisord 托管） | docs/tasks/网关化设计决议-20261215.md（决议 D2/D6 + 实施清单阶段三） | 待执行 |
+| GAP-14 | magpie-gw 栈切换：三容器（ts/caddy/应用）→ 两容器（复用 devbox-gw 网关镜像 + magpie 应用容器，决议 D5） | 现役 magpie-gw 仍三容器（magpie-gw-ts/magpie-gw/magpie-gw-caddy）；本轮仅落决议与问卷契约（DEPLOY_ENABLE_TAILSCALE/TS_AUTHKEY/GW_IMAGE） | 双网关并存，栈形态与决议目标态不一致 | 按决议实施 magpie-gw 栈切换（compose/部署壳改造） | docs/tasks/网关化设计决议-20261215.md（决议 D5 + 实施清单阶段三） | 待实施 |
+| GAP-15 | dind e2e 扩展：网关三变体渲染端到端验证（LAN IP/TS IP/短域名 × 六条目 feature 门控） | 现有 dind e2e 未覆盖网关集中代理渲染与变体切换 | 变体渲染规则（D6）无自动化回归保障 | dind e2e 增加网关变体用例（随 gw-render 实施批次） | docs/tasks/网关化设计决议-20261215.md（实施清单阶段三） | 待执行 |
+| GAP-16 | kit 镜像挂接：devbox-gw 镜像内 supervisord 进程模型（tailscaled〔开关〕+ caddy + gw-render + gw-reload） | 镜像仍为单容器旧进程面；compose.yml.tmpl 骨架已落（单容器 + proxies.yaml ro 挂载 + TS_STATE 卷） | 镜像进程面与决议 D1/D3 目标态不一致 | 镜像批次实施 supervisord 托管三进程 + deploy-kit 挂接 | docs/tasks/网关化设计决议-20261215.md（决议 D1/D3 + 实施清单阶段三） | 待实施（镜像批次） |
 
 ## 3 迁入遗留问题展开（原 REQ-005 设计文档 v1.0 §11 L1～L8）
 
@@ -98,3 +103,4 @@ d) 全部动作不 commit、留工作区由主智能体收口；各 GAP 完成�
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：随 REQ-005 设计文档 v1.1 拆分新建；§2 差距总表 GAP-01～GAP-10（含渲染函数迁移 GAP-01 必入项与备份链勘查新增 GAP-09/GAP-10）；§3 承接设计文档 v1.0 §11 遗留问题 L1～L8 全部迁入展开并逐项映射 GAP 行；§4 弥补路线四批次对齐 docs/tasks（T-18/T-19 等）与 docs/13.4 下沉批次 |
 | v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-11（tag 通道矩阵未落地/:ts 业务引用）、GAP-12（PR 写 registry＋先推后测＋无 buildx cache/artifact），总表 10→12 项；随 docs/REQ-005-devbox-ts-设计文档.md v1.2「7 规范符合性」章产出 |
 | v1.2 | 2026-12-15 | zeek.zhao | 状态列回填（feat/plan-side W1-SIDE 链）：GAP-02 部分完成（git mv/宿主名册随 TS-04 e5cb647；AGENTS.md §2.2 同步待 T-18 域）、GAP-05 部分完成（compose 降格声明已落，统一待 REQ-004）、GAP-08 部分完成（README+example 已落，docs/ 族待 K-2）；本链未实施 GAP-01（T-19 域）并如实登记。注：本链按任务书「每任务一 commit」执行，与 §4 d)「不 commit 留工作区」条款冲突处已登记于 docs/tasks/执行记录-W1-SIDE.md，由主代理收口 |
+| v1.3 | 2026-12-15 | zeek.zhao | v22-GW 契约轮（feat/v22-gw-contract）：文件名随全链改名同步 git mv（devbox-ts→devbox-gw，注记留痕）；§2 总表 12→16 项新增网关化差距 GAP-13～GAP-16（gw-render/gw-reload 生成器、magpie-gw 栈切换、dind e2e 扩展、kit 镜像挂接），全部引用 docs/tasks/网关化设计决议-20261215.md；既有 GAP-01～GAP-12 行保持原状 |

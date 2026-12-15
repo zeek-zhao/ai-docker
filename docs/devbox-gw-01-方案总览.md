@@ -48,7 +48,7 @@
 
 | 条目 | 状态 |
 |---|---|
-| GAP-01 渲染函数迁移（自 devbox-ssh gen-homepage-yaml / gen-services-md；宿主 70-tailscale.sh 直调，T-19 域） | 待办（docs/GAP/GAP-005-devbox-ts-差距与待办.md） |
+| GAP-01 渲染函数迁移（自 devbox-ssh gen-homepage-yaml / gen-services-md；宿主 70-tailscale.sh 直调，T-19 域） | 待办（docs/GAP/GAP-005-devbox-gw-差距与待办.md） |
 | GAP-05 compose 形态统一 | 待 REQ-004 拍板（原 GAP-REQ-005，v22 改号） |
 | GAP-08 方案内 docs 族 | 已按 v22 上收决策落定（本文件与 docs/使用手册/ 即终态） |
 | GAP-02 ts-lan 迁移 | 已完成 |

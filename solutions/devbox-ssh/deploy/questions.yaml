@@ -3,6 +3,9 @@
 # 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
 # schema v1：schema/solution/project/image_repo + questions[]（var/prompt/default/
 #            validate/secret/gen/required）；default: auto = 安装器自动生成
+# v22-GW 变更（决议 D7，见 docs/tasks/网关化设计决议-20261215.md）：
+#   删除 DEPLOY_ENABLE_DSH / DEPLOY_ENABLE_MAGPIE 两问项（10→8）；DSH/Magpie
+#   跨方案面板路由开关职责移交网关集中代理（devbox-gw，proxies.yaml feature 门控）。
 # 校验：python3 -c "import yaml;yaml.safe_load(open('questions.yaml',encoding='utf-8'))"
 # =============================================================================
 schema: v1
@@ -32,14 +35,6 @@ questions:
     validate: bool
   - var: DEPLOY_ENABLE_TLS
     prompt: "启用 TLS（Caddy 自签）？1/0"
-    default: "1"
-    validate: bool
-  - var: DEPLOY_ENABLE_DSH
-    prompt: "启用 DSH 面板路由？1/0"
-    default: "1"
-    validate: bool
-  - var: DEPLOY_ENABLE_MAGPIE
-    prompt: "启用 Magpie 面板路由？1/0"
     default: "1"
     validate: bool
   - var: DEPLOY_ENABLE_TAILSCALE
