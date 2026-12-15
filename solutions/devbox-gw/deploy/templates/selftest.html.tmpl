@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- 自检状态页（v24 SV-2 · 决议 B）：自包含 HTML+内联 CSS/JS，由 install 首轮自检
+     落位部署目录 selftest/index.html；gw-render 渲染 /selftest 路由静态服务。
+     数据源同目录 results.json（st_run_all 产出），每 30 秒自动刷新。
+     SV-4 预留：#available-upgrade 提示位（results.json 将来携带 available_upgrade 时展示）。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="30">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>部署自检状态页</title>
+<style>
+:root{--ok:#1a7f37;--bad:#c62828;--skip:#b26a00;--line:#e5e7eb;--muted:#6b7280}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#111827}
+.wrap{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:16px}
+.banner{border-radius:10px;padding:14px 18px;font-size:15px;font-weight:600;margin-bottom:16px;border:1px solid transparent}
+.banner.ok{background:#e8f6ee;color:var(--ok);border-color:#bfe6cd}
+.banner.bad{background:#fdecec;color:var(--bad);border-color:#f5c2c2}
+.banner.empty{background:#fff;color:var(--muted);border-color:var(--line);font-weight:400}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:13px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-all}
+th{background:#f0f2f5;font-weight:600;white-space:nowrap}
+tr.pass td:nth-child(11),tr.fail td:nth-child(11),tr.skip td:nth-child(11){white-space:nowrap}
+.legend{color:var(--muted);font-size:12px;margin-top:12px}
+a{color:#1d4ed8}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+.badge.pass{background:#e8f6ee;color:var(--ok)}
+.badge.fail{background:#fdecec;color:var(--bad)}
+.badge.skip{background:#fff4e0;color:var(--skip)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>部署自检状态页</h1>
+<div class="sub">每 30 秒自动刷新 · 数据源 <a href="results.json">results.json</a>（st_run_all 产物）</div>
+<div id="banner" class="banner empty">加载中……</div>
+<!-- SV-4 预留位：available-upgrade 提示（本期恒隐藏） -->
+<div id="available-upgrade" class="banner ok" hidden></div>
+<table id="tbl"><thead><tr>
+<th>#</th><th>ID</th><th>服务</th><th>实例</th><th>类型</th><th>级别</th><th>目标</th><th>期望</th><th>实际</th><th>耗时</th><th>结果</th>
+</tr></thead><tbody id="rows"></tbody></table>
+<div class="legend">级别：L1=容器内 127.0.0.1 口径直探；L2=经网关域名/端口；mcp 语义探针当前为桩（SKIP）。</div>
+</div>
+<script>
+(function(){
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function lvl(id){return /@L2$/.test(String(id||""))?"L2":(/@L1$/.test(String(id||""))?"L1":"-");}
+fetch("results.json",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
+var rows=d.cases||[],s=d.summary||{};
+var banner=document.getElementById("banner");
+if(!rows.length){
+  banner.className="banner empty";
+  banner.textContent="暂无自检结果（尚未运行首轮自检，或部署目录无测试输入）";
+  document.getElementById("rows").innerHTML="";
+  return;
+}
+banner.className=(s.fail>0)?"banner bad":"banner ok";
+banner.textContent="自检（level "+(d.level||"-")+"，"+(d.timestamp||"")+" @ "+(d.host||"")+"）：总 "+(s.total||0)+" · PASS "+(s.pass||0)+" · FAIL "+(s.fail||0)+" · SKIP "+(s.skip||0);
+var tb=document.getElementById("rows");tb.innerHTML="";
+rows.forEach(function(c,i){
+var a=String(c.actual||"");
+var cls=c.pass?"pass":((a.indexOf("skip")===0||a.indexOf("stub")===0)?"skip":"fail");
+var tr=document.createElement("tr");tr.className=cls;
+tr.innerHTML="<td>"+(i+1)+"</td><td>"+esc(c.id)+"</td><td>"+esc(c.service)+"</td><td>"+esc(c.instance)+"</td><td>"+esc(c.type)+"</td><td>"+esc(lvl(c.id))+"</td><td>"+esc(c.target)+"</td><td>"+esc(c.expect)+"</td><td>"+esc(c.actual)+"</td><td>"+esc(c.duration_ms)+"ms</td><td><span class=\"badge "+cls+"\">"+(cls==="pass"?"PASS":cls==="fail"?"FAIL":"SKIP")+"</span></td>";
+tb.appendChild(tr);
+});
+var up=document.getElementById("available-upgrade");
+var au=d.available_upgrade;
+if(au){up.hidden=false;up.textContent=typeof au==="string"?au:JSON.stringify(au);}
+}).catch(function(){
+var b=document.getElementById("banner");
+b.className="banner empty";
+b.textContent="无法读取 results.json（可能尚未执行自检，或文件不可访问）";
+document.getElementById("rows").innerHTML="";
+});
+})();
+</script>
+</body>
+</html>

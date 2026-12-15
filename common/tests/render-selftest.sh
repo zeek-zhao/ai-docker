@@ -14,7 +14,7 @@ set -u
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INSTALL="$REPO_ROOT/common/deploy/install.sh"
 TMP="$(mktemp -d /tmp/ins-selftest.XXXXXX)"
-trap 'rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP"; [ -n "${ST_PID:-}" ] && kill "$ST_PID" 2>/dev/null; true' EXIT
 PASS=0; FAIL=0
 
 ok()   { PASS=$((PASS + 1)); echo "  ✓ $1"; }
@@ -205,6 +205,141 @@ chk ".env 端口默认递增落位（github-2=9104）" 1 "$MCP_DIR/.env" '^DEPLO
 # 反向断言：未选中类型凭证不落 config.yaml（gerrit 密码不得写入 atlassian 段）
 grep -q 'fakegerritpw1' "$MCP_DIR/compose.yml" \
     && bad "凭证泄漏进 compose 渲染产物" || ok "凭证不落 compose 渲染产物（仅 .env/config.yaml 面）"
+
+# =============================================================================
+# v24 SV-2：自检引擎 st_run_all（fixture 部署目录 + 本地 http.server 真探针）
+# 断言：L1 fail 阻断 L2 / L1 过跑 L2（含 L2 PASS）/ results.json schema 完整性 /
+#   表格输出含 FAIL 行 / --no-color 无 ANSI / services.yaml 优先于 tests.yaml /
+#   mcp-gw config.yaml 派生（gateway-healthz + 实例展开）
+# =============================================================================
+echo "==== v24 SV-2 自检引擎（st_run_all 双级语义）===="
+# shellcheck disable=SC1091
+source "$REPO_ROOT/common/deploy/selftest-lib.sh"
+
+ST_PORT=$((20000 + RANDOM % 20000))
+ST_DOC="$TMP/st-docroot"; mkdir -p "$ST_DOC"
+printf 'ok\n' >"$ST_DOC/index.html"; printf 'ok\n' >"$ST_DOC/healthz"
+python3 -m http.server "$ST_PORT" --bind 127.0.0.1 --directory "$ST_DOC" >/dev/null 2>&1 &
+ST_PID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    (exec 3<>"/dev/tcp/127.0.0.1/$ST_PORT") 2>/dev/null && { exec 3>&- 3<&- 2>/dev/null; break; }
+    sleep 0.3
+done
+
+stj() { # stj <说明> <python 断言（env: F=results.json PORT=ST_PORT）>
+    if F="$2" PORT="$ST_PORT" python3 -c "$3" 2>"$TMP/stj.err"; then ok "$1"; else bad "$1（$(head -c1000 "$TMP/stj.err")）"; fi
+}
+
+# --- 用例 A：L1 有 fail → 阻断 L2（整级 skip），rc=1 ---
+A="$TMP/st-a"; mkdir -p "$A"
+cat >"$A/tests.yaml" <<EOF
+tests:
+  - {id: web-ok,   type: http, port: $ST_PORT, path: /, expect_status: 200}
+  - {id: tcp-dead, type: tcp,  port: 1}
+  - {id: mcp-stub, type: mcp,  port: $ST_PORT}
+EOF
+A_OUT="$(ST_GW_HOST=127.0.0.1 ST_GW_PORT=$ST_PORT st_run_all "$A" --level all 2>/dev/null)"; A_RC=$?
+[ "$A_RC" -eq 1 ] && ok "用例A：L1 fail → 退出码 1" || bad "用例A：退出码=$A_RC（期望 1）"
+stj "用例A：results.json schema 完整（顶层键 + case 九键 + summary 一致性）" "$A/selftest/results.json" '
+import json,os,sys
+d=json.load(open(os.environ["F"],encoding="utf-8"))
+assert set(d)=={"timestamp","host","level","cases","summary"}, set(d)
+assert d["level"]=="all"
+s=d["summary"]; c=d["cases"]
+assert set(s)=={"total","pass","fail","skip"}, set(s)
+assert s["total"]==len(c), (s,len(c))
+def is_skip(x):
+    a=str(x.get("actual",""));return a.startswith("skip") or a.startswith("stub")
+n_pass=sum(1 for x in c if x["pass"] is True); n_skip=sum(1 for x in c if is_skip(x))
+assert s["pass"]==n_pass and s["skip"]==n_skip and s["fail"]==s["total"]-n_pass-n_skip
+assert all(isinstance(x["pass"],bool) for x in c)
+for x in c:
+    assert set(x)=={"id","service","instance","type","target","expect","actual","pass","duration_ms"}, set(x)
+    assert isinstance(x["duration_ms"],int) and x["duration_ms"]>=0
+    assert x["id"].endswith("@L1") or x["id"].endswith("@L2")
+'
+stj "用例A：行数与分级语义（L1 3 行；L1 fail → L2 整级 skip）" "$A/selftest/results.json" '
+import json,os
+d=json.load(open(os.environ["F"],encoding="utf-8"))
+c=d["cases"]
+l1=[x for x in c if x["id"].endswith("@L1")]; l2=[x for x in c if x["id"].endswith("@L2")]
+assert len(l1)==3 and len(l2)==2, ([x["id"] for x in c],)
+assert next(x for x in l1 if x["id"]=="web-ok@L1")["pass"] is True
+assert next(x for x in l1 if x["id"]=="tcp-dead@L1")["pass"] is False
+stub=next(x for x in l1 if x["id"]=="mcp-stub@L1")
+assert stub["pass"] is False and stub["actual"].startswith("stub")
+assert all(x["pass"] is False and x["actual"].startswith("skip") for x in l2), l2
+assert d["summary"]=={"total":5,"pass":1,"fail":1,"skip":3}, d["summary"]
+'
+echo "$A_OUT" | grep -q "FAIL" && ok "用例A：终端表格输出含 FAIL 行" || bad "用例A：表格无 FAIL 行"
+ST_NOCOLOR_OUT="$(st_run_all "$A" --level all --no-color 2>/dev/null)"
+case "$ST_NOCOLOR_OUT" in *$'\033'*) bad "用例A：--no-color 仍输出 ANSI" ;; *) ok "用例A：--no-color 无 ANSI 转义" ;; esac
+
+# --- 用例 B：L1 全绿 → 跑 L2 且 L2 可 PASS（gw_scheme=http 经网关口径），rc=0 ---
+B="$TMP/st-b"; mkdir -p "$B"
+cat >"$B/tests.yaml" <<EOF
+tests:
+  - {id: web-ok, type: http, port: $ST_PORT, path: /, expect_status: 200, gw_scheme: http}
+EOF
+ST_GW_HOST=127.0.0.1 ST_GW_PORT=$ST_PORT st_run_all "$B" --level all >/dev/null 2>&1; B_RC=$?
+[ "$B_RC" -eq 0 ] && ok "用例B：L1 全绿 → 跑 L2 → 全过退出码 0" || bad "用例B：退出码=$B_RC（期望 0）"
+stj "用例B：L2 行真实执行且 PASS（非 skip）" "$B/selftest/results.json" '
+import json,os
+d=json.load(open(os.environ["F"],encoding="utf-8"))
+c=d["cases"]
+assert [x["id"] for x in c]==["web-ok@L1","web-ok@L2"], [x["id"] for x in c]
+assert c[0]["pass"] is True and c[1]["pass"] is True
+assert "skip" not in str(c[1]["actual"]).lower()
+assert d["summary"]=={"total":2,"pass":2,"fail":0,"skip":0}
+'
+
+# --- 用例 C：输入优先级 services.yaml > tests.yaml ---
+C="$TMP/st-c"; mkdir -p "$C"
+cat >"$C/services.yaml" <<EOF
+services:
+  web:
+    instances:
+      - {id: main, port: $ST_PORT}
+    tests: [{type: http, path: /, expect_status: 200}]
+EOF
+cat >"$C/tests.yaml" <<EOF
+tests:
+  - {id: only-in-tests, type: http, port: $ST_PORT, expect_status: 200}
+EOF
+st_run_all "$C" --level L1 >/dev/null 2>&1
+stj "用例C：services.yaml 优先（仅 web 行；tests.yaml 未被消费）" "$C/selftest/results.json" '
+import json,os
+d=json.load(open(os.environ["F"],encoding="utf-8"))
+ids=[x["id"] for x in d["cases"]]
+assert ids==["web/main.http[0]@L1"], ids
+assert d["cases"][0]["service"]=="web" and d["cases"][0]["instance"]=="main"
+assert d["summary"]=={"total":1,"pass":1,"fail":0,"skip":0}
+'
+
+# --- 用例 D：mcp-gw config.yaml（schema_version 3.x）派生 + gateway-healthz ---
+D="$TMP/st-d"; mkdir -p "$D"
+cat >"$D/config.yaml" <<EOF
+meta: {schema_version: "3.1"}
+config:
+  listen: $ST_PORT
+  services:
+    http:
+      instances:
+        - {id: main,   endpoint: {port: $ST_PORT, route: /}}
+        - {id: second, endpoint: {port: $ST_PORT, route: /}}
+      tests: [{type: http, expect_status: 200, gw_scheme: http}]
+EOF
+ST_GW_HOST=127.0.0.1 ST_GW_PORT=$ST_PORT st_run_all "$D" --level all >/dev/null 2>&1
+stj "用例D：config.yaml 派生（gateway-healthz + 实例展开，端口继承 endpoint）" "$D/selftest/results.json" '
+import json,os
+d=json.load(open(os.environ["F"],encoding="utf-8"))
+c={x["id"]:x for x in d["cases"]}
+assert set(c)=={"gateway-healthz@L1","gateway-healthz@L2","http/main.http[0]@L1","http/main.http[0]@L2","http/second.http[0]@L1","http/second.http[0]@L2"}, set(c)
+h=c["gateway-healthz@L1"]
+assert h["target"].endswith("/healthz") and str(os.environ["PORT"]) in h["target"]
+assert c["http/main.http[0]@L1"]["pass"] is True and c["http/main.http[0]@L1"]["target"].endswith(":%s/" % os.environ["PORT"]), c.get("http/main.http[0]@L1")
+assert c["http/second.http[0]@L1"]["pass"] is True, c.get("http/second.http[0]@L1")
+'
 
 echo "==== 结果：PASS=$PASS FAIL=$FAIL ===="
 [ "$FAIL" -eq 0 ]
