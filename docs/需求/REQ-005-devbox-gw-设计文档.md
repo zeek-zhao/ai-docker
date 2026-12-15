@@ -3,7 +3,7 @@
 
 
 > 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
-> 文件名随 v22-GW 契约轮同步改名：docs/REQ-005-devbox-ts-设计文档.md → docs/REQ-005-devbox-gw-设计文档.md（git mv 保历史，2026-12-15 feat/v22-gw-contract）；正文引用的 GAP 配套册已同步改名 docs/GAP/GAP-005-devbox-gw-差距与待办.md，正文旧名以本注记为准。
+> 文件名随 v22-GW 契约轮同步改名：docs/需求/REQ-005-devbox-ts-设计文档.md → docs/需求/REQ-005-devbox-gw-设计文档.md（git mv 保历史，2026-12-15 feat/v22-gw-contract）；正文引用的 GAP 配套册已同步改名 docs/GAP/GAP-005-devbox-gw-差距与待办.md，正文旧名以本注记为准。
 
 | 条目 | 内容 |
 |---|---|

@@ -48,7 +48,7 @@
 | 使用手册 | docs/使用手册/magpie-gw-使用手册.md |
 | 变更记录 | docs/方案/magpie-gw-04-变更记录.md |
 | 差距登记 | docs/GAP/GAP-002-magpie-gw-差距与待办.md |
-| 设计依据 | docs/REQ-002-magpie-gw-设计文档.md |
+| 设计依据 | docs/需求/REQ-002-magpie-gw-设计文档.md |
 | 执行记录 | docs/tasks/执行记录.md §2 |
 | 附录A | 访问与密钥（原 docs/access-and-keys.md） |
 | 附录B | 备份优化方案（原 docs/backup-optimization-plan.md） |

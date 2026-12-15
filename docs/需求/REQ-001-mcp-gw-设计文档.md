@@ -370,7 +370,7 @@ V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占�
 
 | 需求序号 | 方案 | 定位 | 设计文档 | 状态 |
 |---|---|---|---|---|
-| REQ-001 | mcp-gw | 局域网 MCP 统一网关（四站承载 + 一键部署） | **本文档**（`docs/REQ-001-mcp-gw-设计文档.md`，v1.1） | 设计定稿 |
+| REQ-001 | mcp-gw | 局域网 MCP 统一网关（四站承载 + 一键部署） | **本文档**（`docs/需求/REQ-001-mcp-gw-设计文档.md`，v1.1） | 设计定稿 |
 | REQ-002 | magpie-gw | Magpie 独立纯网关（Tailscale+Magpie+Caddy，含公网/跨网入口域） | 预留 | 待立项撰写 |
 | REQ-003 | devbox-ssh | SSH 基座镜像 + 部署编排面 | 预留 | 待立项撰写 |
 | REQ-004 | devbox-dsh | DSH 应用层（FROM devbox-ssh:ssh） | 预留 | 待立项撰写 |

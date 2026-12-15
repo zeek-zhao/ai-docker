@@ -13,7 +13,7 @@
 # 本文件为部署目录模板：随 compose 挂载 ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro。
 # 端口核对（2026-12-15，对照现役栈 compose/scripts 实况；不确定条目标 <待核对>）：
 #   ssh 22（10-base.sh sshd）✓；ttyd 7681（10-base.sh:134）✓；files 8081
-#   （30-filebrowser.sh:158）✓【任务书原写 8085，以实况 8081 为准，<待核对>】；
+#   （30-filebrowser.sh:158）✓【2026-12-15 需求方拍板：按实测 8081】；
 #   dsh 上游 8000（devbox-dsh docker-compose.yml:44）✓；magpie 上游 3430
 #   （magpie-gw gateway 3425→web 3430）✓；mcp-gw 8888（容器内）✓
 # =============================================================================
@@ -32,7 +32,7 @@ proxies:
     port: 8081
     feature: ENABLE_FILES
     scheme: http
-    note: "filebrowser（30-filebrowser.sh:158）；任务书端口 8085 与实况不符，以 8081 为准 <待核对>"
+    note: "filebrowser（30-filebrowser.sh:158）；2026-12-15 需求方拍板按实测 8081"
   - name: dsh
     port: 8000
     feature: ENABLE_DSH

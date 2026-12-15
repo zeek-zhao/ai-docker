@@ -34,7 +34,7 @@
 | `solutions/devbox-ssh/docs/BTS-001-测试矩阵.md` | 历史测试基线（v4.0，111 例，已随 af5434a 退役） |
 | `solutions/devbox-ssh/docs/人工验收指引.md` | 人工验收册基线（§7.4 引用） |
 | `.github/workflows/devbox-ssh-build.yml` | CI validate/build/deploy-kit 三 job 门禁 |
-| `docs/REQ-004-devbox-dsh-设计文档.md`、`docs/REQ-005-devbox-ts-设计文档.md` | 下游依赖与附加组件接口 |
+| `docs/REQ-004-devbox-dsh-设计文档.md`、`docs/需求/REQ-005-devbox-ts-设计文档.md` | 下游依赖与附加组件接口 |
 
 ## 3 术语和定义
 

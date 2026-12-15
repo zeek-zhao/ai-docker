@@ -9,7 +9,7 @@
 | 版本 | v1.2 |
 | 日期 | 2026-12-14 |
 | 编写 | zeek.zhao |
-| 配套 | `docs/REQ-002-magpie-gw-设计文档.md` v1.1（六要素拆分后，本文为差距/待办唯一正源） |
+| 配套 | `docs/需求/REQ-002-magpie-gw-设计文档.md` v1.1（六要素拆分后，本文为差距/待办唯一正源） |
 | 状态口径 | 「待执行」= 未发生；「进行中」= 有在途任务卡承接；「已固化/已消解」= 已发生事实（保留取证） |
 
 ## 1 范围
@@ -136,5 +136,5 @@
 | 版本 | 日期 | 作者 | 变更 |
 | --- | --- | --- | --- |
 | v1.0 | 2026-12-14 | zeek.zhao | 初版：承接设计文档 v1.1 拆分，迁入原 §10 全部遗留问题（G-14~G-17、K-1/K-3、D-1~D-4、P-1/P-2、O-1/O-2、E-1~E-8），复勘新增 E-9~E-13；建差距总表与弥补路线 |
-| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：E-14（kit 包名/latest-run_number 非正式通道/push:true 无 needs 红不入库违例）、E-15（无 GC 尾步/buildx cache/artifact 规范），总表 13→15 项；随 docs/REQ-002-magpie-gw-设计文档.md v1.2「10 规范符合性」章产出 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：E-14（kit 包名/latest-run_number 非正式通道/push:true 无 needs 红不入库违例）、E-15（无 GC 尾步/buildx cache/artifact 规范），总表 13→15 项；随 docs/需求/REQ-002-magpie-gw-设计文档.md v1.2「10 规范符合性」章产出 |
 | v1.2 | 2026-12-14 | zeek.zhao | 需求方拍板回填（docs/tasks/待确认清单-20261214.md B-2）：K-3 已拍板两者都接入（mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单，推翻「mcp-gw 暂缓」推荐），状态列待确认→已拍板（待执行）；附勘误备案：待确认清单 B-3 曾引「本文档 GAP-22」，本文档无该编号，快照条目正源为 GAP-REQ-001 GAP-22；取证正文未动 |

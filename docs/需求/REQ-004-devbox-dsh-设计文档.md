@@ -106,11 +106,11 @@
 
 | 序号 | 方案 | 独立设计文档 |
 |---|---|---|
-| REQ-001 | mcp-gw | docs/REQ-001-*（由对应子任务产出） |
-| REQ-002 | magpie-gw | docs/REQ-002-*（同上） |
+| REQ-001 | mcp-gw | docs/需求/REQ-001-*（由对应子任务产出） |
+| REQ-002 | magpie-gw | docs/需求/REQ-002-*（同上） |
 | REQ-003 | devbox-ssh | docs/REQ-003-*（同上） |
 | **REQ-004** | **devbox-dsh** | **本文档**（docs/REQ-004-devbox-dsh-设计文档.md） |
-| REQ-005 | devbox-ts | docs/REQ-005-*（同上） |
+| REQ-005 | devbox-ts | docs/需求/REQ-005-*（同上） |
 
 ### 4.6 整改归属口径（一行注记）
 

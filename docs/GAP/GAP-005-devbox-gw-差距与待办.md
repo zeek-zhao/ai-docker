@@ -103,6 +103,6 @@ d) 全部动作不 commit、留工作区由主智能体收口；各 GAP 完成�
 | 版本 | 日期 | 修订人 | 修订说明 |
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：随 REQ-005 设计文档 v1.1 拆分新建；§2 差距总表 GAP-01～GAP-10（含渲染函数迁移 GAP-01 必入项与备份链勘查新增 GAP-09/GAP-10）；§3 承接设计文档 v1.0 §11 遗留问题 L1～L8 全部迁入展开并逐项映射 GAP 行；§4 弥补路线四批次对齐 docs/tasks（T-18/T-19 等）与 docs/规范/13.4 下沉批次 |
-| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-11（tag 通道矩阵未落地/:ts 业务引用）、GAP-12（PR 写 registry＋先推后测＋无 buildx cache/artifact），总表 10→12 项；随 docs/REQ-005-devbox-ts-设计文档.md v1.2「7 规范符合性」章产出 |
+| v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-11（tag 通道矩阵未落地/:ts 业务引用）、GAP-12（PR 写 registry＋先推后测＋无 buildx cache/artifact），总表 10→12 项；随 docs/需求/REQ-005-devbox-ts-设计文档.md v1.2「7 规范符合性」章产出 |
 | v1.2 | 2026-12-15 | zeek.zhao | 状态列回填（feat/plan-side W1-SIDE 链）：GAP-02 部分完成（git mv/宿主名册随 TS-04 e5cb647；AGENTS.md §2.2 同步待 T-18 域）、GAP-05 部分完成（compose 降格声明已落，统一待 REQ-004）、GAP-08 部分完成（README+example 已落，docs/ 族待 K-2）；本链未实施 GAP-01（T-19 域）并如实登记。注：本链按任务书「每任务一 commit」执行，与 §4 d)「不 commit 留工作区」条款冲突处已登记于 docs/tasks/执行记录-W1-SIDE.md，由主代理收口 |
 | v1.3 | 2026-12-15 | zeek.zhao | v22-GW 契约轮（feat/v22-gw-contract）：文件名随全链改名同步 git mv（devbox-ts→devbox-gw，注记留痕）；§2 总表 12→16 项新增网关化差距 GAP-13～GAP-16（gw-render/gw-reload 生成器、magpie-gw 栈切换、dind e2e 扩展、kit 镜像挂接），全部引用 docs/tasks/网关化设计决议-20261215.md；既有 GAP-01～GAP-12 行保持原状 |
