@@ -108,11 +108,41 @@
 
 ### 2.2 安装命令（宿主机任意目录执行）
 
+统一入口为 `install.sh`（GW-4 一键部署统一入口，五方案共用）。两种形态：
+
+**形态 A：kit 镜像（宿主零克隆，推荐）**
+
 ```bash
-docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/devbox-gw:kit
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/devbox-gw:/work ghcr.io/zeek-zhao/devbox-gw:kit
 ```
 
-安装器在 kit 镜像内自动启动，经 docker.sock 操作宿主 Docker；产物落盘到宿主 `DEPLOY_DIR`。
+安装器在 kit 镜像内自动启动（内部即执行 `install.sh --scheme devbox-gw`），经 docker.sock 操作宿主 Docker；产物落盘到挂载的宿主 `DEPLOY_DIR`。
+
+**形态 B：仓内直跑（有仓环境）**
+
+```bash
+bash common/deploy/install.sh --scheme devbox-gw            # 交互问卷
+bash common/deploy/install.sh --list                        # 列出可装方案
+```
+
+**常用参数（透传 installer）：**
+
+| 参数 | 作用 |
+|---|---|
+| `--deploy-dir <目录>` | 覆盖落位目录（缺省走问卷默认 `~/devbox-gw`） |
+| `--non-interactive` / `--yes` | 非交互（配 `-e DEPLOY_*` 全量注入，缺项取默认值） |
+| `--upgrade` / `--reset` / `--rollback` / `--view` | 既有部署动作（非交互检测到既有部署时必选其一） |
+| `--dry-run` | 只渲染产物不拉栈 |
+| `--show-secrets` | 摘要凭证全显（默认前 2 后 2 打码） |
+
+非交互 fresh 示例：
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v ~/devbox-gw:/work \
+  -e DEPLOY_NONINTERACTIVE=1 -e DEPLOY_ENABLE_TAILSCALE=0 -e DEPLOY_MODE=sidecar \
+  -e DEPLOY_UPSTREAM_CONTAINER=devbox ghcr.io/zeek-zhao/devbox-gw:kit
+```
 
 ### 2.3 交互问卷逐项讲解（终稿口径，与 contract 逐字一致）
 
@@ -490,6 +520,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v3.1 | 2026-12-15 | GW-4 安装器实装对齐：2.2 安装命令章替换为 `install.sh` 用法（kit/仓内双形态、动作参数表、非交互示例）；方案 deploy 资产（questions.yaml/templates/proxies.yaml 模板）已入仓，proxies.yaml 落位渲染（LAN_IP/TS_IP derive）实装 |
 | v3.0 | 2026-12-15 | **网关化决议目标态重写（v22-GW）**：通用网关容器（supervisord 管 tailscaled〔可选〕+Caddy+代理生成器）；双模式 sidecar/独立；集中代理输入 proxies.yaml（feature 门控，条目关→代理不生成）；问卷契约 9 项（TS=0 问 6 项）；三链路验证（LAN 8000 / TS serve 443 / 短域名）；gw-reload 条目变更流；ts-cli 十一子命令速查；代理生成器两类故障+Caddy reload 失败排查。目标态终稿＝阶段三开发验收标准，未实现细节标 <待 contract 对齐> |
 | v2.0 | 2026-12-15 | 刀口版重写（devbox-ts sidecar 口径，已被 v3.0 网关化目标态替代）：kit 问卷 5 项、三链路验证、ts-cli 速查、digest 回滚、tailscale 四类故障 |
 | v1.0 | 2026-12-15 | 首版（自 solutions/devbox-ts/docs/使用手册.md 上收，骨架版；内容未改写） |

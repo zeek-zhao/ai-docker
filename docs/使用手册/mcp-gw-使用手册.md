@@ -16,8 +16,8 @@
 > **正文约定**
 > 1. 全部命令可在目标宿主机原样粘贴执行；占位符一律 `<尖括号>` 并在紧邻处说明取值来源。
 > 2. **凭证一律占位符**：手册中出现的站点凭证与 Token 全部以 `<...>` 书写；真实值只允许存在于宿主部署目录（`~/mcp-gw`）配置内，禁止入库、禁止写进日志。
-> 3. 问卷 5 项为与 installer 共享的**逐字终稿口径**（见 2.2）；installer 尚未合入的行为细节以「**<待 installer 对齐>**」标注，开发完成后按本手册逐章实测销账。
-> 4. 213 宿主现役口径：宿主发布端口实测 **8888**（compose `${MCP_GW_LISTEN}:8888` 直映容器 8888，见 `docs/方案/mcp-gw-01-方案.md`），四站 + `/healthz` 正常；v22 问卷契约默认 `DEPLOY_MCP_PORT=8443`，正文命令按契约默认书写，现场执行按实际发布端口替换（端口差异 <待 contract 对齐>）。`/healthz` 返回 `{"status":"ok"}`、管理页受 Admin Token 保护。其中 `/healthz` JSON 与管理页属 kit 代交付行为，与 3c752d9 仓内渲染器现输出（plain `ok`、无管理页）存在差异，以现役口径为准，已列入 <待 installer 对齐> 清单。
+> 3. 问卷 5 项为与 installer 共享的**逐字终稿口径**（见 2.2）；installer 已实装合入（feat/v23-installer-final，2026-12-15），原「**<待 installer 对齐>**」标注已逐条销账为实装口径。
+> 4. 213 宿主现役口径：宿主发布端口实测 **8888**（compose `${MCP_GW_LISTEN}:8888` 直映容器 8888，见 `docs/方案/mcp-gw-01-方案.md`），四站 + `/healthz` 正常；v22 问卷契约默认 `DEPLOY_MCP_PORT=8443`，正文命令按契约默认书写，现场执行按实际发布端口替换（端口差异 <待 contract 对齐>）。`/healthz` 返回 `{"status":"ok"}`、管理页受 Admin Token 保护。其中 `/healthz` JSON 与管理页属 kit 代交付行为，与 3c752d9 仓内渲染器现输出（plain `ok`、无管理页）存在差异，以现役口径为准，已销账为归属口径：差异属 kit 镜像层、非安装器渲染层——安装器对 compose 模板原样渲染，不改写 healthz/管理页行为；现场以现役口径实测为准。
 
 ---
 
@@ -36,7 +36,7 @@ mcp-gw 是**四站 MCP 统一网关**：单个容器承载 Gerrit / Atlassian / 
 | 容器内监听 | Caddy 8888（宿主 `${MCP_GW_LISTEN}` 直映，见正文约定 4）；实例端口自 9101 递增 | 实例端口仅容器内回环监听，无宿主映射（最小暴露面） |
 | 数据卷 | **无命名卷** | 网关配置单文件只读挂载 `/run/config/mcp-gw.yaml`；数据面在备份仓快照 |
 | 落位目录 | `~/mcp-gw`（`DEPLOY_DIR` 默认值） | compose 编排、.env、网关配置、部署快照均在此 |
-| 管理页 | `https://<宿主IP>:8443/`（实际路径以安装摘要为准 <待 installer 对齐>） | Token 门：`DEPLOY_MCP_ADMIN_TOKEN` |
+| 管理页 | `https://<宿主IP>:<DEPLOY_MCP_PORT>/`（安装摘要按问卷答案打印实际地址） | Token 门：`DEPLOY_MCP_ADMIN_TOKEN` |
 | 健康自检 | `/healthz` → `{"status":"ok"}`（200） | compose healthcheck 同源探测 |
 
 四站内置推荐集（默认上游清单形态）：
@@ -68,7 +68,7 @@ config:
     # atlassian / github / jenkins 同构：凭证字段 + endpoint{port,route,transport} + tests[]
 ```
 
-校验器强制（渲染前唯一门禁）：`endpoint.port` 与 `endpoint.route` 全局唯一；实例端口自 9101 递增；`transport` 白名单（streamable-http/sse/ws/stdio）；**值以 `<` 开头即 FAIL**——占位符必须替换为真实值后才能过门禁。清单文件的文件名/路径约定 <待 installer 对齐>。
+校验器强制（渲染前唯一门禁）：`endpoint.port` 与 `endpoint.route` 全局唯一；实例端口自 9101 递增；`transport` 白名单（streamable-http/sse/ws/stdio）；**值以 `<` 开头即 FAIL**——占位符必须替换为真实值后才能过门禁。清单文件即方案 deploy 目录的 `upstreams.yaml`：安装器对方案模板原样落位渲染，容器内挂载路径维持 `/kit/upstreams.yaml`（compose 模板既有约定，安装器不改写）。
 
 ### 1.4 宿主依赖与资源
 
@@ -78,7 +78,7 @@ config:
 | `/var/run/docker.sock` | 必须可挂载（一键部署形态） |
 | 端口 | 8443（或自定义 `DEPLOY_MCP_PORT`）在目标宿主未被占用 |
 | 出网 | 拉取 ghcr.io 镜像；容器需可达四站站点；备份仓快照链需可达 GitHub（可选功能） |
-| 内存/磁盘 | 无实测门槛登记：单容器常驻（Caddy + 四站实例 + supervisord），磁盘占用以 ghcr.io 镜像体积 + 日志为准 <待 installer 对齐> |
+| 内存/磁盘 | 无实测门槛登记：单容器常驻（Caddy + 四站实例 + supervisord），磁盘占用以 ghcr.io 镜像体积 + 日志为准（销账：安装器不设资源门槛问卷项与校验；实测回填由运维章负责） |
 
 ## 2 一键部署（交互问卷）
 
@@ -117,7 +117,7 @@ DEPLOY_IMAGE_TAG=latest
 
 ### 2.4 重复运行（幂等控制）
 
-检测到既有部署时安装器给出选择：**[U] 升级**（拉新镜像重组栈，配置与落位目录不动）/ **[R] 重置** / **[V] 查看**。<待 installer 对齐：选项字面与非交互默认行为以交付版为准>。
+检测到既有部署时安装器给出选择：**[U] 升级**（拉新镜像重组栈，配置与落位目录不动）/ **[R] 重置** / **[V] 查看**（部署概览 + `.env` 凭证打码 + 快照列表）/ **[Q] 退出**——交互单键选择，无回车默认项。非交互（无 TTY）检测到既有部署时直接报错退出，需显式 `--upgrade` / `--reset` / `--rollback` / `--view` 参数。
 
 ## 3 非交互部署（DEPLOY_* 环境变量）
 
@@ -150,7 +150,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   -e DEPLOY_UPSTREAMS="$(cat ~/mcp-gw-upstreams.yaml)" \
 ```
 
-注意：清单文件含站点凭证，建议 600 权限；`/kit/upstreams.yaml` 为本手册书写的容器内挂载路径 <待 installer 对齐：容器内约定路径以交付版为准>。
+注意：清单文件含站点凭证，建议 600 权限；`/kit/upstreams.yaml` 为容器内挂载路径（销账：安装器模板原样渲染，挂载约定不被改写）。
 
 ## 4 部署后验证
 
@@ -179,7 +179,7 @@ curl -sk https://127.0.0.1:8443/healthz
 curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/
 ```
 
-预期输出：`200`。浏览器打开 `https://<宿主IP>:8443/` 应出现 Token 登录门，输入 `DEPLOY_MCP_ADMIN_TOKEN`（安装结束摘要打印）后进入。<待 installer 对齐：管理页实际路径与未带 Token 时的响应形态以交付版为准>
+预期输出：`200`。浏览器打开 `https://<宿主IP>:8443/` 应出现 Token 登录门，输入 `DEPLOY_MCP_ADMIN_TOKEN`（安装结束摘要打印）后进入。（销账：管理页路径=网关根路径，安装摘要打印实际地址与 Token；未带 Token 的响应形态属 kit 镜像交付行为，不属安装器渲染层）
 
 ### 4.4 上游连通探测（语义级，可随时重跑）
 
@@ -230,7 +230,7 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/mcp/gerrit
 
 ### 5.2 管理页操作
 
-浏览器打开 `https://<宿主IP>:8443/`，用 `DEPLOY_MCP_ADMIN_TOKEN` 登录。Token 轮换：改 `~/mcp-gw` 内 .env 的 `DEPLOY_MCP_ADMIN_TOKEN` 后重建容器（`docker compose up -d --force-recreate`）生效。管理页可观测项（实例状态 / 探针结果 / 日志入口）<待 installer 对齐：以交付版管理页为准>。
+浏览器打开 `https://<宿主IP>:8443/`，用 `DEPLOY_MCP_ADMIN_TOKEN` 登录。Token 轮换：改 `~/mcp-gw` 内 .env 的 `DEPLOY_MCP_ADMIN_TOKEN` 后重建容器（`docker compose up -d --force-recreate`）生效。管理页可观测项（实例状态 / 探针结果 / 日志入口）属 kit 镜像交付行为；安装器只负责渲染与摘要（销账：不属安装器范围）。
 
 ### 5.3 一次性命令模式（调试通道）
 
@@ -309,7 +309,7 @@ DSH 或 Magpie 也可在各自 MCP 配置中**直接填网关端点** `https://<
 -e DEPLOY_IMAGE_TAG=final-20261213-0637
 ```
 
-按 digest 固定：目标是拉取 `ghcr.io/zeek-zhao/mcp-gw@sha256:<digest>`。`DEPLOY_IMAGE_TAG` 是否直接接受 digest 形态 <待 installer 对齐>；不接受时改 `~/mcp-gw` 内 .env 镜像引用为 digest 形态后 `docker compose up -d` 同效。
+按 digest 固定：目标是拉取 `ghcr.io/zeek-zhao/mcp-gw@sha256:<digest>`。`DEPLOY_IMAGE_TAG` 按 tag 形态拼入 image 引用（`ghcr.io/…:${DEPLOY_IMAGE_TAG}`），**不**直接接受 digest 形态（销账实装口径）；不接受时改 `~/mcp-gw` 内 .env 镜像引用为 digest 形态后 `docker compose up -d` 同效。
 
 ### 7.3 --rollback（部署快照回滚）
 
@@ -320,7 +320,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   ghcr.io/zeek-zhao/mcp-gw:kit --rollback
 ```
 
-<待 installer 对齐：快照落位文件名与多级回退能力以交付版为准>。
+实装口径：升级/重置前自动留存快照至 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（内含 `digest`、`env.bak`[0600]、`env.hash`、`compose.yml`）；`--rollback` 取**最新一份**快照按 digest 固定重组栈并还原 `.env`（单级回退；多级回退可手动指定历史快照时间戳目录，自动多级轮转待后续版本）。
 
 ### 7.4 数据与配置保留语义 + 栈级还原
 
@@ -352,7 +352,7 @@ docker exec mcp-gw bash /opt/mcp-gw/tools/ops/restore.sh [L1|L2|L3|L4] [--dry-ru
 | 上游 401/403 | 凭证错误或未替换 | 替换真实凭证 → 重建 → verify |
 | 上游 404 | 客户端 URL 与 route 不符 | 对照清单 `endpoint.route`；`docker exec mcp-gw cat /run/mcp-gw/rendered/caddy/Caddyfile` 查渲染路由 |
 | verify FAIL：`-32603 MCP server process failed` | 实例进程未起 | `docker exec mcp-gw ls /var/log/mcp-gw/` 看 `mcp-<svc>-<id>.err.log` |
-| 管理页打不开 / 401 | Token 不符或路径不对 | 用安装结束摘要打印的 Token 与链接 <待 installer 对齐> |
+| 管理页打不开 / 401 | Token 不符或路径不对 | 用安装结束摘要打印的 Token 与链接（摘要三段式：地址/凭证/产物清单） |
 | `FATAL 缺少备份仓 token` | token 未传入 | `docker exec -e GH_TOKEN=…` 显式传入（compose 仅透传 MCP_GW_MODE/BACKUP_REPO） |
 | 宿主配置丢失 | 误删/损毁 | 走 8.2 恢复链 |
 
@@ -399,5 +399,6 @@ docker exec mcp-gw ls /var/log/mcp-gw/                                     # sup
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-15 | 骨架版：自 solutions/mcp-gw/docs/使用手册.md 整体上收（10 章模板，deploy-up.sh 口径），内容未改写 |
+| v2.1 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：幂等菜单字面与非交互口径、快照落位与 `--rollback`、摘要三段式与打码、digest 回滚机制按实装核销；kit 层差异（healthz/管理页）归属口径澄清 |
 | v2.0 | 2026-12-15 | 刀口版重写（docs/规范/24 七章）：kit 一键部署口径（问卷 5 项默认值表 / DEPLOY_* 对照表）；213 现役口径（8443 https、/healthz JSON、管理页 + Admin Token）；备份/还原链 docker exec 化（读者无仓形态）；installer 未合入细节标 <待 installer 对齐> |
 | v2.1 | 2026-12-15 | v22-GW 网关化决议修订：页眉 draft 标注；新增第 6 章「在 DSH/Magpie 中使用 MCP 服务（hub 方式）」（服务端一处集中定义 / Magpie hub 聚合 / DSH 单入口 / 直连调试 / 现役 hub 仅注册 calc 如实标注）；213 现役端口口径修正（实测 8888，契约默认 8443 <待 contract 对齐>）；原 6/7 章顺延为 7/8 |

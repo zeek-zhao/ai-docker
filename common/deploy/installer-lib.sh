@@ -15,7 +15,7 @@
 #   3. 幂等控制：检测既有部署（compose.yml 存在且容器在）→ 交互菜单 [U]升级/[R]重置/
 #      [V]查看/[Q]退出；升级=拉新镜像重组栈（数据卷/配置不动）；--rollback 用部署快照
 #      （installer-snapshots/<ts>/{digest,env.hash}）回上一版镜像。
-#   4. verify 钩子：部署完成后自动执行 <方案>/deploy/verify.sh（有则跑，失败仅告警）。
+#   4. verify 钩子：部署完成后自动执行 <方案deploy目录>/verify.sh（有则跑，失败仅告警）。
 #
 # questions.yaml 约定（schema v1）：
 #   schema: v1
@@ -38,7 +38,7 @@
 #
 # 约束：本库只被 source，不独立执行；不 set -e/-u（避免污染宿主会话），关键错误走 ins_die。
 # =============================================================================
-INS_LIB_VERSION="v22-phase2 1.0.0"
+INS_LIB_VERSION="v23-gw4 1.1.0（GW-4：MODE_* 分支渲染 / proxies 落位渲染 / 条件问项 / 网关 derive）"
 INS_QUIET="${INS_QUIET:-0}"
 INS_NONINTERACTIVE="${INS_NONINTERACTIVE:-0}"
 
@@ -258,12 +258,23 @@ ins_ask() { # <var> <prompt> <default> <rule> <secret> <gen> <required>
     export "$var=$def"
 }
 
+# 方案条件问项钩子（GW-4，决议 D8）：默认不跳过；方案 deploy/derive.sh 可覆盖定义。
+# ins_ask_skip <var> → 0=跳过该问项（如 devbox-gw TS=0 时跳过 TS_AUTHKEY/节点名/serve）。
+# 注意：DEPLOY_* 环境变量已提供时仍按契约采纳（跳过仅作用于「未给值」场景）。
+ins_ask_skip() { return 1; }
+
 ins_ask_all() { # <questions.yaml>：全部问项入环境
     local line var prompt def rule secret gen req
     ins_log "—— 问卷开始（回车取 [默认值]；DEPLOY_* 环境变量可覆盖交互输入）——"
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         IFS='|' read -r var prompt def rule secret gen req <<<"$line"
+        # 条件问项：钩子命中且无环境变量覆盖 → 跳过作答（.env 写空串，容器侧缺省语义）
+        if declare -F ins_ask_skip >/dev/null 2>&1 && ins_ask_skip "$var" && [ -z "${!var:-}" ]; then
+            ins_log "  $var ← 条件跳过（ins_ask_skip 命中）"
+            export "$var="
+            continue
+        fi
         ins_ask "$var" "$prompt" "$def" "$rule" "$secret" "$gen" "$req"
     done < <(ins_load_questions "$1")
     ins_log "—— 问卷完成 ——"
@@ -305,7 +316,9 @@ ins_derive_common() { # <deploy_dir> <solution_dir>
     # magpie 网关三把 key 的默认组合：未显式提供时用部署用 gateway key 兜底（正式三把分离待镜像批次）
     export DEPLOY_CADDY_GATEWAY_KEYS="${DEPLOY_CADDY_GATEWAY_KEYS:-${DEPLOY_MAGPIE_GATEWAY_KEY:-}}"
     # compose 插值排除名单：值含 $ 的变量（bcrypt 教训：$2a$14$ 写 env-file、由 compose 插值，防截断）
-    INS_COMPOSE_VARS="${INS_COMPOSE_VARS:-DEPLOY_HELP_HASH_BCRYPT}"
+    # GW-4 增补 DEPLOY_TS_AUTHKEY：secret 不落 compose 渲染产物（模板保留 ${VAR} 原样，
+    # 由 compose 从 --env-file .env 插值；.env 0600 保护面）。
+    INS_COMPOSE_VARS="${INS_COMPOSE_VARS:-DEPLOY_HELP_HASH_BCRYPT DEPLOY_TS_AUTHKEY}"
     export INS_COMPOSE_VARS
     # HELP_HASH bcrypt：有 py3-bcrypt 则生成，否则留空（compose 侧由 env-file 插值，防止 $ 截断）
     if [ -z "${DEPLOY_HELP_HASH_BCRYPT:-}" ] && [ -n "${DEPLOY_HELP_PASSWORD:-}" ]; then
@@ -319,6 +332,33 @@ ins_derive_common() { # <deploy_dir> <solution_dir>
             export DEPLOY_HELP_HASH_BCRYPT=""
         fi
     fi
+    # 网关 derive 三件（GW-4：gw-render 消费面 LAN_IP/TS_IP/TS_NAME 的宿主侧派生）。
+    # LAN_IP：出口路由源地址 → hostname -I 首址 → 127.0.0.1 兜底；DEPLOY_LAN_IP env 优先。
+    # TS_IP / TS_NAME：宿主 tailscale 现值尽力派生（无 tailscale / 未入网 → 留空）。
+    # TS=1 而容器侧才入网（devbox-gw/magpie-gw 形态）时宿主通常无值：derive.sh 钩子告警，
+    #   可 export DEPLOY_TS_IP=<100.x.y.z> 后重跑补值（gw-render 契约：TS=1 必填 TS_IP）。
+    if [ -z "${DEPLOY_LAN_IP:-}" ]; then
+        local lan=""
+        if ins_cmd ip; then
+            lan="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+        fi
+        [ -n "$lan" ] || lan="$(hostname -I 2>/dev/null | awk '{print $1}')"
+        [ -n "$lan" ] || lan="127.0.0.1"
+        export DEPLOY_LAN_IP="$lan"
+    fi
+    if [ -z "${DEPLOY_TS_IP:-}" ] && ins_cmd tailscale; then
+        DEPLOY_TS_IP="$(tailscale ip -4 2>/dev/null | head -n1)"
+        export DEPLOY_TS_IP
+    fi
+    export DEPLOY_TS_IP="${DEPLOY_TS_IP:-}"
+    if [ -z "${DEPLOY_TS_NAME:-}" ] && ins_cmd tailscale; then
+        DEPLOY_TS_NAME="$(tailscale status --json 2>/dev/null \
+            | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("MagicDNSSuffix") or "").strip())
+except Exception: print("")' 2>/dev/null || true)"
+        export DEPLOY_TS_NAME
+    fi
+    export DEPLOY_TS_NAME="${DEPLOY_TS_NAME:-}"
     # 方案专属派生钩子（可选：<solution>/deploy/derive.sh）
     if [ -f "$sdir/derive.sh" ]; then
         # shellcheck disable=SC1090
@@ -400,13 +440,115 @@ ins_load_env() { # <env_file>
     done < "$f"
 }
 
-ins_render_compose() { # <deploy_dir> <compose_tmpl>
+ins_expand_tilde() { # <path> → stdout：前缀波浪号展开（~/x 与 ~；其余原样）
+    case "$1" in
+        "~") printf '%s\n' "$HOME" ;;
+        "~"/*) printf '%s\n' "$HOME${1#'~'}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+ins_render_mode_blocks() { # <body_file> <mode> → stdout：MODE_* 分支二选一（步骤②）
+    # 契约（solutions/devbox-gw/deploy/templates/compose.yml.tmpl 头注）：
+    #   保留 <mode> 对应 MODE_* 块（块内每行剥行首 "# "，保留缩进）；剔除另一块整块；
+    #   删除全部 "# >>> MODE_X" / "# <<< MODE_X" 标记行；无标记模板原样通过。
+    #   标记行允许前导缩进（GW-4 实测修正：services 内分支块标记带缩进）。
+    # 退出码：5=模板标记损坏 / mode 缺失或无对应块。
+    local body="$1" mode="$2"
+    ins_cmd python3 || ins_die "需要 python3（MODE_* 分支渲染）"
+    MODE_VALUE="$mode" python3 - "$body" <<'PY'
+import os
+import re
+import sys
+
+mode = (os.environ.get("MODE_VALUE") or "").strip()
+body = open(sys.argv[1], encoding="utf-8").read()
+if not re.search(r"^[ \t]*# >>> MODE_", body, flags=re.M):
+    sys.stdout.write(body)  # 无 MODE 标记：原样通过（其余方案模板不受影响）
+    sys.exit(0)
+tag = mode.strip().upper()
+if not tag:
+    sys.stderr.write("[ins] 模板含 MODE_* 分支但 DEPLOY_MODE 为空\n")
+    sys.exit(5)
+opened, buf, seen_tag = None, [], False
+for ln in body.splitlines(keepends=True):
+    stripped = ln.rstrip("\n")
+    m_open = re.match(r"^[ \t]*# >>> MODE_([A-Z0-9_]+)$", stripped)
+    m_close = re.match(r"^[ \t]*# <<< MODE_([A-Z0-9_]+)$", stripped)
+    if opened is None:
+        if m_open:
+            opened, buf = m_open.group(1), []
+        elif m_close:
+            sys.stderr.write("[ins] MODE 标记不配对（多余 <<<）：%s\n" % stripped)
+            sys.exit(5)
+        else:
+            sys.stdout.write(ln)
+    elif m_open:
+        sys.stderr.write("[ins] MODE 块不允许嵌套：%s\n" % stripped)
+        sys.exit(5)
+    elif m_close:
+        if m_close.group(1) != opened:
+            sys.stderr.write("[ins] MODE 标记不配对：>>> %s / <<< %s\n" % (opened, m_close.group(1)))
+            sys.exit(5)
+        if opened == tag:
+            seen_tag = True
+            for blk in buf:  # 就位输出（GW-4 实测修正：同名多块须在各自原位渲染，
+                if blk.strip() == "":  # 顺序写出会把 services 内块挪到文件尾）
+                    sys.stdout.write(blk)
+                else:
+                    # 剥行内首个 "# "（保留缩进；"# # " 双井号说明行剥后仍为注释）
+                    sys.stdout.write(re.sub(r"^(\s*)# ", lambda m: m.group(1), blk, count=1))
+        opened = None
+    else:
+        buf.append(ln)
+if opened is not None:
+    sys.stderr.write("[ins] MODE 块未闭合：%s\n" % opened)
+    sys.exit(5)
+if not seen_tag:
+    sys.stderr.write("[ins] DEPLOY_MODE=%s 无对应 MODE_* 块\n" % tag)
+    sys.exit(5)
+PY
+}
+
+ins_render_compose() { # <deploy_dir> <compose_tmpl>：两步渲染（严格替换 → MODE_* 分支）
     local dir="$1" tmpl="$2"
-    local out="$dir/compose.yml"
-    # INS_COMPOSE_VARS：排除名单（值含 $ 的变量留给 compose 从 .env 插值）
-    ins_envsubst_strict "$tmpl" 1 "${INS_COMPOSE_VARS:-}" > "$out"
+    local out="$dir/compose.yml" body
+    # 步骤①：严格 ${VAR} 替换（排除名单变量保留原样，由 compose 从 --env-file 插值）
+    body="$(ins_envsubst_strict "$tmpl" 1 "${INS_COMPOSE_VARS:-}")" \
+        || ins_die "compose 模板严格替换失败: $tmpl"
+    local tmpf
+    tmpf="$(mktemp "${dir}/.compose-step1.XXXXXX")"
+    printf '%s' "$body" > "$tmpf"
+    # 步骤②：MODE_* 分支二选一（无标记模板原样通过）
+    if ! ins_render_mode_blocks "$tmpf" "${DEPLOY_MODE:-}" > "$out"; then
+        rm -f "$tmpf"
+        ins_die "compose MODE_* 分支渲染失败（DEPLOY_MODE=${DEPLOY_MODE:-空}）：$tmpl"
+    fi
+    rm -f "$tmpf"
     chmod 644 "$out"
-    ins_log "compose.yml 已渲染：$out"
+    ins_log "compose.yml 已渲染：$out${DEPLOY_MODE:+（DEPLOY_MODE=$DEPLOY_MODE）}"
+}
+
+ins_render_proxies() { # <deploy_dir> <solution_dir>：proxies.yaml 落位渲染（无模板则跳过）
+    # 决议 D3：网关集中路由表按方案模板渲染部署目录副本（头注附 derive 值），只读挂载
+    # 给 gw-render 消费；条目体为静态 schema（值引用 ${VAR} 时严格替换，未定义即失败）。
+    local dir="$1" sdir="$2"
+    local src="$sdir/proxies.yaml"
+    [ -f "$src" ] || { ins_log "方案无 proxies.yaml 模板，跳过落位渲染"; return 0; }
+    local out="$dir/proxies.yaml"
+    {
+        echo "# ============================================================================="
+        echo "# proxies.yaml —— 部署目录副本（installer ins_render_proxies 渲染生成，GW-4）"
+        echo "# 源模板：$src"
+        echo "# 渲染落位：$(date '+%Y-%m-%d %H:%M:%S')  方案：${INS_SOLUTION_ID:-?}"
+        echo "# derive 值：LAN_IP=${DEPLOY_LAN_IP:-} TS_IP=${DEPLOY_TS_IP:-} TS_NAME=${DEPLOY_TS_NAME:-}"
+        echo "#   WEB_PORT=${DEPLOY_WEB_PORT:-}${DEPLOY_GW_PORT:+ GW_PORT=$DEPLOY_GW_PORT} ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE:-}"
+        echo "# ============================================================================="
+        ins_envsubst_strict "$src" 0 ""
+    } > "$out" || ins_die "proxies.yaml 渲染失败: $src"
+    chmod 644 "$out"
+    ins_log "proxies.yaml 已落位渲染：$out"
+    return 0
 }
 
 # -----------------------------------------------------------------------------
@@ -537,15 +679,16 @@ ins_wait_running() { # <project> [tries=45]：等待全部容器 running
     return 1
 }
 
-ins_run_verify() { # <solution_dir>：verify 钩子（有则跑，失败仅告警）
-    local sdir="$1"
-    local vf="$sdir/deploy/verify.sh"
+ins_run_verify() { # <deploy_dir> <solution_deploy_dir>：verify 钩子（有则跑，失败仅告警）
+    local ddir="$1" sdir="$2"
+    local vf="$ddir/verify.sh" # 优先部署产物内薄壳；仓内布局回退方案 deploy 目录
+    [ -f "$vf" ] || vf="$sdir/verify.sh"
     if [ -f "$vf" ]; then
         ins_log "运行方案 verify 钩子：$vf"
         if bash "$vf" >/dev/null 2>&1; then
             ins_log "verify 通过"
         else
-            ins_warn "verify 未通过（骨架阶段属预期：verify 依赖镜像内工具，待镜像批次接线）；部署本身已完成"
+            ins_warn "verify 未通过（服务栈已拉起；可手动 bash $vf 复查）"
         fi
     else
         ins_log "方案无 verify.sh，跳过 verify 钩子"
@@ -573,6 +716,19 @@ ins_summary() { # <deploy_dir> <questions.yaml> [show_secrets:0|1]
             printf '  %-26s = %s\n' "$var" "${!var}"
         fi
     done < <(ins_load_questions "$yaml")
+    # 部署产物清单（GW-4）：落位文件一览（proxies.yaml 仅网关方案生成）
+    echo "---- 部署产物清单（$dir）----"
+    local af perm snaps
+    for af in compose.yml .env proxies.yaml; do
+        if [ -f "$dir/$af" ]; then
+            perm="$(stat -c '%a' "$dir/$af" 2>/dev/null || stat -f '%Lp' "$dir/$af" 2>/dev/null || echo '?')"
+            printf '  %-14s %8s 字节  权限 %s\n' "$af" "$(wc -c < "$dir/$af" | tr -d ' ')" "$perm"
+        else
+            printf '  %-14s （本方案不生成）\n' "$af"
+        fi
+    done
+    snaps="$(ls -1 "$dir/installer-snapshots" 2>/dev/null | wc -l | tr -d ' ')"
+    [ "$snaps" -gt 0 ] 2>/dev/null && printf '  %-14s %s 份（升级/重置时自动留存）\n' "快照" "$snaps"
     echo "======================================================================"
     return 0
 }
@@ -622,6 +778,15 @@ EOF
 
     [ -n "$deploy_dir" ] || deploy_dir="${DEPLOY_DIR:-}"
     [ -n "$deploy_dir" ] || ins_die "缺部署目录：--deploy-dir 或 DEPLOY_DIR"
+    deploy_dir="$(ins_expand_tilde "$deploy_dir")"
+
+    # 方案钩子预载（GW-4）：条件问项 ins_ask_skip 需在问卷前就位；先复位防同进程串味
+    unset -f ins_ask_skip 2>/dev/null || true
+    ins_ask_skip() { return 1; }
+    if [ -f "$solution_dir/derive.sh" ]; then
+        # shellcheck disable=SC1090
+        source "$solution_dir/derive.sh"
+    fi
 
     # 幂等控制：既有部署 → 动作路由
     if [ "$INS_ACTION" = "fresh" ] && ins_detect_existing "$deploy_dir" "$INS_PROJECT"; then
@@ -636,7 +801,7 @@ EOF
     fi
     case "$INS_ACTION" in
         view) ins_view_deployment "$deploy_dir" "$INS_PROJECT"; return 0 ;;
-        rollback) ins_rollback "$deploy_dir" "$INS_PROJECT"; ins_run_verify "$solution_dir"; return 0 ;;
+        rollback) ins_rollback "$deploy_dir" "$INS_PROJECT"; ins_run_verify "$deploy_dir" "$solution_dir"; return 0 ;;
     esac
 
     # 问卷：升级/回滚沿用既有 .env；其余全新作答（DEPLOY_* 覆盖交互）
@@ -646,8 +811,17 @@ EOF
         ins_log "升级模式：沿用既有 .env 答案（如需改配置请用 --reset）"
     else
         ins_ask_all "$qyaml"
+        # 落位目录以问卷答案为准（GW-4）：问卷改答 DEPLOY_DIR 时迁移落位（~ 同步展开）
+        if [ -n "${DEPLOY_DIR:-}" ] && [ "$DEPLOY_DIR" != "$deploy_dir" ]; then
+            deploy_dir="$(ins_expand_tilde "$DEPLOY_DIR")"
+            ins_log "落位目录按问卷答案调整：$deploy_dir"
+        fi
     fi
     mkdir -p "$deploy_dir" || ins_die "部署目录不可创建: $deploy_dir"
+
+    # 方案目录对 derive.sh 钩子可见（GW-4：ins_derive_solution <无参签名>，
+    # 调用点=ins_derive_common 尾部既有钩子；INS_SOLUTION_DIR 供 glue 等源解析）
+    export INS_SOLUTION_DIR="$solution_dir"
 
     # 快照：对既有部署的升级/重置，先留现场
     if [ "$INS_ACTION" = "upgrade" ] || [ "$INS_ACTION" = "reset" ]; then
@@ -660,6 +834,13 @@ EOF
     ins_load_env "$deploy_dir/.env"
     ins_derive_common "$deploy_dir" "$solution_dir" # derive 依赖问卷值，二次收敛
     ins_render_compose "$deploy_dir" "$solution_dir/templates/compose.yml.tmpl"
+    ins_render_proxies "$deploy_dir" "$solution_dir" # GW-4：网关路由表落位渲染（无模板跳过）
+
+    # GW-4：verify 薄壳随部署产物落位（手册契约：宿主侧自检薄壳在部署目录内）
+    if [ -f "$solution_dir/verify.sh" ]; then
+        cp "$solution_dir/verify.sh" "$deploy_dir/verify.sh"
+        chmod 755 "$deploy_dir/verify.sh"
+    fi
 
     if [ "$INS_ACTION" = "dryrun" ]; then
         ins_log "dry-run 完成：compose.yml/.env 已生成于 $deploy_dir（未拉起服务栈）"
@@ -673,7 +854,7 @@ EOF
     else
         ins_warn "容器未全部进入 running（可 docker compose -p $INS_PROJECT logs 排查）"
     fi
-    ins_run_verify "$solution_dir"
+    ins_run_verify "$deploy_dir" "$solution_dir"
     ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
     return 0
 }

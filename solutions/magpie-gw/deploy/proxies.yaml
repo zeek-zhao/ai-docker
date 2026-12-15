@@ -1,0 +1,19 @@
+# =============================================================================
+# proxies.yaml —— magpie-gw 网关集中代理路由表（部署目录模板，GW-4 落位渲染）
+# schema 同 devbox-gw（name/port/feature/scheme/note）；由 install.sh 渲染落位至
+# ${DEPLOY_DIR}/proxies.yaml，随 compose 挂载网关容器 /opt/devbox/gw/proxies.yaml:ro。
+# 两容器形态（决议 D5）：magpie web 3430 经本网关 web 路由暴露；
+#   gateway 3425 为 magpie 客户端直连端口（不经 web 路由，此处仅登记）。
+# /help 帮助页为特例：凭 HELP_HASH 独立站点块生成，不入 proxies 条目。
+# =============================================================================
+proxies:
+  - name: magpie
+    port: 3430
+    feature: always
+    scheme: http
+    note: "Magpie hub web（上游容器内 3430）"
+  - name: gateway
+    port: 3425
+    feature: always
+    scheme: http
+    note: "magpie gateway 客户端直连端口（3425，不经 web 路由）"

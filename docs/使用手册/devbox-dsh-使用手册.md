@@ -13,7 +13,7 @@
 > **口径说明（诚实性声明）**
 >
 > - 本文事实源：`solutions/devbox-dsh/`（`config/dsh/` 配置契约、`tools/build/` 薄壳工具、`tests/smoke.bats` B10.5）、`docs/方案/devbox-dsh-01-方案.md`、骨架版 v1.0、`docs/tasks/整改方案-20261215b.md` §7/§8。DSH 版本 **0.2.2-rc.5** 为 ghcr devbox-dsh 镜像层运行实例实测（`dsh --version` 与 `/opt/devbox/versions.json` 两处一致）。
-> - 一键部署安装器（kit installer）按 `docs/tasks/整改方案-20261215b.md` §7 与本文并行开发，**本文即其验收标准**：问卷七项（本方案五项＋网关联动两项）参数名与默认值与 installer 代理共享终稿口径（逐字一致）。凡标注「<待 installer 对齐>」之处，以安装器实际行为为准。
+> - 一键部署安装器（kit installer）按 `docs/tasks/整改方案-20261215b.md` §7 与本文并行开发，**本文即其验收标准**：问卷七项（本方案五项＋网关联动两项）参数名与默认值与 installer 代理共享终稿口径（逐字一致）。「<待 installer 对齐>」标注已于 2026-12-15（feat/v23-installer-final）逐条销账为实装口径。
 > - 本文所有凭证一律使用占位符，不含真实密钥；示例中的 `<宿主IP>`、`<hash12>`、`<网关Key>` 等按尖括号占位符约定替换。
 
 ---
@@ -34,14 +34,14 @@ devbox-dsh ＝「**基座 + DSH 组件 + Magpie 上游接线**的应用容器」
 | --- | --- | --- | --- |
 | DSH 面板 | `/dsh/` | 3081（`devbox`） | 主交付物：DeepSeek Harness Web 面板，经 Caddy 反代并剥除 `/dsh` 前缀 |
 | Magpie 网关 | `/v1/*` | 3425（`magpie`，栈内） | OpenAI 兼容 API（`/v1/chat/completions` 等），DSH 全部模型请求的上游 |
-| Magpie 面板 | `/magpie/` | 3430（`magpie`，栈内） | 模型清单 / Agents UI 管理（`<待 installer 对齐>`：面板反代目标渲染细节） |
+| Magpie 面板 | `/magpie/` | 3430（`magpie`，栈内） | 模型清单 / Agents UI 管理（销账：v22 契约本方案问卷五项不含面板反代渲染项，`DEPLOY_MAGPIE_UPSTREAM` 指向外部网关；栈内 3430 行属 213 现役栈形态，面板路由以 compose 模板渲染产物为准） |
 | MCP hub | 栈内直连 | 3425（`magpie`，栈内） | `<MAGPIE 上游>/mcp/magpie/hub/dsh`，供 DSH 内置 magpie-mcp 插件连接 |
 | HomePage 导航 | `/` | 3000（`devbox`） | 服务入口导航页 |
 | Web 终端 | `/term` | 7681（`devbox`） | ttyd 终端，Headless 模式入口之一 |
 | 文件共享 | `/file-share` | 8081（`devbox`） | filebrowser |
 | 系统视图 | `/sys-share` | 8082（`devbox`） | filebrowser（系统侧视图） |
 | 门禁 | `/login` | 9090（`devbox`） | auth-gate，入口转发认证 |
-| SSH | 容器 22 | 可选宿主映射 | `<待 installer 对齐>`：宿主侧 SSH 端口映射策略 |
+| SSH | 容器 22 | 可选宿主映射 | 销账：映射由 compose 模板提供（`${DEPLOY_SSH_PORT:-2222}:22`），问卷不含该项；改端口在 `<DEPLOY_DIR>/.env` 设 `DEPLOY_SSH_PORT` 后 `docker compose up -d --force-recreate` |
 
 > 3425/3430 为上游栈内端口，**不发布到宿主**；宿主侧一切流量统一经 devbox-gw 网关 8000 入口（v22 目标态）。
 
@@ -57,7 +57,7 @@ DSH 自身不带模型。Magpie 上游（经 `DEPLOY_MAGPIE_UPSTREAM` 接线，�
 2. **模型清单**：DSH 模型选择器中 provider 名为 **Magpie**，模型 id 形如 `our-free-model/*`（如 `our-free-model/kilo-auto/free`）——`our-free-model/…` 即网关侧真实模型 id，**无 `magpie/` 前缀**（`Magpie ·` 只是 DSH 侧 provider 显示前缀）；
 3. **MCP hub**：`/mcp/magpie/hub/dsh`，DSH 会话内可直接调用网关侧 MCP 工具。
 
-若你已有外部 Magpie 网关，问卷中把 `DEPLOY_MAGPIE_UPSTREAM` 改为该地址即可（`<待 installer 对齐>`：外部上游场景的 magpie 容器行为）。
+若你已有外部 Magpie 网关，问卷中把 `DEPLOY_MAGPIE_UPSTREAM` 改为该地址即可（销账：外部上游为纯 `.env` 配置项——本方案 compose 不含 magpie 容器，改 `DEPLOY_MAGPIE_UPSTREAM` 后 `docker compose up -d --force-recreate` 生效）。
 
 > v22 目标态部署形态＝两容器（dsh 主容器 + devbox-gw 网关）；上游 Magpie 容器的归属（同栈保留 or 由 magpie-gw 方案提供）随阶段三实施收敛（`<待 contract 对齐>`）。
 
@@ -102,11 +102,11 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zh
 
 ### 2.3 问卷之后发生什么
 
-问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`）→ 拉取 `ghcr.io/zeek-zhao/devbox-dsh:<DEPLOY_IMAGE_TAG>` 与配套镜像 → 依 `devbox-gw → devbox` 顺序启动（两容器目标态；Magpie 上游随部署清单，见 `DEPLOY_MAGPIE_UPSTREAM` 说明，`<待 contract 对齐>`）→ 运行内置自检（容器健康 / 入口连通 / 模型上游可达）。部署完成后终端输出入口清单与验证提示（`<待 installer 对齐>`：输出文案与自检项清单以安装器实际行为为准）。
+问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`）→ 拉取 `ghcr.io/zeek-zhao/devbox-dsh:<DEPLOY_IMAGE_TAG>` 与配套镜像 → 依 `devbox-gw → devbox` 顺序启动（两容器目标态；Magpie 上游随部署清单，见 `DEPLOY_MAGPIE_UPSTREAM` 说明，`<待 contract 对齐>`）→ 栈全部容器 running 后自动跑方案 `verify.sh`（本方案 deploy 目录未带 verify.sh 时提示跳过）→ 终端摘要输出（三段式：访问地址/凭证打码/产物清单；本方案未带自检薄壳，4.2 手动复核链即自检口径）。
 
 ### 2.4 重复运行（幂等）
 
-对已有部署再次运行 2.1 命令，安装器检测到既有部署后提供 **[U] 升级 / [R] 重置 / [V] 查看** 三选一：升级 = 按当前 `DEPLOY_IMAGE_TAG` 拉新镜像重组栈，数据卷与配置不动（详见第 6 章）；重置 = 清理后重新部署（`<待 installer 对齐>`：重置范围与确认文案）。
+对已有部署再次运行 2.1 命令，安装器检测到既有部署后提供 **[U] 升级 / [R] 重置 / [V] 查看** 三选一：升级 = 按当前 `DEPLOY_IMAGE_TAG` 拉新镜像重组栈，数据卷与配置不动（详见第 6 章）；重置 = 重新问卷 + 快照留存 + 重组栈（`--force-recreate`），命名卷与数据不动、不删卷（实装口径；交互菜单字面已明示「数据卷保留」）。
 
 ---
 
@@ -140,7 +140,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   ghcr.io/zeek-zhao/devbox-dsh:kit
 ```
 
-约定：`DEPLOY_*` 全量提供时按上表执行部署，不再询问；仅提供部分变量时，缺失项走默认值（`<待 installer 对齐>`：无 TTY 环境下的行为细节，如是否要求全量提供）。答案落盘于 `<DEPLOY_DIR>/.env`，后续升级沿用。
+约定：`DEPLOY_*` 全量提供时按上表执行部署，不再询问；仅提供部分变量时，缺失项走默认值（实装口径：无 TTY 需 `DEPLOY_NONINTERACTIVE=1`，缺项自动取默认值与 TTY 回车等效；方案经 `DEPLOY_SOLUTION_ID` 或 `install.sh --scheme` 指定）。答案落盘于 `<DEPLOY_DIR>/.env`，后续升级沿用。
 
 ---
 
@@ -148,7 +148,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 
 ### 4.1 安装器内置自检
 
-部署结束时安装器自动执行自检并输出结果（容器健康 / 入口连通 / 模型上游可达）——`<待 installer 对齐>`：自检项清单与失败处置输出以安装器实际行为为准。以下 4.2 为手动复核链，每步附预期输出。
+部署结束时安装器自动执行自检并输出结果（容器健康 / 入口连通 / 模型上游可达）——实装口径：本方案 deploy 目录未带 verify.sh，安装器跳过自检钩子并提示；带 verify.sh 的方案自动执行、失败仅告警不中断部署。以下 4.2 为手动复核链，每步附预期输出。
 
 ### 4.2 手动验证链
 
@@ -179,7 +179,7 @@ docker exec devbox cat /run/devbox/dsh/url.txt
 
 ### 4.3 信任来源
 
-从反代域名或新地址访问时，若面板提示「不信任的来源」：查看 `/run/devbox/dsh/trusted-hosts.txt`（容器内），安装器渲染的入口地址已列为信任项；额外信任项经 `DEVBOX_EXTRA_TRUSTED_HOSTS` 注入（`<待 installer 对齐>`：该变量的问卷暴露方式）。该文件拒绝通配符与 `0.0.0.0`。
+从反代域名或新地址访问时，若面板提示「不信任的来源」：查看 `/run/devbox/dsh/trusted-hosts.txt`（容器内），安装器渲染的入口地址已列为信任项；额外信任项经 `DEVBOX_EXTRA_TRUSTED_HOSTS` 注入（销账：该变量不经问卷，需要时手工追加到 `<DEPLOY_DIR>/.env` 后 `docker compose up -d --force-recreate` 生效）。该文件拒绝通配符与 `0.0.0.0`。
 
 ### 4.4 版本核对
 
@@ -232,7 +232,7 @@ docker exec devbox cat /run/devbox/SERVICES.md    # 全部服务入口与凭证�
 | 查看面板日志（容器内） | `tail -50 /tmp/dsh-web.log` |
 | 重启 DSH 面板面 | `docker restart devbox` |
 | 进入容器 | `docker exec -it devbox bash` |
-| 停止 / 启动共享栈 | 在 `<DEPLOY_DIR>` 内 `docker compose stop` / `docker compose start`（compose 文件名与项目名以安装器渲染为准 `<待 installer 对齐>`） |
+| 停止 / 启动共享栈 | 在 `<DEPLOY_DIR>` 内 `docker compose stop` / `docker compose start`（compose 文件名固定 `compose.yml`；项目名取 questions.yaml project 元数据、缺省=方案 id `devbox-dsh`） |
 | 查看当前部署口径 | 查看 `<DEPLOY_DIR>/.env`（问卷答案落盘处） |
 
 ---
@@ -246,7 +246,7 @@ DSH 版本随镜像层交付，**没有运行期升级通道**（容器内 `npm 
 1. 重复第 2.1 条命令（或改 `DEPLOY_IMAGE_TAG` 后重跑）；
 2. 安装器检测到既有部署 → 选 **[U] 升级**；
 3. 按当前 `DEPLOY_IMAGE_TAG` 拉取新镜像层重组共享栈（`devbox-gw` / `magpie` 不动或按需重建）；
-4. 自动执行自检并输出变更摘要（`<待 installer 对齐>`：摘要格式）。
+4. 自动跑 verify 钩子（本方案未带则跳过）并输出变更摘要（实装三段式：访问地址/凭证打码/产物清单）。
 
 ### 6.2 镜像 tag 与版本窗口
 
@@ -267,7 +267,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
   ghcr.io/zeek-zhao/devbox-dsh:kit --rollback
 ```
 
-`<待 installer 对齐>`：快照落位、可回退步数与输出格式以安装器实际行为为准。
+实装口径：快照落位 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（digest/env.bak[0600]/env.hash/compose.yml），`--rollback` 回最新一份（单级，digest 固定重组栈并还原 .env）。
 
 ### 6.4 配置与数据保留
 
@@ -352,5 +352,6 @@ curl -k -H "Authorization: Bearer <网关Key>" https://<宿主IP>:8000/v1/models
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
 | v2.1 | 2026-12-15 | 网关化决议修订（v22-GW）：定位纠正——「基座 + DSH 组件 + Magpie 上游接线的应用容器；对外入口由 devbox-gw 网关统一代理（sidecar 挂本容器 netns），本容器不自持对外入口」；部署形态目标态两容器；问卷契约 5+2 项（网关联动 DEPLOY_MODE / DEPLOY_UPSTREAM_CONTAINER）；第 4 章入口三链路指向网关验证章节 |
+| v2.2 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：幂等菜单/重置范围、无 TTY 口径、verify 钩子（本方案未带薄壳→跳过）、摘要三段式、SSH 映射模板口径（`DEPLOY_SSH_PORT:-2222`）、快照与 `--rollback` 按实装核销 |
 | v1.0 | 2026-12-15 | 首版：自 `solutions/devbox-dsh/docs/使用手册.md` 上收为骨架版（仅迁移结构，未改写） |
 | v2.0 | 2026-12-15 | 刀口版重写：按 `docs/规范/24-使用手册编写规范.md` 七章大纲组织；一键部署口径改为 kit 安装器（问卷讲解 + DEPLOY_* 对照表）；面向只有镜像的读者 |
