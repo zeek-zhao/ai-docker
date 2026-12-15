@@ -15,14 +15,15 @@
 #      internal 暴露 3425（gateway API）/3430（web 面板）。
 #   真机切换属 GW-6（需求方确认时机后执行）；本模板为切换目标态代码。
 # ── proxies 子集（网关集中路由表的 magpie-gw 条目）──────────────────────────
-#   部署目录 proxies.yaml（installer 按 DEPLOY_DIR 落位渲染 <待 installer 实现>）
-#   挂载只读给 gw-render 消费（挂载点与 devbox-gw 栈同径）。magpie-gw 子集三条目：
+#   部署目录 proxies.yaml（GW-4 已实现：installer-lib ins_render_proxies 按 DEPLOY_DIR
+#   落位渲染，源=方案 deploy/proxies.yaml）挂载只读给 gw-render 消费（挂载点与
+#   devbox-gw 栈同径）。magpie-gw 子集两条目：
 #   - magpie   3430 web 面板（feature: always，scheme: http）
 #   - gateway  3425 gateway API（feature: always，scheme: http；Bearer key 门由
 #              gw-render 渲染时从部署目录 .env 消费 gateway keys，对齐现役 Caddyfile
-#              /v1/* /mcp/* 路由口径；阶段三实施，GW-4 承接）
+#              /v1/* /mcp/* 路由口径；镜像/gw-render 承接，GW-6 实测核销）
 #   - help     /help 静态页（basic_auth HELP_USER/HELP_HASH；静态路由属 proxies
-#              schema 外特例，gw-render 特判渲染 <待阶段三>）
+#              schema 外特例，gw-render 特判渲染 <待镜像批次/GW-6>）
 #   现役 Caddyfile /console/*（18990）路由未列入本子集，如 GW-6 验收需要再补条目。
 # ── 旧三容器编排遗留（已标废弃头注，历史保留，GW-6 切换验收后统一清理）───────
 #   docker-compose.yml / deploy/deploy-up.sh / caddy/Caddyfile /
@@ -55,9 +56,17 @@ services:
       - DEPLOY_WEB_PORT=8000                     # 容器内 LAN/TS 变体共用入口（决议 D4）；宿主发布经 ports 映射
       # 现役保留项：TS serve :443 → 明文后端口径（v20-P3/P4.2o）；问卷外固定值
       - DEPLOY_ENABLE_TS_SERVE=1
+      # 裸名注入（GW-4，supervisord.conf.tmpl 头注契约：gw-render 读容器 env 裸名；
+      # ENABLE_TAILSCALE 裸名必注：gw-render 缺省=1，TS=0 时缺失会误要求 TS_IP 而 exit 2）
+      - LAN_IP=${DEPLOY_LAN_IP}
+      - TS_IP=${DEPLOY_TS_IP}
+      - TS_NAME=${DEPLOY_TS_NAME}
+      - WEB_PORT=8000
+      - ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
       # 鉴权契约（gateway key 门 / help basic_auth）不在 compose env：gw-render 渲染
-      # proxies.yaml 时从部署目录 .env 消费（阶段三实施，GW-4 承接；镜像契约=上述
-      # 五件 + TS_SERVE，不杜撰镜像 env 名）
+      # proxies.yaml 时从部署目录 .env 消费（镜像/gw-render 承接，GW-6 实测核销；
+      # installer 仅落位渲染 proxies.yaml，不携 auth 面；镜像契约=上述五件 + TS_SERVE
+      # + LAN/TS 裸名三件，不杜撰镜像 env 名）
     ports:
       - "${DEPLOY_GW_PORT}:8000"        # 宿主发布：容器内入口 8000；TS 网内走 :443 serve 无需发布（现役口径）
     volumes:

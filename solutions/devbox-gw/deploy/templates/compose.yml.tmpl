@@ -11,13 +11,13 @@
 # =============================================================================
 # 【MODE_* 分支标记契约（GW-4 installer-lib.ins_render_compose 渲染器消费，两步）】
 #   步骤① ins_envsubst_strict：模板内全部 ${DEPLOY_*} 严格替换（未定义即失败）；
-#     secret 建议：GW-4 将 DEPLOY_TS_AUTHKEY 加入 INS_COMPOSE_VARS 排除名单
-#     （替换时保留原样，值由 compose 从 .env 插值，避免 secret 落渲染产物）。
+#     secret 排除：DEPLOY_TS_AUTHKEY 已在 INS_COMPOSE_VARS 排除名单（GW-4 实现：
+#     替换时保留原样，值由 compose 从 .env 插值，避免 secret 落渲染产物）。
 #   步骤② 按 DEPLOY_MODE 对 MODE_* 块二选一：
 #     - 保留 DEPLOY_MODE 对应块（MODE_SIDECAR / MODE_STANDALONE），块内每行剥行首"# "；
 #     - 剔除另一 MODE_* 块整块（含标记行）；
 #     - 删除全部 "# >>> MODE_*" / "# <<< MODE_*" 标记行。
-#   约定：标记行为裸行（"# >>> MODE_XXX" / "# <<< MODE_XXX"，不含尾注）；块内说明行以
+#   约定：标记行允许前导缩进（GW-4 渲染器已支持；如 services 内分支块）；块内说明行以
 #   "# # " 双井号书写（剥前缀后仍为注释）；块体行书写为 前导缩进 + "# " + 最终行内容
 #   （渲染时剥去行内首个 "# "，保留缩进）。因此本模板以 sidecar（默认）为生效形态，
 #   原样（未渲染）不可直接 compose up。
@@ -41,6 +41,13 @@ services:
       - DEPLOY_ENABLE_TS_SERVE=${DEPLOY_ENABLE_TS_SERVE}
       # LAN/TS 变体共用入口端口（D6：两变体共用 8000）
       - DEPLOY_WEB_PORT=${DEPLOY_WEB_PORT}
+      # 裸名注入（GW-4，supervisord.conf.tmpl 头注契约：gw-render 读容器 env 裸名；
+      # ENABLE_TAILSCALE 裸名必注：gw-render 缺省=1，TS=0 时缺失会误要求 TS_IP 而 exit 2）
+      - LAN_IP=${DEPLOY_LAN_IP}
+      - TS_IP=${DEPLOY_TS_IP}
+      - TS_NAME=${DEPLOY_TS_NAME}
+      - WEB_PORT=${DEPLOY_WEB_PORT}
+      - ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
     # >>> MODE_SIDECAR
     # # MODE_SIDECAR 说明：默认分支，决议 D7——网关进上游主容器 netns，网络/端口全部对齐
     # # 上游，端口发布写在上游栈侧；bind/卷挂载仍作用于 gw 容器自身文件系统，不受影响。
@@ -48,7 +55,8 @@ services:
     # <<< MODE_SIDECAR
     # >>> MODE_STANDALONE
     # # MODE_STANDALONE 说明：决议 D7——独立 netns 自持发布；上游容器经 docker 网络名解析，
-    # # 需与上游栈共享 user 网络（网络编排细则由 installer 按栈拓扑落地，GW-4）。
+    # # 网络已显式命名 <上游容器名>-gw-net（GW-4 实现）：上游容器由运维侧
+    # # `docker network connect <上游容器名>-gw-net <上游容器名>` 接入（手册登记）。
     # # DEPLOY_SSH_PORT 为段三内部变量（env.tmpl 提供默认 2222），仅 standalone 消费。
     # ports:
     #   - "${DEPLOY_WEB_PORT}:${DEPLOY_WEB_PORT}"
@@ -67,7 +75,9 @@ volumes:
   # 命名遵循现役栈惯例：<方案>-ts-state / <方案>-data
   ts-state:
 # >>> MODE_STANDALONE
-# # 顶层网络声明（standalone 分支启用；sidecar 渲染时整块剔除）
+# # 顶层网络声明（standalone 分支启用；sidecar 渲染时整块剔除）；
+# # 显式命名（GW-4）：<上游容器名>-gw-net，上游容器 docker network connect 接入。
 # networks:
 #   gw:
+#     name: ${DEPLOY_UPSTREAM_CONTAINER}-gw-net
 # <<< MODE_STANDALONE

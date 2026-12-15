@@ -8,12 +8,12 @@
 ;   {gw-render.sh,gw-reload.sh,gw-caddy.sh} 构建期 COPY 至 /opt/devbox/gw/，ts 入口沿用
 ;   solutions/devbox-gw/dockerfiles/ts-entry.sh（落位路径随镜像批次对齐 <待实施·GAP-13>）。
 ; env 注入：LAN_IP / TS_IP / TS_NAME / WEB_PORT / ENABLE_TAILSCALE / ENABLE_X 与
-;   DEPLOY_ENABLE_TAILSCALE 由 compose environment 注入（compose 模板映射接线
-;   <待 installer 实现>）；缺省值语义见 gw-render.sh 头注。
+;   DEPLOY_ENABLE_TAILSCALE 由 compose environment 注入（GW-4 已接线：devbox-gw 与
+;   magpie-gw compose 模板均映射裸名三件 + WEB_PORT/ENABLE_*，缺省值语义见 gw-render.sh 头注）。
 ; 条件段说明（tailscaled）：supervisord 无原生条件段语法，本模板采用 env 哨兵包裹
 ;   command——%(ENV_DEPLOY_ENABLE_TAILSCALE)s != "1"（含未注入，安全缺省）时 exec
 ;   sleep infinity 占位，达成关闭态零 tailscaled 进程、零 TS 残留（决议 D1/GAP-03）；
-;   等价替代实现为生成器预裁剪（安装器渲染时整段剔除），<待 installer 实现>，二选一收口。
+;   已收口（GW-4）：采用本 env 哨兵形态，installer 不做预裁剪（模板即生效形态）。
 ;   写法约束：command 值内禁用分号/井号（supervisord 部分版本按 inline comment 截断），
 ;   条件逻辑一律走 &&/|| 链或独立包装脚本（gw-caddy.sh 即此约束的产物）。
 ; 日志：/var/log/devbox-gw/*.log（目录由镜像批次创建 <待实施·GAP-13>）；渲染产物
