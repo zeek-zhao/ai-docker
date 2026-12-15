@@ -1,4 +1,5 @@
 # GAP-REQ-004 · devbox-dsh 差距与待办
+> 来源：原 docs/GAP-REQ-004-devbox-dsh-差距与待办.md（v22 整改阶段一迁移并更名，2026-12-15）
 
 > 文档编号：GAP-REQ-004 · 版本：v1.1 · 2026-12-14 · 维护人：zeek.zhao
 > 方案目录：`solutions/devbox-dsh/`（仓库 `ai-docker-main`）；配套设计文档：`docs/REQ-004-devbox-dsh-设计文档.md`（v1.1，设计六要素：原始需求/实现方式/架构设计/测试方法/部署方式/备份方式）
