@@ -1,0 +1,36 @@
+# =============================================================================
+# fixtures/gw-render/proxies.yaml —— gw-render 渲染断言夹具（v23 GW-1）
+# 六条目契约样例：与 docs/tasks/网关化设计决议-20261215.md §4 示例一致
+# （ssh 22 / ttyd 7681 / files 8081 / dsh 8000-https / magpie 3430 / mcp-gw 8888）
+# =============================================================================
+proxies:
+  - name: ssh
+    port: 22
+    feature: always
+    scheme: http
+    note: "sshd（webssh 类路由占位，TCP 直连形态待阶段三定夺）"
+  - name: ttyd
+    port: 7681
+    feature: always
+    scheme: http
+    note: "Web 终端"
+  - name: files
+    port: 8081
+    feature: ENABLE_FILES
+    scheme: http
+    note: "filebrowser（2026-12-15 需求方拍板按实测 8081）"
+  - name: dsh
+    port: 8000
+    feature: ENABLE_DSH
+    scheme: https
+    note: "DSH 面板（上游自身 TLS 终结）"
+  - name: magpie
+    port: 3430
+    feature: ENABLE_MAGPIE
+    scheme: http
+    note: "Magpie hub web"
+  - name: mcp-gw
+    port: 8888
+    feature: ENABLE_MCPGW
+    scheme: http
+    note: "MCP 网关"

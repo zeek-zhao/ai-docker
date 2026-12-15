@@ -1,0 +1,28 @@
+# =============================================================================
+# fixtures/gw-render/proxies-gated.yaml —— gw-render「渲染空」断言夹具（v23 GW-1）
+# 全部条目 feature 门控（无 always），另含一条 skip:true 样例——
+# 全开关关闭时渲染为空（gw-render 退出码 3）；skip 条目恒不渲染。
+# =============================================================================
+proxies:
+  - name: files
+    port: 8081
+    feature: ENABLE_FILES
+    scheme: http
+  - name: dsh
+    port: 8000
+    feature: ENABLE_DSH
+    scheme: https
+  - name: magpie
+    port: 3430
+    feature: ENABLE_MAGPIE
+    scheme: http
+  - name: mcp-gw
+    port: 8888
+    feature: ENABLE_MCPGW
+    scheme: http
+  - name: skipme
+    port: 9999
+    feature: always
+    scheme: http
+    skip: true
+    note: "skip 注记样例：整条剔除，恒不渲染"
