@@ -17,7 +17,8 @@
 #     豁免；删除仅 CI 执行并记过程记录
 # --report 报表模式（IMG-05 公共部分 / W0-7，2026-12-15）：
 #   · 只读不删除：列版本→逐 tag 通道归类（rolling 别名与保护正则豁免；
-#     快照 stable-*、kit-*；开发 dev-<分支>；缓存 layer-<family>；latest
+#     快照 stable-*、kit-*；版本 dsh-<YYYYMMDD-HHMM> / magpie semver-ts
+#     （SV-4）；开发 dev-<分支>；缓存 layer-<family>；latest
 #     停发通道残留；其余归「未归类」）→ 每通道按 created_at 降序保留 KEEP
 #     （默认 3），输出 markdown「待清理镜像报表」——列：镜像:tag / 所属通道 /
 #     最后更新时间 / 到期判定（按每通道保留 3 规则）/ 建议动作；供 weekly
@@ -100,6 +101,10 @@ def classify(t):
         return ("快照（stable-*）", "snap:stable", None, None, None)
     if t.startswith("kit-"):
         return ("快照（kit-*）", "snap:kit", None, None, None)
+    if re.match(r"^dsh-\d{8}-\d{4}$", t):
+        return ("版本快照（dsh-<版本>）", "ver:dsh", None, None, None)
+    if re.match(r"^v?[0-9]+\.[0-9]+\.[0-9]+-", t):
+        return ("版本快照（magpie-<版本>）", "ver:magpie", None, None, None)
     if t.startswith("dev-"):
         return ("开发（%s）" % t, "dev:%s" % t, None, None, None)
     if t.startswith("layer-"):

@@ -3,6 +3,8 @@
 #   · tailscale/tailscale:stable  → crane copy 多架构保留 → ghcr/zeek-zhao/tailscale:{latest,stable-<UTC日期到分>}（D7/D8）
 #   · ghcr.io/yetone/magpie 稳定版（stable release tag + 镜像 semver tag 兜底）→ 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{stable,<ver>-<日期到分>}（D6；v15 复核 2.5：弃 latest 滚动通道）
 #   · 结果写回 solutions/devbox-ssh/config/mirrors.lock.json（digest 锁定，D7）
+#   · SV-4（E 分支决议=A 方案）：周巡 available-upgrade 标记写备份仓（部署侧 svc
+#     upgrade --check 拉取落部署目录）+ dsh/magpie 版本 tag GC（保留最新 3 + latest）
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
 # =============================================================================
@@ -272,10 +274,139 @@ jobs:
           MP_DIGEST: ${{ needs.build-magpie.outputs.digest }}
           MP_VER: ${{ needs.build-magpie.outputs.version }}
           MP_UP_DIGEST: ${{ needs.build-magpie.outputs.upstream_digest }}
+  # ---- SV-4（E 分支决议=A 方案）：周巡 available-upgrade 标记（备份仓中转）----
+  # runner 无宿主，部署目录直写不可达：nightly 把标记写入备份仓 devbox/available-upgrade.json，
+  # 部署侧 `svc upgrade --check` 自备份仓拉取落部署目录后按标记升级（口径见 svc-lib.sh 注释）。
+  upgrade-marker:
+    needs: [sync-tailscale, build-magpie]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+
+      - name: 安装 crane（dsh 滚动 tag digest 探测）
+        run: |
+          curl -fsSL --retry 4 https://github.com/google/go-containerregistry/releases/latest/download/go-containerregistry_Linux_x86_64.tar.gz -o crane.tgz
+          tar -xzf crane.tgz crane && sudo mv crane /usr/local/bin/crane
+
+      - name: 周巡 available-upgrade 标记（写备份仓，部署侧 --check 拉取）
+        env:
+          BK_PAT: ${{ secrets.REGISTRY_PAT }}   # 需备份仓 contents:write 的 fine-grained PAT
+          MP_DIGEST: ${{ needs.build-magpie.outputs.digest }}
+          MP_TAG: ${{ needs.build-magpie.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # 口径：
+          # · magpie：digest 取本作业产物；指纹未变跳过构建时（outputs.digest 为空）
+          #   回落探测 ghcr stable 现网 digest（二者等价——指纹未变即 stable 未动）。
+          # · dsh：探测 ghcr devbox-dsh:dsh 滚动 tag digest（devbox-dsh-build 产物）。
+          # · current_digest 语义：runner 无法直读部署侧现役 digest，取上一轮标记的
+          #   new_digest 作为"上次可升级基线"（首次无既有标记时置空），仅供展示比对；
+          #   部署侧 svc upgrade 前另有快照兜底。
+          # · 失败只告警不阻断主构建（bk_push_file git 模式失败落本地快照 rc=0）。
+          source common/backup-lib.sh
+          bk_set_mode --git
+          REPO="${BACKUP_REPO:-zeek-zhao/backup}"
+          BRANCH="${BACKUP_BRANCH:-main}"
+          PATH_IN="${BACKUP_UPGRADE_PATH:-devbox/available-upgrade.json}"
+          export GIT_PUSH_CRED="x-access-token:${BK_PAT}"
+          export BK_GIT_USER="devbox-v21" BK_GIT_EMAIL="devbox-v21@local"
+          WORK="$(mktemp -d)"
+          OLD='[]'
+          if bk_download_file "$REPO" "$BRANCH" "$PATH_IN" "$WORK/old.json" 2>/dev/null && [ -s "$WORK/old.json" ]; then
+            OLD="$(cat "$WORK/old.json")"
+          fi
+          if [ -z "$MP_DIGEST" ]; then
+            MP_DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/magpie:stable" 2>/dev/null || true)"
+          fi
+          DSH_DIGEST="$(crane digest "ghcr.io/${OWNER_LOWER}/devbox-dsh:dsh" 2>/dev/null || true)"
+          export MP_DIGEST MP_TAG DSH_DIGEST
+          python3 - "$WORK/old.json" "$WORK/new.json" <<'PY'
+          import json, os, datetime, sys
+          old_path, new_path = sys.argv[1], sys.argv[2]
+          try:
+              old = json.load(open(old_path))
+              if isinstance(old, dict):
+                  old = [old]
+              if not isinstance(old, list):
+                  old = []
+          except Exception:
+              old = []
+          now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+          probe = [("magpie", os.environ.get("MP_DIGEST", ""), os.environ.get("MP_TAG", "")),
+                   ("dsh", os.environ.get("DSH_DIGEST", ""), "dsh")]
+          out, changed = [], False
+          kept = {e.get("service") for e in old if isinstance(e, dict)}
+          for svc, dig, tag in probe:
+              prev = next((e for e in old if isinstance(e, dict) and e.get("service") == svc), None)
+              if not dig:
+                  if prev:
+                      out.append(prev)      # 本轮探测失败：既有条目原样保留
+                  continue
+              kept.discard(svc)
+              if prev and prev.get("new_digest") == dig:
+                  out.append(prev)          # digest 未变：原样保留（discovered_at 不刷新）
+              else:
+                  out.append({"service": svc,
+                              "current_digest": (prev or {}).get("new_digest", ""),
+                              "new_digest": dig,
+                              "new_tag": tag,
+                              "discovered_at": now})
+                  changed = True
+          for e in old:                     # 不在本轮探测范围的既有条目原样保留
+              if isinstance(e, dict) and e.get("service") in kept:
+                  out.append(e)
+          with open(new_path, "w", encoding="utf-8") as f:
+              json.dump(out, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print("标记变化：" + ("是" if changed else "否（无新版本）"))
+          PY
+          if cmp -s "$WORK/old.json" "$WORK/new.json"; then
+            echo "### 周巡标记：无新版本（magpie/dsh digest 与既有标记一致，未推备份仓）" >> "$GITHUB_STEP_SUMMARY"
+          else
+            OUT="$(bk_push_file "$REPO" "$BRANCH" "$PATH_IN" "$WORK/new.json" "chore(available-upgrade): nightly 周巡标记（magpie/dsh）")"
+            echo "### 周巡标记已推送备份仓（${REPO}:${PATH_IN}）" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "$OUT" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            case "$OUT" in
+              local-snapshot*) echo "::warning::备份仓推送未生效（见上方 local-snapshot 输出）——标记待人工补推" ;;
+            esac
+          fi
+          rm -rf "$WORK"
+
+  # ---- SV-4（E 分支决议）：kit 版本 tag GC——dsh/magpie 版本 tag 保留最新 3 个 + latest ----
+  gc-version-tags:
+    needs: [sync-tailscale, build-magpie]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - pkg: devbox-dsh
+            protect: "^(dsh|latest)$"          # 滚动别名 dsh + latest 保护，版本快照滚动保留 3
+          - pkg: magpie
+            protect: "^(magpie|stable|latest)$" # 滚动别名 magpie/stable + latest 保护（v15 弃 latest 但仍保全）
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+
+      - name: 版本 tag GC（保留最新 3 个 + latest）
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_PAT }}   # user 命名空间包 REST 必须 user PAT（GITHUB_TOKEN 仅 docker 推拉权限）
+          GC_PKG: ${{ matrix.pkg }}
+          GC_PROTECT_REGEX: ${{ matrix.protect }}
+          KEEP: '3'   # 硬编码延续 devbox-gw-build.yml 现状（AN-09 已登记的通用债）
+        run: |
+          set -euo pipefail
+          # 权限不足仅告警不阻断（gc-tags.sh delete 模式单版本失败打印 WARN 继续）
+          bash common/layered-image-build/scripts/gc-tags.sh
+
   notify-failure:
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    needs: [sync-tailscale, sync-caddy, build-magpie, update-lock]
+    needs: [sync-tailscale, sync-caddy, build-magpie, update-lock, upgrade-marker, gc-version-tags]
     permissions:
       contents: read
       issues: write
