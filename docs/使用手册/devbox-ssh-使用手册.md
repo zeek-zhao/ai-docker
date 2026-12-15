@@ -8,7 +8,7 @@
 >
 > **阅读约定**：
 > - 所有凭证一律 `<尖括号>` 占位符（紧邻说明取值来源），本手册与任何文档、仓库中都不允许出现真实凭证。
-> - `<待 installer 对齐>` 表示该项以一键部署安装器的最终实现为准——本手册按「手册先行、按手册开发验收」流程编写（docs/tasks/整改方案-20261215b.md §8），安装器完成后须按本手册逐章实测走查。
+> - `<待 installer 对齐>` 表示该项以一键部署安装器的最终实现为准——本手册按「手册先行、按手册开发验收」流程编写（docs/tasks/整改方案-20261215b.md §8）。安装器已实装合入（feat/v23-installer-final，2026-12-15），本章标注已逐条销账为实装口径，逐章实测走查按第 4 章验证链进行。
 > - 命令均为独立代码块，可逐块直接复制执行。
 
 | 项目 | 内容 |
@@ -34,7 +34,7 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 | `devbox` | 方案本体：Caddy 统一入口、sshd、文件共享、终端、导航页 | 常驻 | `DEPLOY_ENABLE_VPN=1` 时内置 Xray 代理进程（默认关） |
 | `devbox-gw` | 网关容器（tailscaled＋Caddy＋代理生成器；sidecar 模式挂 devbox netns） | `DEPLOY_ENABLE_TAILSCALE=1`（默认开） | userspace networking，无需宿主 TUN 设备 |
 
-> 本方案部署 **devbox-ssh 基座容器（＋可选 devbox-gw 网关）**；DSH 与 Magpie 为独立方案，见各自手册（5.6 相关方案速查表）。上表为 v22 目标态形态，213 现役栈仍含 devbox-magpie（独立方案迁移前），栈切换待实施验收；容器名随 compose 项目名派生，以安装器实际输出为准（`<待 installer 对齐>`）。
+> 本方案部署 **devbox-ssh 基座容器（＋可选 devbox-gw 网关）**；DSH 与 Magpie 为独立方案，见各自手册（5.6 相关方案速查表）。上表为 v22 目标态形态，213 现役栈仍含 devbox-magpie（独立方案迁移前），栈切换待实施验收；容器名为 compose 模板固定值 `devbox-ssh`（`container_name` 显式声明，不随项目名派生）。
 
 ### 1.3 端口表
 
@@ -63,7 +63,7 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 | 宿主系统 | Linux ＋ Docker Engine（含 compose v2 插件，`docker info` 可用） |
 | 出网 | 可拉取 ghcr.io 镜像（部署器与方案本体） |
 | 磁盘 | 预留 ≥10 GB（方案镜像约 5 GB，另留数据卷与文件区） |
-| 内存 | `<待 installer 对齐>`（213 现役栈未见实测标定，手册作为验收标准时以本节实测回填） |
+| 内存 | 无实测门槛登记（销账：安装器不设资源门槛问卷项与校验；213 现役栈未见实测标定，手册作为验收标准时以本节实测回填） |
 | 端口 | 宿主 8000、2222 未被占用 |
 
 ### 1.5 数据卷落点
@@ -71,7 +71,7 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 | 落点 | 内容 | 说明 |
 |---|---|---|
 | `~/devbox-ssh/`（问卷项 `DEPLOY_DIR`） | 安装器产物：`.env`（600）、`config.yaml`（600）、验证/日志产物 | 问卷默认值，可改 |
-| 命名卷（如 `devbox_tailscale-state`） | Tailscale 节点状态 | 卷名随 compose 项目名派生（`<待 installer 对齐>`）；213 现役栈同构实测 |
+| 命名卷（如 `devbox_tailscale-state`） | Tailscale 节点状态 | 卷名随 compose 项目名派生（`<项目名>_ts-state` 形态；升级/回滚/重置均不动卷）；213 现役栈同构实测 |
 | 容器内 `/home/dev/data` | FileBrowser 数据视图根 | 通过 `/file-share/` 读写，SSH/SFTP 同路径可达 |
 
 > `.env` 与 `config.yaml` 权限 600、内容含真实凭证，**严禁提交仓库或贴入文档**；手册与沟通中一律占位符。
@@ -134,7 +134,7 @@ DEPLOY_ENABLE_TAILSCALE=1
 DEPLOY_ADMIN_PASSWORD=自动生成
 ```
 
-逐项说明（表中顺序仅为本手册编排，问卷实际顺序与提示文案以安装器输出为准，`<待 installer 对齐>`；全部直接回车即采用默认值完成部署）：
+逐项说明（实装问卷 8 项顺序：部署目录 → Web 端口 → SSH 宿主端口 → 镜像 tag → VPN → TLS → Tailscale → 管理员密码；提示文案以 `questions.yaml` 为准；全部直接回车即采用默认值完成部署）：
 
 | 问卷项 | 默认值 | 说明 |
 |---|---|---|
@@ -149,7 +149,7 @@ DEPLOY_ADMIN_PASSWORD=自动生成
 
 ### 2.4 安装完成后你会看到
 
-安装器完成输出应包含以下要素（逐行输出样例与打码方式以安装器实际输出为准，`<待 installer 对齐>`）：
+安装器完成输出应包含以下要素（实装摘要三段式：部署目录与栈状态 → 访问入口与凭证（secret 前 2 后 2 打码，`--show-secrets` 全显）→ 部署产物清单）：
 
 - 面板地址：`https://<宿主IP>:8000`
 - 管理密码：`<ADMIN_PASSWORD>`（自动生成时随输出给出）
@@ -243,7 +243,7 @@ LAN 实测参考（213 现役栈）：浏览器直接打开 `https://10.22.67.21
 verify 按服务分项检查，`all` 汇总任一 FAIL 退出码 1。宿主薄壳与容器内两条等价路径：
 
 ```bash
-# 方式一：宿主薄壳（部署产物内；文件名/位置 <待 installer 对齐>）
+# 方式一：宿主薄壳（部署产物内：`<DEPLOY_DIR>/verify.sh`——安装器自动从方案 deploy 目录复制落位并 +x，可 `bash <DEPLOY_DIR>/verify.sh [服务]` 直跑）
 bash ~/devbox-ssh/verify.sh all
 
 # 方式二：容器内直接执行（与 CI、验证记录同一口径）
@@ -310,7 +310,7 @@ cd solutions/devbox-ssh
 | 管理密码 `<ADMIN_PASSWORD>` | 问卷留空时安装器自动生成，完成输出中给出（2.4 节） |
 | dev / root 密码 | `<DEPLOY_DIR>/config.yaml` 的 `auth.users` 段（文件 600） |
 | FileBrowser / 终端等服务登录凭证 | 随 `config.yaml` 生成；服务/凭证摘要另见容器内 `/run/devbox/SERVICES.md` |
-| Tailscale | `DEPLOY_ENABLE_TAILSCALE=1` 时 sidecar 加入 tailnet；authkey 在 Tailscale 管理台 `login.tailscale.com/admin/settings/keys`（Auth keys 区）申请；注入方式与节点名详见 devbox-gw 使用手册（`<待 installer 对齐>`） |
+| Tailscale | `DEPLOY_ENABLE_TAILSCALE=1` 时 sidecar 加入 tailnet；authkey 在 Tailscale 管理台 `login.tailscale.com/admin/settings/keys`（Auth keys 区）申请；注入方式与节点名详见 devbox-gw 使用手册（销账：本方案问卷不含 authkey 问，节点入网经 devbox-gw 方案问卷或既有 ts-state 卷身份，authkey 管理以 devbox-gw 手册为准） |
 
 > 真实凭证永不入库：`.env`/`config.yaml` 均 600 且不入版本控制；文档与沟通一律占位符。
 
@@ -335,7 +335,7 @@ scp -P 2222 <本地文件> dev@<宿主IP>:/home/dev/data/
 | ② Tailscale IP | 经 tailnet 直达入口端口 | `http://100.x.y.z:8000`（节点上线后 `tailscale ip` 可查） |
 | ③ MagicDNS | `https://<节点名>.<tailnet>.ts.net` | 多站点 SAN 见 `config.yaml` 的 `network.hosts` |
 
-> v22 目标态：三链路由 devbox-gw 网关统一提供——LAN `http://<LAN_IP>:8000/`、TS `https://<TS_IP>/`（tailscale serve 443 复用 8000）、短域名 `https://<服务短名>.<TS短名>/`；终结形态以 devbox-gw 使用手册为准（`<待 installer 对齐>`）。sidecar 为 userspace networking，无需宿主 TUN。跨网访问、节点命名与孤儿设备清理详见 devbox-gw 使用手册与 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
+> v22 目标态：三链路由 devbox-gw 网关统一提供——LAN `http://<LAN_IP>:8000/`、TS `https://<TS_IP>/`（tailscale serve 443 复用 8000）、短域名 `https://<服务短名>.<TS短名>/`；终结形态以 devbox-gw 使用手册为准（销账：三链路由属 devbox-gw 方案——其安装器渲染 `proxies.yaml` 落位部署目录，LAN_IP/TS_IP 由 derive 写入；本方案侧不在渲染范围）。sidecar 为 userspace networking，无需宿主 TUN。跨网访问、节点命名与孤儿设备清理详见 devbox-gw 使用手册与 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
 
 ### 5.5 SSH 使用
 
@@ -362,7 +362,7 @@ v22-GW 网关化决议后，以下能力拆分为独立方案，以各自手册�
 
 ### 6.1 升级
 
-重跑第 2 章安装命令（`--pull always` 保证 kit 本体最新）；安装器检测到既有部署后进入幂等菜单（口径＝docs/tasks/整改方案-20261215b.md §7；菜单文案与选项字母以安装器实际输出为准，`<待 installer 对齐>`）：
+重跑第 2 章安装命令（`--pull always` 保证 kit 本体最新）；安装器检测到既有部署后进入幂等菜单（口径＝docs/tasks/整改方案-20261215b.md §7；实装菜单字面：`[U]升级（拉新镜像，数据/配置不动） [R]重置（重新问卷，数据卷保留） [V]查看 [Q]退出`——交互单键选择、无回车默认项；非交互需显式 `--upgrade` / `--reset` / `--rollback` / `--view`）：
 
 ```text
 检测到既有部署
@@ -384,13 +384,13 @@ docker run -it --rm \
 ```
 
 - 回滚基于安装器的部署快照（升级前记录的镜像 digest ＋ 配置 hash），恢复到上一个可用形态；回滚完成后重跑第 4 章验证。
-- 快照文件位置与回滚输出样例 `<待 installer 对齐>`（口径＝整改方案-20261215b.md §7「部署快照（digest+hash→--rollback）」）。
+- 快照文件位置 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（`digest` / `env.bak`[0600] / `env.hash` / `compose.yml`）；回滚输出样例：`回滚目标镜像：<digest>（快照 <路径>）`（口径＝整改方案-20261215b.md §7；`--rollback` 单级回最新一份，digest 固定重组栈并还原 .env）。
 
 ### 6.3 数据卷说明
 
-- 升级与回滚都**不动**：命名卷（Tailscale state 等，卷名随 compose 项目名派生，`<待 installer 对齐>`）与 `<DEPLOY_DIR>` 下配置产物。
+- 升级与回滚都**不动**：命名卷（Tailscale state 等，卷名随 compose 项目名派生，`<项目名>_ts-state` 形态）与 `<DEPLOY_DIR>` 下配置产物。
 - 删除卷＝数据丢失；执行 `[R]` 重置前先备份 `<DEPLOY_DIR>` 与确认卷清单（`docker volume ls`）。
-- `[R]` 重置是否清理数据卷，以安装器交互提示为准（`<待 installer 对齐>`；预期有明确确认步骤）。
+- `[R]` 重置**不清理**数据卷：重新问卷 + 快照留存 + `--force-recreate` 重组栈，命名卷原样保留（实装口径；菜单文案已明示「数据卷保留」）。
 
 ## 7 故障排查
 
@@ -415,7 +415,7 @@ docker run -it --rm \
 | `docker logs devbox` | 启动序列与入口报错（ERR trap 打印文件/行/命令/退出码） |
 | 容器内 `/run/devbox/verify.log` | verify 分项明细 |
 | 容器内 `/run/devbox/SERVICES.md` | 服务与凭证摘要 |
-| `<DEPLOY_DIR>/`（安装器产物，600） | `.env`、`config.yaml`；安装器运行日志落点 `<待 installer 对齐>` |
+| `<DEPLOY_DIR>/`（安装器产物，600） | `.env`（0600）、`compose.yml`、`verify.sh`（0755）、`installer-snapshots/`（升级/重置自动留存）；安装器不落日志文件，需留痕时重定向（`bash install.sh … 2>&1 | tee install.log`） |
 
 ### 7.3 深度排查
 
@@ -428,5 +428,6 @@ docker run -it --rm \
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | 3.1 | 2026-12-15 | 网关化决议修订（v22-GW）：问卷 10→8 项（删 DEPLOY_ENABLE_DSH/DEPLOY_ENABLE_MAGPIE，DSH 与 Magpie 改独立方案）；容器清单删 devbox-magpie；端口表/验证/日常使用删全部 DSH/Magpie 断言；新增 5.6 相关方案速查表；对外入口统一由 devbox-gw 网关代理（目标态见 devbox-gw 使用手册） |
+| 3.1 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：实装问卷 8 项顺序、幂等菜单字面、快照落位与 `--rollback`、verify 薄壳随产物落位（`<DEPLOY_DIR>/verify.sh`）、摘要三段式与打码、容器名/卷名派生口径按实装核销；TS_AUTHKEY 不属本方案问卷 |
 | 3.0 | 2026-12-15 | 七章刀口版重写（docs/规范/24 规范），替代 v2.0 骨架版；问卷 10 项终稿口径（DEPLOY_* 对照表）与安装器共享；`<待 installer 对齐>` 条目按手册先行流程待安装器实现后逐章实测回填 |
 | 2.0 | 2026-12-15 | 骨架版：七章大纲＋原 10 章与 guides 11 篇整篇并入（已被本版替代） |
