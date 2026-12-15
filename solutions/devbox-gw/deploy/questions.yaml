@@ -1,7 +1,16 @@
 # =============================================================================
 # questions.yaml —— devbox-gw 一键部署问卷（v22 阶段二 installer 公共框架）
 # 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
-# DEPLOY_TS_AUTHKEY 为必填项：非交互模式必须以环境变量提供，否则安装器终止。
+# schema v1：schema/solution/project/image_repo + questions[]（var/prompt/default/
+#            validate/secret/gen/required）；default: auto = 安装器自动生成
+# v22-GW 网关契约面（决议 D8，见 docs/tasks/网关化设计决议-20261215.md）：
+#   - DEPLOY_ENABLE_TAILSCALE=0 时跳过 DEPLOY_TS_AUTHKEY / DEPLOY_TS_NODE_NAME /
+#     DEPLOY_ENABLE_TS_SERVE 三问项 → 实际问 6 问（条件问项 <待 installer 实现>）。
+#   - DEPLOY_MODE=standalone 时 DEPLOY_WEB_PORT 为宿主发布端口；
+#     DEPLOY_MODE=sidecar 时网关容器与上游主容器共享 netns，不发布端口
+#     （端口发布写在上游栈侧）。
+#   - DEPLOY_TS_AUTHKEY 为 TS=1 时必填项：非交互模式必须以环境变量提供。
+# 校验：python3 -c "import yaml;yaml.safe_load(open('questions.yaml',encoding='utf-8'))"
 # =============================================================================
 schema: v1
 solution: devbox-gw
@@ -12,20 +21,36 @@ questions:
     prompt: "部署目录（compose.yml/.env 落放处）"
     default: "~/devbox-gw"
     validate: path
+  - var: DEPLOY_WEB_PORT
+    prompt: "Web 入口端口（LAN/TS 变体共用；standalone=宿主发布端口，sidecar 不发布）"
+    default: "8000"
+    validate: port
+  - var: DEPLOY_ENABLE_TAILSCALE
+    prompt: "启用 Tailscale（TS IP + 短域名变体入口）？1/0"
+    default: "1"
+    validate: bool
   - var: DEPLOY_TS_AUTHKEY
-    prompt: "Tailscale auth key（必填，tskey-auth-…，输入不回显）"
+    prompt: "Tailscale auth key（TS=1 必填，tskey-auth-…，输入不回显）"
     default: ""
     validate: nonempty
     secret: true
     required: true
   - var: DEPLOY_TS_NODE_NAME
-    prompt: "Tailscale 节点名（首启生成后持久化）"
+    prompt: "TS 网内主机名（首启生成后持久化）"
     default: "devbox-gw"
     validate: nonempty
-  - var: DEPLOY_WEB_PORT
-    prompt: "Web 页面端口（与上游主容器对齐；独立部署不发布）"
-    default: "8000"
-    validate: port
+  - var: DEPLOY_ENABLE_TS_SERVE
+    prompt: "启用 TS serve 域名入口？1/0"
+    default: "1"
+    validate: bool
+  - var: DEPLOY_MODE
+    prompt: "部署模式（sidecar=共享上游 netns / standalone=独立栈）"
+    default: "sidecar"
+    validate: any
+  - var: DEPLOY_UPSTREAM_CONTAINER
+    prompt: "上游主容器名（sidecar 模式必填）"
+    default: "devbox"
+    validate: nonempty
   - var: DEPLOY_IMAGE_TAG
     prompt: "镜像 tag"
     default: "latest"
