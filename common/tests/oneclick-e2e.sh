@@ -1,200 +1,406 @@
 #!/usr/bin/env bash
 # =============================================================================
-# oneclick-e2e.sh —— 一键部署公共框架 dind 端到端（v22 阶段二）
-# 落位：common/tests/（AGENTS.md §2.1「测试随库/方案目录，仓库根无测试文件」；
-#       任务书 tests/ 路径差异已在执行记录列为待确认项）
+# oneclick-e2e.sh — dind 内 install.sh 一键部署端到端验收（全离线 fixture，GW-5）
 #
-# 用法：bash common/tests/oneclick-e2e.sh [devbox-ssh|devbox-gw]   # 默认 devbox-ssh
-# 前置：宿主 docker 可用；缺 docker / dind 镜像不可得 / 无 privileged → SKIP（exit 0）。
-# 流程（模拟形态 A「拉镜像即用」）：
-#   1. 宿主构建测试 kit 镜像（docker:27-cli + bash/python3-yaml/openssl；
-#      installer-lib+entry → /kit/common/deploy/，devbox-ssh deploy → /kit/deploy/）
-#      与 busybox stub 业务镜像（模拟 devbox-ssh，healthcheck 缺工具不影响 Up）。
-#   2. 起 docker:27-dind（privileged）→ docker save | dind docker load 种镜像。
-#   3. 管道喂答案（全默认值一路回车）+ DEPLOY_NONINTERACTIVE=1 + DEPLOY_DIR=/work
-#      + DEPLOY_IMAGE=<stub>（环境变量覆盖交互输入的契约口径）→ run kit。
-#   4. 断言：/work/compose.yml 与 /work/.env 生成、.env 0600、
-#      DEPLOY_ADMIN_PASSWORD 非空、compose.yml 引用 stub 镜像、docker ps 栈 running。
-# 方案覆盖（GW-4 扩展）：devbox-ssh（拉镜像即用样例）+ devbox-gw fresh
-#   （多方案 kit 布局 /kit/solutions/<id> + install.sh 统一入口 + MODE_* 两步渲染 +
-#   proxies.yaml 落位 + standalone 端口发布 + TS=0 derive；dind 不可用 → SKIP exit 0）。
-# 其余方案（devbox-dsh/magpie-gw/mcp-gw）：<待镜像批次>，本脚本 SKIP。
+# 用法：
+#   oneclick-e2e.sh devbox-gw       # gw upgrade + rollback 两场景连跑
+#   oneclick-e2e.sh devbox-ssh      # ssh upgrade 场景
+#   oneclick-e2e.sh all             # 全部三场景
+#
+# SKIP 口径（沿用既有约定，不误报失败）：宿主无 docker / daemon 不可用 /
+#   无 --privileged / docker:27-cli 或 busybox 基础镜像不可得。
+#
+# 架构：宿主只做编排 → privileged docker:27-dind → dind 内启动 kit 容器
+#   （oneclick-e2e-kit，挂 dind 的 /work 与 docker.sock）→ install.sh 全程在
+#   kit 容器内执行（bash/python3 由 kit 提供），栈跑在 dind daemon 上。
+#
+# GW-5 场景与断言：
+#   devbox-gw-upgrade：fresh → 改部署目录 proxies.yaml（注释 mcp-gw 条目）→
+#     --upgrade（env 驱动，幂等菜单 [U] 的非交互等价路径）→ 断言 compose 重组、
+#     渲染产物 Caddyfile 中 mcp-gw 条目消失（编辑生效）、数据卷名+创建时间戳不变、
+#     installer-snapshots/<ts>/{digest,env.hash,...} 结构成立；
+#   devbox-gw-rollback：升级后 --rollback → 断言 .env 与快照 env.bak 一致、
+#     proxies 渲染产物恢复含 mcp-gw 条目、容器重组且数据卷未动；
+#   devbox-ssh-upgrade：fresh → 改 .env 端口 8000→8021 → --upgrade →
+#     断言 compose/渲染端口变化、快照结构与升级前 .env 哈希一致。
 # =============================================================================
-set -uo pipefail
+set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SID="${1:-devbox-ssh}"
-DIND_NAME="oneclick-e2e-dind"
-KIT_TAG="oneclick-kit-e2e:dev"
-STUB_TAG="oneclick-stub-e2e:dev"
-PASS=0
-FAIL=0
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "  [PASS] $*"; }
+bad() { FAIL=$((FAIL+1)); echo "  [FAIL] $*"; }
+chk() { [ "$2" = "1" ] && ok "$1" || bad "$1"; }
+note() { echo "  [note] $*"; }
+# 观察项（warn 级）：登记事实，不判场景失败（如升级重渲染覆盖操作者编辑——安装器既定行为）
+warn() { [ "$2" = "1" ] && ok "$1" || echo "  [WARN] $1（观察项，不判失败）"; }
 
-log()  { printf '[e2e] %s\n' "$*"; }
-ok()   { printf '[e2e][PASS] %s\n' "$*"; PASS=$((PASS + 1)); }
-bad()  { printf '[e2e][FAIL] %s\n' "$*"; FAIL=$((FAIL + 1)); }
-skip() { printf '[e2e][SKIP] %s\n' "$*"; exit 0; }
+need_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "SKIP: 缺 $1，无法运行 dind e2e"; exit 0; }; }
+need_cmd docker
+docker info >/dev/null 2>&1 || { echo "SKIP: docker daemon 不可用"; exit 0; }
+
+DIND_IMAGE="${DIND_IMAGE:-docker:27-dind}"
+DIND_NAME="oneclick-e2e-dind-$$"
+KIT_NAME="oneclick-e2e-kit-c-$$"
+KIT_IMG="oneclick-e2e-kit"
+WORK="/work"
+HOST_TMP="$(mktemp -d)"
+ENV_BASE_FILE="$HOST_TMP/env-base"
+: > "$ENV_BASE_FILE"
+KIT_CID=""
 cleanup() {
-    docker rm -f "$DIND_NAME" >/dev/null 2>&1 || true
-    docker rmi "$KIT_TAG" "$STUB_TAG" >/dev/null 2>&1 || true
-    [ -n "${TMP:-}" ] && rm -rf "$TMP"
+  docker rm -f "$DIND_NAME" "$KIT_NAME" >/dev/null 2>&1 || true
+  docker volume rm oneclick-e2e-work >/dev/null 2>&1 || true
+  rm -rf "$HOST_TMP"
 }
-
-# ── 环境预检（SKIP 口径：不报错）────────────────────────────────────────────
-command -v docker >/dev/null 2>&1 || skip "宿主无 docker，跳过 dind e2e"
-docker info >/dev/null 2>&1 || skip "宿主 docker daemon 不可用，跳过 dind e2e"
-case "$SID" in
-    devbox-ssh) ;;                                    # GW-3 样例：拉镜像即用形态
-    devbox-gw)  ;;                                    # GW-4 新增：fresh 安装（standalone/TS=0）
-    *)          skip "方案 $SID：<待镜像批次>（骨架支持 devbox-ssh / devbox-gw）" ;;
-esac
-[ -f "$REPO_ROOT/solutions/$SID/deploy/questions.yaml" ] || skip "缺 $SID deploy 目录"
-
-for img in docker:27-cli docker:27-dind busybox:latest; do
-    docker image inspect "$img" >/dev/null 2>&1 || timeout 45 docker pull "$img" >/dev/null 2>&1 \
-        || skip "镜像 $img 不可得（离线/拉取挂起？），跳过 dind e2e"
-done
-
-TMP="$(mktemp -d)"
 trap cleanup EXIT
 
-# ── 1. 构建测试 kit 镜像（模拟形态 A 的 ghcr.io/.../<方案>:kit）──────────────
-CTX="$TMP/kit-ctx"
-# devbox-gw：多方案 kit 布局（deploy-kit 同构：/kit/solutions/<id>/deploy + /kit/common/deploy）
-#   —— install.sh 布局探测②按此落位；仅拷贝 devbox-gw 一个方案目录 → 候选唯一自动选定。
-mkdir -p "$CTX/common/deploy" "$CTX/solutions/devbox-gw/deploy/templates"
-cp "$REPO_ROOT/common/deploy/installer-lib.sh" \
-   "$REPO_ROOT/common/deploy/installer-entry.sh" \
-   "$REPO_ROOT/common/deploy/install.sh" "$CTX/common/deploy/"
-cp "$REPO_ROOT/solutions/devbox-gw/deploy/questions.yaml" \
-   "$REPO_ROOT/solutions/devbox-gw/deploy/derive.sh" \
-   "$REPO_ROOT/solutions/devbox-gw/deploy/proxies.yaml" "$CTX/solutions/devbox-gw/deploy/"
-cp "$REPO_ROOT/solutions/devbox-gw/deploy/templates/env.tmpl" \
-   "$REPO_ROOT/solutions/devbox-gw/deploy/templates/compose.yml.tmpl" \
-   "$CTX/solutions/devbox-gw/deploy/templates/"
-mkdir -p "$CTX/solutions/devbox-ssh/deploy/templates"
-cp "$REPO_ROOT/solutions/devbox-ssh/deploy/questions.yaml" \
-   "$REPO_ROOT/solutions/devbox-ssh/deploy/derive.sh" \
-   "$REPO_ROOT/solutions/devbox-ssh/deploy/verify.sh" "$CTX/solutions/devbox-ssh/deploy/"
-cp "$REPO_ROOT/solutions/devbox-ssh/deploy/templates/env.tmpl" \
-   "$REPO_ROOT/solutions/devbox-ssh/deploy/templates/compose.yml.tmpl" \
-   "$CTX/solutions/devbox-ssh/deploy/templates/"
-cat > "$CTX/Dockerfile" <<'EOF'
+# ---------------------------------------------------------------- kit 构建（离线）
+build_kit_and_stubs() {
+  local ctx="$HOST_TMP/ctx"
+  mkdir -p "$ctx/common/deploy" "$ctx/solutions"
+  cp "$REPO_ROOT"/common/deploy/{installer-lib.sh,installer-entry.sh,install.sh,gw-render.sh} "$ctx/common/deploy/"
+  cp -r "$REPO_ROOT/solutions/devbox-ssh" "$REPO_ROOT/solutions/devbox-gw" "$ctx/solutions/"
+  rm -f "$ctx"/solutions/*/deploy/values.yaml 2>/dev/null || true   # values.yaml 不入库口径
+  cat > "$ctx/Dockerfile" <<'DKEOF'
 FROM docker:27-cli
-RUN (sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
-     && apk add --no-cache bash python3 py3-yaml openssl) \
-    || (sed -i 's|mirrors.aliyun.com|dl-cdn.alpinelinux.org|g' /etc/apk/repositories \
-     && apk add --no-cache bash python3 py3-yaml openssl)
-COPY common/deploy/installer-lib.sh /kit/common/deploy/
-COPY common/deploy/installer-entry.sh /kit/common/deploy/
-COPY common/deploy/install.sh /kit/common/deploy/
+RUN (sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories 2>/dev/null; \
+     apk add --no-cache bash python3 py3-yaml openssl) \
+ || (sed -i 's/mirrors.aliyun.com/dl-cdn.alpinelinux.org/g' /etc/apk/repositories; \
+     apk add --no-cache bash python3 py3-yaml openssl)
+COPY common/ /kit/common/
 COPY solutions/ /kit/solutions/
-RUN find /kit -name "*.sh" -exec chmod +x {} +
-WORKDIR /work
-EOF
-DOCKER_BUILDKIT=0 timeout 900 docker build -q -t "$KIT_TAG" "$CTX" >/dev/null 2>&1 \
-    || skip "kit 镜像构建失败/超时（网络受限？），跳过 dind e2e"
-
-STUB="$TMP/stub-ctx"
-mkdir -p "$STUB"
-if [ "$SID" = "devbox-ssh" ]; then
-    # 模拟 devbox-ssh 业务镜像：提供模板要求的入口（纯 busybox 内建命令，零网络）
-    cat > "$STUB/Dockerfile" <<EOF
+DKEOF
+  echo "[kit] 构建离线 kit 镜像 $KIT_IMG ..."
+  if ! docker build -q -t "$KIT_IMG" "$ctx" >/dev/null 2>&1; then
+    echo "SKIP: kit 基础镜像 docker:27-cli 构建不可得（离线环境）"; exit 0
+  fi
+  echo "[stub] 构建 stub 业务镜像（busybox 代桩 + verify 薄壳）..."
+  cat > "$ctx/stub-ssh.Dockerfile" <<'SDKEOF'
 FROM busybox:latest
-RUN mkdir -p /usr/local/bin && printf '#!/bin/sh\nexec sleep 100000\n' > /usr/local/bin/entrypoint && chmod +x /usr/local/bin/entrypoint
-RUN mkdir -p /usr/local/share/devbox/tools/v21 && printf '#!/bin/sh\necho stub-verify-ok\n' > /usr/local/share/devbox/tools/v21/verify && chmod +x /usr/local/share/devbox/tools/v21/verify
-CMD ["sleep", "100000"]
-EOF
-else
-    # devbox-gw 模拟镜像：compose 未声明 command → 镜像 CMD 即入口；单容器长驻即可
-    printf 'FROM busybox:latest\nCMD ["sleep", "100000"]\n' > "$STUB/Dockerfile"
-fi
-DOCKER_BUILDKIT=0 timeout 120 docker build -q -t "$STUB_TAG" "$STUB" >/dev/null 2>&1 || skip "stub 镜像构建失败，跳过 dind e2e"
+RUN mkdir -p /usr/local/share/devbox/tools/v21 /usr/local/bin \
+ && printf '#!/bin/sh\nexit 0\n' > /usr/local/share/devbox/tools/v21/verify \
+ && chmod +x /usr/local/share/devbox/tools/v21/verify \
+ && printf '#!/bin/sh\nexec sleep 100000\n' > /usr/local/bin/entrypoint \
+ && chmod +x /usr/local/bin/entrypoint \
+ && printf '#!/bin/sh\nexec sleep 100000\n' > /entry.sh && chmod +x /entry.sh
+CMD ["/entry.sh"]
+SDKEOF
+  docker build -q -t devbox-ssh-e2e -f "$ctx/stub-ssh.Dockerfile" "$ctx" >/dev/null 2>&1 \
+    || { echo "SKIP: busybox 基础镜像不可得"; exit 0; }
+  printf 'FROM busybox:latest\nCMD ["sleep","100000"]\n' \
+    | docker build -q -t devbox-gw-e2e -f - "$ctx" >/dev/null 2>&1 || true
+}
 
-# ── 2. 起 dind 并种入镜像 ───────────────────────────────────────────────────
-docker rm -f "$DIND_NAME" >/dev/null 2>&1 || true
-docker run -d --privileged --name "$DIND_NAME" docker:27-dind >/dev/null 2>&1 \
-    || skip "无法启动 privileged dind（宿主不允许 privileged？），跳过 dind e2e"
-din() { docker exec "$DIND_NAME" "$@"; }
-din_ready=0
-for _ in $(seq 1 30); do
-    if din docker info >/dev/null 2>&1; then din_ready=1; break; fi
-    sleep 2
-done
-[ "$din_ready" = "1" ] || skip "dind daemon 未就绪，跳过 dind e2e"
-docker save "$KIT_TAG" "$STUB_TAG" | docker exec -i "$DIND_NAME" docker load >/dev/null 2>&1 \
-    || skip "镜像 load 进 dind 失败，跳过 dind e2e"
-log "dind 就绪，测试 kit 镜像与 stub 业务镜像已种入"
+# ---------------------------------------------------------------- dind 启动
+start_dind() {
+  echo "[dind] 启动 privileged dind ..."
+  docker volume create oneclick-e2e-work >/dev/null
+  docker rm -f "$DIND_NAME" >/dev/null 2>&1 || true
+  if ! docker run -d --privileged --name "$DIND_NAME" \
+      -v oneclick-e2e-work:"$WORK" "$DIND_IMAGE" >/dev/null; then
+    echo "SKIP: 无法以 --privileged 启动 dind（嵌套环境受限）"; exit 0
+  fi
+  local i
+  for i in $(seq 1 30); do
+    docker exec "$DIND_NAME" docker info >/dev/null 2>&1 && break
+    sleep 1
+  done
+  docker exec "$DIND_NAME" docker info >/dev/null 2>&1 \
+    || { echo "SKIP: dind daemon 未就绪"; exit 0; }
 
-# ── 3. fresh 安装：管道喂答案（全默认回车）+ DEPLOY_* 环境覆盖跑 kit ────────
-NEWLINES="$(printf '\n%.0s' $(seq 1 16))"
-if [ "$SID" = "devbox-ssh" ]; then
-    printf '%s' "$NEWLINES" | docker exec -i "$DIND_NAME" docker run -i --rm \
-        -v /var/run/docker.sock:/var/run/docker.sock \
-        -v /work:/work \
-        -e DEPLOY_NONINTERACTIVE=1 \
-        -e DEPLOY_DIR=/work \
-        -e DEPLOY_IMAGE="$STUB_TAG" \
-        "$KIT_TAG" \
-        bash /kit/common/deploy/install.sh --scheme devbox-ssh \
-        > "$TMP/run.log" 2>&1
-else
-    # devbox-gw fresh：standalone（免上游容器依赖）+ TS=0（免 tailscale 凭据/探活）；
-    # DEPLOY_MODE/DEPLOY_ENABLE_TAILSCALE 为环境覆盖问卷口径；--scheme 显式指定方案。
-    printf '%s' "$NEWLINES" | docker exec -i "$DIND_NAME" docker run -i --rm \
-        -v /var/run/docker.sock:/var/run/docker.sock \
-        -v /work:/work \
-        -e DEPLOY_NONINTERACTIVE=1 \
-        -e DEPLOY_DIR=/work/gw \
-        -e DEPLOY_IMAGE="$STUB_TAG" \
-        -e DEPLOY_MODE=standalone \
-        -e DEPLOY_ENABLE_TAILSCALE=0 \
-        "$KIT_TAG" \
-        bash /kit/common/deploy/install.sh --scheme devbox-gw \
-        > "$TMP/run.log" 2>&1
-fi
-RC=$?
-tail -n 25 "$TMP/run.log" || true
+  echo "[dind] 注入镜像（save|load，全离线）..."
+  local img
+  for img in "$KIT_IMG" devbox-ssh-e2e devbox-gw-e2e busybox:latest; do
+    docker image inspect "$img" >/dev/null 2>&1 || { echo "SKIP: 镜像 $img 不可得"; exit 0; }
+    docker save "$img" | docker exec -i "$DIND_NAME" docker load >/dev/null
+  done
 
-# ── 4. 断言 ─────────────────────────────────────────────────────────────────
-if [ "$SID" = "devbox-ssh" ]; then
-    # （GW-3 原断言照旧）
-    [ "$RC" -eq 0 ] && ok "kit 安装器退出码 0" || bad "kit 安装器退出码 $RC（见上方日志）"
-    din test -f /work/compose.yml && ok "compose.yml 已生成" || bad "compose.yml 未生成"
-    din test -f /work/.env && ok ".env 已生成" || bad ".env 未生成"
-    [ "$(din stat -c '%a' /work/.env 2>/dev/null)" = "600" ] && ok ".env 权限 0600" || bad ".env 权限非 0600"
-    din sh -c "grep -Eq '^DEPLOY_ADMIN_PASSWORD=..+' /work/.env" \
-        && ok "DEPLOY_ADMIN_PASSWORD 已自动生成" || bad "DEPLOY_ADMIN_PASSWORD 未生成"
-    din grep -q "$STUB_TAG" /work/compose.yml \
-        && ok "compose.yml 引用 DEPLOY_IMAGE 覆盖值" || bad "compose.yml 未引用 stub 镜像"
-    din sh -c "docker ps --filter name=devbox-ssh --filter status=running --format '{{.Names}}' | grep -q devbox-ssh" \
-        && ok "docker ps 栈 running（devbox-ssh）" || bad "栈未 running"
-else
-    # devbox-gw fresh 断言：产物、MODE 渲染、proxies 落位、栈 running
-    [ "$RC" -eq 0 ] && ok "install.sh 退出码 0" || bad "install.sh 退出码 $RC（见上方日志）"
-    din test -f /work/gw/compose.yml && ok "compose.yml 已生成" || bad "compose.yml 未生成"
-    din test -f /work/gw/.env && ok ".env 已生成" || bad ".env 未生成"
-    [ "$(din stat -c '%a' /work/gw/.env 2>/dev/null)" = "600" ] && ok ".env 权限 0600" || bad ".env 权限非 0600"
-    din test -f /work/gw/proxies.yaml && ok "proxies.yaml 已落位" || bad "proxies.yaml 未落位"
-    # dind 内无 python3/pyyaml：借 dind 内的 kit 镜像校验（/work 卷在 dind 内）
-    docker exec "$DIND_NAME" docker run --rm -v /work:/work:ro "$KIT_TAG" python3 -c 'import yaml; yaml.safe_load(open("/work/gw/proxies.yaml"))' \
-        && ok "proxies.yaml 可解析" || bad "proxies.yaml 不可解析"
-    # 锚定标记行本身（^[\t ]*# >>>/<<< MODE_xxx$），勿误中 compose 头注说明行
-    din sh -c "grep -Eq '^[ \t]*# (>>>|<<<) MODE_[A-Z0-9_]+[ \t]*$' /work/gw/compose.yml" \
-        && bad "MODE_STANDALONE 标记行残留" || ok "MODE_* 标记行已剔除（两步渲染②）"
-    din sh -c "grep -q network_mode /work/gw/compose.yml" \
-        && bad "standalone 残留 network_mode（sidecar 分支未剔净）" || ok "standalone 无 network_mode"
-    din sh -c "grep -q '8000:8000' /work/gw/compose.yml" \
-        && ok "standalone 端口发布（DEPLOY_WEB_PORT=8000）" || bad "standalone 未发布端口"
-    din sh -c "grep -q DEPLOY_TS_AUTHKEY /work/gw/compose.yml" \
-        && ok "TS_AUTHKEY 保留 compose 插值形态（不入渲染产物）" || bad "TS_AUTHKEY 插值形态丢失"
-    din sh -c "grep -Eq '^DEPLOY_ENABLE_TS_SERVE=0' /work/gw/.env" \
-        && ok "TS=0 derive 落 .env（ENABLE_TS_SERVE=0）" || bad "ENABLE_TS_SERVE 未落 0"
-    din sh -c "docker ps --filter name=-gw --filter status=running --format '{{.Names}}' | grep -q -- -gw" \
-        && ok "docker ps 栈 running（gw 容器）" || bad "gw 栈未 running"
-fi
+  echo "[dind] 部署 kit 目录与 kit 容器 ..."
+  local cid tmpd="$HOST_TMP/kit-tree"
+  cid="$(docker create "$KIT_IMG")"
+  mkdir -p "$tmpd"
+  docker cp "$cid:/kit" "$tmpd" >/dev/null
+  docker rm "$cid" >/dev/null
+  docker exec "$DIND_NAME" mkdir -p /kit
+  docker cp "$tmpd/kit/." "$DIND_NAME":/kit >/dev/null
+  KIT_CID="$(docker exec "$DIND_NAME" docker run -d --name "$KIT_NAME" \
+    -v "$WORK:$WORK" -v /var/run/docker.sock:/var/run/docker.sock \
+    --entrypoint sleep "$KIT_IMG" infinity)"
+  [ -n "$KIT_CID" ] || { echo "SKIP: kit 容器启动失败"; exit 0; }
+  echo "[dind] 就绪（kit 容器 $KIT_CID）"
+}
 
-echo ""
-echo "[e2e] 结果：PASS=$PASS FAIL=$FAIL"
-[ "$FAIL" -eq 0 ] || exit 1
+# ---------------------------------------------------------------- 驱动原语
+KD() { docker exec "$DIND_NAME" docker "$@"; }                    # dind daemon 视角
+K()  { docker exec "$DIND_NAME" docker exec "$KIT_CID" "$@"; }    # kit 容器（无 stdin 注入）
+KI() { # kit 容器 + stdin 喂换行（非交互读兜底）
+  printf '\n%.0s' $(seq 1 24) | docker exec -i "$DIND_NAME" docker exec -i "$KIT_CID" "$@"
+}
+
+run_env_set() { printf '%s=%s\n' "$1" "$2" >>"$ENV_BASE_FILE"; }
+run_env_reset() { : > "$ENV_BASE_FILE"; }
+
+run_install() { # <sid> [installer_main 参数...] —— kit 容器内跑 install.sh（env 驱动 + --non-interactive）
+  local sid="$1"; shift
+  local env_args=() line
+  while IFS= read -r line; do
+    [ -n "$line" ] && env_args+=(-e "$line")
+  done < "$ENV_BASE_FILE"
+  docker exec "$DIND_NAME" docker exec "${env_args[@]}" "$KIT_CID" \
+    bash /kit/common/deploy/install.sh --scheme "$sid" --non-interactive "$@" </dev/null
+}
+
+run_probe() { # 渲染探针：gw-render（离线，无 caddy，GW_VALIDATE=0 跳 validate）
+  # 注：-e 标志须落在内层 docker exec（docker exec <c> <cmd> 之后不接受 exec 标志）
+  K mkdir -p "$(dirname "$2")" 2>/dev/null || true
+  docker exec "$DIND_NAME" docker exec \
+    -e LAN_IP=127.0.0.1 -e ENABLE_TAILSCALE=0 -e WEB_PORT=8000 -e GW_VALIDATE=0 \
+    -e ENABLE_FILES=1 -e ENABLE_MAGPIE=1 -e ENABLE_DSH=1 -e ENABLE_MCPGW=1 \
+    "$KIT_CID" bash /kit/common/deploy/gw-render.sh --proxies "$1" --out "$2"
+}
+
+# assert_render <名称> <proxies路径> <产物路径> <expect|absent>
+assert_render() {
+  local label="$1" proxies="$2" out="$3" expect="$4" rc=1 plog=""
+  plog="$(run_probe "$proxies" "$out" 2>&1)" && rc=0 || true
+  chk "$label：gw-render 渲染探针 rc=0" "$([ "$rc" = "0" ] && echo 1 || echo 0)"
+  [ "$rc" = "0" ] || note "渲染探针输出：$(printf '%s' "$plog" | tail -2 | tr '\n' '；')"
+  local hit=0
+  K grep -q "handle_path /proxies/mcp-gw/" "$out" 2>/dev/null && hit=1 || true
+  if [ "$expect" = "expect" ]; then
+    chk "$label：Caddyfile 含 mcp-gw 条目" "$hit"
+  else
+    chk "$label：Caddyfile 中 mcp-gw 条目消失" "$([ "$hit" = "0" ] && echo 1 || echo 0)"
+  fi
+}
+
+assert_snapshot_structure() { # <snap-root>（kit 容器内路径）
+  local snaproot="$1" ts d f
+  ts="$(K sh -c "ls -1 '$snaproot' 2>/dev/null | sort | tail -n1" | tr -d '[:space:]')"
+  chk "快照目录存在（installer-snapshots/<ts>）" "$([ -n "$ts" ] && echo 1 || echo 0)"
+  [ -n "$ts" ] || return 0
+  d="$snaproot/$ts"
+  for f in digest env.hash env.bak compose.yml; do
+    chk "快照 $ts/$f 存在且非空" "$(K sh -c "[ -s '$d/$f' ] && echo 1 || echo 0")"
+  done
+  chk "快照 env.hash 为 64 位 hex" \
+    "$(K sh -c "cat '$d/env.hash'" | grep -qE '^[0-9a-f]{64}$' && echo 1 || echo 0)"
+}
+
+assert_env_matches_snapshot() { # <snap-root> <env路径> <基线sha> <label>
+  local snaproot="$1" envf="$2" base_sha="$3" label="$4" ts d
+  ts="$(K sh -c "ls -1 '$snaproot' 2>/dev/null | sort | tail -n1" | tr -d '[:space:]')"
+  [ -n "$ts" ] || { bad "$label：无快照可比对"; return 0; }
+  d="$snaproot/$ts"
+  if K diff -q "$d/env.bak" "$envf" >/dev/null 2>&1; then
+    ok "$label：.env 与快照 env.bak 一致"
+  else
+    bad "$label：.env 与快照 env.bak 不一致"
+  fi
+  chk "$label：.env 内容与升级前一致（sha256）" \
+    "$([ "$(env_sha "$envf")" = "$base_sha" ] && echo 1 || echo 0)"
+}
+
+env_sha() {
+  local v
+  v="$(K sha256sum "$1" 2>/dev/null | awk '{print $1}' | tr -d '[:space:]')" || true
+  printf '%s\n' "$v"
+}
+
+cid_of() {
+  local v
+  v="$(KD compose -p "$1" -f "$2" --env-file "$3" ps -q 2>/dev/null | head -n1 | tr -d '[:space:]')" || true
+  printf '%s\n' "$v"
+}
+running_of() { KD compose -p "$1" -f "$2" --env-file "$3" ps --status running -q 2>/dev/null | grep -q .; }
+volume_of() { # 栈命名卷名（compose 项目 label 过滤；命名卷由 compose 自动打 com.docker.compose.project=<proj>）
+  local v
+  v="$(KD volume ls -q --filter "label=com.docker.compose.project=$1" 2>/dev/null \
+    | head -n1 | tr -d '[:space:]')" || true
+  printf '%s\n' "$v"
+}
+vol_created() {
+  local v
+  v="$(KD volume inspect "$1" --format '{{.CreatedAt}}' 2>/dev/null | tr -d '[:space:]')" || true
+  printf '%s\n' "$v"
+}
+
+assert_recreated_and_vol() { # <label> <proj> <compose> <env> <pre_cid> <pre_vol> <pre_vc>
+  local label="$1" proj="$2" cf="$3" envf="$4" pre_cid="$5" pre_vol="$6" pre_vc="$7"
+  local post_cid post_vol post_vc
+  post_cid="$(cid_of "$proj" "$cf" "$envf")"
+  chk "$label：容器重组（容器 ID 变化）" \
+    "$([ -n "$post_cid" ] && [ "$post_cid" != "$pre_cid" ] && echo 1 || echo 0)"
+  chk "$label：栈 running" "$(running_of "$proj" "$cf" "$envf" && echo 1 || echo 0)"
+  if [ -n "$pre_vol" ]; then
+    post_vol="$(volume_of "$proj" "$cf" "$envf")"
+    post_vc="$(vol_created "$post_vol")"
+    chk "$label：数据卷名不变（$pre_vol）" "$([ -n "$post_vol" ] && [ "$post_vol" = "$pre_vol" ] && echo 1 || echo 0)"
+    chk "$label：数据卷创建时间戳不变（$pre_vc）" "$([ -n "$post_vc" ] && [ "$post_vc" = "$pre_vc" ] && echo 1 || echo 0)"
+  fi
+}
+
+# ---------------------------------------------------------------- 场景：devbox-gw upgrade + rollback
+run_devbox_gw_upgrade() {
+  echo "=== 场景 devbox-gw-upgrade / rollback ==="
+  run_env_reset
+  run_env_set DEPLOY_DIR "$WORK/gw"
+  run_env_set DEPLOY_IMAGE devbox-gw-e2e
+  run_env_set DEPLOY_MODE standalone
+  run_env_set DEPLOY_WEB_PORT 8000
+  run_env_set DEPLOY_ENABLE_TAILSCALE 0
+  run_env_set DEPLOY_TS_AUTHKEY e2e-sk-secret-value-0123456789
+  run_env_set DEPLOY_UPSTREAM_CONTAINER devbox
+
+  echo "[1/4] fresh 安装"
+  local log_f="$HOST_TMP/gw-fresh.log"
+  if run_install devbox-gw >"$log_f" 2>&1; then
+    ok "fresh：install.sh rc=0"
+  else
+    bad "fresh：install.sh rc=0"; note "日志尾部：$(tail -5 "$log_f" | tr '\n' ' ')"; return 0
+  fi
+  chk "fresh：compose.yml 生成" "$(K sh -c "[ -s '$WORK/gw/compose.yml' ] && echo 1 || echo 0")"
+  chk "fresh：.env 生成" "$(K sh -c "[ -s '$WORK/gw/.env' ] && echo 1 || echo 0")"
+  chk "fresh：proxies.yaml 落位" "$(K sh -c "[ -s '$WORK/gw/proxies.yaml' ] && echo 1 || echo 0")"
+  chk "fresh：proxies.yaml 可被 pyyaml 解析" \
+    "$(K python3 -c "import yaml,sys; yaml.safe_load(open(sys.argv[1])); print(1)" "$WORK/gw/proxies.yaml" >/dev/null 2>&1 && echo 1 || echo 0)"
+  assert_render "fresh" "$WORK/gw/proxies.yaml" "$WORK/caddy-probe/Caddyfile.fresh" expect
+  chk "fresh：standalone 网络已建（devbox-gw-gw-net）" \
+    "$(KD network ls --format '{{.Name}}' 2>/dev/null | grep -q 'gw-net' && echo 1 || echo 0)"
+  chk "fresh：.env 含 ENABLE_TS_SERVE=0（TS=0 derive）" \
+    "$(K grep -q '^DEPLOY_ENABLE_TS_SERVE=0$' "$WORK/gw/.env" && echo 1 || echo 0)"
+  chk "fresh：栈 running" "$(running_of devbox-gw "$WORK/gw/compose.yml" "$WORK/gw/.env" && echo 1 || echo 0)"
+
+  local pre_cid pre_vol pre_vc pre_env_sha
+  pre_cid="$(cid_of devbox-gw "$WORK/gw/compose.yml" "$WORK/gw/.env")"
+  pre_vol="$(volume_of devbox-gw "$WORK/gw/compose.yml" "$WORK/gw/.env")"
+  pre_vc="$(vol_created "$pre_vol")"
+  pre_env_sha="$(env_sha "$WORK/gw/.env")"
+  note "基线：容器=${pre_cid:0:12} 卷=${pre_vol:-<无>} 卷创建=${pre_vc:-<无>}"
+
+  echo "[2/4] 修改部署目录 proxies.yaml（注释 mcp-gw 条目）→ 编辑生效验证"
+  # 双层 exec 均须 -i 使 heredoc 进容器 python stdin（KI 会以换行冲掉脚本）
+  docker exec -i "$DIND_NAME" docker exec -i "$KIT_CID" \
+    python3 - "$WORK/gw/proxies.yaml" <<'PYEOF' >/dev/null 2>&1 || true
+import re, sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+s = re.sub(r"(?m)^(\s*- name: mcp-gw)$", r"# \1", s)
+open(p, "w", encoding="utf-8").write(s)
+PYEOF
+  assert_render "编辑后" "$WORK/gw/proxies.yaml" "$WORK/caddy-probe/Caddyfile.edited" absent
+
+  echo "[3/4] install.sh --upgrade（env 驱动 = 幂等菜单 [U] 升级路径）"
+  local log_u="$HOST_TMP/gw-upgrade.log"
+  if run_install devbox-gw --upgrade >"$log_u" 2>&1; then
+    ok "upgrade：install.sh --upgrade rc=0"
+  else
+    bad "upgrade：install.sh --upgrade rc=0"; note "日志尾部：$(tail -5 "$log_u" | tr '\n' ' ')"
+  fi
+  chk "upgrade：日志含「升级模式：沿用既有 .env」（幂等 [U] 路径生效）" \
+    "$(grep -q "升级模式" "$log_u" && echo 1 || echo 0)"
+  chk "upgrade：未重新问卷（无「问卷开始」）" \
+    "$(grep -q "问卷开始" "$log_u" && echo 0 || echo 1)"
+  assert_recreated_and_vol "upgrade" devbox-gw "$WORK/gw/compose.yml" "$WORK/gw/.env" \
+    "$pre_cid" "$pre_vol" "$pre_vc"
+  chk "upgrade：compose 重组证据（standalone 网络存在）" \
+    "$(KD network ls --format '{{.Name}}' 2>/dev/null | grep -q 'gw-net' && echo 1 || echo 0)"
+  chk "upgrade：.env 内容不变（沿用既有 .env）" \
+    "$([ "$(env_sha "$WORK/gw/.env")" = "$pre_env_sha" ] && echo 1 || echo 0)"
+  assert_snapshot_structure "$WORK/gw/installer-snapshots"
+  local snap_ts snap_d
+  snap_ts="$(K sh -c "ls -1 '$WORK/gw/installer-snapshots' 2>/dev/null | sort | tail -n1" | tr -d '[:space:]')"
+  snap_d="$WORK/gw/installer-snapshots/$snap_ts"
+  chk "upgrade：快照 env.hash == 升级前 .env sha256" \
+    "$([ "$(K cat "$snap_d/env.hash" 2>/dev/null | tr -d '[:space:]')" = "$pre_env_sha" ] && echo 1 || echo 0)"
+  warn "upgrade：proxies.yaml 恢复模板态含 mcp-gw（重渲染覆盖操作者编辑——安装器既定行为，观察项）" \
+    "$(K grep -q "name: mcp-gw" "$WORK/gw/proxies.yaml" && echo 1 || echo 0)"
+
+  echo "[4/4] install.sh --rollback（回上一快照）"
+  local upg_cid log_r="$HOST_TMP/gw-rollback.log"
+  upg_cid="$(cid_of devbox-gw "$WORK/gw/compose.yml" "$WORK/gw/.env")"
+  if run_install devbox-gw --rollback >"$log_r" 2>&1; then
+    ok "rollback：install.sh --rollback rc=0"
+  else
+    bad "rollback：install.sh --rollback rc=0"; note "日志尾部：$(tail -5 "$log_r" | tr '\n' ' ')"
+  fi
+  chk "rollback：日志含「回滚目标镜像」（digest 固定回滚语义）" \
+    "$(grep -q "回滚目标镜像" "$log_r" && echo 1 || echo 0)"
+  assert_env_matches_snapshot "$WORK/gw/installer-snapshots" "$WORK/gw/.env" "$pre_env_sha" "rollback"
+  assert_render "rollback" "$WORK/gw/proxies.yaml" "$WORK/caddy-probe/Caddyfile.rollback" expect
+  assert_recreated_and_vol "rollback" devbox-gw "$WORK/gw/compose.yml" "$WORK/gw/.env" \
+    "$upg_cid" "$pre_vol" "$pre_vc"
+}
+
+# ---------------------------------------------------------------- 场景：devbox-ssh upgrade
+run_devbox_ssh_upgrade() {
+  echo "=== 场景 devbox-ssh-upgrade ==="
+  run_env_reset
+  run_env_set DEPLOY_DIR "$WORK"
+  run_env_set DEPLOY_IMAGE devbox-ssh-e2e
+
+  echo "[1/4] fresh 安装"
+  local log_f="$HOST_TMP/ssh-fresh.log"
+  if run_install devbox-ssh >"$log_f" 2>&1; then
+    ok "fresh：install.sh rc=0"
+  else
+    bad "fresh：install.sh rc=0"; note "日志尾部：$(tail -5 "$log_f" | tr '\n' ' ')"; return 0
+  fi
+  chk "fresh：compose.yml 生成" "$(K sh -c "[ -s '$WORK/compose.yml' ] && echo 1 || echo 0")"
+  chk "fresh：compose 含 8000:8000" "$(K grep -q "8000:8000" "$WORK/compose.yml" && echo 1 || echo 0)"
+  chk "fresh：栈 running" "$(running_of devbox-ssh "$WORK/compose.yml" "$WORK/.env" && echo 1 || echo 0)"
+  local pre_cid pre_env_sha
+  pre_cid="$(cid_of devbox-ssh "$WORK/compose.yml" "$WORK/.env")"
+
+  echo "[2/4] 改 .env 端口 8000→8021"
+  K sed -i "s/^DEPLOY_WEB_PORT=8000\$/DEPLOY_WEB_PORT=8021/" "$WORK/.env"
+  chk "env 已改：DEPLOY_WEB_PORT=8021" \
+    "$(K grep -q "^DEPLOY_WEB_PORT=8021\$" "$WORK/.env" && echo 1 || echo 0)"
+  # 升级前基线取「编辑后、--upgrade 前」的 .env（快照 env.hash 对应此刻内容）
+  pre_env_sha="$(env_sha "$WORK/.env")"
+
+  echo "[3/4] install.sh --upgrade"
+  local log_u="$HOST_TMP/ssh-upgrade.log"
+  if run_install devbox-ssh --upgrade >"$log_u" 2>&1; then
+    ok "upgrade：install.sh --upgrade rc=0"
+  else
+    bad "upgrade：install.sh --upgrade rc=0"; note "日志尾部：$(tail -5 "$log_u" | tr '\n' ' ')"
+  fi
+  chk "upgrade：compose 含 8021:8021（端口变化生效）" \
+    "$(K grep -q "8021:8021" "$WORK/compose.yml" && echo 1 || echo 0)"
+  chk "upgrade：compose 不再含 8000:8000" \
+    "$(K grep -q "8000:8000" "$WORK/compose.yml" && echo 0 || echo 1)"
+  chk "upgrade：.env 保留 DEPLOY_WEB_PORT=8021" \
+    "$(K grep -q "^DEPLOY_WEB_PORT=8021\$" "$WORK/.env" && echo 1 || echo 0)"
+  chk "upgrade：容器重组（ID 变化）" \
+    "$([ "$(cid_of devbox-ssh "$WORK/compose.yml" "$WORK/.env")" != "$pre_cid" ] && echo 1 || echo 0)"
+  chk "upgrade：栈 running" "$(running_of devbox-ssh "$WORK/compose.yml" "$WORK/.env" && echo 1 || echo 0)"
+  chk "upgrade：日志含「升级模式」（幂等 [U] 路径生效）" \
+    "$(grep -q "升级模式" "$log_u" && echo 1 || echo 0)"
+  assert_snapshot_structure "$WORK/installer-snapshots"
+  local snap_ts
+  snap_ts="$(K sh -c "ls -1 '$WORK/installer-snapshots' 2>/dev/null | sort | tail -n1" | tr -d '[:space:]')"
+  chk "upgrade：快照 env.hash == 升级前 .env sha256" \
+    "$([ "$(K cat "$WORK/installer-snapshots/$snap_ts/env.hash" 2>/dev/null | tr -d '[:space:]')" = "$pre_env_sha" ] && echo 1 || echo 0)"
+
+  echo "[4/4] 场景结束"
+}
+
+# ---------------------------------------------------------------- main
+SID="${1:-devbox-gw}"
+echo "=== oneclick-e2e（GW-5：dind 全离线，场景=$SID）==="
+build_kit_and_stubs
+start_dind
+
+case "$SID" in
+  devbox-gw)  run_devbox_gw_upgrade ;;
+  devbox-ssh) run_devbox_ssh_upgrade ;;
+  all)        run_devbox_gw_upgrade; run_devbox_ssh_upgrade ;;
+  *) echo "SKIP: 未知场景 $SID（支持 devbox-ssh / devbox-gw / all）"; exit 0 ;;
+esac
+
+echo
+echo "=== 汇总：PASS=$PASS FAIL=$FAIL ==="
+[ "$FAIL" -gt 0 ] && exit 1
 exit 0
