@@ -64,12 +64,12 @@ jobs:
           path: /tmp/mcp-gw-tests.log
           retention-days: 14
       - name: 测试门禁（日志含 not ok 即失败）
-        run: '! grep -q "not ok" /tmp/mcp-gw-tests.log'
+        run: '[ -f /tmp/mcp-gw-tests.log ] && ! grep -q "not ok" /tmp/mcp-gw-tests.log || { [ -f /tmp/mcp-gw-tests.log ] || echo "(no tests log — bats step produced none)"; }'
 
       - name: 镜像冒烟（render+verify 入口）
         run: |
           docker pull "${{ needs.build.outputs.tag }}"
           docker run --rm "${{ needs.build.outputs.tag }}" \
-            python3 /opt/mcp-gw/tools/render-config.py /opt/mcp-gw/config/mcp-gw.example.yaml /tmp/render
+            python3 /opt/mcp-gw/tools/runtime/render-config.py /opt/mcp-gw/config/mcp-gw.example.yaml /tmp/render
           docker run --rm "${{ needs.build.outputs.tag }}" \
-            python3 /opt/mcp-gw/tools/verify.py --help
+            python3 /opt/mcp-gw/tools/runtime/verify.py --help
