@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
+# 【v23 废弃标注 2026-12-15】v23 两容器形态废弃本文件，网关由 devbox-gw 镜像承担
+# （决议 D5，docs/tasks/网关化设计决议-20261215.md）：本脚本为旧三容器编排
+# （docker-compose.yml + Caddyfile 渲染 + 证书/help 物料）的渲染器与启动器；
+# 目标态走 installer-lib 一键部署（deploy/questions.yaml + templates/*.tmpl）。
+# 历史保留不删除，GW-6 真机切换验收后统一清理。
+# =============================================================================
+# =============================================================================
 # deploy-up.sh —— magpie-gw 部署渲染器+启动器（v3 · 2026-12-13 · v20-P2 配置一份化）
 # 职责：deploy/config.yaml（唯一配置源，软链 → remote|local-config.yaml）→ compose env 渲染
 #       → docker compose up（compose 文件在方案目录根：../docker-compose.yml）

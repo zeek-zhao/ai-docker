@@ -1,11 +1,14 @@
 # =============================================================================
 # questions.yaml —— magpie-gw 一键部署问卷（v22 阶段二 installer 公共框架）
 # 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
-# 容器名固定三件套（整机唯一栈契约，与现役 deploy-up.sh 同名，禁止并发双栈）：
-#   magpie-gw-ts / magpie-gw / magpie-gw-caddy；卷名 external 固定（compose 底部）。
+# 容器名固定两件套（整机唯一栈契约，禁止并发双栈，v23 决议 D5 两容器形态）：
+#   magpie-gw-gateway（网关容器，复用 devbox-gw 镜像）/ magpie-gw（应用容器）；
+#   卷名 external 固定（compose 底部）；TS 节点名固定 magpie-gw（compose 固定值，
+#   问卷外；现役 magpie-ts 更名，TS 身份卷沿用 external 卷零迁移）。
 # v22-GW 网关联动（决议 D5，见 docs/tasks/网关化设计决议-20261215.md）：
-#   magpie-gw 栈目标=两容器（复用 devbox-gw 网关镜像 + magpie 应用容器），本轮仅落
-#   决议与问卷契约，栈切换实施属阶段三（<待实施>）；网关联动三问项先行增补。
+#   magpie-gw 栈目标=两容器（复用 devbox-gw 网关镜像 + magpie 应用容器）；GW-3 本轮
+#   代码已切换（分支 feat/v23-magpie-stack：compose 两容器模板 + env 对齐 + 旧编排
+#   标废弃），真机切换验收属 GW-6（需求方确认时机后执行）。
 # =============================================================================
 schema: v1
 solution: magpie-gw
@@ -32,7 +35,7 @@ questions:
     default: "ghcr.io/zeek-zhao/devbox-gw:latest"
     validate: any
   - var: DEPLOY_GW_PORT
-    prompt: "宿主发布端口（netns 内 Caddy 8000 映射到该端口）"
+    prompt: "宿主发布端口（网关容器内入口 8000 映射到该端口；TS 网内走 :443 无需发布）"
     default: "8443"
     validate: port
   - var: DEPLOY_MAGPIE_WEB_KEY

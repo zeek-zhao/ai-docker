@@ -1,62 +1,97 @@
 # =============================================================================
-# compose.yml.tmpl —— magpie-gw 一键部署编排模板（v22 阶段二 installer 公共框架）
-# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$；
-#       DEPLOY_HELP_HASH_BCRYPT 在排除名单——保留该占位由
-#       compose 经 --env-file 插值，防 bcrypt 值截断）。
-# 与 solutions/magpie-gw/docker-compose.yml（现役 v1.0）同构：3 容器、固定容器名、
-# external 固定卷名；差异仅为 DEPLOY_* 变量化与 GW_PORT 发布。
-# kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
+# compose.yml.tmpl —— magpie-gw 一键部署编排模板（v23 两容器目标态，决议 D5/D6）
+# 见 docs/tasks/网关化设计决议-20261215.md（GW-3 实施）。
+# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）。
+# 本模板不再引用 bcrypt 类值（gateway key 门 /help 鉴权由 gw-render 阶段三从部署
+# 目录 .env 消费，GW-4 承接），无 compose 插值截断面。
+# ── 形态切换（决议 D5：三容器 → 两容器）─────────────────────────────────────
+#   旧三容器（magpie-gw-ts / magpie / magpie-gw-caddy，后两者共享 ts netns）退役；
+#   目标态两容器：
+#   ① gw 网关容器：复用 devbox-gw 镜像（单容器 supervisord 托管 tailscaled + Caddy
+#      + gw-render/gw-reload，决议 D1；镜像内进程模型随镜像批次落地，登记 GAP-13），
+#      MODE=standalone 自持 netns，宿主发布 DEPLOY_GW_PORT → 容器内入口 8000；
+#   ② magpie 应用容器：现役 magpie:stable 镜像与卷口径不变（MAGPIE_HOME=/data、
+#      magpie-gw-data 卷），纯应用边界，不再共享 netns，经 compose 网络向网关
+#      internal 暴露 3425（gateway API）/3430（web 面板）。
+#   真机切换属 GW-6（需求方确认时机后执行）；本模板为切换目标态代码。
+# ── proxies 子集（网关集中路由表的 magpie-gw 条目）──────────────────────────
+#   部署目录 proxies.yaml（installer 按 DEPLOY_DIR 落位渲染 <待 installer 实现>）
+#   挂载只读给 gw-render 消费（挂载点与 devbox-gw 栈同径）。magpie-gw 子集三条目：
+#   - magpie   3430 web 面板（feature: always，scheme: http）
+#   - gateway  3425 gateway API（feature: always，scheme: http；Bearer key 门由
+#              gw-render 渲染时从部署目录 .env 消费 gateway keys，对齐现役 Caddyfile
+#              /v1/* /mcp/* 路由口径；阶段三实施，GW-4 承接）
+#   - help     /help 静态页（basic_auth HELP_USER/HELP_HASH；静态路由属 proxies
+#              schema 外特例，gw-render 特判渲染 <待阶段三>）
+#   现役 Caddyfile /console/*（18990）路由未列入本子集，如 GW-6 验收需要再补条目。
+# ── 旧三容器编排遗留（已标废弃头注，历史保留，GW-6 切换验收后统一清理）───────
+#   docker-compose.yml / deploy/deploy-up.sh / caddy/Caddyfile /
+#   deploy/config.yaml.example / tools/runtime/redeploy-gw.sh
 # =============================================================================
 name: magpie-gw
 
 services:
-  # ── Tailscale（节点名固定 magpie-ts；身份持久卷，重建不变）─────────────────
-  magpie-ts:
-    image: ghcr.io/zeek-zhao/tailscale:latest
-    dns:   # v20-P4.5：netns 级 DNS（musl AAAA 并发偶发超时绕开）
-      - 223.5.5.5
-      - 119.29.29.29
-    container_name: magpie-gw-ts   # 固定名：整机唯一栈契约
-    hostname: magpie-ts            # 用户批示：节点名固定 magpie-ts
+  # ── 网关容器（复用 devbox-gw 镜像：tailscaled + Caddy + gw-render，supervisord 托管）──
+  gw:
+    image: ${DEPLOY_GW_IMAGE:-ghcr.io/zeek-zhao/devbox-gw:latest}
+    container_name: magpie-gw-gateway   # 固定名：整机唯一栈契约（两件套 gateway+magpie，禁止并发双栈）
     restart: unless-stopped
+    depends_on:
+      magpie:
+        condition: service_started      # 对齐现役口径（现役 magpie/caddy → ts 亦为 service_started）
     cap_add:
-      - NET_ADMIN
+      - NET_ADMIN                       # tailscaled 需要（现役 magpie-ts 口径沿用）
     devices:
       - /dev/net/tun:/dev/net/tun
+    dns:                                # v20-P4.5 教训沿用（musl AAAA 并发超时绕开；netns 级 DNS 改容器级）
+      - 223.5.5.5
+      - 119.29.29.29
     environment:
-      - TS_HOSTNAME=magpie-ts
-      - TS_AUTHKEY=${DEPLOY_TS_AUTHKEY}   # 空=交互登录（docker logs magpie-gw-ts 查 URL）
-      - TS_STATE_DIR=/var/lib/tailscale
-      - TS_USERSPACE=false
-      - TS_EXTRA_ARGS=--accept-dns=false
+      # 网关契约五件（决议 D5/D8 问卷契约；本栈 MODE 固定 standalone）
+      - DEPLOY_MODE=standalone
+      - DEPLOY_ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
+      - DEPLOY_TS_AUTHKEY=${DEPLOY_TS_AUTHKEY}   # 空=交互登录或 TS=0（TS=0 容器内不拉起 tailscaled，留空无害）
+      - DEPLOY_TS_NODE_NAME=magpie-gw            # 固定：节点名随栈（现役 magpie-ts 更名，问卷外固定值）
+      - DEPLOY_WEB_PORT=8000                     # 容器内 LAN/TS 变体共用入口（决议 D4）；宿主发布经 ports 映射
+      # 现役保留项：TS serve :443 → 明文后端口径（v20-P3/P4.2o）；问卷外固定值
+      - DEPLOY_ENABLE_TS_SERVE=1
+      # 鉴权契约（gateway key 门 / help basic_auth）不在 compose env：gw-render 渲染
+      # proxies.yaml 时从部署目录 .env 消费（阶段三实施，GW-4 承接；镜像契约=上述
+      # 五件 + TS_SERVE，不杜撰镜像 env 名）
     ports:
-      - "${DEPLOY_GW_PORT}:8000"   # 宿主发布：netns 内 Caddy 8000（TS 网内走 :443 无需发布）
+      - "${DEPLOY_GW_PORT}:8000"        # 宿主发布：容器内入口 8000；TS 网内走 :443 serve 无需发布（现役口径）
     volumes:
-      - magpie-gw-ts-state:/var/lib/tailscale    # 独立身份卷：与 devbox 项目互不干扰
+      # 集中路由表（magpie-gw 子集，见文件头）只读挂载，gw-render 消费
+      - ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
+      # TS 身份卷沿用现役 external 卷名：切换零迁移（批示 2026-12-12 口径）
+      - magpie-gw-ts-state:/var/lib/tailscale
     healthcheck:
-      test: ["CMD-SHELL", "tailscale status --peers=false >/dev/null 2>&1"]
+      # 对齐现役 caddy 探针口径：入口 :8000 TLS 面 2xx/3xx/401 判健康（scheme 随 gw-render
+      # 渲染定稿核对待 GW-6）；现役 magpie-ts 的 tailscale status 探针随单探针形态合入
+      # 网关进程面 <待镜像批次回补>
+      test: ["CMD-SHELL", "wget -S --spider --no-check-certificate https://127.0.0.1:8000/ 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|3[0-9][0-9]|401)' || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 15s
 
-  # ── Magpie 纯网关（gateway:3425 + web 面板:3430，TS 网内直达）───────────────
+  # ── Magpie 应用容器（现役镜像/卷口径不变；纯应用边界，internal 暴露 3425/3430）──
   magpie:
     image: ${DEPLOY_IMAGE}
-    network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
-    container_name: magpie-gw                    # 固定名
+    container_name: magpie-gw           # 固定名（现役沿用）
     restart: unless-stopped
-    depends_on:
-      magpie-ts:
-        condition: service_started
     entrypoint: ["sh", "/opt/magpie-glue/docker-entrypoint.sh"]
+    expose:
+      - "3425"                          # gateway API（D6：消费端统一经网关 /v1 /mcp 路由，不直连）
+      - "3430"                          # web 面板
     environment:
       MAGPIE_WEB_KEY: "${DEPLOY_MAGPIE_WEB_KEY}"      # 面板登录 key（16+ 字符）
-      MAGPIE_GATEWAY_KEY: "${DEPLOY_MAGPIE_GATEWAY_KEY}"    # 种入 caller-keys（serve 模式自动注册）
       MAGPIE_PROVIDERS: ""                             # 上游供应商种子（仅本地，问卷外）
       MAGPIE_CONSOLE_AUTO: "1"
       MAGPIE_TRUST_PROXY: "1"
-      MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8,10.22.67.0/24"
+      # 两容器新增 172.16.0.0/12：网关经 compose 网络访问（默认 bridge 网段；真机网段核对待 GW-6；
+      # 现役同 netns 127.0.0.1 直连，两容器后上游 hop 变为 docker 网段）
+      MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8,10.22.67.0/24,172.16.0.0/12"
       MAGPIE_REDACT: "1"
       MAGPIE_UID: "1000"
       MAGPIE_GID: "1000"
@@ -65,7 +100,7 @@ services:
       TZ: Asia/Shanghai
       LANG: zh_CN.UTF-8
     volumes:
-      - magpie-gw-data:/data                     # HOME=MAGPIE_HOME=/data：state+插件+caller-keys
+      - magpie-gw-data:/data                     # HOME=MAGPIE_HOME=/data：state+插件+caller-keys（口径不变）
       - magpie-gw-config:/config
       - ${DEPLOY_GLUE_MOUNT}:/opt/magpie-glue:ro   # glue 入口（kit 形态挂接点待镜像批次）
     healthcheck:
@@ -75,41 +110,10 @@ services:
       retries: 3
       start_period: 30s
 
-  # ── Caddy HTTPS 强制入口（R1/R2/R5/R6 · 见 caddy/Caddyfile）────────────────
-  caddy:
-    image: ghcr.io/zeek-zhao/caddy:2
-    network_mode: "service:magpie-ts"            # 与 magpie 同 netns → 上游 127.0.0.1:3430/3425
-    container_name: magpie-gw-caddy              # 固定名
-    restart: unless-stopped
-    depends_on:
-      magpie-ts:
-        condition: service_started
-    environment:
-      CADDY_GATEWAY_KEYS: "${DEPLOY_CADDY_GATEWAY_KEYS}"  # 三把 Key「|」分隔（骨架=部署用 key 兜底，三把分离待镜像批次）
-      HELP_USER: "help"                            # /help 密码门（唯一源=备份配置 credentials.help_password）
-      HELP_HASH: "${DEPLOY_HELP_HASH_BCRYPT}"   # 排除名单：compose 从 .env 插值（防 $ 截断）
-      PANEL_HOST: "${DEPLOY_PANEL_HOST}"
-      LAN_IP: "${DEPLOY_LAN_IP}"
-      TS_DNS_SUFFIX: "${DEPLOY_TS_DNS_SUFFIX}"
-    volumes:
-      - ${DEPLOY_CADDYFILE}:/etc/caddy/Caddyfile:ro   # deploy-up 渲染后注入绝对路径（kit 形态待镜像批次）
-      - ${DEPLOY_GEN_DIR}/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
-      - ${DEPLOY_GEN_DIR}/wildcard.key:/etc/caddy/certs/wildcard.key:ro
-      - ${DEPLOY_HELP_MOUNT}:/srv/help/index.html:ro   # gen-help.sh 产出（kit gen 链待镜像批次）
-      - ${DEPLOY_HELP_REPORT_MOUNT}:/srv/help/quality-report.html:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    healthcheck:
-      test: ["CMD-SHELL", "wget -S --spider --no-check-certificate https://127.0.0.1:8000/ 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|3[0-9][0-9]|401)' || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-
 volumes:
   # 批示（2026-12-12）：显式 external 复用宿主已有同名卷（消除「非 compose 创建」警告，数据零迁移）
-  magpie-gw-ts-state: {name: magpie-gw_magpie-gw-ts-state}   # TS 节点身份
+  magpie-gw-ts-state: {name: magpie-gw_magpie-gw-ts-state}   # TS 节点身份（移交网关容器持有）
   magpie-gw-data: {name: magpie-gw_magpie-gw-data}
   magpie-gw-config: {name: magpie-gw_magpie-gw-config}
-  caddy-data: {name: magpie-gw_caddy-data}           # internal CA（重建保留）
-  caddy-config: {name: magpie-gw_caddy-config}
+  # 旧 caddy 卷（magpie-gw_caddy-data / magpie-gw_caddy-config）随三容器废弃：本模板不再引用；
+  # 宿主卷删除待 GW-6 切换验收后统一清理。
