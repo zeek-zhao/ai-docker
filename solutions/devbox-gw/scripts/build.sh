@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# build.sh —— devbox-ts 分层构建入口（薄壳 · IMG-LAYER-002）
+# build.sh —— devbox-gw 分层构建入口（薄壳 · IMG-LAYER-002）
 # 用法: LAYER=ts bash scripts/build.sh   （默认 ts）
 # 委托共享引擎 common/layered-image-build/scripts/build-layer.sh
 # =============================================================================
@@ -32,4 +32,4 @@ cp -a "${REPO_ROOT}/common/config/credentials.sh" "${HERE}/layered/context/crede
 echo "[build] 已镜像 common/config/credentials.sh → layered/context/credentials/（参与内容寻址）"
 
 LAYER="${LAYER:-${1:-ts}}"
-exec bash "${ENGINE}/build-layer.sh" devbox-ts "${LAYER}"
+exec bash "${ENGINE}/build-layer.sh" devbox-gw "${LAYER}"

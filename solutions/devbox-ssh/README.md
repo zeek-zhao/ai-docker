@@ -4,7 +4,7 @@
 
 ## 定位
 
-Caddy 面板 + File Browser + Web 终端 + HomePage + VPN(VLESS-WS) + auth 登录门 + sshd，**不含** Magpie / Tailscale / DSH（归 devbox-dsh / devbox-ts / magpie-gw）。
+Caddy 面板 + File Browser + Web 终端 + HomePage + VPN(VLESS-WS) + auth 登录门 + sshd，**不含** Magpie / Tailscale / DSH（归 devbox-dsh / devbox-gw / magpie-gw）。
 
 ## 核心口径
 

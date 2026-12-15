@@ -32,7 +32,7 @@
   `solutions/devbox/tests/`：smoke(44) entry-matrix(23) policy(11) vpn(9) v13-seeding-watermark(8) ts-lan(7) mounts(5) dsh(6) magpie(6) v14-ts-sidecar(6) v17-dsh-bridge(6)；
   `solutions/devbox/install/tests/install.bats`(10)；`develop/devbox/local/tests/local.bats`(6)。
   入口：宿主 `./tests/run-tests.sh [用例...]`（默认 10 个容器内文件，bats 为镜像内置）。
-- 迁移注记（GAP-02 · 2026-12-15）：`ts-lan.bats`(7) 现行唯一副本在 `solutions/devbox-ts/tests/ts-lan.bats`
+- 迁移注记（GAP-02 · 2026-12-15）：`ts-lan.bats`(7) 现行唯一副本在 `solutions/devbox-gw/tests/ts-lan.bats`
   （随 TS-04 git mv 迁入，用例内容未变）；本方案默认容器矩阵已移除该件，现行默认 9 文件。
   上行 13 文件/147 用例为迁移前历史清点数字，不随本次迁移改写。
 - 浏览器 E2E：`solutions/devbox/tools/runtime/e2e-browser.mjs`（B1 登录+首页三卡 / B2 /term/ / B3 /file-share/ / B4 /dsh/ token 免登 / B5 /magpie/?k= / B6 /console/ / B7 /sso-ticket JSON / B8 SSO 跨入口换票 / B9–B11 RF-007 桥接与权限），三入口 × 全用例，共 26 断言。

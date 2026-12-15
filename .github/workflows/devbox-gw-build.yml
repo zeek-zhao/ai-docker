@@ -1,29 +1,29 @@
-name: devbox-ts build
+name: devbox-gw build
 
 on:
   push:
     branches: [main, 'feat/**']
     paths:
-      - "solutions/devbox-ts/**"
+      - "solutions/devbox-gw/**"
       - "common/layered-image-build/**"
       - "common/ts/**"
-      - ".github/workflows/devbox-ts-build.yml"
+      - ".github/workflows/devbox-gw-build.yml"
       - "solutions/devbox-ssh/**"          # 上游基座变化 → 自动重建（镜像依赖通知）
   pull_request:
     paths:
-      - "solutions/devbox-ts/**"
+      - "solutions/devbox-gw/**"
       - "common/layered-image-build/**"
       - "common/ts/**"
-      - ".github/workflows/devbox-ts-build.yml"
+      - ".github/workflows/devbox-gw-build.yml"
   workflow_dispatch:
 
 concurrency:
-  group: devbox-ts-${{ github.ref }}
+  group: devbox-gw-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   REG_FULL: ghcr.io/${{ github.repository_owner }}
-  IMAGE: devbox-ts
+  IMAGE: devbox-gw
 
 permissions:
   contents: read
@@ -37,16 +37,16 @@ jobs:
       - name: Shell 语法检查
         run: |
           set -e
-          find solutions/devbox-ts common/ts common/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          find solutions/devbox-gw common/ts common/layered-image-build -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: 引擎单测（layered-image-build）
         run: |
 
           npx --yes bats common/layered-image-build/tests/engine.bats
       - name: compose config 校验
         run: |
-          cd solutions/devbox-ts
-          TS_IMAGE=devbox-ts:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
-          docker compose -f docker-compose.yml -p devbox-ts config --quiet
+          cd solutions/devbox-gw
+          TS_IMAGE=devbox-gw:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
+          docker compose -f docker-compose.yml -p devbox-gw config --quiet
 
   build:
     runs-on: ubuntu-latest
@@ -68,13 +68,13 @@ jobs:
         run: |
           # feature 分支只落内容标签，不抢占 main 滚动别名（ALIAS_PUSH 门禁）
           _alias=0; [ "$GITHUB_REF" = "refs/heads/main" ] && _alias=1
-          ALIAS_PUSH=$_alias bash solutions/devbox-ts/scripts/build.sh
+          ALIAS_PUSH=$_alias bash solutions/devbox-gw/scripts/build.sh
       - name: 谱系校验
-        run: bash common/layered-image-build/scripts/verify.sh devbox-ts all
+        run: bash common/layered-image-build/scripts/verify.sh devbox-gw all
       - name: Tag GC（时间版本保留 3；user 命名空间包 REST 必须用 user PAT——GITHUB_TOKEN 仅 docker 推拉权限）
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.REGISTRY_PAT }}
-          GC_PKG: devbox-ts
+          GC_PKG: devbox-gw
           KEEP: '3'
         run: bash common/layered-image-build/scripts/gc-tags.sh

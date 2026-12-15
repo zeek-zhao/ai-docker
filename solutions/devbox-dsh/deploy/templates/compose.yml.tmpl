@@ -2,7 +2,7 @@
 # compose.yml.tmpl —— devbox-dsh 一键部署编排模板（v22 阶段二 installer 公共框架）
 # 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）
 # 与 solutions/devbox-dsh/docker-compose.yml（现役）同构的骨架子集：
-#   devbox-ts sidecar（网络栈持有者+端口发布）+ devbox 主容器（共享 netns）；
+#   devbox-gw sidecar（网络栈持有者+端口发布）+ devbox 主容器（共享 netns）；
 #   ts-cleanup 手动 profile 服务暂略（待镜像批次随镜像接线一并补齐）。
 # 数据卷口径与现役一致：./data ./config ./mcp-servers 相对部署目录 bind + tailscale-state 卷。
 # kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
@@ -10,7 +10,7 @@
 name: devbox-dsh
 
 services:
-  devbox-ts:
+  devbox-gw:
     image: ghcr.io/zeek-zhao/tailscale:latest   # nightly 同步副本（D7/D8）；digest 锁定见 mirrors.lock.json
     container_name: devbox-dsh-ts
     restart: unless-stopped
@@ -43,9 +43,9 @@ services:
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
-    network_mode: "service:devbox-ts"   # D1：共享 TS 网络栈；不得再声明 networks/ports
+    network_mode: "service:devbox-gw"   # D1：共享 TS 网络栈；不得再声明 networks/ports
     depends_on:
-      devbox-ts:
+      devbox-gw:
         condition: service_healthy   # D5：先入网
     healthcheck:
       test: ["CMD-SHELL", "curl -sk -o /dev/null --max-time 5 https://127.0.0.1:${DEPLOY_DSH_PORT}/login || curl -s -o /dev/null --max-time 5 http://127.0.0.1:${DEPLOY_DSH_PORT}/login"]
@@ -78,4 +78,4 @@ services:
       - ./mcp-servers:/opt/mcp-servers   # MCP servers（stdio）持久安装目录
 
 volumes:
-  tailscale-state: {}   # devbox-ts 身份（节点密钥）持久化
+  tailscale-state: {}   # devbox-gw 身份（节点密钥）持久化

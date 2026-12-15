@@ -1,12 +1,12 @@
 # devbox-dsh —— DSH 应用层方案
 
-v19 RF devbox 拆分：`devbox` 旧方案退役，DSH 差量收敛到本目录；基座/服务面/部署编排面在 `solutions/devbox-ssh`，Tailscale sidecar 在 `solutions/devbox-ts`。
+v19 RF devbox 拆分：`devbox` 旧方案退役，DSH 差量收敛到本目录；基座/服务面/部署编排面在 `solutions/devbox-ssh`，Tailscale sidecar 在 `solutions/devbox-gw`。
 
 **镜像依赖链（彼此只能有镜像依赖）**：
 
 ```
 devbox-ssh (core→toolchain→base→ssh)
-   └─ devbox-ts   :FROM devbox-ssh:ssh (digest 固定)
+   └─ devbox-gw   :FROM devbox-ssh:ssh (digest 固定)
    └─ devbox-dsh :FROM devbox-ssh:ssh (digest 固定)
 ```
 

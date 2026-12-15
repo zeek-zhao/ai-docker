@@ -1,12 +1,12 @@
 # =============================================================================
-# compose.yml.tmpl —— devbox-ts 一键部署编排模板（v22 阶段二 installer 公共框架）
+# compose.yml.tmpl —— devbox-gw 一键部署编排模板（v22 阶段二 installer 公共框架）
 # 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）
-# 与 solutions/devbox-ts/docker-compose.yml（现役）同构：sidecar 不发布端口，
+# 与 solutions/devbox-gw/docker-compose.yml（现役）同构：sidecar 不发布端口，
 # network_mode 指向主容器名（跨 compose 项目引用，UPSTREAM_CONTAINER→DEPLOY_UPSTREAM_CONTAINER）。
 # kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
 # =============================================================================
 services:
-  devbox-ts:
+  devbox-gw:
     image: ${DEPLOY_IMAGE}
     container_name: ${DEPLOY_TS_NODE_NAME}
     restart: unless-stopped

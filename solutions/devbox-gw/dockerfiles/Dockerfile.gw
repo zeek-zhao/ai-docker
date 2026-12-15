@@ -1,5 +1,5 @@
 # =============================================================================
-# Dockerfile.ts —— devbox-ts 镜像（SP-DVBOX-004 §2/§6 · IMG-LAYER-002）
+# Dockerfile.gw —— devbox-gw 镜像（SP-DVBOX-004 §2/§6 · IMG-LAYER-002）
 #   FROM devbox-ssh ssh 内容层（digest 固定，经 SSH_IMAGE_REF 注入——共享引擎 from_external）
 #   差量：Tailscale 二进制 + sidecar 入口 + serve 配置 + 工具脚本（镜像自包含，部署免 bind）
 #   主容器检测钩子（70-tailscale.sh）随上游 ssh 层继承，无需重复 COPY。

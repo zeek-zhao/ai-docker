@@ -12,7 +12,7 @@
 
 ## 1 定位与范围
 
-1. `common/` 是本仓库 **solutions 公共技术能力（技术库）的唯一来源**：备份仓读写、配置统一读取、部署/kit 打包、TS 运维、CI 封装、探针自检等跨方案能力统一沉淀于此，各方案（magpie-gw / mcp-gw / devbox-ssh / devbox-ts 等）按本文件约定的方式引用，**禁止在方案目录内复制实现**。
+1. `common/` 是本仓库 **solutions 公共技术能力（技术库）的唯一来源**：备份仓读写、配置统一读取、部署/kit 打包、TS 运维、CI 封装、探针自检等跨方案能力统一沉淀于此，各方案（magpie-gw / mcp-gw / devbox-ssh / devbox-gw 等）按本文件约定的方式引用，**禁止在方案目录内复制实现**。
 2. v2.0 升版：基础库升格为「**基础库（技术库）解决方案**」，按**能力域**组织（backup / config / deploy / ts / ci / verify）；形态决策（维持 `common/` 原地升格 vs 迁 `solutions/tech-lib/`）由 docs/13 §5 承载（推荐前者，待确认）。
 3. 本文件盘点 `common/` 现有两个库的全部函数接口（§2），给出五类能力归拢总览（§2.5）、全仓引用点清单（§4），并规划目标目录结构（§5，目标态，待执行）。
 4. 本索引的函数契约提取自源码静态阅读，运行行为未逐一回归验证；以源码为最终事实源。
@@ -81,7 +81,7 @@
 | 素材 | 现位置 | 要点 |
 |---|---|---|
 | 节点生命周期 | `solutions/magpie-gw/tools/tailscale/scripts/{lib,create-node,find-device,up,down,remove-node}.sh` | `ts_api`（Basic auth）；`create-node` 本机 TS IP 识别（Self.ID 踩坑）、名漂移 rename 前置、精确 FQDN 前缀清理、`set --hostname` 改名 |
-| 孤儿清理/状态提取 | `solutions/devbox-ts/tools/runtime/{ts-cleanup.sh,ts-extract-hosts.sh}`（后者 2026-12-14 TS-3 已薄壳化，转发 `common/ts/extract-hosts.sh`） | 四条孤儿判定（Bearer auth 双口径、`TS_API_BASE` 可覆盖、无 key 挂起防 Restarting 循环）；jq 状态提取（本体已下沉 `common/ts/extract-hosts.sh`，git mv 保留历史） |
+| 孤儿清理/状态提取 | `solutions/devbox-gw/tools/runtime/{ts-cleanup.sh,ts-extract-hosts.sh}`（后者 2026-12-14 TS-3 已薄壳化，转发 `common/ts/extract-hosts.sh`） | 四条孤儿判定（Bearer auth 双口径、`TS_API_BASE` 可覆盖、无 key 挂起防 Restarting 循环）；jq 状态提取（本体已下沉 `common/ts/extract-hosts.sh`，git mv 保留历史） |
 
 TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extract_hosts`/节点生命周期）见 docs/13 §8.4；下沉边界（哪些下沉 common、哪些留方案薄适配）见 docs/13 §7.4（门槛例外**待确认**）。
 
@@ -92,7 +92,7 @@ TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extrac
 | backup（备份仓维护） | ①README 仓库备份 | `common/backup-lib.sh` + devbox-ssh `tools/v21/config-{push,fetch}` + magpie-gw `tools/{fetch-config,make-backup}.sh`；README/docs 快照无实现 | `common/backup/`：bk_* 库迁入 + fetch/push 封装泛化 + 仓库文档快照（候选） | BK-1～BK-5（5 条；BK-5 待确认） | 待执行 |
 | deploy（部署/kit 打包） | ②kit 打包相关功能 | 两方案 `deploy-kit/Dockerfile`、installer、devbox-ssh-build.yml kit 段、magpie-gw `deploy/deploy-up.sh` | `common/deploy/`：kit 基座模板 + 冒烟断言 + installer 公共函数 + deploy-up 模板 | KIT-1～KIT-4（4 条） | 待执行（KIT-2 已落地 2026-12-14：`common/deploy/smoke.sh`＋`devbox-ssh-build.yml` 冒烟段单一调用行；KIT-1/3/4 待批次二） |
 | config（配置/打包配套） | ③打包配套内容（渲染器/校验器/凭证注入） | cfg_* 9 函数（复核无增删）+ 三套渲染器 + 三套校验器 + 三处凭证通道 | `common/config/`：validate 下沉消重 + 方言登记 + 凭证通道约定（清单模式评审候选） | CFG-1～CFG-4（4 条；CFG-3 待确认） | 待执行（CFG-2 已落地 2026-12-14：登记件 `common/docs/config-dialect.md`；CFG-4 已落地 2026-12-14：`common/config/credentials.sh`；CFG-1 待批次二、CFG-3 待确认） |
-| ts（TS 运维） | ④TS 相关脚本 | magpie-gw `tools/tailscale/` + devbox-ts `tools/runtime/`；devbox-ssh v21 纯化无 TS 运行时 | `common/ts/`：API 封装合并 + 设备判定 + 状态提取 + 生命周期；方案留薄适配（deploy-up TS 段、--loop 常驻策略） | TS-1～TS-4（4 条，门槛例外待确认）+ TS-5 边界结论 | 待确认（确认后待执行） |
+| ts（TS 运维） | ④TS 相关脚本 | magpie-gw `tools/tailscale/` + devbox-gw `tools/runtime/`；devbox-ssh v21 纯化无 TS 运行时 | `common/ts/`：API 封装合并 + 设备判定 + 状态提取 + 生命周期；方案留薄适配（deploy-up TS 段、--loop 常驻策略） | TS-1～TS-4（4 条，门槛例外待确认）+ TS-5 边界结论 | 待确认（确认后待执行） |
 | ci（流水线封装） | ⑤GitHub 流水线封装 | 8 工作流公共步骤：ghcr 登录两口径、tag 计算 4 种、bats 安装 2 种、wait-digest 3 处、artifact 3 对、GC 3 处、bash -n 5 处、compose config 4 处、失败日志 1 处 | `.github/actions/`（ghcr-login/setup-bats/script-lint）+ `common/ci/`（compute-tag/wait-image/GC 收敛） | CI-1～CI-6（6 条；CI-5 取向、CI-6 立项待确认） | 待执行 |
 
 合计归拢清单 **23 条**（五类）＋ 副本收敛 2 条 ＋ 目录化收尾/升格件若干；逐条动作、来源落点与状态见 `docs/13-基础库共享.md` §7/§10。
@@ -215,7 +215,7 @@ common/
 |---|---|---|---|
 | devbox-ssh lib 分叉 | `bk_download_file`/`bk_push_file` 已 git 化（v21-M6），与 common 版 API 链路并存；副本 config-lib 另含 TS 凭证段渲染方言（**登记件已建 2026-12-14：`common/docs/config-dialect.md`**，CFG-2；含键迁移映射与三点独有分叉 diff） | 同名函数返回语义漂移：common 版恒输出 commit sha；devbox 版可能输出 `local-snapshot` 字符串（凭证缺失/推送失败时） | 和解方案（上游参数化传输实现或保留双通道）**待确认**（2026-12-14 批次一按保守默认维持分叉不动）；和解前两版契约各自有效，跨方案复用须核对版本 |
 | mcp-gw lib 副本 | 近似逐字节复制（token 默认路径差异） | 低（无语义分叉） | 待执行：删副本、引用点改候选链直连 common |
-| TS Admin API 双口径 | magpie 版 Basic auth vs devbox-ts 版 Bearer auth + `TS_API_BASE` 覆盖 | 同一 API 两套实现并存，判定规则漂移风险 | TS-1 合并下沉（门槛例外待确认） |
+| TS Admin API 双口径 | magpie 版 Basic auth vs devbox-gw 版 Bearer auth + `TS_API_BASE` 覆盖 | 同一 API 两套实现并存，判定规则漂移风险 | TS-1 合并下沉（门槛例外待确认） |
 | CI 凭证口径混用 | ghcr 登录两种口径并存（actor+GITHUB_TOKEN vs owner+PAT，403 教训注释） | 新工作流易复错口径 | CI-1 composite action 统一（待执行） |
 | 三级候选链膨胀 | 每个引用点各自维护 2-3 候选 | 路径漂移排查成本高 | 目标态 `common/lib.sh` 总入口收敛后统一为单一推荐写法 |
 | `cfg_set` sed 降级 | 仅支持两级键 | 三级以上键写入静默受限（有 stderr 指引兜底） | 维持现状，契约表已注明；如需增强另行立任务 |

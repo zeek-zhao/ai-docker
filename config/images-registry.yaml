@@ -120,9 +120,9 @@ images:
     produced_by: .github/workflows/devbox-ssh-build.yml
     refs:
       - solutions/devbox-ssh/docker-compose.yml          # DEVBOX_IMAGE 默认 :latest（待迁 stable，§9-14）
-      - solutions/devbox-ts/layered/config/layers.yaml   # from_external devbox:ssh（别名引用，R3）
+      - solutions/devbox-gw/layered/config/layers.yaml   # from_external devbox:ssh（别名引用，R3）
       - solutions/devbox-dsh/layered/config/layers.yaml  # from_external devbox:ssh（别名引用，R3）
-      - .github/workflows/devbox-ts-build.yml            # wait-digest devbox:ssh
+      - .github/workflows/devbox-gw-build.yml            # wait-digest devbox:ssh
       - .github/workflows/devbox-dsh-build.yml           # wait-digest devbox:ssh
     gc: "无挂接（注释挂 weekly patrol，patrol 工作流不存在，待勘查 E1/待补建）"
     notes: "基座方案（业务本体 + 部署编排面）；kit 载体见独立包 devbox-ssh-kit"

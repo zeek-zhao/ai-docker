@@ -1,4 +1,4 @@
-# devbox-ts —— Tailscale sidecar 方案
+# devbox-gw —— Tailscale sidecar 方案
 
 > 定位见 REQ-005 设计文档（仓库根 docs/）与 GAP-005 差距登记；本文为方案内 README
 > （docs/16 §10 G-07 交付，2026-12-15）。基座在 `solutions/devbox-ssh`（本镜像 FROM
@@ -7,7 +7,7 @@
 ## 1 定位
 
 Tailscale sidecar：与主容器共享网络栈（宿主栈形态写法乙——主容器 devbox-dsh 以
-`network_mode: "service:devbox-ts"` 挂接本容器，端口发布写在本容器侧）；
+`network_mode: "service:devbox-gw"` 挂接本容器，端口发布写在本容器侧）；
 本镜像内嵌 tailscaled/tailscale CLI、serve 配置与 common/ts 工具链、凭证库。
 
 ## 2 目录结构
@@ -18,7 +18,7 @@ Tailscale sidecar：与主容器共享网络栈（宿主栈形态写法乙——
 | `config/ts-serve.example.json` | 上件的占位契约模板（端口/回源值以 `<...>` 占位） |
 | `deploy-state.yaml.example` | 独立部署 env 样例（真实 .env 不入库） |
 | `docker-compose.yml` | **独立部署样例（非宿主编排事实源）**——写法甲样例：本容器 `network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"`，端口全部由主容器栈发布；宿主栈正式编排事实源为 `solutions/devbox-dsh/docker-compose.yml`（写法乙）。两形态统一随 REQ-004 裁决（GAP-005 GAP-05） |
-| `dockerfiles/Dockerfile.ts` | 镜像定义（COPY common-ts / credentials 两层，见 §3） |
+| `dockerfiles/Dockerfile.gw` | 镜像定义（COPY common-ts / credentials 两层，见 §3） |
 | `dockerfiles/ts-entrypoint.sh` | 容器入口（初始化→up→serve→调度） |
 | `layered/config/layers.yaml` | 分层清单（copy_entries：context/common-ts/ + context/credentials/） |
 | `layered/verify.sh` | 镜像内校验壳 |
@@ -33,8 +33,8 @@ Tailscale sidecar：与主容器共享网络栈（宿主栈形态写法乙——
 LAYER=ts bash scripts/build.sh
   ├─ staging：common/ts/ → layered/context/common-ts/（10 件，含可执行位）
   ├─ staging：common/config/credentials.sh → layered/context/credentials/credentials.sh（KEY-03）
-  └─ 内容寻址：引擎 hash.sh → tag devbox-ts:ts-<hash12>（实测 ts-937a612dc7f8）
-Dockerfile.ts：
+  └─ 内容寻址：引擎 hash.sh → tag devbox-gw:ts-<hash12>（实测 ts-937a612dc7f8）
+Dockerfile.gw：
   COPY context/common-ts/  /opt/devbox/common/ts/
   COPY context/credentials/credentials.sh /opt/devbox/common/config/credentials.sh
   ENV PATH=/opt/devbox/common/ts:$PATH
@@ -43,7 +43,7 @@ Dockerfile.ts：
 - 运行期统一走**镜像内副本**：入口/工具调用点不再引用构建机路径；
   `tools/runtime/ts-extract-hosts.sh` 为薄壳，转发 `/opt/devbox/common/ts/extract-hosts.sh`。
 - 遗留：真镜像构建与 hadolint 校验待 CI（本链无 docker build 权限，已登记）；
-  `devbox-ts-build.yml` workflow paths 未含 `common/ts/**`（超出本链权限，已登记待 CI 域）。
+  `devbox-gw-build.yml` workflow paths 未含 `common/ts/**`（超出本链权限，已登记待 CI 域）。
 
 ## 4 凭证注入链（KEY-03，commit 5f254bd；对齐 common/config/credentials.sh）
 

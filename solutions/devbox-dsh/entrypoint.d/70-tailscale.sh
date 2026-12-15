@@ -3,7 +3,7 @@
 # 由 entrypoint.sh 顺序 source；只定义函数，全局状态由主入口初始化。
 #
 # v14 变更：devbox 不再运行 tailscaled（二进制已剥离）——Tailscale 由 sidecar 容器
-# devbox-ts 持有（共享网络栈 network_mode: "service:devbox-ts"）。本容器职责降级为：
+# devbox-gw 持有（共享网络栈 network_mode: "service:devbox-gw"）。本容器职责降级为：
 #   1) 等待 sidecar 的 tailscale0 接口出现在共享 netns；
 #   2) 取 100.x IP，经 MagicDNS（100.100.100.100）PTR 反查 MagicDNS FQDN；
 #   3) 写 /run/devbox/dsh/ts-hosts（兼容旧格式：100.x 行 + FQDN 行）→ 下游
@@ -13,7 +13,7 @@
 
 detect_tailscale() {
 if [ "$ENABLE_TAILSCALE" = "1" ]; then
-  log "Tailscale：sidecar 模式——等待 devbox-ts 网络栈就绪（共享 netns）"
+  log "Tailscale：sidecar 模式——等待 devbox-gw 网络栈就绪（共享 netns）"
   (
     _ts_wait=0
     while [ "$_ts_wait" -lt 60 ]; do

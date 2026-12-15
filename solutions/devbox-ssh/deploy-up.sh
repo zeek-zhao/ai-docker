@@ -77,7 +77,7 @@ if [ "${1:-}" = "up" ]; then
       echo "[deploy-up] WARN: tailscale serve 设置失败（CLI 语法或 tailnet 不可达），TS 443 域名入口暂不可用" >&2
     fi
   else
-    echo "[deploy-up] WARN: devbox-ts 未就绪，跳过 serve 设置（容器 healthy 后可手动执行）" >&2
+    echo "[deploy-up] WARN: devbox-gw 未就绪，跳过 serve 设置（容器 healthy 后可手动执行）" >&2
   fi
   exit $_rc
 fi

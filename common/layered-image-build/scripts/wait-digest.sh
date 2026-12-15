@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # wait-digest.sh —— 等待上游镜像内容 tag 在 registry 就绪（IMG-LAYER-002）
-# 用途：PR 触发时 devbox-ts/devbox-dsh 与 devbox-ssh 并行启动，而前两者 FROM
+# 用途：PR 触发时 devbox-gw/devbox-dsh 与 devbox-ssh 并行启动，而前两者 FROM
 #       devbox:ssh 的 digest 固定引用——必须等 ssh 内容 tag 推送完成后才能解析。
 # 用法: wait-digest.sh <image:tag> [超时秒，默认 2400] [轮询间隔秒，默认 60]
 # 退出：0=就绪（stdout 输出 manifest digest）；1=超时未就绪。

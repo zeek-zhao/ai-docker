@@ -3,7 +3,7 @@
 # 真实网络身份/出口探针随 ts-lan.bats 既有 SKIP 口径（无容器挂载/无真机即跳过）。
 # 全离线：tests/bin 垫片遮蔽 tailscale/tailscaled；入口以 wait 收尾，
 # 用 timeout 终止属预期（退出码 124 = 入口常驻语义正常，非失败）。
-TS_SOL_ROOT="${TS_SOL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)/solutions/devbox-ts}"
+TS_SOL_ROOT="${TS_SOL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)/solutions/devbox-gw}"
 ENTRY="$TS_SOL_ROOT/dockerfiles/ts-entrypoint.sh"
 BIN="$TS_SOL_ROOT/tests/bin"
 

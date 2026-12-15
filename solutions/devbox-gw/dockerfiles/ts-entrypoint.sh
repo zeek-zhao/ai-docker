@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# ts-entrypoint.sh —— devbox-ts sidecar 入口（SP-DVBOX-004 §6 · IMG-LAYER-002）
+# ts-entrypoint.sh —— devbox-gw sidecar 入口（SP-DVBOX-004 §6 · IMG-LAYER-002）
 # 职责：tailscaled 常驻 → authkey 登录 → serve（TS_SERVE_CONFIG，443 → 共享 netns Caddy:8000）
 #       → 可选孤儿设备清理常驻（RT-004）。本容器与 devbox-ssh 共享网络栈（network_mode）。
 # 环境变量：
@@ -48,9 +48,9 @@ if [ -n "$ts_authkey" ]; then
   for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     if tailscale --socket="${TS_SOCKET}" up \
         --authkey="${ts_authkey}" \
-        --hostname="${TS_NODE_NAME:-devbox-ts}" \
+        --hostname="${TS_NODE_NAME:-devbox-gw}" \
         --accept-dns=false ${TS_EXTRA_ARGS:---accept-routes}; then
-      echo "[ts-entrypoint] tailscale up 完成（node=${TS_NODE_NAME:-devbox-ts}）"
+      echo "[ts-entrypoint] tailscale up 完成（node=${TS_NODE_NAME:-devbox-gw}）"
       _ok=1; break
     fi
     echo "[ts-entrypoint] tailscale up 失败（${_i}/30），${TS_UP_RETRY_SLEEP}s 后重试"; sleep "${TS_UP_RETRY_SLEEP}"

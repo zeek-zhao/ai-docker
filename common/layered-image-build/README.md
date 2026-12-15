@@ -65,5 +65,5 @@
 | 清单 | 脚本内硬编码 | layers.yaml v2 声明式 |
 | 镜像名 | 每层独立 image | 单 image 多 tag 变体（用户定案） |
 | 层数 | 固定 2 | 任意 chain |
-| 复用 | devbox 专用 | devbox / devbox-ts / magpie-gw 均接入 |
+| 复用 | devbox 专用 | devbox / devbox-gw / magpie-gw 均接入 |
 | retention | 无 | tag-retention.sh（每 family KEEP=3，滚动别名豁免） |

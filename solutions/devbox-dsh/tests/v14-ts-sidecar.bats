@@ -15,7 +15,7 @@ setup() {
 # ---------- RF-TS 系列（sidecar 拓扑 / 服务发现） ----------
 
 @test "RF-TS1 Given sidecar 共享网络栈 When 查 tailscale0 Then 接口存在且为 100.x（未接入则 SKIP）" {
-  ip link show tailscale0 >/dev/null 2>&1 || skip "tailscale0 未出现（devbox-ts 未上线，SKIP 不谎报）"
+  ip link show tailscale0 >/dev/null 2>&1 || skip "tailscale0 未出现（devbox-gw 未上线，SKIP 不谎报）"
   ip -4 addr show tailscale0 | grep -qE 'inet 100\.' || {
     skip "tailscale0 无 100.x（TS 认证未完成）"
   }

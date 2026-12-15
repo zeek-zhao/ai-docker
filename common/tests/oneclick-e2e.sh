@@ -15,7 +15,7 @@
 #      + DEPLOY_IMAGE=<stub>（环境变量覆盖交互输入的契约口径）→ run kit。
 #   4. 断言：/work/compose.yml 与 /work/.env 生成、.env 0600、
 #      DEPLOY_ADMIN_PASSWORD 非空、compose.yml 引用 stub 镜像、docker ps 栈 running。
-# 其余方案（devbox-ts/devbox-dsh/magpie-gw/mcp-gw）：<待镜像批次>，本脚本 SKIP。
+# 其余方案（devbox-gw/devbox-dsh/magpie-gw/mcp-gw）：<待镜像批次>，本脚本 SKIP。
 # =============================================================================
 set -uo pipefail
 

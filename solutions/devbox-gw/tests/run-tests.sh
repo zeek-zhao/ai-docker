@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# devbox-ts tests 入口（G-06 · TS-04 三件套 · 全离线）
+# devbox-gw tests 入口（G-06 · TS-04 三件套 · 全离线）
 # mock 垫片（tests/bin）前置 PATH 遮蔽真实 tailscale/tailscaled：无网络、无真实密钥。
 # 运行前强制清除宿主环境凭证变量（真实密钥零出现，防泄漏进用例输出）。
 # 用例注入 TS_SOL_ROOT（§7.4 红线——用例不依赖 BATS_TEST_FILENAME）。
@@ -18,7 +18,7 @@ out="$(bats --tap "$tests_dir/ts-common.bats" "$tests_dir/ts-entry.bats" "$tests
 printf '%s\n' "$out"
 p="$(printf '%s\n' "$out" | grep -c '^ok' || true)"
 f="$(printf '%s\n' "$out" | grep -c '^not ok' || true)"
-echo "========== devbox-ts 离线汇总: pass=$p fail=$f =========="
+echo "========== devbox-gw 离线汇总: pass=$p fail=$f =========="
 if [ "$rc" -eq 0 ] && [ "$f" -eq 0 ]; then
   exit 0
 fi

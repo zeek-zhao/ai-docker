@@ -5,7 +5,7 @@
 # bats 用例 RF-MOUNT-DOC 会比对文档表与 docker inspect 实况是否一致。
 # =============================================================================
 set -euo pipefail
-for ct in devbox devbox-magpie devbox-ts; do
+for ct in devbox devbox-magpie devbox-gw; do
   echo "## 容器 $ct"
   echo
   echo "| host 源 | 容器路径 | 模式 |"
@@ -14,7 +14,7 @@ for ct in devbox devbox-magpie devbox-ts; do
   echo
 done
 cat <<'EOF'
-## 服务端口映射（devbox-ts 共享网络栈）
+## 服务端口映射（devbox-gw 共享网络栈）
 
 | 服务 | 监听 | 反代入口（tsipv 主 / tsipv4 补充） |
 |---|---|---|

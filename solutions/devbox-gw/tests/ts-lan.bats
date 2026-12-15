@@ -3,7 +3,7 @@
 # ts-lan.bats —— Tailscale 局域网可达性测试（v8 沿用 v7，TL1~TL5）
 # 运行：tests/run-tests.sh（容器内 bats /tests/ts-lan.bats）
 # 归属注记（GAP-02 · 2026-12-15 TS-04 同批 git mv）：本件自 solutions/devbox-dsh/tests/
-# 迁入 devbox-ts/tests/（用例内容未变）；devbox-dsh 容器内默认矩阵不再含本件。
+# 迁入 devbox-gw/tests/（用例内容未变）；devbox-dsh 容器内默认矩阵不再含本件。
 # 说明：TL1~TL3/TL5 为容器内可验的解析/格式/收集断言；TL4 真机 100.x 可达需第二台 TS 设备，
 #       无环境时 SKIP 并写明原因（与 v8 §"未实测项"口径一致，不声称通过）。
 # =============================================================================

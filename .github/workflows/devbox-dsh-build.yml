@@ -48,7 +48,7 @@ jobs:
       - name: compose config 校验（两容器编排，v20 D2）
         run: |
           cd solutions/devbox-dsh
-          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=devbox-ts:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
+          DEVBOX_IMAGE=devbox-dsh:ci TS_IMAGE=devbox-gw:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
           docker compose -f docker-compose.yml -p devbox-dsh config --quiet
 
   build:

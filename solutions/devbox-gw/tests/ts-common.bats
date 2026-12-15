@@ -2,8 +2,8 @@
 # TS-04 断言套件：镜像内调用路径断言（脚本 grep，验收口径）+ 薄壳纯度 + 无重复实现
 # 说明：本套件在仓库形态做静态断言；真实镜像构建与镜像内运行由 CI 承担
 # （213 主机 ghcr 上游拉取受限，本地实构建为待执行项，见执行记录-W1-SIDE）。
-TS_SOL_ROOT="${TS_SOL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)/solutions/devbox-ts}"
-DF="$TS_SOL_ROOT/dockerfiles/Dockerfile.ts"
+TS_SOL_ROOT="${TS_SOL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)/solutions/devbox-gw}"
+DF="$TS_SOL_ROOT/dockerfiles/Dockerfile.gw"
 SHIM="$TS_SOL_ROOT/tools/runtime/ts-extract-hosts.sh"
 ENTRY="$TS_SOL_ROOT/dockerfiles/ts-entrypoint.sh"
 

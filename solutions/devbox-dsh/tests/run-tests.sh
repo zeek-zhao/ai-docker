@@ -11,8 +11,8 @@ PORT=${WEB_PORT:-8080}
 command -v docker >/dev/null || { echo "需要 docker"; exit 1; }
 docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "容器 $C 未运行"; exit 1; }
 
-# 待执行用例（默认 smoke + vpn；ts-lan.bats 已迁 devbox-ts/tests/——GAP-02，2026-12-15 TS-04 同批，
-# 迁移原委见 solutions/devbox-ts/tests/ts-lan.bats 头注记；本容器矩阵不再默认执行该件）
+# 待执行用例（默认 smoke + vpn；ts-lan.bats 已迁 devbox-gw/tests/——GAP-02，2026-12-15 TS-04 同批，
+# 迁移原委见 solutions/devbox-gw/tests/ts-lan.bats 头注记；本容器矩阵不再默认执行该件）
 CASES=("$@")
 if [ "${#CASES[@]}" -eq 0 ]; then CASES=(smoke.bats vpn.bats mounts.bats entry-matrix.bats gw.bats dsh.bats policy.bats v13-seeding-watermark.bats v17-dsh-bridge.bats); fi
 for f in "${CASES[@]}"; do

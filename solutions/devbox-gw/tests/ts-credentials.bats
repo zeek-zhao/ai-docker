@@ -2,8 +2,8 @@
 # KEY-03 断言套件：TS 凭证注入链对齐 common/config/credentials.sh（env 优先三级通道）
 # 全离线：curl/tailscale 走 tests/bin 垫片；凭证均为非真实占位串（mock-key-*）。
 # 验收口径：①方案内无裸凭证变量默认值（009 secret-scan）；②注入链文档注记（代码头注+执行记录）。
-TS_SOL_ROOT="${TS_SOL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)/solutions/devbox-ts}"
-DF="$TS_SOL_ROOT/dockerfiles/Dockerfile.ts"
+TS_SOL_ROOT="${TS_SOL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)/solutions/devbox-gw}"
+DF="$TS_SOL_ROOT/dockerfiles/Dockerfile.gw"
 ENTRY="$TS_SOL_ROOT/dockerfiles/ts-entrypoint.sh"
 CLEANUP="$TS_SOL_ROOT/tools/runtime/ts-cleanup.sh"
 BSH="$TS_SOL_ROOT/scripts/build.sh"

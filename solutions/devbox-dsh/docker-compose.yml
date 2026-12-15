@@ -3,14 +3,14 @@
 # 文档编号：BD-002 · 版本：v14.0 · 2026-12-07 · 维护人：zeek.zhao
 #
 # v14 架构（RF-000 决策 D1–D13）：
-#   · devbox-ts    —— Tailscale 官方镜像 sidecar（内核模式，持身份卷），
-#                     devbox 以 network_mode: "service:devbox-ts" 共享其网络栈；
+#   · devbox-gw    —— Tailscale 官方镜像 sidecar（内核模式，持身份卷），
+#                     devbox 以 network_mode: "service:devbox-gw" 共享其网络栈；
 #                     全部宿主端口发布在本服务上（D1/D3：8000）
 #   · magpie       —— 独立容器（nightly 自研镜像，官方版+插件烘焙），bridge devbox-net，
 #                     不发布宿主端口；devbox Caddy 反代 magpie:3430/3425（D6/D8）
 #   · devbox       —— 主容器（镜像已剥离 tailscale/magpie），DSH 仍在容器内（D10）
 #   · ts-cleanup   —— 手动触发（--profile ts-cleanup），不再作为 init 依赖（D12）
-#   · 启动顺序：devbox-ts → magpie → devbox（D5）
+#   · 启动顺序：devbox-gw → magpie → devbox（D5）
 #
 # 用法：docker compose -p devbox --env-file .env up -d
 # =============================================================================
@@ -18,17 +18,17 @@ name: devbox
 
 services:
   # ── Tailscale sidecar（身份持有者 + 网络栈提供者）────────────────────────────
-  devbox-ts:
+  devbox-gw:
     image: ${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}   # nightly 同步副本（D7/D8）；digest 锁定见 mirrors.lock.json
     container_name: ${DEVBOX_NAME:-devbox}-ts
-    hostname: ${TS_NODE_NAME:-devbox-ts}          # 节点名 devbox-<宿主短名>-<6位随机>，detect-env 首启生成并持久化（D4）
+    hostname: ${TS_NODE_NAME:-devbox-gw}          # 节点名 devbox-<宿主短名>-<6位随机>，detect-env 首启生成并持久化（D4）
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
     devices:
       - /dev/net/tun:/dev/net/tun                 # 内核模式；缺失时容器启动即报错（D11：不做回退）
     environment:
-      - TS_HOSTNAME=${TS_NODE_NAME:-devbox-ts}
+      - TS_HOSTNAME=${TS_NODE_NAME:-devbox-gw}
       - TS_AUTHKEY=${TS_AUTHKEY:-}                # values 渲染（免交互上线，D4）；空则容器日志打印交互登录 URL
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
@@ -53,7 +53,7 @@ services:
   # v20 D2（E4）：内嵌 magpie 容器已移除——面板/网关全部改走 magpie-gw 栈
   #   （kit values: magpie_gw.{url,usage_key,panel_base}；见 45-gw.sh 探测逻辑）。
 
-  # ── devbox 主容器（共享 devbox-ts 网络栈）───────────────────────────────────
+  # ── devbox 主容器（共享 devbox-gw 网络栈）───────────────────────────────────
   devbox:
     image: ${DEVBOX_IMAGE:-ghcr.io/zeek-zhao/devbox-dsh:latest}
     container_name: ${DEVBOX_NAME:-devbox}
@@ -64,9 +64,9 @@ services:
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
-    network_mode: "service:devbox-ts"             # D1：共享 TS 网络栈；不得再声明 networks/ports
+    network_mode: "service:devbox-gw"             # D1：共享 TS 网络栈；不得再声明 networks/ports
     depends_on:
-      devbox-ts:
+      devbox-gw:
         condition: service_healthy                # D5：先入网
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:${WEB_PORT:-8000}/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ] || { code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:${WEB_PORT:-8000}/login); [ \"$$code\" = 200 ] || [ \"$$code\" = 302 ]; }"]
@@ -85,7 +85,7 @@ services:
       SSH_PORT: "${SSH_PORT:-2222}"
       TZ: "${TZ:-Asia/Shanghai}"
       ENABLE_TLS: "${ENABLE_TLS:-1}"
-      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-1}"  # v14 sidecar=1：容器内 tailscaled 已剥离；TS 由 devbox-ts 提供
+      ENABLE_TAILSCALE: "${ENABLE_TAILSCALE:-1}"  # v14 sidecar=1：容器内 tailscaled 已剥离；TS 由 devbox-gw 提供
       LAN_IP: "${LAN_IP:-}"                       # 宿主局域网 IP（卡 1 生成用；共享 netns 内不可见宿主网卡）
       TS_HOSTNAME: "${TS_NODE_NAME:-}"            # 仅供 SERVICES 文案/渲染读取
       MAGICDNS_SUFFIX: "${MAGICDNS_SUFFIX:-}"     # MagicDNS 后缀；卡 3 FQDN 拼装（70-tailscale 回退）
@@ -146,4 +146,4 @@ networks:
     driver: bridge
 
 volumes:
-  tailscale-state: {}   # devbox-ts 身份（节点密钥）持久化
+  tailscale-state: {}   # devbox-gw 身份（节点密钥）持久化

@@ -93,7 +93,7 @@ RUN set -eux; \
     rm -rf /opt/dsh-global; \
     . /opt/devbox/dsh-version.env; \
     BASE="${TOOLS_REF}"; \
-    python3 -c 'import json,sys; d={"image":"devbox-dsh","base_ref":sys.argv[5],"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4],"components":{"ssh":"devbox-ssh","magpie":"magpie-gw(远端栈，v20 D2)","tailscale":"devbox-ts(独立容器)"}}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BASE}"; \
+    python3 -c 'import json,sys; d={"image":"devbox-dsh","base_ref":sys.argv[5],"dsh_version":sys.argv[1],"node_version":sys.argv[2],"dsh_engine_node":sys.argv[3],"built_at":sys.argv[4],"components":{"ssh":"devbox-ssh","magpie":"magpie-gw(远端栈，v20 D2)","tailscale":"devbox-gw(独立容器)"}}; open("/opt/devbox/versions.json","w").write(json.dumps(d,ensure_ascii=False,indent=2))' "${DSH_VERSION}" "${NODE_VERSION}" "${DSH_ENGINE_NODE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BASE}"; \
     ln -sf /usr/local/go/bin/go /usr/local/bin/go; \
     ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt; \
     cat /opt/devbox/versions.json

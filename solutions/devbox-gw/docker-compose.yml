@@ -1,25 +1,25 @@
 # =============================================================================
-# docker-compose.yml —— devbox-ts sidecar 编排（SP-DVBOX-004 §6 · IMG-LAYER-002）
+# docker-compose.yml —— devbox-gw sidecar 编排（SP-DVBOX-004 §6 · IMG-LAYER-002）
 #
-#   · devbox-ts   —— Tailscale sidecar：与 devbox-ssh 主容器共享网络栈
+#   · devbox-gw   —— Tailscale sidecar：与 devbox-ssh 主容器共享网络栈
 #                  （network_mode 指向主容器名，跨 compose 项目引用）
 #   · 端口全部由 devbox-ssh 栈发布；本容器不发布任何端口
 #   · serve：443 → 127.0.0.1:8000（共享 netns 内的 Caddy；证书由 Tailscale 自动管理）
 #
-# 用法：docker compose -p devbox-ts --env-file .env up -d   （须在 devbox-ssh 栈之后）
+# 用法：docker compose -p devbox-gw --env-file .env up -d   （须在 devbox-ssh 栈之后）
 #
 # 形态声明（GAP-005 GAP-05，2026-12-15）：本文件为「独立部署样例（非宿主编排事实源）」——
 #   写法甲样例（本容器挂接主容器 netns），仅供脱离宿主栈的独立部署参考；宿主栈正式
 #   编排事实源为 solutions/devbox-dsh/docker-compose.yml（写法乙：devbox-dsh 以
-#   network_mode: "service:devbox-ts" 挂接本容器，端口发布写在本容器侧）。
-#   两形态统一随 REQ-004 裁决；详见 solutions/devbox-ts/README.md §2/§7。
+#   network_mode: "service:devbox-gw" 挂接本容器，端口发布写在本容器侧）。
+#   两形态统一随 REQ-004 裁决；详见 solutions/devbox-gw/README.md §2/§7。
 # =============================================================================
-name: devbox-ts
+name: devbox-gw
 
 services:
-  devbox-ts:
-    image: ${TS_IMAGE:-devbox-ts:latest}   # 内容寻址 tag 经 .env 注入（build.sh 产出）
-    container_name: ${TS_CONTAINER_NAME:-devbox-ts}
+  devbox-gw:
+    image: ${TS_IMAGE:-devbox-gw:latest}   # 内容寻址 tag 经 .env 注入（build.sh 产出）
+    container_name: ${TS_CONTAINER_NAME:-devbox-gw}
     restart: unless-stopped
     network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"
     environment:

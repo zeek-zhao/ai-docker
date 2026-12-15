@@ -43,8 +43,8 @@ fi
 
 # ---- 1. 停旧栈（可选）----
 if [ "$STOP_OLD" = "1" ]; then
-  say "停旧栈（devbox / devbox-ts / devbox-magpie）"
-  docker rm -f devbox devbox-ts devbox-magpie devbox-ts-cleanup 2>/dev/null || true
+  say "停旧栈（devbox / devbox-gw / devbox-magpie）"
+  docker rm -f devbox devbox-gw devbox-magpie devbox-gw-cleanup 2>/dev/null || true
   docker network ls --format '{{.Name}}' | grep -E '^devbox' | xargs -r docker network rm 2>/dev/null || true
 fi
 
