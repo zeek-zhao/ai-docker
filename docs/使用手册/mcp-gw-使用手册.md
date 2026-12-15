@@ -7,17 +7,17 @@
 | 文档编号 | `docs/使用手册/mcp-gw-使用手册.md` |
 | 版本 | v2.1（网关化决议修订，基于 v2.0 刀口版） |
 | 日期 | 2026-12-15 |
-| 状态 | 生效——手册先行：本手册即 mcp-gw kit 一键部署的验收标准（docs/24 §1） |
+| 状态 | 生效——手册先行：本手册即 mcp-gw kit 一键部署的验收标准（docs/规范/24 §1） |
 | 编制 | zeek.zhao |
 | 读者假设 | from-zero 新运维：手上只有部署产物（kit 镜像 + 运行镜像），拿不到代码仓库，按章节顺序照做即可完成部署、验证与日常运维 |
 | 取证基线 | `origin/main` @ `3c752d9`（2026-12-15） |
-| 大纲依据 | `docs/24-使用手册编写规范.md` 七章；架构与配置契约见 `docs/mcp-gw-01-方案总览.md`（内部实现不进本手册） |
+| 大纲依据 | `docs/规范/24-使用手册编写规范.md` 七章；架构与配置契约见 `docs/方案/mcp-gw-01-方案.md`（内部实现不进本手册） |
 
 > **正文约定**
 > 1. 全部命令可在目标宿主机原样粘贴执行；占位符一律 `<尖括号>` 并在紧邻处说明取值来源。
 > 2. **凭证一律占位符**：手册中出现的站点凭证与 Token 全部以 `<...>` 书写；真实值只允许存在于宿主部署目录（`~/mcp-gw`）配置内，禁止入库、禁止写进日志。
 > 3. 问卷 5 项为与 installer 共享的**逐字终稿口径**（见 2.2）；installer 尚未合入的行为细节以「**<待 installer 对齐>**」标注，开发完成后按本手册逐章实测销账。
-> 4. 213 宿主现役口径：宿主发布端口实测 **8888**（compose `${MCP_GW_LISTEN}:8888` 直映容器 8888，见 `docs/mcp-gw-01-方案总览.md`），四站 + `/healthz` 正常；v22 问卷契约默认 `DEPLOY_MCP_PORT=8443`，正文命令按契约默认书写，现场执行按实际发布端口替换（端口差异 <待 contract 对齐>）。`/healthz` 返回 `{"status":"ok"}`、管理页受 Admin Token 保护。其中 `/healthz` JSON 与管理页属 kit 代交付行为，与 3c752d9 仓内渲染器现输出（plain `ok`、无管理页）存在差异，以现役口径为准，已列入 <待 installer 对齐> 清单。
+> 4. 213 宿主现役口径：宿主发布端口实测 **8888**（compose `${MCP_GW_LISTEN}:8888` 直映容器 8888，见 `docs/方案/mcp-gw-01-方案.md`），四站 + `/healthz` 正常；v22 问卷契约默认 `DEPLOY_MCP_PORT=8443`，正文命令按契约默认书写，现场执行按实际发布端口替换（端口差异 <待 contract 对齐>）。`/healthz` 返回 `{"status":"ok"}`、管理页受 Admin Token 保护。其中 `/healthz` JSON 与管理页属 kit 代交付行为，与 3c752d9 仓内渲染器现输出（plain `ok`、无管理页）存在差异，以现役口径为准，已列入 <待 installer 对齐> 清单。
 
 ---
 
@@ -203,7 +203,7 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/mcp/gerrit
 
 ### 4.6 「bats 35 ok」口径
 
-方案仓离线质量基线：`bash tests/run-tests.sh` ＝ python 语法编译 + bats 5 文件共 **35 用例**全绿，即为「35 ok」；登记于 `docs/mcp-gw-03-验证记录.md` V12（2026-12-15，213 宿主，35/35 绿）。该口径属发版质量基线（随镜像版本走；`tests/tools-path.bats` 为独立回归文件，不计入 35）；宿主部署侧验证以 4.1～4.5 为准，读者无需自行重跑。
+方案仓离线质量基线：`bash tests/run-tests.sh` ＝ python 语法编译 + bats 5 文件共 **35 用例**全绿，即为「35 ok」；登记于 `docs/方案/mcp-gw-03-验证记录.md` V12（2026-12-15，213 宿主，35/35 绿）。该口径属发版质量基线（随镜像版本走；`tests/tools-path.bats` 为独立回归文件，不计入 35）；宿主部署侧验证以 4.1～4.5 为准，读者无需自行重跑。
 
 ## 5 日常使用
 
@@ -325,7 +325,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 ### 7.4 数据与配置保留语义 + 栈级还原
 
 - 升级/回滚只重组**镜像与容器**；`DEPLOY_DIR`（配置、.env、部署快照）与备份仓快照链均保留。
-- 运行镜像内置统一还原入口（docs/15 §4 契约）：
+- 运行镜像内置统一还原入口（docs/规范/15 §4 契约）：
 
 ```bash
 docker exec mcp-gw bash /opt/mcp-gw/tools/ops/restore.sh [L1|L2|L3|L4] [--dry-run] [--yes]
@@ -399,5 +399,5 @@ docker exec mcp-gw ls /var/log/mcp-gw/                                     # sup
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-15 | 骨架版：自 solutions/mcp-gw/docs/使用手册.md 整体上收（10 章模板，deploy-up.sh 口径），内容未改写 |
-| v2.0 | 2026-12-15 | 刀口版重写（docs/24 七章）：kit 一键部署口径（问卷 5 项默认值表 / DEPLOY_* 对照表）；213 现役口径（8443 https、/healthz JSON、管理页 + Admin Token）；备份/还原链 docker exec 化（读者无仓形态）；installer 未合入细节标 <待 installer 对齐> |
+| v2.0 | 2026-12-15 | 刀口版重写（docs/规范/24 七章）：kit 一键部署口径（问卷 5 项默认值表 / DEPLOY_* 对照表）；213 现役口径（8443 https、/healthz JSON、管理页 + Admin Token）；备份/还原链 docker exec 化（读者无仓形态）；installer 未合入细节标 <待 installer 对齐> |
 | v2.1 | 2026-12-15 | v22-GW 网关化决议修订：页眉 draft 标注；新增第 6 章「在 DSH/Magpie 中使用 MCP 服务（hub 方式）」（服务端一处集中定义 / Magpie hub 聚合 / DSH 单入口 / 直连调试 / 现役 hub 仅注册 calc 如实标注）；213 现役端口口径修正（实测 8888，契约默认 8443 <待 contract 对齐>）；原 6/7 章顺延为 7/8 |

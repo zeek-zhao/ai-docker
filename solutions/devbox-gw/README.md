@@ -1,7 +1,7 @@
 # devbox-gw —— Tailscale sidecar 方案
 
 > 定位见 REQ-005 设计文档（仓库根 docs/）与 GAP-005 差距登记；本文为方案内 README
-> （docs/16 §10 G-07 交付，2026-12-15）。基座在 `solutions/devbox-ssh`（本镜像 FROM
+> （docs/规范/16 §10 G-07 交付，2026-12-15）。基座在 `solutions/devbox-ssh`（本镜像 FROM
 > devbox-ssh:ssh，digest 固定），DSH 应用层在 `solutions/devbox-dsh`。
 
 ## 1 定位
@@ -83,11 +83,11 @@ bash tests/run-tests.sh        # 29 用例（2026-12-15 全绿）
 |---|---|---|
 | GAP-01 渲染函数迁移 | 函数本体仍在上游 devbox-ssh（gen-homepage-yaml/gen-services-md），宿主 70-tailscale.sh 直调 | T-19 域（需求方批示），本链未实施 |
 | GAP-05 compose 形态 | 本文 §2 已落「独立部署样例」降格声明；形态统一待 REQ-004 | 本方案域（部分完成） |
-| GAP-08 方案内 docs 族 | 本 README 承载方案内文档职能；独立成族 vs 并入 devbox-ssh 文档族互引，待 K-2 拍板（docs/16 §10.1）后决定，当前不建 docs/ 目录 | 待确认（K-2） |
+| GAP-08 方案内 docs 族 | 本 README 承载方案内文档职能；独立成族 vs 并入 devbox-ssh 文档族互引，待 K-2 拍板（docs/规范/16 §10.1）后决定，当前不建 docs/ 目录 | 待确认（K-2） |
 | GAP-02 tests 归属 | 已迁入 `tests/`（见 §6） | 已完成（TS-04） |
 
 ## 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
-| v1.0 | 2026-12-15 | 首版：定位/结构/构建接入（TS-04）/凭证链（KEY-03）/serve 双轨/测试矩阵/GAP 互引（docs/16 §10 G-07） |
+| v1.0 | 2026-12-15 | 首版：定位/结构/构建接入（TS-04）/凭证链（KEY-03）/serve 双轨/测试矩阵/GAP 互引（docs/规范/16 §10 G-07） |

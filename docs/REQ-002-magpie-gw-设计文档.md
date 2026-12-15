@@ -1,4 +1,6 @@
 # REQ-002 · magpie-gw 方案设计文档
+> v23 路径注记（2026-12-15）：本件为历史勘查/登记文档，正文保持原状；文中旧顶层路径按 v23 结构整理映射（规范类收 docs/规范/，方案类收 docs/方案/ 四件套）；未改写的简写引用以行文语境为准。
+
 
 | 项目 | 值 |
 | --- | --- |
@@ -9,7 +11,7 @@
 | 方案目录 | `solutions/magpie-gw/` |
 | 取证口径 | 实况勘查、逐条 file:line 引证；未执行动作一律标注「待执行」并注明归属；零真实密钥（键名指向唯一来源，值不入文） |
 
-> **v1.1 拆分说明**：本文档按 2026-12-14 拍板的六要素规范重组（原始需求／实现方式／架构设计／测试方法／部署方式／备份方式）；历史沿革、与现状的差距及全部遗留问题、弥补待办迁入 `docs/GAP/GAP-002-magpie-gw-差距与待办.md`（下称 GAP 文档），本文第 11 章仅保留一行引用；v1.2 新增「10 规范符合性」章（对齐 docs/20-解决方案统一设计规范.md）。
+> **v1.1 拆分说明**：本文档按 2026-12-14 拍板的六要素规范重组（原始需求／实现方式／架构设计／测试方法／部署方式／备份方式）；历史沿革、与现状的差距及全部遗留问题、弥补待办迁入 `docs/GAP/GAP-002-magpie-gw-差距与待办.md`（下称 GAP 文档），本文第 11 章仅保留一行引用；v1.2 新增「10 规范符合性」章（对齐 docs/规范/20-解决方案统一设计规范.md）。
 
 ## 目录
 
@@ -50,8 +52,8 @@
 | `AGENTS.md`（仓库根） | 全局约束：诚实性 §3.5、文档规范 §4、测试随方案目录 |
 | `solutions/magpie-gw/docs/16-风险与遗留登记册.md` | G-14~G-17、K-1/K-3 与附录 A 登记册正源（现 v1.2） |
 | `solutions/magpie-gw/docs/14-magpie-gw-共享库与备份链路.md` | backup-lib 正源化、token 回退链、部署壳模板化顺序 |
-| `docs/19-Key统一管理规范.md` | 凭证登记册 #1~#8、#21、#22（键名/存放位/流转） |
-| `docs/15-通用一键还原设计规范.md`（方案内） | restore 一键还原契约 L1~L4（T-16 落库中） |
+| `docs/规范/19-Key统一管理规范.md` | 凭证登记册 #1~#8、#21、#22（键名/存放位/流转） |
+| `docs/规范/15-通用一键还原设计规范.md`（方案内） | restore 一键还原契约 L1~L4（T-16 落库中） |
 | `solutions/magpie-gw/README.md` | 冷启动菜单、唯一栈契约、验收口径、已知问题 |
 | `issues/archive/20261210-phase1.md` | R4、GHCR 治理历史源 |
 | `docs/GAP/GAP-002-magpie-gw-差距与待办.md` | 本文历史差距与待办的正源 |
@@ -65,7 +67,7 @@
 | netns 共享 | caddy 与 magpie 均以 `network_mode: "service:magpie-ts"` 挂到 sidecar 网络栈（docker-compose.yml:52、:92），三容器同栈互访走回环 |
 | caller key / caller-keys.json | magpie 网关侧调用方凭据文件；网关主 Key 以 caller key 形态种入，绑定调用方身份与可用模型，实现用量控制（docker-compose.yml:62、入口脚本 magpie/docker-*.sh:225-227） |
 | gateway key 三把制 | `CADDY_GATEWAY_KEYS` 取三把「|」分隔合成值（deploy/deploy-up.sh:115），任一命中放行 @lankey 站点：deploy（部署工具配置口）、usage（Agent 供给口）、dev（调试口），全部幂等补种 caller-keys.json（deploy-up.sh:387） |
-| web_key | 面板调用口令，`k=` 直登机制与 panel 站点共用（docker-compose.yml:62 相邻段；docs/19 登记册 #2） |
+| web_key | 面板调用口令，`k=` 直登机制与 panel 站点共用（docker-compose.yml:62 相邻段；docs/规范/19 登记册 #2） |
 | redact | 上游供应商密钥替换脱敏开关；容器 `MAGPIE_REDACT` 默认 `1`（docker-compose.yml:69），入口脚本据此幂等写入 settings（magpie/docker-*.sh:115-117） |
 | our-free-model | 免费额度模型简名，model 模式实测目标之一 |
 | stable | 自研 magpie 镜像 tag，deploy-up 以 digest 对比决定重建（deploy-up.sh:268-293） |
@@ -81,7 +83,7 @@
 | 部署态文件 | 部署态模板对应的本机真实配置（gitignored；redeploy-gw.sh:19 输入） |
 | verify-gw 六模式 | `all|reach|panel|gateway|model|mcp|help`（tools/verify-gw.sh:24-30），18 绿基线验收口径 |
 | DEBUG_LAN_PORTS | compose 可选调试口声明（docker-compose.yml:9），默认关闭 |
-| restore L1~L4 | 一键还原四档契约（docs/15 §4；tools/restore.sh 实现落库中，见 GAP E-11/T-16） |
+| restore L1~L4 | 一键还原四档契约（docs/规范/15 §4；tools/restore.sh 实现落库中，见 GAP E-11/T-16） |
 
 ## 4 原始需求
 
@@ -113,7 +115,7 @@ REQ-002 与 REQ-001（mcp-gw）、REQ-004（devbox-dsh）同属部署面方案�
 
 #### 4.5.1 上游：DSH 等 Agent
 
-Agent 经网关 usage 主 Key 环境变量（docs/19 登记册 #3 记载名 `MAGPIE_GW_USAGE_KEY`；实名核对待执行，见 GAP E-13）走 `127.0.0.1:3425` 回环网关或 HTTPS 入口；DSH 侧 cordis 配置 `providers.magpie` 指向 magpie（docs/19 记载；`apiKeyEnv` 即上述环境变量）。
+Agent 经网关 usage 主 Key 环境变量（docs/规范/19 登记册 #3 记载名 `MAGPIE_GW_USAGE_KEY`；实名核对待执行，见 GAP E-13）走 `127.0.0.1:3425` 回环网关或 HTTPS 入口；DSH 侧 cordis 配置 `providers.magpie` 指向 magpie（docs/规范/19 记载；`apiKeyEnv` 即上述环境变量）。
 
 #### 4.5.2 下游：MCP 供给
 
@@ -137,7 +139,7 @@ Agent 经网关 usage 主 Key 环境变量（docs/19 登记册 #3 记载名 `MAG
 
 #### 4.5.5 与 devbox 栈分工
 
-本栈不在 devbox 编排内；`MAGPIE_ALLOW_IPS="100.64.0.0/10,127.0.0.0/8,<LAN 网段>.0/24"` 中纯 TS 网段只放行前两者（docker-compose.yml:67），LAN 网段属宿主侧口径，归属边界说明见 README 与 docs/19。
+本栈不在 devbox 编排内；`MAGPIE_ALLOW_IPS="100.64.0.0/10,127.0.0.0/8,<LAN 网段>.0/24"` 中纯 TS 网段只放行前两者（docker-compose.yml:67），LAN 网段属宿主侧口径，归属边界说明见 README 与 docs/规范/19。
 
 ## 5 实现方式
 
@@ -175,7 +177,7 @@ Agent 经网关 usage 主 Key 环境变量（docs/19 登记册 #3 记载名 `MAG
 ### 5.5 脱敏子域
 
 - 容器 `MAGPIE_REDACT` 默认 `1`（docker-compose.yml:69）；入口幂等写 settings（magpie/docker-*.sh:115-117）。
-- 面板供应商 Key 不入容器镜像与 compose（docs/19 登记册 #21）；快照中 providers 段仅记「见面板-设置」类指引（见 9.2）。
+- 面板供应商 Key 不入容器镜像与 compose（docs/规范/19 登记册 #21）；快照中 providers 段仅记「见面板-设置」类指引（见 9.2）。
 
 ### 5.6 用量控制子域
 
@@ -249,11 +251,11 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 | 凭证 | 键名/形态 | 唯一来源 |
 | --- | --- | --- |
 | 网关三把 | `CADDY_GATEWAY_KEYS`（deploy\|usage\|dev「|」合成） | deploy/deploy-up.sh:115 渲染；credentials 段 gateway_key_usage 等 |
-| usage 主 Key env | 环境变量（compose:62 种入 caller-keys） | docs/19 登记册 #3；记载名 `MAGPIE_GW_USAGE_KEY`，实名核对待执行（GAP E-13） |
-| 面板口令 | web_key | config.yaml credentials 段（docs/19 #2） |
-| /help | help_user + help 密码字段 | config.yaml credentials 段（docs/19 #6） |
-| TS | TS_AUTHKEY / ts_api_key | env 注入 / config.yaml tailscale 段（docs/19 #7） |
-| 备份仓 | gh_token | GH_TOKEN env > config.yaml deploy.gh_token > 备份 token 文件（docs/14:146；9.6） |
+| usage 主 Key env | 环境变量（compose:62 种入 caller-keys） | docs/规范/19 登记册 #3；记载名 `MAGPIE_GW_USAGE_KEY`，实名核对待执行（GAP E-13） |
+| 面板口令 | web_key | config.yaml credentials 段（docs/规范/19 #2） |
+| /help | help_user + help 密码字段 | config.yaml credentials 段（docs/规范/19 #6） |
+| TS | TS_AUTHKEY / ts_api_key | env 注入 / config.yaml tailscale 段（docs/规范/19 #7） |
+| 备份仓 | gh_token | GH_TOKEN env > config.yaml deploy.gh_token > 备份 token 文件（docs/规范/14:146；9.6） |
 | redact | `MAGPIE_REDACT` | compose:69 默认 1 |
 | 供应商种子 | `MAGPIE_PROVIDERS` | compose:63（仅本地种子） |
 
@@ -348,7 +350,7 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 - 备份对象 = 部署态 config.yaml 全量快照（meta/access/services/ports/credentials/tailscale/deploy），自包含、可换机恢复。
 - 目标仓 = 私有 GitHub 备份仓（默认 `<私有账号>/backup`@main，目录 `magpie-gw/`；可用 REPO/branch 覆盖，fetch-config.sh:26-28）；快照名 `<主机短名>-<YYYYMMDD-HHmm>.yaml`（make-backup.sh:55-56）。
 - 本地镜像 = `deploy/backup-latest-local.yaml`（chmod 600，make-backup.sh:221-222）。
-- token 唯一来源链见 9.6（docs/14:146）。
+- token 唯一来源链见 9.6（docs/规范/14:146）。
 
 ### 9.2 生成与回写（tools/make-backup.sh，235 行，服务清单式 v5）
 
@@ -380,18 +382,18 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 | L4 | 备份仓 kit install 全新重建 | deploy-kit + restore.sh |
 
 - redeploy 两档细节见 8.5；终验 `verify-gw all`（redeploy-gw.sh:154-161，exit 2）。
-- restore.sh（tools/restore.sh，2026-12-14 新增）按 docs/15 §4 契约实现 L1~L4、`--dry-run/--json/--yes`、flock 锁、还原前备份+未过 verify 回滚（:16-38）；`restore.bats`/`mini.bats` 同批落库中——**T-16 进行中，未验收**（GAP E-11）。
+- restore.sh（tools/restore.sh，2026-12-14 新增）按 docs/规范/15 §4 契约实现 L1~L4、`--dry-run/--json/--yes`、flock 锁、还原前备份+未过 verify 回滚（:16-38）；`restore.bats`/`mini.bats` 同批落库中——**T-16 进行中，未验收**（GAP E-11）。
 - 旧态兼容注记：redeploy-gw.sh v1.0 仍读旧态部署态文件，v20-P2 一份化后由 cfg_migrate_legacy 迁移退役（restore.sh:26-28 注记）。
 
 ### 9.6 安全边界与防线
 
-- token 唯一来源链：`GH_TOKEN` > `GITHUB_TOKEN` > `cfg_get deploy.gh_token` > 备份 token 文件（默认 `~/.config/magpie-gw/backup.token`）（docs/14:146）；现役脚本头注文案与实链的差异为文档漂移（GAP E-9）。
+- token 唯一来源链：`GH_TOKEN` > `GITHUB_TOKEN` > `cfg_get deploy.gh_token` > 备份 token 文件（默认 `~/.config/magpie-gw/backup.token`）（docs/规范/14:146）；现役脚本头注文案与实链的差异为文档漂移（GAP E-9）。
 - 快照自包含含 gh_token（v20-P4② 拍板）→ 敏感集中，推送前占位符化检查与空凭据拒绝为现有防线；纵深防护（如分段加密）待评估（GAP E-8）。
-- 全链零明文密钥入文档：键名引 docs/19 登记册，值不入文。
+- 全链零明文密钥入文档：键名引 docs/规范/19 登记册，值不入文。
 
 ## 10 规范符合性
 
-本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP/GAP-002-magpie-gw-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名指代。
+本章依据 `docs/规范/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP/GAP-002-magpie-gw-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/规范/19 登记名指代。
 
 ### 10.1 镜像命名与 tag 通道
 
@@ -413,7 +415,7 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 | restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 符合 | `deploy/restore.sh:6-40`（--dry-run/--json/锁 `:35-36`/pre-restore `:56`/回滚） |
 | 配置来源链三层（显式 > 现配置 → 备份仓 → fresh） | 符合 | `restore.sh:22`（--config backup\|fresh\|<file>） |
 | 备份 path 固定契约（<方案>/config.yaml） | 符合 | `make-backup.sh:39`（BACKUP_DIR=magpie-gw）＋`fetch-config.sh:35`（REPO 固定） |
-| 方案文档族最小集＋验收闭环 | 待整改 | docs 散页缺 01/04 编号骨架（G-16）；verify-gw 18 绿在役验收进行中，docs/15 §4.9 行回填待执行 → T-16 |
+| 方案文档族最小集＋验收闭环 | 待整改 | docs 散页缺 01/04 编号骨架（G-16）；verify-gw 18 绿在役验收进行中，docs/规范/15 §4.9 行回填待执行 → T-16 |
 
 ### 10.3 流水线
 
@@ -425,7 +427,7 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 | 正式通道仅 stable（registry ci_read 三读取点） | 差距 | latest/run_number 非正式通道 → E-14 |
 | buildx registry cache（layer-<层名>-<hash12>） | 差距 | 无 buildx cache → E-15（本版新增） |
 | bats 统一入口 tests/run-tests.sh | 差距 | 直呼 tests/{compose,render,backup}.bats（`:66-73`）＋5 处依赖 BATS_TEST_FILENAME（render:5/compose:5/restore:7/patch:6/live:6）→ G-14 |
-| 构建统一走分层引擎 common/layered-image-build（不复制引擎） | 待整改 | 是否纳入分层引擎待需求方拍板（K-3，docs/16:326）；现验证上游镜像＋kit 直构，未复制引擎代码 |
+| 构建统一走分层引擎 common/layered-image-build（不复制引擎） | 待整改 | 是否纳入分层引擎待需求方拍板（K-3，docs/规范/16:326）；现验证上游镜像＋kit 直构，未复制引擎代码 |
 
 ### 10.4 基础库
 
@@ -447,18 +449,18 @@ magpie（3425 网关 + 3430 面板 + 控制台 18990/18900）
 | 备份内容校验（哈希/syntax） | 符合 | 推送前占位符检查（`make-backup.sh:76-78`）＋空凭据拒绝 |
 | 恢复定位 bk_pick_latest 单一 | 符合 | `common/backup-lib.sh:40`（经候选链单一引用） |
 | 双库＝common/＋方案 lib/ 同源同目录 | 符合 | 方案内无副本，common/ 唯一实现 |
-| 备份链文档化并纳入收敛清单 | 符合 | docs/13.1 收敛清单已覆盖本方案链目＋本文 §9 备份方式文档化 |
+| 备份链文档化并纳入收敛清单 | 符合 | docs/规范/13.1 收敛清单已覆盖本方案链目＋本文 §9 备份方式文档化 |
 
 ### 10.6 Key 管理
 
 | 检查项 | 判定 | 证据 / 引用 |
 |---|---|---|
-| 密钥登记 docs/19 §5（先登记后部署） | 符合 | `docs/19:116-121` 表行 #2~#7 |
+| 密钥登记 docs/规范/19 §5（先登记后部署） | 符合 | `docs/规范/19:116-121` 表行 #2~#7 |
 | 密钥注入统一 manifest 渲染器＋credentials-lib/credentials.sh | 符合 | `deploy-up.sh:112-115` 经 common/config/credentials.sh 三级通道合成 |
 | 仓库零真实密钥（.gitignore 拦截＋占位样例） | 符合 | `.gitignore:88-91` deploy yaml 拦截＋values 占位 |
 | 渲染产物 0600＋密钥零日志纪律 | 符合 | MAGPIE_REDACT=1（`docker-compose.yml:69`）＋make-backup 快照 600（`:209`） |
-| 运行时注入走 docs/19 §7 通道 | 符合 | docs/19 §7 通道 |
-| 轮换流程 docs/19 §8（周期待批示） | 待整改 | 轮换周期待需求方批示（`docs/19:247`，T-20 域） |
+| 运行时注入走 docs/规范/19 §7 通道 | 符合 | docs/规范/19 §7 通道 |
+| 轮换流程 docs/规范/19 §8（周期待批示） | 待整改 | 轮换周期待需求方批示（`docs/规范/19:247`，T-20 域） |
 
 ### 10.7 小结
 
@@ -516,12 +518,12 @@ solutions/magpie-gw/
 
 ## 附录 C　凭证登记册索引
 
-正源 `docs/19-Key统一管理规范.md`：#2 web_key、#3 usage 主 Key env（记载名 `MAGPIE_GW_USAGE_KEY`，实名核对见 GAP E-13）、#4/#5 deploy/dev key、#6 help_user 与 help 密码字段、#7 TS_AUTHKEY/ts_api_key、#8 历史遗留迁移、#21 面板供应商 Key（面板侧管理）、#22 面板 MCP 凭据（mcp_key）。全部键值不入本文。
+正源 `docs/规范/19-Key统一管理规范.md`：#2 web_key、#3 usage 主 Key env（记载名 `MAGPIE_GW_USAGE_KEY`，实名核对见 GAP E-13）、#4/#5 deploy/dev key、#6 help_user 与 help 密码字段、#7 TS_AUTHKEY/ts_api_key、#8 历史遗留迁移、#21 面板供应商 Key（面板侧管理）、#22 面板 MCP 凭据（mcp_key）。全部键值不入本文。
 
 ## 修订历史
 
 | 版本 | 日期 | 作者 | 变更 |
 | --- | --- | --- | --- |
-| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 24/差距 9/待整改 4），新增差距 E-14/E-15 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与目录同步更新 |
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/规范/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 24/差距 9/待整改 4），新增差距 E-14/E-15 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与目录同步更新 |
 | v1.1 | 2026-12-14 | zeek.zhao | 按六要素拆分规范重组全文（原始需求/实现方式/架构设计/测试方法/部署方式/新增「备份方式」规范节）；工程遗留问题章改为引用 GAP 文档（条目全部迁出）；复勘更新行号（deploy-up.sh 428 行 v3、入口五阶段 227 行、verify-gw 159 行等）与脱敏引用口径（入口脚本/部署态模板以 glob 引用、help 密码字段表述化）；修订历史保留 v1.0 记录 |
 | v1.0 | 2026-12-14 | zeek.zhao | 初版：定位、架构组件、方案间关系、部署形态、接口契约、测试与工程遗留问题（§10 八类）全量成文 |

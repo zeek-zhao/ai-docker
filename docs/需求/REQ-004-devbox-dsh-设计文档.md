@@ -4,8 +4,8 @@
 
 > 文档编号：REQ-004（全局需求序号，序号表见 §4.5）· 版本：v1.2 · 2026-12-14 · 维护人：zeek.zhao
 > 方案目录：`solutions/devbox-dsh/`（仓库 `ai-docker-main`）
-> 写作口径：勘查实况取证（一律给 `file:line`）；用户口径照录（§4.1）；未执行/未核实事项显式标注「待执行 / 待勘查 / 待确认」（仓库根 `AGENTS.md` §3.5 诚实性红线）。真实密钥零出现：涉密变量一律以环境变量名或「见 docs/19」指代。
-> **v1.1 拆分口径**：本文档收敛为设计六要素——原始需求（§4）/ 实现方式（§5）/ 架构设计（§6）/ 测试方法（§7）/ 部署方式（§8）/**备份方式（§9）**；原「工程遗留问题」章整体迁出至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§10 仅留引用行），历史/差距与弥补待办以该 GAP 文档为唯一载体，本文不重复登记。v1.2 新增「10 规范符合性」章（对齐 docs/20-解决方案统一设计规范.md）。
+> 写作口径：勘查实况取证（一律给 `file:line`）；用户口径照录（§4.1）；未执行/未核实事项显式标注「待执行 / 待勘查 / 待确认」（仓库根 `AGENTS.md` §3.5 诚实性红线）。真实密钥零出现：涉密变量一律以环境变量名或「见 docs/规范/19」指代。
+> **v1.1 拆分口径**：本文档收敛为设计六要素——原始需求（§4）/ 实现方式（§5）/ 架构设计（§6）/ 测试方法（§7）/ 部署方式（§8）/**备份方式（§9）**；原「工程遗留问题」章整体迁出至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§10 仅留引用行），历史/差距与弥补待办以该 GAP 文档为唯一载体，本文不重复登记。v1.2 新增「10 规范符合性」章（对齐 docs/规范/20-解决方案统一设计规范.md）。
 
 ---
 
@@ -27,24 +27,24 @@
 - 代码实现与修改（本批任务铁律：只产出文档，无代码变更、无 git commit）；
 - 基座镜像内部实现（归 REQ-003 devbox-ssh）、Magpie 网关实现（归 REQ-002 magpie-gw）、MCP 定制服务（归 REQ-001 mcp-gw）、Tailscale sidecar 实现（归 REQ-005 devbox-ts）；
 - **工程遗留问题与弥补待办**：全文迁至 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（§11 引用）；
-- 本文档不视为 docs/16 G-04「docs/ 最小集（01/03/04）」整改的完成凭证（GAP-004-01）。
+- 本文档不视为 docs/规范/16 G-04「docs/ 最小集（01/03/04）」整改的完成凭证（GAP-004-01）。
 
 ## 2 规范性引用文件
 
 | 引用 | 用途 |
 |---|---|
 | `AGENTS.md`（仓库根） | 全局硬性约束（§3 脚本边界/诚实性/配置单一来源） |
-| `docs/00-文档管理规范.md` | 文档编号与修订历史规范 |
-| `docs/01-镜像管理规范.md` | 镜像 tag 通道与 rolling 别名口径 |
-| `docs/02-网络方案.md` | 部署口径（§8 引用其 devbox-dsh 部署壳表述） |
-| `docs/10-CI流水线设计.md` 及 10.1/10.2/10.4 | CI 触发矩阵、产物出口、W3 改造清单（§7.3 引用） |
-| `docs/13.1-备份与快照库.md` | 备份仓与快照契约、bk_* 函数族、收编清单（§9 引用） |
-| `docs/13.2-配置渲染与校验库.md` | render-config 渲染链口径 |
-| `docs/14-重复代码清理方案.md` | 游离文件 devbox-ssh-v21/config.yaml 处置前置（§9.4 引用） |
-| `docs/15-通用一键还原设计规范.md` | 还原分级 L1/L2/L3 与适配矩阵（§9.5 引用） |
-| `docs/16-代码解决方案设计规范.md` | 方案目录规范与 G-04/G-05 整改条目（GAP 文档引用） |
-| `docs/18-devbox-stack移除方案.md` | Q4/Q7 遗留与移除走向（GAP 文档引用） |
-| `docs/19-Key统一管理规范.md` | key 链唯一权威（§6.7、§9 引用，不重复登记） |
+| `docs/规范/00-文档管理规范.md` | 文档编号与修订历史规范 |
+| `docs/规范/01-镜像管理规范.md` | 镜像 tag 通道与 rolling 别名口径 |
+| `docs/规范/02-网络方案.md` | 部署口径（§8 引用其 devbox-dsh 部署壳表述） |
+| `docs/规范/10-CI流水线设计.md` 及 10.1/10.2/10.4 | CI 触发矩阵、产物出口、W3 改造清单（§7.3 引用） |
+| `docs/规范/13.1-备份与快照库.md` | 备份仓与快照契约、bk_* 函数族、收编清单（§9 引用） |
+| `docs/规范/13.2-配置渲染与校验库.md` | render-config 渲染链口径 |
+| `docs/规范/14-重复代码清理方案.md` | 游离文件 devbox-ssh-v21/config.yaml 处置前置（§9.4 引用） |
+| `docs/规范/15-通用一键还原设计规范.md` | 还原分级 L1/L2/L3 与适配矩阵（§9.5 引用） |
+| `docs/规范/16-代码解决方案设计规范.md` | 方案目录规范与 G-04/G-05 整改条目（GAP 文档引用） |
+| `docs/规范/18-devbox-stack移除方案.md` | Q4/Q7 遗留与移除走向（GAP 文档引用） |
+| `docs/规范/19-Key统一管理规范.md` | key 链唯一权威（§6.7、§9 引用，不重复登记） |
 | `docs/tasks/README.md` | 治理任务拆分索引（GAP 文档 §4 弥补路线对齐） |
 | `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` | 本方案差距总表与弥补待办唯一载体（§11 引用） |
 | `common/layered-image-build/`（IMG-LAYER-002 共享引擎） | 分层构建引擎，方案内不复制引擎代码 |
@@ -57,13 +57,13 @@
 | Cordis / patch 层 | DSH 的 profile 组合体系：`cordis.yml` 为空根，树由 package.json `dsh.profile.bundles`、`cordis.patch.yml` 与 `--patch` 叠加构成（`config/dsh/cordis.yml:1-4`）；patch 运行期由 magpie Agents UI 管理（`config/dsh/cordis.patch.yml:1`） |
 | 插件骨架（skel） | 构建期生成、随镜像置于 `/etc/skel/.dsh/profiles/desktop/` 的 profile 种子（`Dockerfile.dsh:85`） |
 | 网关模式 / 兼容模式 | 以 `MAGPIE_GW_URL` 判定：非回环值 = 网关模式（magpie-gw 独立栈）；空/`127.0.0.1:3425`/`localhost:3425` = 兼容模式（回环内嵌旧路径）（`entrypoint.d/45-gw.sh:29-34`） |
-| 回环 key 链 | 兼容模式下 usage key 经本地凭证库生成并持久化于 `/var/lib/devbox/magpie-gateway-key`，DSH provider 经回环 3425 携 key 调用（`docs/19` 表行 3/149） |
+| 回环 key 链 | 兼容模式下 usage key 经本地凭证库生成并持久化于 `/var/lib/devbox/magpie-gateway-key`，DSH provider 经回环 3425 携 key 调用（`docs/规范/19` 表行 3/149） |
 | trusted-host | DSH web 校验 `X-Forwarded-Host` 的显式信任名单；本方案启动期收集五类来源逐个传入 `--trusted-host`，禁通配符（`entrypoint.d/60-dsh.sh:224-297`） |
 | sidecar | devbox-ts 容器（REQ-005）：持有 Tailscale 身份与网络栈，主容器 `network_mode: "service:devbox-ts"` 共享（`docker-compose.yml:67`） |
 | 内容寻址 tag | 镜像 tag `dsh-<hash12>` 形态，由分层构建引擎产出（`README.md:18`、`layered/config/layers.yaml:8`） |
 | 单文件全量备份 | `backup-credentials.sh` 产物形态：`backup/<host>.yaml`（600）六节结构 meta/services/credentials/tokens/runtime_links/sites（+deploy_state 内嵌），一台机器全部信息归档于一个文件（`develop/devbox/local/scripts/backup-credentials.sh:4-9,77-119`） |
 | 栈字段 | 部署值备份索引 `index.yaml` 中每条记录的检索字段集：sharecode/host/deployed_at/image_digest/profile/ts_hostname（`develop/devbox/local/scripts/backup-deploy-values.sh:5-6,73-86`） |
-| 还原分级 L1/L2/L3 | docs/15 §4 统一契约：L1 compose restart / L2 up --force-recreate / L3 down -v 全删重建+配置重拉（`docs/15:97,22`） |
+| 还原分级 L1/L2/L3 | docs/规范/15 §4 统一契约：L1 compose restart / L2 up --force-recreate / L3 down -v 全删重建+配置重拉（`docs/规范/15:97,22`） |
 | reset 口径 | `docker compose -p devbox down -v --remove-orphans` 全删重建（`solutions/devbox-ssh/tools/runtime/redeploy-clean.sh:15`）；命名卷随之销毁，宿主 bind 不受影响（§9.5） |
 
 ## 4 原始需求
@@ -89,7 +89,7 @@
 | 关注点 | 归属 | 依据 |
 |---|---|---|
 | 基座运行时（系统基座/语言工具链/服务面/ssh+auth-gate/入口框架/渲染引擎） | **REQ-003 devbox-ssh** | 本方案镜像 `FROM devbox-ssh:ssh`（digest 固定，`README.md:5-11`、`layers.yaml:3-4`、`Dockerfile.dsh:3-5`） |
-| 模型与 MCP 网关 | **REQ-002 magpie-gw** | v20 D2 起内嵌 magpie 容器移除，面板/网关走 magpie-gw 独立栈；DSH 经 magpie provider 接入（`docker-compose.yml:53-54,94`；key 链唯一权威见 `docs/19`） |
+| 模型与 MCP 网关 | **REQ-002 magpie-gw** | v20 D2 起内嵌 magpie 容器移除，面板/网关走 magpie-gw 独立栈；DSH 经 magpie provider 接入（`docker-compose.yml:53-54,94`；key 链唯一权威见 `docs/规范/19`） |
 | MCP 定制服务 | **REQ-001 mcp-gw** | 本方案仅保留 stdio 服务持久安装目录 `./mcp-servers:/opt/mcp-servers`（`docker-compose.yml:119`），不实现服务本体 |
 | devbox-ts（Tailscale sidecar） | **REQ-005 devbox-ts** | 拍板形态 = 独立方案 + 附加组件编排；本文档只写接口引用（端口发布在 sidecar、共享 netns），不内嵌其实现 |
 | DSH 应用差量（钩子真身/DSH 配置/插件链/bats/tests/DSH 专属工具） | **本方案（REQ-004）** | `README.md:13-16`、`layers.yaml:26-41` copy_entries 全集 |
@@ -114,7 +114,7 @@
 
 ### 4.6 整改归属口径（一行注记）
 
-docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 vs 需求简报「T-19 域」）及 G-04/G-05 现状（`docs/16:298-299`，均待执行）——详见 GAP 文档 §3.1/§3.2（GAP-004-01/02、GAP-004 归属差异条目）；本文档 §6.7 已把 settings/patch 契约写实，可作 G-05 输入，但不构成整改完成凭证。
+docs/规范/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 vs 需求简报「T-19 域」）及 G-04/G-05 现状（`docs/规范/16:298-299`，均待执行）——详见 GAP 文档 §3.1/§3.2（GAP-004-01/02、GAP-004 归属差异条目）；本文档 §6.7 已把 settings/patch 契约写实，可作 G-05 输入，但不构成整改完成凭证。
 
 ## 5 实现方式（勘查实况）
 
@@ -218,7 +218,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 - DSH 经 magpie provider 接入：`settings.yaml` 两组 provider 的 `baseURL` 均指向 `${MAGPIE_GW_URL}/v1`，鉴权 env 为 usage key（`config/dsh/settings.yaml:3-9,42-46`）。
 - 网关模式（v20 D2 主形态）：`MAGPIE_GW_URL` 由 kit values 渲染（默认 `http://127.0.0.1:3425`，`docker-compose.yml:94`）；面板探测上游 `MAGPIE_PANEL_BASE`（默认 `https://127.0.0.1:8000`，`docker-compose.yml:99`）；`MAGPIE_API_BASE` 供 Caddy `/v1/*` 网关上游（gw 模式 = gw url，兼容模式回落回环 3425，`docker-compose.yml:100`）。
-- 回环 key 链：usage key `MAGPIE_GW_USAGE_KEY`（兼容模式回落旧变量名，`docker-compose.yml:97`）与面板 `MAGPIE_WEB_KEY`（`?k=` 渲染用，:98）——登记、轮换、流向的唯一权威为 `docs/19`（表行 1/3/10/149/150），本文不重复登记。
+- 回环 key 链：usage key `MAGPIE_GW_USAGE_KEY`（兼容模式回落旧变量名，`docker-compose.yml:97`）与面板 `MAGPIE_WEB_KEY`（`?k=` 渲染用，:98）——登记、轮换、流向的唯一权威为 `docs/规范/19`（表行 1/3/10/149/150），本文不重复登记。
 
 ### 6.4 对 REQ-005 devbox-ts（sidecar）
 
@@ -248,7 +248,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 - 容器内监听：`dsh web --host 127.0.0.1 --port 3081 --no-open --public-url "$DSH_PUBLIC_URL" [--trusted-host ...]×N`（`60-dsh.sh:296-297`）。
 - 对外入口：基座 Caddy `/dsh/` 反代；EXPOSE `22 8080 10000 10001`（`Dockerfile.dsh:121`）；Caddy 监听 `=WEB_PORT`（宿主/TS 同端口）。
-- 免登链接：启动日志抓取 `token=` 链接落 `/run/devbox/dsh/url.txt`（`60-dsh.sh:332-334`）；token 随容器重建重签发（docs/19 表行 10）。
+- 免登链接：启动日志抓取 `token=` 链接落 `/run/devbox/dsh/url.txt`（`60-dsh.sh:332-334`）；token 随容器重建重签发（docs/规范/19 表行 10）。
 
 #### 6.7.2 env 契约（节选，全集见附录 C）
 
@@ -258,7 +258,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 | `MAGPIE_GW_URL` | `http://127.0.0.1:3425` | 网关 API 基址；回环=兼容模式 | `docker-compose.yml:94`、`45-gw.sh:26` |
 | `MAGPIE_API_BASE` | `${MAGPIE_GW_URL}` | Caddy `/v1/*` 网关上游 | `docker-compose.yml:100` |
 | `MAGPIE_PANEL_BASE` | `https://127.0.0.1:8000` | Caddy /magpie、/console 上游 | `docker-compose.yml:99`、`45-gw.sh:27` |
-| `MAGPIE_GW_USAGE_KEY` / `MAGPIE_WEB_KEY` | kit values 渲染 | 网关 usage key / 面板 web key（值零出现，登记归 docs/19） | `docker-compose.yml:97-98` |
+| `MAGPIE_GW_USAGE_KEY` / `MAGPIE_WEB_KEY` | kit values 渲染 | 网关 usage key / 面板 web key（值零出现，登记归 docs/规范/19） | `docker-compose.yml:97-98` |
 | `DSH_PUBLIC_URL` | 空（启动链解析） | 对外地址显式覆盖（M15 链最高优先） | `docker-compose.yml:96`、`60-dsh.sh:202-223` |
 | `WEB_PORT` / `SSH_PORT` | `8000` / `2222` | 入口与 ssh 宿主端口（发布在 sidecar） | `docker-compose.yml:44-45,84-85` |
 
@@ -287,7 +287,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 ### 7.1 方案内测试资产（实存清单）
 
 - bats：`tests/{smoke,entry-matrix,policy,vpn,dsh,gw,mounts,ts-lan,v13-seeding-watermark,v14-ts-sidecar,v17-dsh-bridge}.bats` 共 11 个容器内用例文件（`layers.yaml:34`、`tests/` 实存）；另有 `tests/ts/`（mock-tailscale-api + 2 用例 + run 脚本）。
-- 入口：`tests/run-tests.sh`（docs/16 §7.1 红线：CI 一律经固定入口）；`tests/MATRIX.md` 为服务×入口 1v1 矩阵（每格要么有断言用例号、要么显式 SKIP 注明缺失 env，`MATRIX.md:2-4`）；`tests/REAL-HOST.md` 承载真机逐项勾选。
+- 入口：`tests/run-tests.sh`（docs/规范/16 §7.1 红线：CI 一律经固定入口）；`tests/MATRIX.md` 为服务×入口 1v1 矩阵（每格要么有断言用例号、要么显式 SKIP 注明缺失 env，`MATRIX.md:2-4`）；`tests/REAL-HOST.md` 承载真机逐项勾选。
 - 浏览器 E2E：`tools/runtime/e2e-browser.mjs`（Playwright，tools 层烘焙运行时）；构建期冒烟 `tools/build/smoke-browser.mjs`（`Dockerfile.tools:32`）。
 - 注：`MATRIX.md:31-33` 用例计数（13 文件/147 例）与部分路径沿自 devbox 拆分前口径（含 `solutions/devbox/tests` 旧路径引用与 9999 端口入口清单，`MATRIX.md:32-35,38`），devbox-dsh 域内精确用例数以 `run-tests.sh` 实跑输出为准——刷新待执行（GAP-004-07/11）。
 
@@ -302,7 +302,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 - `validate`（:41-53）：全量 `bash -n` 语法检查（:43）→ 引擎单测 `engine.bats`（:47）→ compose config 校验（:49-52）。
 - `build`（:55-81）：wait-digest 上游就绪（:67）→ ALIAS_PUSH 门禁构建（:72-74）→ 谱系校验 `verify.sh devbox-dsh all`（:75-76）→ tag retention `KEEP=3`（:77-81）。
 - 触发：paths 监听本方案目录 + 上游 `solutions/devbox-ssh/**`（:13 及触发段）。
-- 改造清单引用 docs/10.4 §6 W3（C-301 触发改造 / C-302 KEEP 迁 config / C-303 wait-digest 包名核查 / C-304 缓存与产物落地），docs/16 G-20（CI bats 直调核对）——细节登记 GAP 文档，本文引用不重复。
+- 改造清单引用 docs/规范/10.4 §6 W3（C-301 触发改造 / C-302 KEEP 迁 config / C-303 wait-digest 包名核查 / C-304 缓存与产物落地），docs/规范/16 G-20（CI bats 直调核对）——细节登记 GAP 文档，本文引用不重复。
 
 ## 8 部署方式
 
@@ -315,7 +315,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 ### 8.2 deploy-up 栈编排与 depends_on 链
 
-- **deploy-up（基座部署面，v21）**：`solutions/devbox-ssh/deploy-up.sh` 读取 deploy state 清单 → compose env 注入（`config/mirrors.lock.json` 锁镜像 digest）→ `docker compose -p devbox` 拉起本方案 compose 栈 → up 后自动设置 tailscale serve（勘查依据 `docs/15:277`；v21 `init --backup-repo` 产出 deploy state 见 `docs/15:274`）。该编排面归 REQ-003 devbox-ssh，本方案只消费其产物。
+- **deploy-up（基座部署面，v21）**：`solutions/devbox-ssh/deploy-up.sh` 读取 deploy state 清单 → compose env 注入（`config/mirrors.lock.json` 锁镜像 digest）→ `docker compose -p devbox` 拉起本方案 compose 栈 → up 后自动设置 tailscale serve（勘查依据 `docs/规范/15:277`；v21 `init --backup-repo` 产出 deploy state 见 `docs/规范/15:274`）。该编排面归 REQ-003 devbox-ssh，本方案只消费其产物。
 - **depends_on 链**：`devbox depends_on: devbox-ts (condition: service_healthy)`（`docker-compose.yml:68-70`）——devbox-ts healthcheck（`tailscale status`，:46-51）通过后 devbox 才启动；devbox 自身 healthcheck（`/login` 200/302，:71-76）为栈就绪判据。共享 netns 模式下网络栈由 devbox-ts 持有（`network_mode: "service:devbox-ts"`，:67），故顺序链不可倒置。
 - 启动顺序总览：devbox-ts（healthy）→ devbox（`start_dsh()` 12 步启动链，§5.4）→ 前台 Caddy 守护；magpie 由 magpie-gw 独立栈另行拉起（不在本栈 depends_on 链内）。
 
@@ -327,7 +327,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 - 宿主侧差量：`ports: !override` 强制 `WEB_PORT` 显式指定（`:?` 缺失即报错不静默）、SSH 回环绑定（`compose.local.yml:16-18`）；工作区/浏览目录挂载 `!override`（`WB_WORKSPACE_DIR`/`WB_HOST_BROWSE_DIR` 禁止 `/`，`compose.local.yml:21-24`）。
 - 一键入口：`./scripts/start.sh`（DL-003 v1.0）——.env 缺失时由 `detect-env.sh` 渲染（:15）→ 等待 dockerd（:23-27）→ 拉镜像（失败回落本地镜像并记录降级，:32-39）→ compose up（:43-48）→ 完成提示（:51-52）→ **DL-009 P2 异步凭证备份**（sleep 20 后 `backup-credentials.sh --push`，失败不阻断，:54-59）。
 - 停止：`./scripts/stop.sh`——默认 `compose down` 保留数据卷；`REMOVE_VOLUMES=1` 时 `down --volumes`（命名卷 tailscale-state 随删，`stop.sh:4-6,18-24`；详见 §9.5）。
-- 多机部署编排口径：docs/18 移除 devbox-stack 后该口径空缺（Q4，`docs/18:72,275`），承接口径待需求方确认（GAP-004-04）。
+- 多机部署编排口径：docs/规范/18 移除 devbox-stack 后该口径空缺（Q4，`docs/规范/18:72,275`），承接口径待需求方确认（GAP-004-04）。
 
 ## 9 备份方式（勘查规范节）
 
@@ -353,7 +353,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 - **收集**：`docker exec` 运行中 devbox 容器，自 PID1 environ 与 `/run/devbox/*` 以 base64 传输，收集门户口令与 session cookie、dev/root 口令、系统视图口令、magpie web/gateway key、GH token、Tailscale api/auth key、TS 主机名与 IP、DSH 免登链接、SERVICES.md 服务清单（:29-53）。
 - **产物**：`develop/devbox/local/backup/<host>.yaml`（600，umask 077；host 取 deploy state `meta.host` 回落宿主短名，:23-27,63,120），六节结构：`meta`（host/generated/container/profile）/ `services`（services_md）/ `credentials`（portal/devbox/views/magpie/git）/ `tokens`（gh_token/tailscale）/ `runtime_links`（ts_domain/ts_ipv4/dsh_login_url）/ `sites`（tsipv/tsipv4/upstreams，解析 `solutions/devbox-ssh/config/vpn/Caddyfile` 全部路由，:64-114,77-119）。
 - **deploy_state 内嵌**：`solutions/devbox-ssh` 侧 deploy state 清单全文并入第六节（:115-118）。
-- **推送**：`--push` 时经 `backup-lib.backup_push_file` 写入 backup 私有仓 `devbox-local/<host>.yaml` 并提交推送；同时清理仓内旧双文件制产物（values.local.yaml / deploy state 散件，:123-131）。备份私仓定位与 token 链登记见 `docs/19:170,173-177`，值零出现。
+- **推送**：`--push` 时经 `backup-lib.backup_push_file` 写入 backup 私有仓 `devbox-local/<host>.yaml` 并提交推送；同时清理仓内旧双文件制产物（values.local.yaml / deploy state 散件，:123-131）。备份私仓定位与 token 链登记见 `docs/规范/19:170,173-177`，值零出现。
 - **还原口径**：部署新环境时把该文件 `credentials/tokens/deploy_state` 段回填本地凭证库与 `config/values.yaml`；链接/DSH token 为动态项由启动时自动生成（脚本头注释 :10-11）。
 
 #### 9.2.2 backup-deploy-values.sh（部署值异地副本与栈字段索引）
@@ -366,7 +366,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 #### 9.2.3 backup-lib.sh（本地 git 链路函数库）
 
 - 提供 `backup_indent4 / backup_collect_routes / backup_git_push / backup_push_file`（v6.5），以本地 git 命令链（blob→commit→push）写备份仓。
-- 与共享引擎 `common/backup-lib.sh` 的 `bk_*` REST 链路（docs/13.1 §6.1）**平行并存**：本方案部署壳走本地 git 实现，未走统一收编函数族——收编缺口登记 GAP-004-14。
+- 与共享引擎 `common/backup-lib.sh` 的 `bk_*` REST 链路（docs/规范/13.1 §6.1）**平行并存**：本方案部署壳走本地 git 实现，未走统一收编函数族——收编缺口登记 GAP-004-14。
 
 ### 9.3 插件市场 profile 备份与还原（gist 链）
 
@@ -376,10 +376,10 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 ### 9.4 基座 v21 配置备份链（config 备份仓 path devbox-ssh/config.yaml 口径）
 
-- **备份链**：v21 `init --backup-repo --backup-branch --backup-path` 拉取 / 本地生成后 `config-push`（推送 + sha256 回读比对，不一致 exit 4）保证本地 ≡ 远端；`config-fetch` 按退出码 0/1/2/3 拉取并 yq 轻校验（`docs/13.1` §6.2-6.3；`docs/15:274-275`）。
-- **备份仓定位栈字段**：`CONFIG_REPO=<owner>/devbox-backup`、`CONFIG_PATH=devbox-ssh/config.yaml`（登记于 `docs/19:176`）——即「config 备份仓 path `devbox-ssh/config.yaml`」口径；配置唯一源 `/etc/devbox/config.yaml`（`docs/15:274`）。
+- **备份链**：v21 `init --backup-repo --backup-branch --backup-path` 拉取 / 本地生成后 `config-push`（推送 + sha256 回读比对，不一致 exit 4）保证本地 ≡ 远端；`config-fetch` 按退出码 0/1/2/3 拉取并 yq 轻校验（`docs/规范/13.1` §6.2-6.3；`docs/规范/15:274-275`）。
+- **备份仓定位栈字段**：`CONFIG_REPO=<owner>/devbox-backup`、`CONFIG_PATH=devbox-ssh/config.yaml`（登记于 `docs/规范/19:176`）——即「config 备份仓 path `devbox-ssh/config.yaml`」口径；配置唯一源 `/etc/devbox/config.yaml`（`docs/规范/15:274`）。
 - **配置内容五节**：identity / network / auth / services / backup（`backup` 节即备份仓 repo/branch/path 栈字段，契约归 REQ-003 §4.4，本文不重复）。
-- **游离文件警示**：仓库根 `devbox-ssh-v21/config.yaml`（861B，v21 init 生成的历史配置源）含真实凭证；删除前置 = 确认 config-push 备份链已覆盖，随后 git rm 并清理空目录（`docs/14:86,102,112-114`）——**待执行**（GAP 文档登记，本文档仅指涉，不复制其内容）。
+- **游离文件警示**：仓库根 `devbox-ssh-v21/config.yaml`（861B，v21 init 生成的历史配置源）含真实凭证；删除前置 = 确认 config-push 备份链已覆盖，随后 git rm 并清理空目录（`docs/规范/14:86,102,112-114`）——**待执行**（GAP 文档登记，本文档仅指涉，不复制其内容）。
 
 ### 9.5 还原与 reset 口径
 
@@ -388,19 +388,19 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 | 停止（保留态） | `./scripts/stop.sh` | 保留命名卷与 bind | 日常停机 | `stop.sh:18-24` |
 | 停止并清卷 | `REMOVE_VOLUMES=1 ./scripts/stop.sh` | **命名卷销毁**（tailscale-state 丢，节点重注册）；bind 不受影响 | 谨慎操作（脚本头自警） | `stop.sh:4-6,18-24` |
 | reset 全删重建 | `docker compose -p devbox --env-file .env down -v --remove-orphans`（`solutions/devbox-ssh/tools/runtime/redeploy-clean.sh:15`） | 同上（L3 语义） | 环境重置；流程=down -v→镜像清理→缓存重置（凭证保留，REQ-003 口径） | `redeploy-clean.sh:15` |
-| 重建拉起 | 重跑 `./scripts/start.sh` 或基座 `deploy-up.sh` | 沿用现有卷/bind | 升级镜像后重建 | `start.sh:43-48`；`docs/15:277` |
-| 还原分级 | docs/15 §4 契约：L1 restart / L2 up --force-recreate / L3 down -v+配置重拉（破坏性需确认） | 逐级加重 | **devbox-dsh 无统一 restore.sh，适配矩阵无本方案行** | `docs/15:97,22,241-246`（GAP-004-13） |
+| 重建拉起 | 重跑 `./scripts/start.sh` 或基座 `deploy-up.sh` | 沿用现有卷/bind | 升级镜像后重建 | `start.sh:43-48`；`docs/规范/15:277` |
+| 还原分级 | docs/规范/15 §4 契约：L1 restart / L2 up --force-recreate / L3 down -v+配置重拉（破坏性需确认） | 逐级加重 | **devbox-dsh 无统一 restore.sh，适配矩阵无本方案行** | `docs/规范/15:97,22,241-246`（GAP-004-13） |
 | 插件市场还原 | `dshmarket-restore.sh`（§9.3） | 仅 profile 文件 | 插件市场丢失/换机 | `dshmarket-restore.sh:3-5` |
 
 - **down -v 语义口径（规范）**：`-v` 只删命名卷（本栈仅 `tailscale-state` 一个），宿主 bind（./data、./config、./mcp-servers）不受影响；故「reset 后数据仍在、TS 身份丢失」是现行语义——TS 身份重注册成本与规避（如卷快照）登记 GAP-004-16。
-- **还原通道缺口**：本方案两容器栈未提供 docs/15 §4 契约的 `restore.sh`（L1/L2/L3、--dry-run/--json、verify 门槛），docs/15 §4.9 适配矩阵亦无本方案行——待补齐（GAP-004-13；先例与模板见 devbox-ssh `tools/v21/restore.sh` 规划，`docs/15:244`）。
+- **还原通道缺口**：本方案两容器栈未提供 docs/规范/15 §4 契约的 `restore.sh`（L1/L2/L3、--dry-run/--json、verify 门槛），docs/规范/15 §4.9 适配矩阵亦无本方案行——待补齐（GAP-004-13；先例与模板见 devbox-ssh `tools/v21/restore.sh` 规划，`docs/规范/15:244`）。
 
 ### 9.6 备份域缺口汇总（→GAP 文档）
 
 | 缺口 | 编号 | 状态 |
 |---|---|---|
-| 无统一 restore.sh，docs/15 §4.9 无本方案行 | GAP-004-13 | 待执行 |
-| 备份三件套未入 docs/13.1 收编清单（平行 git 链路） | GAP-004-14 | 待执行 |
+| 无统一 restore.sh，docs/规范/15 §4.9 无本方案行 | GAP-004-13 | 待执行 |
+| 备份三件套未入 docs/规范/13.1 收编清单（平行 git 链路） | GAP-004-14 | 待执行 |
 | 备份为部署时一次性 + 手动，无周期任务 | GAP-004-15 | 待确认 |
 | tailscale-state 命名卷在 down -v 语义下销毁、无备份 | GAP-004-16 | 待评估 |
 | start/stop.sh 旧路径与旧端口口径残留（旧仓名兜底镜像、8080 自检提示、BASE_DIR 指向已退役 solutions/devbox） | GAP-004-17 | 待执行 |
@@ -408,7 +408,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 ## 10 规范符合性
 
-本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名或环境变量名指代。
+本章依据 `docs/规范/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP-REQ-004-devbox-dsh-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/规范/19 登记名或环境变量名指代。
 
 ### 10.1 镜像命名与 tag 通道
 
@@ -427,7 +427,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 |---|---|---|
 | 部署面单入口 deploy-up.sh（init→up→verify→backup 四阶段） | 差距 | 本方案无独立部署单入口；生产编排归基座 deploy-up.sh/develop/devbox/local（本文 §8.2-8.3，本方案仅消费）→ GAP-004-13 |
 | init 双模式（--backup-repo / --local） | 待整改 | init 渲染归基座 v21 init（REQ-003 §8.1），方案级 init 适用性待 T-16 验收域核定 |
-| restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 差距 | 无方案级 restore.sh；docs/15 §4.9 矩阵无 devbox-dsh 行 → GAP-004-13 |
+| restore.sh L1~L4 契约（--dry-run/--json/退出码/锁/回滚） | 差距 | 无方案级 restore.sh；docs/规范/15 §4.9 矩阵无 devbox-dsh 行 → GAP-004-13 |
 | 配置来源链三层（显式 > 现配置 → 备份仓 → fresh） | 待整改 | 无来源链实现，随 T-16 验收域核定 |
 | 备份 path 固定契约（<方案>/config.yaml） | 待整改 | 无固定 path 契约实现，随 T-16 验收域核定 |
 | 方案文档族最小集＋验收闭环 | 差距 | docs/ 最小集（01/03/04）缺失 → GAP-004-01（T-18）＋T-16 |
@@ -470,12 +470,12 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 | 检查项 | 判定 | 证据 / 引用 |
 |---|---|---|
-| 密钥登记 docs/19 §5（先登记后部署） | 符合 | `docs/19:115-131` 行 10/11/12；`docs/19:149-150` |
+| 密钥登记 docs/规范/19 §5（先登记后部署） | 符合 | `docs/规范/19:115-131` 行 10/11/12；`docs/规范/19:149-150` |
 | 密钥注入统一 manifest 渲染器＋credentials-lib/credentials.sh | 符合 | kit values magpie_gw.* 渲染（README:15-16）＋基座 credentials-lib 通道 |
 | 仓库零真实密钥（.gitignore 拦截＋占位样例） | 符合 | `settings.yaml:7-9` {{MAGPIE_GW_URL}} 占位入库＋compose 值零出现（`:97-98`） |
 | 渲染产物 0600＋密钥零日志纪律 | 符合 | 600/664 权限矩阵守卫（`60-dsh.sh:341-373`） |
-| 运行时注入走 docs/19 §7 通道 | 符合 | docs/19 §7 通道 |
-| 轮换流程 docs/19 §8（周期待批示） | 待整改 | key 治理周期待确认 → GAP-004-03＋docs/19:247 |
+| 运行时注入走 docs/规范/19 §7 通道 | 符合 | docs/规范/19 §7 通道 |
+| 轮换流程 docs/规范/19 §8（周期待批示） | 待整改 | key 治理周期待确认 → GAP-004-03＋docs/规范/19:247 |
 
 ### 10.7 小结
 
@@ -498,10 +498,10 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 | smoke/TS | `entrypoint.d/90-smoke.sh:11-51`；`entrypoint.d/70-tailscale.sh:1-12` |
 | 配置契约 | `config/dsh/settings.yaml:1-9,42-46`；`config/dsh/cordis.patch.yml:1-13`；`config/dsh/cordis.yml:1-4`；`config/vpn/Caddyfile`（随层 COPY，`Dockerfile.dsh:104-106`） |
 | 构建/校验 | `scripts/build.sh:12-24`；`layered/verify.sh:14-36` |
-| CI | `.github/workflows/devbox-dsh-build.yml:7-21,41-53,55-81`；`docs/10.4:85-96`（W3 C-301~C-304） |
+| CI | `.github/workflows/devbox-dsh-build.yml:7-21,41-53,55-81`；`docs/规范/10.4:85-96`（W3 C-301~C-304） |
 | 部署壳 | `develop/devbox/local/compose.local.yml:4-7,16-18,21-24`；`develop/devbox/local/scripts/start.sh:5-8,15,29,32-39,43-48,51-59`；`develop/devbox/local/scripts/stop.sh:4-6,18-24` |
-| 备份链 | `develop/devbox/local/scripts/backup-credentials.sh:2-11,23-27,29-53,64-119,123-131`；`develop/devbox/local/scripts/backup-deploy-values.sh:5-6,26-40,44-52,56-58,73-86,97`；`develop/devbox/local/scripts/backup-lib.sh`（v6.5 四函数）；`docs/13.1` §6.1-6.3、§8；`docs/15:22,97,241-246,274-277`；`docs/19:160,170,173-177`；`docs/14:86,102,112-114`；`solutions/devbox-ssh/tools/runtime/redeploy-clean.sh:15` |
-| key 链 | `docs/19:115-131,149-150,252,318-323,366` |
+| 备份链 | `develop/devbox/local/scripts/backup-credentials.sh:2-11,23-27,29-53,64-119,123-131`；`develop/devbox/local/scripts/backup-deploy-values.sh:5-6,26-40,44-52,56-58,73-86,97`；`develop/devbox/local/scripts/backup-lib.sh`（v6.5 四函数）；`docs/规范/13.1` §6.1-6.3、§8；`docs/规范/15:22,97,241-246,274-277`；`docs/规范/19:160,170,173-177`；`docs/规范/14:86,102,112-114`；`solutions/devbox-ssh/tools/runtime/redeploy-clean.sh:15` |
+| key 链 | `docs/规范/19:115-131,149-150,252,318-323,366` |
 | 遗留项（迁出） | `docs/GAP-REQ-004-devbox-dsh-差距与待办.md`（原 §11 全部证据点随之迁移） |
 
 ## 附录 B 插件清单源现状（config/dsh/plugin-sources.yaml，2026-12-14 勘查）
@@ -513,7 +513,7 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 ## 附录 C env 契约全集（docker-compose.yml devbox 服务 environment 段，:77-110）
 
-`HOST_UID/HOST_GID/DEV_USER`（属主基准）· dev/root 密码变量（值零出现，登记见 docs/19 表行 11/12）· `PUBLIC_URL/DSH_PUBLIC_URL`（对外地址）· `WEB_PORT/SSH_PORT/TZ` · `ENABLE_TLS/ENABLE_TAILSCALE/ENABLE_DSH/ENABLE_MAGPIE`（功能开关）· `LAN_IP/TS_HOSTNAME/MAGICDNS_SUFFIX`（渲染与信任来源）· `WB_CONFIG_DIR`（渲染根，默认 `/run/wb-config`）· `MAGPIE_GW_URL/MAGPIE_API_BASE/MAGPIE_PANEL_BASE`（网关三地址）· `MAGPIE_GW_USAGE_KEY/MAGPIE_WEB_KEY`（key，值零出现）· `ENABLE_MARKET_BACKUP/MARKET_BACKUP_INTERVAL`（市场备份开关）· `NPM_REGISTRY/SOURCE_POLICY/GH_PROXY_PREFIX/GH_PROXY/HTTP_PROXY/HTTPS_PROXY/NO_PROXY`（源策略与代理）。
+`HOST_UID/HOST_GID/DEV_USER`（属主基准）· dev/root 密码变量（值零出现，登记见 docs/规范/19 表行 11/12）· `PUBLIC_URL/DSH_PUBLIC_URL`（对外地址）· `WEB_PORT/SSH_PORT/TZ` · `ENABLE_TLS/ENABLE_TAILSCALE/ENABLE_DSH/ENABLE_MAGPIE`（功能开关）· `LAN_IP/TS_HOSTNAME/MAGICDNS_SUFFIX`（渲染与信任来源）· `WB_CONFIG_DIR`（渲染根，默认 `/run/wb-config`）· `MAGPIE_GW_URL/MAGPIE_API_BASE/MAGPIE_PANEL_BASE`（网关三地址）· `MAGPIE_GW_USAGE_KEY/MAGPIE_WEB_KEY`（key，值零出现）· `ENABLE_MARKET_BACKUP/MARKET_BACKUP_INTERVAL`（市场备份开关）· `NPM_REGISTRY/SOURCE_POLICY/GH_PROXY_PREFIX/GH_PROXY/HTTP_PROXY/HTTPS_PROXY/NO_PROXY`（源策略与代理）。
 
 ---
 
@@ -521,6 +521,6 @@ docs/16 G-04/G-05 的任务归属口径差异（docs/tasks T-18/T-19 覆盖域 v
 
 | 版本 | 日期 | 作者 | 变更说明 |
 |---|---|---|---|
-| v1.0 | 2026-12-14 | zeek.zhao | 首版：REQ-004 devbox-dsh 方案独立设计文档；定位/边界/架构/关系/部署/接口/测试/序号映射/工程遗留问题全章按仓库 2026-12-14 实况勘查撰写（附录 A 取证清单）；T-19/T-18 整改归属口径差异、多机部署口径（docs/18 Q4）等标注待确认 |
+| v1.0 | 2026-12-14 | zeek.zhao | 首版：REQ-004 devbox-dsh 方案独立设计文档；定位/边界/架构/关系/部署/接口/测试/序号映射/工程遗留问题全章按仓库 2026-12-14 实况勘查撰写（附录 A 取证清单）；T-19/T-18 整改归属口径差异、多机部署口径（docs/规范/18 Q4）等标注待确认 |
 | v1.1 | 2026-12-14 | zeek.zhao | 文档拆分重构：按拍板六要素重排为原始需求（§4）/实现方式（§5）/架构设计（§6）/测试方法（§7）/部署方式（§8，补 deploy-up 栈编排与 depends_on 链）/备份方式（§9 新增规范节：备份对象盘点、凭证与部署态备份链、gist 插件市场链、v21 配置备份链 devbox-ssh/config.yaml 口径、还原与 reset 口径）；原 §11 工程遗留问题整体迁出至新建 docs/GAP-REQ-004-devbox-dsh-差距与待办.md（§10 改一行引用），新增备份域勘查发现 GAP-004-13~18 一并登记；行号按 2026-12-14 复核校正（start.sh/compose.local.yml/dshmarket-restore.sh 等） |
-| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 16/差距 15/待整改 6），新增差距 GAP-004-19~GAP-004-21 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与 §1.2/规范性引用表章节引用同步更新 |
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「10 规范符合性」章：依据 docs/规范/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 16/差距 15/待整改 6），新增差距 GAP-004-19~GAP-004-21 登记于 GAP 文档；原「工程遗留问题」章顺延为第 11 章；头部版本与 §1.2/规范性引用表章节引用同步更新 |

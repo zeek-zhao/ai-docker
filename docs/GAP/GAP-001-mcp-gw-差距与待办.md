@@ -1,4 +1,6 @@
 # GAP-REQ-001 · mcp-gw 差距与待办
+> v23 路径注记（2026-12-15）：本件为历史勘查/登记文档，正文保持原状；文中旧顶层路径按 v23 结构整理映射（规范类收 docs/规范/，方案类收 docs/方案/ 四件套）；未改写的简写引用以行文语境为准。
+
 > 来源：原 docs/GAP-REQ-001-mcp-gw-差距与待办.md（v22 整改阶段一迁移并更名，2026-12-15）
 
 | 条目 | 内容 |
@@ -25,7 +27,7 @@
 
 | 编号 | 设计要求 | 现状实现（file:line 取证） | 差距描述 | 弥补动作 | 归属任务 | 状态 |
 |---|---|---|---|---|---|---|
-| GAP-01 | 方案文档族含 `docs/04-变更记录.md`（docs/16 §6 G-18：方案目录文档族四件套） | `solutions/mcp-gw/docs/` 仅 `01-方案总览.md`、`03-验证记录.md`，无 04（git ls-files 复核） | 变更记录缺位，FR/ADR 追溯断链（违反 docs/16 §6） | 按 `docs/16` §6 模板补 `docs/04-变更记录.md`，回溯录入提交链（设计文档附录 A.2） | T-19（docs/tasks/T-19-rectify-magpie-mcpgw.md，G-18） | 已执行（2026-12-15 T-19 域 C：docs/04-变更记录.md v1.0 建立，回溯 v1.0 至 T-19 里程碑） |
+| GAP-01 | 方案文档族含 `docs/方案/mcp-gw-04-变更记录.md`（docs/16 §6 G-18：方案目录文档族四件套） | `solutions/mcp-gw/docs/` 仅 `01-方案总览.md`、`03-验证记录.md`，无 04（git ls-files 复核） | 变更记录缺位，FR/ADR 追溯断链（违反 docs/16 §6） | 按 `docs/16` §6 模板补 `docs/方案/mcp-gw-04-变更记录.md`，回溯录入提交链（设计文档附录 A.2） | T-19（docs/tasks/T-19-rectify-magpie-mcpgw.md，G-18） | 已执行（2026-12-15 T-19 域 C：docs/方案/mcp-gw-04-变更记录.md v1.0 建立，回溯 v1.0 至 T-19 里程碑） |
 | GAP-02 | tools/ 按用途三分区 `runtime/`、`build/`、`ops/`（AGENTS §2.2、docs/16 §10 G-19） | `solutions/mcp-gw/tools/` 平铺：四件套 + 备份链三脚本 + lib/（git ls-files 复核） | 未分区，与仓库规范不符 | 按 docs/16 §10 分区迁移并同步引用（docs/03、CI、restore.sh、deploy-up.sh 内路径） | T-19（G-19） | 已执行（2026-12-15 T-19 域 C：runtime/ops/build 三分区+全引用同步（tests/Dockerfile/layered/verify.sh/docs/README），映射登记 tools/README.md） |
 | GAP-03 | 退役方案 mcp-suite 整目录删除（docs/14 §6.2 :116-119：T-02 完成后删 `solutions/mcp-suite/`） | 原状：`solutions/mcp-suite/` 在、registry 双条目并存——已收口（2026-12-15 退役批：目录已删、registry 条目已删 v1.0.2） | 退役未收口风险已消除（AGENTS 名册已同步改写，mcp-gw 取代） | mcp-suite 退役（T-02）后删目录并同步 registry/名册 | T-02（docs/tasks/README.md Batch2） | 已执行（2026-12-15 退役批：目录已删 16ea764、registry 条目已删、AGENTS 名册已改写，mcp-gw 取代） |
 | GAP-04 | 公共库单一来源：备份公共库正源 `common/backup-lib.sh`，方案不持副本（docs/13 §备份公共库 :169） | `tools/lib/backup-lib.sh` 为 magpie-gw 公共库副本（backup-lib.sh:1-12 自述「本文件为 `solutions/magpie-gw/tools/lib/backup-lib.sh` 的副本」；docs/14:99） | 双源漂移风险 | 按收敛走向改引用 `common/`（docs/13:169），删除方案内副本 | T-12（Batch2） | 待执行 |
@@ -34,13 +36,13 @@
 | GAP-07 | CI 触发白名单按 docs/01 §通道收紧（docs/10.4 §10 W7 C-701；docs/10:266 AN-01） | `mcp-gw-build.yml:8-10` 触发 `branches: ["**"]` 全分支 | 全分支即构建推 GHCR，无白名单 | 落地 C-701（push 白名单/路径过滤），回填 docs/03 V6 依据 | T-07（Batch1，CI 批） | 待执行 |
 | GAP-08 | CI 先测后推：镜像过门禁才入 GHCR；tag 走正式通道（docs/10.4 C-702/C-703；docs/10:267 AN-02） | build job 先 `push: true`（:39-43）后跑 test job（:45-47）；tag `final-<UTC 时间戳>`（:30-31） | 红测试镜像已入库；tag 非正式通道 | 落地 C-702（test 前置/独立 build 无推）与 C-703（stable + stable-<yyyymmdd>） | T-07/T-08（Batch1→2） | 待执行 |
 | GAP-09 | 统一还原入口按 docs/15 §4.9 契约落地（设计文档 §8.3） | `tools/restore.sh` 已入库（commit 24a0088，2026-12-14）：L1~L4、--dry-run/--json/--yes、退出码 0/1/2/3/4/5/6/64/130、flock 锁、pre-restore 备份、verify 未过回滚 | 主体已落地；验收与在役验证未执行 | T-16 验收逐项执行并回填 docs/15 §4.9 mcp-gw 行（docs/15:243-245 仍为目标态） | T-16（Batch1） | 部分闭合 |
-| GAP-10 | 部署产物管理符合「不入库 + 登记册溯源」（AGENTS §3.6：产物不入库；`docs/19-Key`统一管理规范） | `deploy/` 三件不入库（compose 拦截生效）；但 `deploy/mcp-gw.yaml` 生产配置无 registry 登记，溯源靠部署现场 | 生产配置溯源弱 | 生产配置元信息（host/stamp/快照名）入 `config/images-registry.yaml` 或部署台账（方式待需求方确认）【已拍板 2026-12-14 B-1：部署台账（registry 只管镜像）】 | T-19 或新登记 | 已拍板：部署台账（2026-12-14）；待执行 |
+| GAP-10 | 部署产物管理符合「不入库 + 登记册溯源」（AGENTS §3.6：产物不入库；`docs/规范/19-Key`统一管理规范） | `deploy/` 三件不入库（compose 拦截生效）；但 `deploy/mcp-gw.yaml` 生产配置无 registry 登记，溯源靠部署现场 | 生产配置溯源弱 | 生产配置元信息（host/stamp/快照名）入 `config/images-registry.yaml` 或部署台账（方式待需求方确认）【已拍板 2026-12-14 B-1：部署台账（registry 只管镜像）】 | T-19 或新登记 | 已拍板：部署台账（2026-12-14）；待执行 |
 | GAP-11 | 方案文档与 docs/10.4 CI 改造清单状态一致（docs/10.4 §10 W7 C-701~C-705 全部待执行） | mcp-gw 文档族未引用 C-701~C-705 编号，CI 现状与改造设计脱节 | 文档间追溯缺引用 | 方案 docs/01/03 补 C-701~C-705 引用与执行状态栏 | T-19 或新登记 | 已执行（2026-12-15 T-19 域 C：docs/01 §5 新增 CI 通道行、docs/03 V6 行补挂 C-701~C-705 引用；执行归 T-07 Batch1） |
-| GAP-12 | 密钥文件拦截出处记载准确（docs/19:334-335 记「solutions/mcp-gw/.gitignore」） | 实况为根 `.gitignore:92-95`（注释 :93 指明 deploy/** 覆盖 mcp-gw）；方案内无 .gitignore 文件（git ls-files 复核） | 出处记载勘误 | 回写 `docs/19-Key统一管理规范.md`:334-335 与 `docs/16`:96-97 出处为根 .gitignore:92-95 | T-20（Batch1） | 待执行 |
+| GAP-12 | 密钥文件拦截出处记载准确（docs/19:334-335 记「solutions/mcp-gw/.gitignore」） | 实况为根 `.gitignore:92-95`（注释 :93 指明 deploy/** 覆盖 mcp-gw）；方案内无 .gitignore 文件（git ls-files 复核） | 出处记载勘误 | 回写 `docs/规范/19-Key统一管理规范.md`:334-335 与 `docs/16`:96-97 出处为根 .gitignore:92-95 | T-20（Batch1） | 待执行 |
 | GAP-13 | 文档与实况一致（AGENTS §3.5 诚实性） | 原状：`AGENTS.md:44` 仓库地图引「mcp-suite 七层链」作现行示例——已改写（2026-12-15：§2.1 标注 mcp-suite 已退役，mcp-gw 取代） | 名册与退役走向脱节已消除 | 随 T-02 退役同步改写 AGENTS §2.1 名册 | T-02 联动 | 已执行（2026-12-15 方案三清理批改写） |
 | GAP-14 | 验证记录表列状态与回填段一致（docs/03 §1 :15-18 表列 V6~V9 待执行 vs :47-49 回填段 V7/V8 全绿、:49 V6 以 run 49070676731(57b437b) 待回填） | 同左 | 表列与回填段时点差 | 统一刷新 docs/03 §1 状态列；V6 以 run 49070676731 回填后置 PASS | T-19 或新登记 | 已执行（2026-12-15 T-19 域 C：V6/V7/V8 表列刷新为 PASS（依据既有回填段与 run 49070676731）；V9 仍待执行（在役依赖，诚实口径）） |
 | GAP-15 | verify 探针协议版本随规范演进（docs/15 §4 探针契约精神） | `tools/verify.py:82` protocolVersion 硬编码 "2024-11-05" | 版本漂移风险（备忘级） | 探针协议版本可配置化或随上游演进登记（非阻塞） | 新登记 | 备忘 |
-| GAP-16 | 局域网边界保持（设计文档 §4.3：网关路由层无鉴权为边界内取舍） | Caddy 无鉴权中间件（render-config.py:113-139 无 basic_auth/forward_auth）；`docs/19-Key`:141-142 | 公网化前置条件未登记 | 登记「公网化前置条件=补网关门禁+重大变更评审」于本文档（备案），不改实现 | —（边界备案） | 边界备案 |
+| GAP-16 | 局域网边界保持（设计文档 §4.3：网关路由层无鉴权为边界内取舍） | Caddy 无鉴权中间件（render-config.py:113-139 无 basic_auth/forward_auth）；`docs/规范/19-Key`:141-142 | 公网化前置条件未登记 | 登记「公网化前置条件=补网关门禁+重大变更评审」于本文档（备案），不改实现 | —（边界备案） | 边界备案 |
 | GAP-17 | 镜像构建通道决策：分层引擎（`common/layered-image-build/`）接入与否（docs/01:181 §13-K5、:352 E6；docs/10.5 关联） | 现状单文件多阶段直构，Dockerfile:2 不依赖旧镜像，registry 标直构无 layers.yaml（`config/images-registry.yaml`:206） | 决策未拍板（原 TBD-3 并入） | 需求方拍板接入/不接入；接入则按 docs/10.5 流程迁移【已拍板 2026-12-14 B-2：两者都接入——mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单，推翻「mcp-gw 暂缓」推荐】 | 待需求方拍板（关联 T-04 域）；实施归实施计划-v2 Wave-IMG IMG-02 | 已拍板：两者都接入（2026-12-14 B-2）；已执行（2026-12-15 IMG-02：layered/ 双层 chain 接入，layered-schema.bats 7 例绿，commit 8b73173） |
 | GAP-18 | mcp-hub→mcp-gw 消费登记配置面可用（设计文档 §6.4 被依赖方表） | magpie-gw 侧 mcp-hub 端点形态可参照（`solutions/magpie-gw/deploy-kit/installer/install.sh:168,:371`）；mcp-hub→mcp-gw 具体登记配置不入仓 | 原 TBD-1：登记面待勘查 | 勘查 mcp-hub 登记 mcp-gw 路由的配置形态与可维护性，结论回填设计文档 §6.4 | 新登记（勘查项） | 待勘查 |
 | GAP-19 | DSH 直连 mcp-gw 配置面可用（设计文档 §6.4 被依赖方表） | DSH 运行环境 MCP 客户端配置不入仓 | 原 TBD-2：直连面待勘查 | 勘查 DSH 侧直连 `https://<宿主IP>:8888/mcp/<route>` 的配置形态，结论回填设计文档 §6.4 | 新登记（勘查项） | 待勘查 |
@@ -86,7 +88,7 @@
 
 **GAP-15（原 LE-15）· verify protocolVersion 硬编码**：verify.py:82 "2024-11-05"，备忘级非阻塞。状态：备忘。
 
-**GAP-16（原 LE-16）· 网关路由层无鉴权**：与设计边界（局域网面，设计文档 §4.3）一致，非违规；登记「公网化前置条件=补网关门禁+重大变更评审」备案（`docs/19-Key`:141-142）。状态：边界备案。
+**GAP-16（原 LE-16）· 网关路由层无鉴权**：与设计边界（局域网面，设计文档 §4.3）一致，非违规；登记「公网化前置条件=补网关门禁+重大变更评审」备案（`docs/规范/19-Key`:141-142）。状态：边界备案。
 
 **GAP-17（原 LE-17 + 原 TBD-3）· 分层构建引擎接入决策**：现状直构自治（Dockerfile:2；registry:206）；接入与否待需求方拍板（docs/01:181 §13-K5、:352 E6）。TBD-3 并入本条。**已拍板（2026-12-14 B-2）：两者都接入**——mcp-gw 与 magpie-gw 均入 common/layered-image-build 清单（实施见 docs/tasks/实施计划-v2-20261214.md Wave-IMG）。状态：已拍板（两者都接入）；待执行。
 

@@ -6,14 +6,14 @@
 | 版本 | v2.0 |
 | 日期 | 2026-12-14 |
 | 依据 | 基于 2026-12-14 静态勘查（源码逐函数阅读 + 全仓 grep；v2.0 补充五类素材勘查）；§5 目标目录结构与 §2.5 归拢总览为**目标态，待执行** |
-| 正式规范 | 仓库级条款见 `docs/13-基础库共享.md`（本文档与其保持一致，冲突时以 docs/13 为准） |
+| 正式规范 | 仓库级条款见 `docs/规范/13-基础库共享.md`（本文档与其保持一致，冲突时以 docs/规范/13 为准） |
 
 ---
 
 ## 1 定位与范围
 
 1. `common/` 是本仓库 **solutions 公共技术能力（技术库）的唯一来源**：备份仓读写、配置统一读取、部署/kit 打包、TS 运维、CI 封装、探针自检等跨方案能力统一沉淀于此，各方案（magpie-gw / mcp-gw / devbox-ssh / devbox-gw 等）按本文件约定的方式引用，**禁止在方案目录内复制实现**。
-2. v2.0 升版：基础库升格为「**基础库（技术库）解决方案**」，按**能力域**组织（backup / config / deploy / ts / ci / verify）；形态决策（维持 `common/` 原地升格 vs 迁 `solutions/tech-lib/`）由 docs/13 §5 承载（推荐前者，待确认）。
+2. v2.0 升版：基础库升格为「**基础库（技术库）解决方案**」，按**能力域**组织（backup / config / deploy / ts / ci / verify）；形态决策（维持 `common/` 原地升格 vs 迁 `solutions/tech-lib/`）由 docs/规范/13 §5 承载（推荐前者，待确认）。
 3. 本文件盘点 `common/` 现有两个库的全部函数接口（§2），给出五类能力归拢总览（§2.5）、全仓引用点清单（§4），并规划目标目录结构（§5，目标态，待执行）。
 4. 本索引的函数契约提取自源码静态阅读，运行行为未逐一回归验证；以源码为最终事实源。
 
@@ -83,7 +83,7 @@
 | 节点生命周期 | `solutions/magpie-gw/tools/tailscale/scripts/{lib,create-node,find-device,up,down,remove-node}.sh` | `ts_api`（Basic auth）；`create-node` 本机 TS IP 识别（Self.ID 踩坑）、名漂移 rename 前置、精确 FQDN 前缀清理、`set --hostname` 改名 |
 | 孤儿清理/状态提取 | `solutions/devbox-gw/tools/runtime/{ts-cleanup.sh,ts-extract-hosts.sh}`（后者 2026-12-14 TS-3 已薄壳化，转发 `common/ts/extract-hosts.sh`） | 四条孤儿判定（Bearer auth 双口径、`TS_API_BASE` 可覆盖、无 key 挂起防 Restarting 循环）；jq 状态提取（本体已下沉 `common/ts/extract-hosts.sh`，git mv 保留历史） |
 
-TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extract_hosts`/节点生命周期）见 docs/13 §8.4；下沉边界（哪些下沉 common、哪些留方案薄适配）见 docs/13 §7.4（门槛例外**待确认**）。
+TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extract_hosts`/节点生命周期）见 docs/规范/13 §8.4；下沉边界（哪些下沉 common、哪些留方案薄适配）见 docs/规范/13 §7.4（门槛例外**待确认**）。
 
 ### 2.5 五类能力归拢总览（v2.0 新增；全部为设计态，整合动作**待执行**）
 
@@ -95,7 +95,7 @@ TS 域契约草案（`ts_api_call`/`ts_find_device`/`ts_judge_orphan`/`ts_extrac
 | ts（TS 运维） | ④TS 相关脚本 | magpie-gw `tools/tailscale/` + devbox-gw `tools/runtime/`；devbox-ssh v21 纯化无 TS 运行时 | `common/ts/`：API 封装合并 + 设备判定 + 状态提取 + 生命周期；方案留薄适配（deploy-up TS 段、--loop 常驻策略） | TS-1～TS-4（4 条，门槛例外待确认）+ TS-5 边界结论 | 待确认（确认后待执行） |
 | ci（流水线封装） | ⑤GitHub 流水线封装 | 8 工作流公共步骤：ghcr 登录两口径、tag 计算 4 种、bats 安装 2 种、wait-digest 3 处、artifact 3 对、GC 3 处、bash -n 5 处、compose config 4 处、失败日志 1 处 | `.github/actions/`（ghcr-login/setup-bats/script-lint）+ `common/ci/`（compute-tag/wait-image/GC 收敛） | CI-1～CI-6（6 条；CI-5 取向、CI-6 立项待确认） | 待执行 |
 
-合计归拢清单 **23 条**（五类）＋ 副本收敛 2 条 ＋ 目录化收尾/升格件若干；逐条动作、来源落点与状态见 `docs/13-基础库共享.md` §7/§10。
+合计归拢清单 **23 条**（五类）＋ 副本收敛 2 条 ＋ 目录化收尾/升格件若干；逐条动作、来源落点与状态见 `docs/规范/13-基础库共享.md` §7/§10。
 
 ## 3 引用方式约定
 
@@ -158,9 +158,9 @@ done
 | 副本 | 与 common 版差异 | 消费方 |
 |---|---|---|
 | `solutions/mcp-gw/tools/lib/backup-lib.sh`（4592 B）+ `config-lib.sh`（10778 B） | 仅 `BK_TOKEN_FILE` 默认路径改为该方案名（6 B 级差异） | `tools/fetch-config.sh:12`、`tools/make-backup.sh:11`、`tools/fetch-legacy.sh:12`、`tests/config-gov.bats:84` |
-| `solutions/devbox-ssh/lib/backup-lib.sh`（5495 B）+ `config-lib.sh`（10778 B） | **实质分叉**：`bk_download_file`/`bk_push_file` 重写为 git 链路（v21-M6，动因：213 出站代理对 api.github.com 写路径 404）；`GIT_PUSH_CRED` 凭证；失败落本地快照（详见 docs/13 附录 B）；副本 `config-lib.sh` 另含 tailscale 凭证段渲染方言 | `tools/v21/config-push:13-15`、`tools/v21/config-fetch:14-17`；devbox-ssh 补注第 5 条强制「备份仓操作一律经 lib/backup-lib.sh」 |
+| `solutions/devbox-ssh/lib/backup-lib.sh`（5495 B）+ `config-lib.sh`（10778 B） | **实质分叉**：`bk_download_file`/`bk_push_file` 重写为 git 链路（v21-M6，动因：213 出站代理对 api.github.com 写路径 404）；`GIT_PUSH_CRED` 凭证；失败落本地快照（详见 docs/规范/13 附录 B）；副本 `config-lib.sh` 另含 tailscale 凭证段渲染方言 | `tools/v21/config-push:13-15`、`tools/v21/config-fetch:14-17`；devbox-ssh 补注第 5 条强制「备份仓操作一律经 lib/backup-lib.sh」 |
 
-> 副本收敛属**待执行**事项，条目化见 §7 与 docs/13 §10。现状 `docs/devbox-ssh-01-方案总览.md（附录D）` D3（需求方 2026-12-13 拍板）为「复用 common 并内嵌为 lib/」，收敛方案不得违背该决策的镜像内可用性目标。
+> 副本收敛属**待执行**事项，条目化见 §7 与 docs/规范/13 §10。现状 `docs/方案/devbox-ssh-01-方案.md（附录D）` D3（需求方 2026-12-13 拍板）为「复用 common 并内嵌为 lib/」，收敛方案不得违背该决策的镜像内可用性目标。
 
 ## 5 目标目录结构（目标态，待执行）
 
@@ -170,7 +170,7 @@ done
 common/
 ├── README.md                    （本文档）
 ├── AGENTS.md                    （案 A 升格件：共享库类裁剪口径补注；待执行）
-├── docs/                        （案 A 升格件：方案书指针，docs/13 为权威；形态待确认。**实体目录已建 2026-12-14**：CFG-2 方言登记件 `config-dialect.md`）
+├── docs/                        （案 A 升格件：方案书指针，docs/规范/13 为权威；形态待确认。**实体目录已建 2026-12-14**：CFG-2 方言登记件 `config-dialect.md`）
 ├── tests/                       （案 A 升格件：run-tests.sh 最小入口=静态检查+契约 mock 冒烟；待执行，修订 v1.0「不设 tests/」口径）
 ├── lib.sh                       （总入口：按需 source 全部子库；待执行）
 ├── backup/                      （备份仓维护域）
@@ -205,7 +205,7 @@ common/
 规划原则：
 
 1. **先收敛副本、后迁移目录**：`common/backup-lib.sh` → `common/backup/backup-lib.sh` 的移动必须与全部引用点候选链更新同一批完成，否则部署面（`COPY common/`、`/kit/common/`）断链。
-2. **只下沉已复用 ≥2 方案的能力**：单方案专用逻辑（如 magpie-gw 的 v5 schema 渲染细节）留在方案内，common 只收通用骨架与契约；门槛例外（TS 域防再分裂预整合）须声明并经需求方确认（docs/13 §4.7）。
+2. **只下沉已复用 ≥2 方案的能力**：单方案专用逻辑（如 magpie-gw 的 v5 schema 渲染细节）留在方案内，common 只收通用骨架与契约；门槛例外（TS 域防再分裂预整合）须声明并经需求方确认（docs/规范/13 §4.7）。
 3. **方案侧只做薄适配层**：通用逻辑在技术库，方案脚本退化为「参数注入 + 调用」（迁移窗口内旧脚本保留并标过渡）。
 4. `common/tests/` 为案 A 升格件（最小入口，静态检查 + 契约 mock 冒烟），修订 v1.0「不设 tests/」口径；真实链路冒烟仍由消费方 `tests/` 承载（`solutions/mcp-gw/tests/config-gov.bats:84` 范式不变）。
 
@@ -226,7 +226,7 @@ common/
 |---|---|---|---|
 | 1 | 删除 `solutions/mcp-gw/tools/lib/` 两份副本，其 4 个消费点改候选链直连 `common/` | mcp-gw | 基础库收敛专项，**待执行** |
 | 2 | devbox-ssh `lib/` 分叉和解（确认 git 通道是否上游化为 common 可选实现），随后副本收敛；随批清理 `entrypoint.sh:52` 陈旧 tailscale 注释 | devbox-ssh + common | 基础库收敛专项，**待执行**（和解方案待确认） |
-| 3 | 五类归拢清单 BK-1～BK-5 / KIT-1～KIT-4 / CFG-1～CFG-4 / TS-1～TS-4 / CI-1～CI-6 按批次一→二→三执行 | 全部涉及方案 → common | 技术库归拢专项，**待执行**（批次一 CFG-2/CFG-4/KIT-2/TS-3/CI-2/CI-3 已落地 2026-12-14，见 §2.4/§2.5/§5 注记与 docs/13 §9；部分条目待确认，清单见 docs/13 §7） |
+| 3 | 五类归拢清单 BK-1～BK-5 / KIT-1～KIT-4 / CFG-1～CFG-4 / TS-1～TS-4 / CI-1～CI-6 按批次一→二→三执行 | 全部涉及方案 → common | 技术库归拢专项，**待执行**（批次一 CFG-2/CFG-4/KIT-2/TS-3/CI-2/CI-3 已落地 2026-12-14，见 §2.4/§2.5/§5 注记与 docs/规范/13 §9；部分条目待确认，清单见 docs/规范/13 §7） |
 | 4 | 案 A 升格件：`common/tests/run-tests.sh` + `common/AGENTS.md` 裁剪声明 + 本 README 总览生效确认 + 根 AGENTS §2.1 补记 `.github/actions/`（后者待确认） | common | 技术库归拢专项批次三，**待执行** |
 | 5 | `common/lib.sh` 总入口与子目录化，同步更新全部引用点候选链与两处 deploy-kit Dockerfile | common 全量 | 技术库归拢专项批次三，**待执行** |
 | 6 | 探针器（expect_status 口径）是否泛化下沉 `common/verify/`；`common/docs/` 实体建目录与否 | mcp-gw / devbox-ssh / common | **待确认**（需求方拍板后转待执行） |
@@ -237,19 +237,19 @@ common/
 |---|---|---|
 | v1.0 | 2026-12-14 | 首版（zeek.zhao）：backup-lib/config-lib 逐函数盘点（16 函数）、全仓引用点勘查（17 处）、目标目录结构（目标态，待执行）、副本分叉登记与收敛计划 |
 | v1.1 | 2026-12-14 | 批次一落地同步（T-11）：§2.4 TS 素材行（extract-hosts 下沉＋薄壳）、§2.5 deploy/config 行状态注记（KIT-2/CFG-2/CFG-4 已落地）、§5 目录树批次一注记（docs/ 实体建目录、credentials.sh、smoke.sh、extract-hosts.sh）、§6 分叉行补登记件与保守默认注记、§7 #3 注记；目录化整理与引用方切换仍待批次二/三 | zeek.zhao（AI 代编） |
-| v2.0 | 2026-12-14 | 升版「基础库（技术库）」（zeek.zhao）：新增 §2.5 五类能力归拢总览（backup/deploy/config/ts/ci 五域、归拢清单 23 条）；§2.3 封装脚本契约、§2.4 TS 现状素材盘点；§5 目标目录树扩充（ts/、ci/、tests/、AGENTS、docs、credentials.sh、kit/ 模板件）；§6 风险登记增 TS 双口径与 CI 凭证口径两行；§7 计划对接 docs/13 §7/§10 三批次；接口表（§2.1/§2.2）不变；结构改为正文＋末章《工程遗留问题》 |
+| v2.0 | 2026-12-14 | 升版「基础库（技术库）」（zeek.zhao）：新增 §2.5 五类能力归拢总览（backup/deploy/config/ts/ci 五域、归拢清单 23 条）；§2.3 封装脚本契约、§2.4 TS 现状素材盘点；§5 目标目录树扩充（ts/、ci/、tests/、AGENTS、docs、credentials.sh、kit/ 模板件）；§6 风险登记增 TS 双口径与 CI 凭证口径两行；§7 计划对接 docs/规范/13 §7/§10 三批次；接口表（§2.1/§2.2）不变；结构改为正文＋末章《工程遗留问题》 |
 
 ## 工程遗留问题（最后一章）
 
-以下问题在 v2.0 改版后仍然开放；解决前相关动作不得声称完成（与 docs/13 §13 同源，此处只列与本索引直接相关项）。
+以下问题在 v2.0 改版后仍然开放；解决前相关动作不得声称完成（与 docs/规范/13 §13 同源，此处只列与本索引直接相关项）。
 
 | # | 问题 | 关联 |
 |---|---|---|
-| 1 | devbox-ssh `lib/` 分叉和解方向未拍板 | §4.3、§6、docs/13 附录 B |
-| 2 | 形态决策（案 A：common/ 原地升格）待需求方最终确认 | §1-2、§5 升格件、docs/13 §5 |
+| 1 | devbox-ssh `lib/` 分叉和解方向未拍板 | §4.3、§6、docs/规范/13 附录 B |
+| 2 | 形态决策（案 A：common/ 原地升格）待需求方最终确认 | §1-2、§5 升格件、docs/规范/13 §5 |
 | 3 | BK-5 仓库文档快照（README 备份）立项与否未拍板 | §2.5、§5 目录树 |
-| 4 | TS 域下沉门槛例外（单方案使用）未拍板 | §2.4、§2.5、docs/13 §7.4 |
+| 4 | TS 域下沉门槛例外（单方案使用）未拍板 | §2.4、§2.5、docs/规范/13 §7.4 |
 | 5 | CFG-3 渲染清单模式统一评审未排期；`common/docs/` 实体建目录与否未定 | §5、§7-6 |
 | 6 | CI-5 GC 收敛二选一、CI-6 失败日志模板化、根 AGENTS §2.1 补记 `.github/actions/` 未拍板 | §2.5、§7-4 |
 | 7 | 探针器下沉 `common/verify/` 未拍板（v1.0 遗留延续） | §5、§7-6 |
-| 8 | `.github/workflows/mirror-sync.yml` 未逐行勘查；docs/01、docs/10 被引条目号未核对 | docs/13 §13 #13/#14 |
+| 8 | `.github/workflows/mirror-sync.yml` 未逐行勘查；docs/规范/01、docs/规范/10 被引条目号未核对 | docs/规范/13 §13 #13/#14 |

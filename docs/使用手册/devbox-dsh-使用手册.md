@@ -8,11 +8,11 @@
 | 版本 | v2.1（v22-GW 网关化决议 · 定位纠正版） |
 | 日期 | 2026-12-15 |
 | 维护人 | zeek.zhao |
-| 读者假设 | 拿不到代码仓库，手里只有 kit 镜像和一台 Linux 宿主（`docs/24-使用手册编写规范.md` 刀口原则） |
+| 读者假设 | 拿不到代码仓库，手里只有 kit 镜像和一台 Linux 宿主（`docs/规范/24-使用手册编写规范.md` 刀口原则） |
 
 > **口径说明（诚实性声明）**
 >
-> - 本文事实源：`solutions/devbox-dsh/`（`config/dsh/` 配置契约、`tools/build/` 薄壳工具、`tests/smoke.bats` B10.5）、`docs/devbox-dsh-01-方案总览.md`、骨架版 v1.0、`docs/tasks/整改方案-20261215b.md` §7/§8。DSH 版本 **0.2.2-rc.5** 为 ghcr devbox-dsh 镜像层运行实例实测（`dsh --version` 与 `/opt/devbox/versions.json` 两处一致）。
+> - 本文事实源：`solutions/devbox-dsh/`（`config/dsh/` 配置契约、`tools/build/` 薄壳工具、`tests/smoke.bats` B10.5）、`docs/方案/devbox-dsh-01-方案.md`、骨架版 v1.0、`docs/tasks/整改方案-20261215b.md` §7/§8。DSH 版本 **0.2.2-rc.5** 为 ghcr devbox-dsh 镜像层运行实例实测（`dsh --version` 与 `/opt/devbox/versions.json` 两处一致）。
 > - 一键部署安装器（kit installer）按 `docs/tasks/整改方案-20261215b.md` §7 与本文并行开发，**本文即其验收标准**：问卷七项（本方案五项＋网关联动两项）参数名与默认值与 installer 代理共享终稿口径（逐字一致）。凡标注「<待 installer 对齐>」之处，以安装器实际行为为准。
 > - 本文所有凭证一律使用占位符，不含真实密钥；示例中的 `<宿主IP>`、`<hash12>`、`<网关Key>` 等按尖括号占位符约定替换。
 
@@ -47,7 +47,7 @@ devbox-dsh ＝「**基座 + DSH 组件 + Magpie 上游接线**的应用容器」
 
 ### 1.3 与 devbox-ssh 的关系（镜像依赖）
 
-`ghcr.io/zeek-zhao/devbox-dsh` 镜像是在 `devbox-ssh:ssh` 基座镜像（digest 固定）之上叠加 DSH 应用层差量构成：基座提供 Caddy / auth-gate / HomePage / ttyd / filebrowser / sshd 等服务面与工具链，本方案只加 DSH 全局安装、档案种子（settings.yaml / cordis.patch.yml / plugin-sources.yaml）、启动钩子与插件清单。对读者而言**一个镜像装齐全部**，无需了解分层细节（见 `docs/devbox-dsh-01-方案总览.md`）。
+`ghcr.io/zeek-zhao/devbox-dsh` 镜像是在 `devbox-ssh:ssh` 基座镜像（digest 固定）之上叠加 DSH 应用层差量构成：基座提供 Caddy / auth-gate / HomePage / ttyd / filebrowser / sshd 等服务面与工具链，本方案只加 DSH 全局安装、档案种子（settings.yaml / cordis.patch.yml / plugin-sources.yaml）、启动钩子与插件清单。对读者而言**一个镜像装齐全部**，无需了解分层细节（见 `docs/方案/devbox-dsh-01-方案.md`）。
 
 ### 1.4 与 magpie 的关系（模型上游）
 
@@ -337,8 +337,8 @@ curl -k -H "Authorization: Bearer <网关Key>" https://<宿主IP>:8000/v1/models
 
 | 文件 | 用途 |
 | --- | --- |
-| `docs/24-使用手册编写规范.md` | 本文七章大纲与质量要求来源 |
-| `docs/devbox-dsh-01-方案总览.md` | 方案范围 / 拓扑 / 配置契约（内部实现细节以该文为准） |
+| `docs/规范/24-使用手册编写规范.md` | 本文七章大纲与质量要求来源 |
+| `docs/方案/devbox-dsh-01-方案.md` | 方案范围 / 拓扑 / 配置契约（内部实现细节以该文为准） |
 | `solutions/devbox-dsh/config/dsh/settings.yaml` | Magpie 双 provider 与模型清单（第一层） |
 | `solutions/devbox-dsh/config/dsh/cordis.patch.yml` | 23 个 `our-free-model/*` 模型与 magpie-mcp（首播种子，运行期归 Magpie Agents UI 管理） |
 | `solutions/devbox-dsh/config/dsh/plugin-sources.yaml` | 内置 22 项插件清单源 |
@@ -353,4 +353,4 @@ curl -k -H "Authorization: Bearer <网关Key>" https://<宿主IP>:8000/v1/models
 | --- | --- | --- |
 | v2.1 | 2026-12-15 | 网关化决议修订（v22-GW）：定位纠正——「基座 + DSH 组件 + Magpie 上游接线的应用容器；对外入口由 devbox-gw 网关统一代理（sidecar 挂本容器 netns），本容器不自持对外入口」；部署形态目标态两容器；问卷契约 5+2 项（网关联动 DEPLOY_MODE / DEPLOY_UPSTREAM_CONTAINER）；第 4 章入口三链路指向网关验证章节 |
 | v1.0 | 2026-12-15 | 首版：自 `solutions/devbox-dsh/docs/使用手册.md` 上收为骨架版（仅迁移结构，未改写） |
-| v2.0 | 2026-12-15 | 刀口版重写：按 `docs/24-使用手册编写规范.md` 七章大纲组织；一键部署口径改为 kit 安装器（问卷讲解 + DEPLOY_* 对照表）；面向只有镜像的读者 |
+| v2.0 | 2026-12-15 | 刀口版重写：按 `docs/规范/24-使用手册编写规范.md` 七章大纲组织；一键部署口径改为 kit 安装器（问卷讲解 + DEPLOY_* 对照表）；面向只有镜像的读者 |

@@ -7,7 +7,7 @@
 | 文档编号 | docs/使用手册/magpie-gw-使用手册.md |
 | 版本 | v2.1（v22-GW 网关化决议 · 两容器目标态） |
 | 读者 | 需要在宿主机上部署、使用、维护 magpie-gw 网关栈的工程师 |
-| 事实基准 | solutions/magpie-gw/（installer/compose/Caddyfile/tools）、docs/magpie-gw-01-方案总览.md |
+| 事实基准 | solutions/magpie-gw/（installer/compose/Caddyfile/tools）、docs/方案/magpie-gw-01-方案.md |
 | 约定 | 所有凭证一律占位符 `<尖括号>`，本手册不含任何真实密钥；命令均可在宿主机直接复制执行 |
 
 ---
@@ -231,4 +231,4 @@ docker run --rm \
 | 日期 | 版本 | 说明 |
 | --- | --- | --- |
 | 2026-12-15 | v2.1 | 网关化决议修订（v22-GW）：架构章改两容器目标态（网关容器复用 devbox-gw 镜像：tailscaled〔可选〕＋Caddy＋代理生成器 ＋ magpie 应用容器）；现役三容器（magpie-gw / magpie-gw-caddy / magpie-gw-ts）标注旧形态、收敛切换待实施验收；问卷契约 7→9 项（+DEPLOY_ENABLE_TAILSCALE / DEPLOY_TS_AUTHKEY；DEPLOY_MAGPIE_GW_USAGE_KEY 契约改名 DEPLOY_GATEWAY_KEY）；help 页/面板/hub 各节 :8443/:3425 端口与路由事实不变 |
-| 2026-12-15 | v2.0 | 按 docs/24-使用手册编写规范.md 重写为刀口版七章；DEPLOY_* 口径与 v22 安装器 questions.yaml 逐字对齐 |
+| 2026-12-15 | v2.0 | 按 docs/规范/24-使用手册编写规范.md 重写为刀口版七章；DEPLOY_* 口径与 v22 安装器 questions.yaml 逐字对齐 |

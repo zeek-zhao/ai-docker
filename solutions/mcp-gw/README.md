@@ -38,6 +38,6 @@ deploy-up.sh 四阶段：**配置**（本地探测 / --from-backup / --init-from
 | `deploy-up.sh` | 一键部署外壳（四阶段） |
 | `tools/README.md` | tools 三分区口径与平铺→分区映射（G-19） |
 | `tests/run-tests.sh` | 测试入口（bats 35 用例：配置治理+还原+分层清单+TS 零副本+备份链） |
-| `docs/` | 方案文档族 |
+| （不设 docs/） | 方案文档族收仓库 `docs/方案/` 四件套（v22 上收顶层、v23 归位四件套） |
 
-详见 `docs/01-方案总览.md`（架构与安全边界）与 `docs/03-验证记录.md`（验证矩阵）。
+详见 `docs/方案/mcp-gw-01-方案.md`（架构与安全边界）与 `docs/方案/mcp-gw-03-验证记录.md`（验证矩阵）。

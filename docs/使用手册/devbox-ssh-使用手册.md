@@ -16,8 +16,8 @@
 | 文档版本 | 3.1（七章刀口版；v22-GW 网关化决议修订） |
 | 发布日期 | 2026-12-15 |
 | 适用镜像 | 部署器 `ghcr.io/zeek-zhao/devbox-ssh:kit` ＋ 方案本体 `ghcr.io/zeek-zhao/devbox-ssh:<tag>` |
-| 编写依据 | docs/24-使用手册编写规范.md · docs/tasks/整改方案-20261215b.md §7/§8 |
-| 事实来源 | docs/devbox-ssh-01-方案总览.md · docs/01-镜像管理规范.md（v3.4）· solutions/devbox-ssh/（tests 119 ok 基线）· docs/环境-213.md（213 现役栈实测） |
+| 编写依据 | docs/规范/24-使用手册编写规范.md · docs/tasks/整改方案-20261215b.md §7/§8 |
+| 事实来源 | docs/方案/devbox-ssh-01-方案.md · docs/规范/01-镜像管理规范.md（v3.4）· solutions/devbox-ssh/（tests 119 ok 基线）· docs/agent/环境-213.md（213 现役栈实测） |
 
 ## 1 你将得到什么
 
@@ -141,7 +141,7 @@ DEPLOY_ADMIN_PASSWORD=自动生成
 | `DEPLOY_DIR` | `~/devbox-ssh` | 部署目录：`.env`、`config.yaml`、日志产物都落这里；与 2.2 命令中 `-v` 挂载左值一致 |
 | `DEPLOY_WEB_PORT` | `8000` | 全站唯一 Web 入口；被占则换一个（如 8443）并同步改 2.2 命令 `-v` 之外的访问地址 |
 | `DEPLOY_SSH_PORT` | `2222` | SSH 宿主端口，映射容器内 22 |
-| `DEPLOY_IMAGE_TAG` | `latest`（建议 digest） | 方案本体镜像 tag；`latest` 为 rolling 更新源，生产建议 `stable-<yyyymmdd>` 或 digest 锚点（docs/01-镜像管理规范.md §6.5） |
+| `DEPLOY_IMAGE_TAG` | `latest`（建议 digest） | 方案本体镜像 tag；`latest` 为 rolling 更新源，生产建议 `stable-<yyyymmdd>` 或 digest 锚点（docs/规范/01-镜像管理规范.md §6.5） |
 | `DEPLOY_ENABLE_VPN` | `0` | Xray 代理链路开关；默认关，`1` 时容器内起 Xray 并开放 `/vless`、`/vws` 路由 |
 | `DEPLOY_ENABLE_TLS` | `1` | `1`＝Caddy 自签证书、全站 https；`0`＝明文 http（仅内网排查用） |
 | `DEPLOY_ENABLE_TAILSCALE` | `1` | `devbox-gw` sidecar，三链路访问（5.4 节） |
@@ -279,7 +279,7 @@ docker exec devbox /usr/local/share/devbox/tools/v21/verify all
 ```bash
 cd solutions/devbox-ssh
 ./tests/run-tests.sh        # 内部即 bats .
-# 基线：119 ok（v22 阶段二 tests/ 全套基线；docs/devbox-ssh-01-方案总览.md 旧口径 111 用例以本基线为准）
+# 基线：119 ok（v22 阶段二 tests/ 全套基线；docs/方案/devbox-ssh-01-方案.md 旧口径 111 用例以本基线为准）
 ```
 
 ### 4.5 浏览器访问点汇总
@@ -371,7 +371,7 @@ v22-GW 网关化决议后，以下能力拆分为独立方案，以各自手册�
 
 - 选 `[U]` 升级：拉取 `DEPLOY_IMAGE_TAG` 新镜像 → 重组栈；**数据卷与 `<DEPLOY_DIR>` 配置产物不动** → 自动 verify → 输出变更摘要。
 - 升级后按第 4 章重跑验证。
-- 镜像 tag 建议：生产环境把 `DEPLOY_IMAGE_TAG` 定到 `stable-<yyyymmdd>` 或 digest 锚点后再升级（docs/01-镜像管理规范.md §6.5），`latest` 是 rolling 更新源，不保证内容不变。
+- 镜像 tag 建议：生产环境把 `DEPLOY_IMAGE_TAG` 定到 `stable-<yyyymmdd>` 或 digest 锚点后再升级（docs/规范/01-镜像管理规范.md §6.5），`latest` 是 rolling 更新源，不保证内容不变。
 
 ### 6.2 回滚
 
@@ -428,5 +428,5 @@ docker run -it --rm \
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | 3.1 | 2026-12-15 | 网关化决议修订（v22-GW）：问卷 10→8 项（删 DEPLOY_ENABLE_DSH/DEPLOY_ENABLE_MAGPIE，DSH 与 Magpie 改独立方案）；容器清单删 devbox-magpie；端口表/验证/日常使用删全部 DSH/Magpie 断言；新增 5.6 相关方案速查表；对外入口统一由 devbox-gw 网关代理（目标态见 devbox-gw 使用手册） |
-| 3.0 | 2026-12-15 | 七章刀口版重写（docs/24 规范），替代 v2.0 骨架版；问卷 10 项终稿口径（DEPLOY_* 对照表）与安装器共享；`<待 installer 对齐>` 条目按手册先行流程待安装器实现后逐章实测回填 |
+| 3.0 | 2026-12-15 | 七章刀口版重写（docs/规范/24 规范），替代 v2.0 骨架版；问卷 10 项终稿口径（DEPLOY_* 对照表）与安装器共享；`<待 installer 对齐>` 条目按手册先行流程待安装器实现后逐章实测回填 |
 | 2.0 | 2026-12-15 | 骨架版：七章大纲＋原 10 章与 guides 11 篇整篇并入（已被本版替代） |

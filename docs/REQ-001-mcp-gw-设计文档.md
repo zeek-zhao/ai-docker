@@ -1,4 +1,6 @@
 # REQ-001 · mcp-gw 方案设计文档
+> v23 路径注记（2026-12-15）：本件为历史勘查/登记文档，正文保持原状；文中旧顶层路径按 v23 结构整理映射（规范类收 docs/规范/，方案类收 docs/方案/ 四件套）；未改写的简写引用以行文语境为准。
+
 
 | 条目 | 内容 |
 |---|---|
@@ -35,7 +37,7 @@ mcp-gw 方案的维护者、演进与整改排期（T-02/T-16/T-19/T-20 等任�
 
 ### 1.3 不包含的内容
 
-代码实现、测试执行记录、真实凭证与凭证值（见 `docs/19-Key统一管理规范.md`）；公网入口能力设计（见 4.3 边界界定）；工程差距与遗留问题（见 `docs/GAP/GAP-001-mcp-gw-差距与待办.md`）。
+代码实现、测试执行记录、真实凭证与凭证值（见 `docs/规范/19-Key统一管理规范.md`）；公网入口能力设计（见 4.3 边界界定）；工程差距与遗留问题（见 `docs/GAP/GAP-001-mcp-gw-差距与待办.md`）。
 
 ---
 
@@ -47,17 +49,17 @@ mcp-gw 方案的维护者、演进与整改排期（T-02/T-16/T-19/T-20 等任�
 |---|---|---|
 | `AGENTS.md`（仓库根） | 入库规范 | 全局工作规范、仓库地图、硬性约束 |
 | `docs/GAP/GAP-001-mcp-gw-差距与待办.md` | 入库 | 姊妹篇：差距总表、遗留问题迁移、弥补路线（§5.4、§8.3、§9.3、§9.7、§12） |
-| `docs/01-镜像管理规范.md` | 入库 | 镜像 tag 通道现状与改造走向（§5.3、§9.3） |
-| `docs/10-CI流水线设计.md`（含 `docs/10.4-各workflow改造清单.md`） | 入库 | CI 门禁现状与 W7 改造设计 C-701~C-705（§7.4） |
-| `docs/13-基础库共享.md` | 入库 | backup-lib/config-lib 副本收敛走向（§5.2） |
-| `docs/14-重复代码清理方案.md` | 入库 | mcp-suite 退役、副本清理、D6 解除跟踪（§6.4） |
-| `docs/15-通用一键还原设计规范.md` | 入库 | 统一还原管线、L1~L4 等级与 restore.sh 契约（§8.3、§9.5） |
-| `docs/16-代码解决方案设计规范.md` | 入库 | 方案目录规范、G 清单（§10） |
-| `docs/18-devbox-stack移除方案.md` | 入库 | 部署壳薄壳化走向、W7 名册（§6.4） |
-| `docs/19-Key统一管理规范.md` | 入库 | 凭证登记与轮换口径（§6.5、§9.6，本文不载其值） |
+| `docs/规范/01-镜像管理规范.md` | 入库 | 镜像 tag 通道现状与改造走向（§5.3、§9.3） |
+| `docs/规范/10-CI流水线设计.md`（含 `docs/规范/10.4-各workflow改造清单.md`） | 入库 | CI 门禁现状与 W7 改造设计 C-701~C-705（§7.4） |
+| `docs/规范/13-基础库共享.md` | 入库 | backup-lib/config-lib 副本收敛走向（§5.2） |
+| `docs/规范/14-重复代码清理方案.md` | 入库 | mcp-suite 退役、副本清理、D6 解除跟踪（§6.4） |
+| `docs/规范/15-通用一键还原设计规范.md` | 入库 | 统一还原管线、L1~L4 等级与 restore.sh 契约（§8.3、§9.5） |
+| `docs/规范/16-代码解决方案设计规范.md` | 入库 | 方案目录规范、G 清单（§10） |
+| `docs/规范/18-devbox-stack移除方案.md` | 入库 | 部署壳薄壳化走向、W7 名册（§6.4） |
+| `docs/规范/19-Key统一管理规范.md` | 入库 | 凭证登记与轮换口径（§6.5、§9.6，本文不载其值） |
 | `config/images-registry.yaml` | 入库 | 镜像登记册（mcp-gw 条目 :193-207） |
 | `docs/tasks/T-19-rectify-magpie-mcpgw.md`、`docs/tasks/README.md` | 入库 | G 清单整改任务域与批次索引（§10.2；弥补路线见 GAP 文档 §4） |
-| `solutions/mcp-gw/README.md`、`solutions/mcp-gw/docs/01-方案总览.md`、`solutions/mcp-gw/docs/03-验证记录.md` | 入库 | 方案内事实来源（架构、验证记录） |
+| `solutions/mcp-gw/README.md`、`docs/方案/mcp-gw-01-方案.md`、`docs/方案/mcp-gw-03-验证记录.md` | 入库 | 方案内事实来源（架构、验证记录） |
 | `.github/workflows/mcp-gw-build.yml` | 入库 | CI 现状（§7.4） |
 
 ---
@@ -77,11 +79,11 @@ mcp-gw 方案的维护者、演进与整改排期（T-02/T-16/T-19/T-20 等任�
 | 备份仓快照 | 经 `tools/make-backup.sh` 推送至 `<owner>/backup` 仓 `mcp-gw/` 目录的配置快照（`<prefix>-<host>-<stamp>.yaml`） |
 | 快照链 | 备份仓中同前缀快照按时间戳排序形成的配置版本序列（make-backup.sh:34-35；拉取取最新 bk_pick_latest，fetch-config.sh:43） |
 | 数据继承 | 从旧 mcp-suite（schema 2.0）快照迁移生成 v3 配置：`init-config.py --from-legacy` |
-| 还原等级（L1~L4） | `docs/15-通用一键还原设计规范.md` §4 定义的统一还原等级：L1 重启服务容器 / L2 原位重建（保留数据卷）/ L3 全栈重建（删除数据卷，破坏性）/ L4 从备份仓全新重建（含 schema 迁移） |
+| 还原等级（L1~L4） | `docs/规范/15-通用一键还原设计规范.md` §4 定义的统一还原等级：L1 重启服务容器 / L2 原位重建（保留数据卷）/ L3 全栈重建（删除数据卷，破坏性）/ L4 从备份仓全新重建（含 schema 迁移） |
 | restore.sh 适配层 | 方案按 docs/15 §4.9 契约实现的统一还原入口 `tools/restore.sh`（--dry-run/--json/--yes、还原锁、pre-restore 备份、verify 未过回滚），退出码映射 docs/15 §4.3 |
 | 全局需求序号（REQ-xxx） | 2026-12-14 新增的全局需求编号体系：REQ-001 mcp-gw / REQ-002 magpie-gw / REQ-003 devbox-ssh / REQ-004 devbox-dsh / REQ-005 devbox-gw（预留，见第 10 章） |
 
-其余术语沿用 `AGENTS.md` §7 及 `docs/01-方案总览.md` §3。
+其余术语沿用 `AGENTS.md` §7 及 `docs/方案/mcp-gw-01-方案.md` §3。
 
 ---
 
@@ -96,7 +98,7 @@ mcp-gw 方案的维护者、演进与整改排期（T-02/T-16/T-19/T-20 等任�
 | 口径要点 | 现状对应（勘查实况） |
 |---|---|
 | 「一个 MCP 服务、暴露一个端口」 | 单容器唯一暴露面：`ports: "${MCP_GW_LISTEN:?}:8888"`（docker-compose.yml:10-11）+ `EXPOSE 8888`（Dockerfile:118）；四站服务端口仅容器内回环、无宿主映射、无卷挂载（docs/01:47-53） |
-| 「局域网内的 magpie 或 DSH 使用」 | 消费面为局域网 MCP 客户端（第 6 章）；网关路由层无鉴权，安全边界为局域网暴露面最小化（docs/01 §4；`docs/19-Key`:141-142） |
+| 「局域网内的 magpie 或 DSH 使用」 | 消费面为局域网 MCP 客户端（第 6 章）；网关路由层无鉴权，安全边界为局域网暴露面最小化（docs/01 §4；`docs/规范/19-Key`:141-142） |
 | 「承载 magpie/DSH 上没有的定制化 MCP 服务」 | 首批定制化 MCP 服务集即四站（Gerrit/Atlassian/GitHub/Jenkins，README.md:1-5）；新增定制服务沿「sites/ launcher + 路由渲染」链扩展（6.3、6.6，演进方向） |
 | 「提供一键部署功能」 | `deploy-up.sh` 四阶段外壳（README.md:22-24；deploy-up.sh:5-14），第 8 章 |
 
@@ -216,17 +218,17 @@ mcp-gw 容器（USER 10001）
 
 | # | 调用方 | 被调方 | 协议 | 端口 | 凭证 |
 |---|---|---|---|---|---|
-| 1 | 局域网 magpie（mcp-hub 汇聚） | mcp-gw Caddy | HTTPS streamableHttp（可配 http） | 宿主 8888（`${MCP_GW_LISTEN}` 映射） | 网关路由层无鉴权（局域网信任边界，docs/01 §4；`docs/19-Key`:141-142） |
+| 1 | 局域网 magpie（mcp-hub 汇聚） | mcp-gw Caddy | HTTPS streamableHttp（可配 http） | 宿主 8888（`${MCP_GW_LISTEN}` 映射） | 网关路由层无鉴权（局域网信任边界，docs/01 §4；`docs/规范/19-Key`:141-142） |
 | 2 | 局域网 DSH（MCP 客户端） | mcp-gw Caddy | HTTPS streamableHttp | 宿主 8888 | 同上（无网关鉴权） |
 | 3 | mcp-gw supergateway | 站点 MCP 进程（stdio 桥） | stdio（桥接为容器内 streamableHttp 回环端口 9101 起） | 容器内 | 上游凭证经实例配置文件注入（MCP_GW_CONFIG_FILE 挂载，compose :12-13；launcher 契约） |
 | 4 | mcp-gw | Gerrit 上游 | HTTPS（Gerrit API） | 仓内未登记，随 `base_url` 配置 | username + http_password（validate-config.sh:100-101） |
 | 5 | mcp-gw | Atlassian Cloud | HTTPS（Jira/Confluence REST） | 同上 | email + pat（+confluence pat 可选）（:102-104） |
 | 6 | mcp-gw | GitHub API | HTTPS | 同上 | pat（launcher 改写 api.github.com，launcher.mjs） |
 | 7 | mcp-gw | Jenkins 上游 | HTTPS | 同上 | username + api_token（:105-107） |
-| 8 | deploy-up / init / fetch / restore（备份通道） | 备份仓 `<owner>/backup`（GitHub） | HTTPS api.github.com | 443 | 备份仓 token 五级链：GH_TOKEN>GITHUB_TOKEN>cfg_get deploy.gh_token>deploy/gw-deploy.env>BK_TOKEN_FILE（backup-lib.sh:14-23；`docs/19-Key`:170） |
+| 8 | deploy-up / init / fetch / restore（备份通道） | 备份仓 `<owner>/backup`（GitHub） | HTTPS api.github.com | 443 | 备份仓 token 五级链：GH_TOKEN>GITHUB_TOKEN>cfg_get deploy.gh_token>deploy/gw-deploy.env>BK_TOKEN_FILE（backup-lib.sh:14-23；`docs/规范/19-Key`:170） |
 | 9 | deploy-up | GHCR（镜像拉取） | HTTPS | 443 | 镜像公开或宿主已登录；CI 推送凭据走 secrets 不入仓（mcp-gw-build.yml 注释） |
 
-> 矩阵中「凭证」列均为字段名/通道名引用，值见 `docs/19-Key统一管理规范.md` 登记 #8/#9（本文不载值）。原 v1.0 §6.6「待勘查」（mcp-hub 登记、DSH 直连配置面）迁 GAP-18/GAP-19。
+> 矩阵中「凭证」列均为字段名/通道名引用，值见 `docs/规范/19-Key统一管理规范.md` 登记 #8/#9（本文不载值）。原 v1.0 §6.6「待勘查」（mcp-hub 登记、DSH 直连配置面）迁 GAP-18/GAP-19。
 
 ### 6.6 接口契约
 
@@ -252,7 +254,7 @@ mcp-gw 容器（USER 10001）
 - 探针类型：http（GET + expect_status/expect_contains）；mcp（streamableHttp JSON-RPC：initialize → `Mcp-Session-Id` → tools_list / tools_call；initialize error 判 FAIL 防假绿，docs/03 部署链修复项；protocolVersion 硬编码备忘见 GAP-15）。
 - 判绿口径：部署完成以 verify 全绿为唯一判据（deploy-up.sh:113-117）。
 
-**鉴权与安全边界**：网关路由层**无鉴权**（现状，`docs/19-Key`:141-142；docs/19 基本澄清）；安全边界 = 局域网暴露面最小化（单端口）+ 上游凭证仅注入容器内实例（MCP_GW_CONFIG_FILE:ro 挂载，tmpfs 渲染进程退出即消失）。该形态与 §4.3 边界（只做局域网面）一致；**如未来出现公网化诉求，前置条件为补网关门禁并另行重大变更评审**（GAP-16 备案）。
+**鉴权与安全边界**：网关路由层**无鉴权**（现状，`docs/规范/19-Key`:141-142；docs/19 基本澄清）；安全边界 = 局域网暴露面最小化（单端口）+ 上游凭证仅注入容器内实例（MCP_GW_CONFIG_FILE:ro 挂载，tmpfs 渲染进程退出即消失）。该形态与 §4.3 边界（只做局域网面）一致；**如未来出现公网化诉求，前置条件为补网关门禁并另行重大变更评审**（GAP-16 备案）。
 
 ---
 
@@ -275,7 +277,7 @@ mcp-gw 容器（USER 10001）
 | b5 verify | 2 | http 探针 200→PASS；expect 不符→FAIL exit 1 | :90-107 |
 | b6 语法 | 1 | bash -n 入口与外壳 | :110-115 |
 
-### 7.3 执行结论（引自 `solutions/mcp-gw/docs/03-验证记录.md`，本文不重复执行）
+### 7.3 执行结论（引自 `docs/方案/mcp-gw-03-验证记录.md`，本文不重复执行）
 
 V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占位拦截 7 项 FAIL 预期；V4 数据继承 4 站 5 路由凭证完整 PASS；V5 备份仓读取 PASS；V7 部署四阶段全绿（mcp-gw:local-12131233 healthy，verify PASS=6 FAIL=0，四站 mcp initialize 返回合法 serverInfo）；V8 备份链回环（commit 3fbfbd5，拉回一致）。**V6（CI 构建）待回填**：以 run 49070676731（57b437b）为准（docs/03:15,:36,:49）。注意：docs/03 §1 状态列（V6~V9 待执行）与末尾回填段存在时点差，以回填段为准（GAP-14）。
 
@@ -284,7 +286,7 @@ V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占�
 - workflow `.github/workflows/mcp-gw-build.yml`：push 触发 `branches: ["**"]` + paths `solutions/mcp-gw/**` 与工作流自身（:8-10，全分支即构建推 GHCR——白名单改造 C-701 待执行，GAP-07）；concurrency 按 ref 分组、不取消进行中（:13-15）。
 - **build job**：产 `final-<UTC 时间戳>` tag（:30-31）→ ghcr login-action v3（:33-37）→ build-push `push: true`（:39-43）——**先推后测**（test 后置，红镜像已入库，C-702 待执行，GAP-08）。
 - **test job**（`needs: build`，:45-47）：安装 bats@1.11.0（:52-53）→ 跑 `tests/run-tests.sh` 并 tee 日志（:55-58）→ 日志 artifact 14 天、成功也留档（:59-65）→ 门禁 `! grep -q "not ok"`（:66-67）→ **镜像冒烟**：拉取 build 产物镜像，跑 render-config.py（example 渲染冒烟）与 `verify.py --help`（:69-75）。
-- 改造设计 C-701~C-705（触发白名单/消除先推后测/tag 正式通道 stable+stable-<yyyymmdd>/concurrency/缓存与产物规范化）全部**待执行**，见 `docs/10.4-各workflow改造清单.md` §10 W7；对应总表 AN-01/AN-02（docs/10:266-267）→ GAP-07/GAP-08。
+- 改造设计 C-701~C-705（触发白名单/消除先推后测/tag 正式通道 stable+stable-<yyyymmdd>/concurrency/缓存与产物规范化）全部**待执行**，见 `docs/规范/10.4-各workflow改造清单.md` §10 W7；对应总表 AN-01/AN-02（docs/10:266-267）→ GAP-07/GAP-08。
 
 ### 7.5 本文档声明
 
@@ -352,7 +354,7 @@ V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占�
 
 ### 9.6 凭证链（零密钥）
 
-备份仓 token 解析顺序：`GH_TOKEN` > `GITHUB_TOKEN` > `cfg_get deploy.gh_token`（yaml-only 唯一来源）> `deploy/gw-deploy.env` 内 GH_TOKEN 行 > `BK_TOKEN_FILE` 文件（backup-lib.sh:14-23；`docs/19-Key`:170）；deploy-up 通道为 `GH_TOKEN>GITHUB_TOKEN>MCP_GW_TOKEN_FILE`（deploy-up.sh:26-28）。token 与真实配置不入仓：`solutions/mcp-gw/deploy/**` 由根 `.gitignore` 拦截（.gitignore:92-95；出处记载勘误见 GAP-12）。本文档不载任何密钥值。
+备份仓 token 解析顺序：`GH_TOKEN` > `GITHUB_TOKEN` > `cfg_get deploy.gh_token`（yaml-only 唯一来源）> `deploy/gw-deploy.env` 内 GH_TOKEN 行 > `BK_TOKEN_FILE` 文件（backup-lib.sh:14-23；`docs/规范/19-Key`:170）；deploy-up 通道为 `GH_TOKEN>GITHUB_TOKEN>MCP_GW_TOKEN_FILE`（deploy-up.sh:26-28）。token 与真实配置不入仓：`solutions/mcp-gw/deploy/**` 由根 `.gitignore` 拦截（.gitignore:92-95；出处记载勘误见 GAP-12）。本文档不载任何密钥值。
 
 ### 9.7 保留策略与恢复演练
 
@@ -378,17 +380,17 @@ V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占�
 
 ### 10.2 与 docs/16 G 清单整改的关系
 
-`docs/16` §10 G 清单中涉及 mcp-gw 的整改项（G-18 缺 `docs/04-变更记录.md`、G-19 tools 未三分区）**统一归 T-19 任务域执行**（`docs/tasks/T-19-rectify-magpie-mcpgw.md`，状态 pending，未开始）；差距登记与弥补动作见 GAP-01/GAP-02（`docs/GAP/GAP-001-mcp-gw-差距与待办.md`），本文仅引用登记，不重复列执行步骤，也不因本文撰写而视为整改已完成。
+`docs/16` §10 G 清单中涉及 mcp-gw 的整改项（G-18 缺 `docs/方案/mcp-gw-04-变更记录.md`、G-19 tools 未三分区）**统一归 T-19 任务域执行**（`docs/tasks/T-19-rectify-magpie-mcpgw.md`，状态 pending，未开始）；差距登记与弥补动作见 GAP-01/GAP-02（`docs/GAP/GAP-001-mcp-gw-差距与待办.md`），本文仅引用登记，不重复列执行步骤，也不因本文撰写而视为整改已完成。
 
 ### 10.3 与方案内文档的关系
 
-`solutions/mcp-gw/docs/01-方案总览.md` 为方案层总览（架构与安全边界细则），`docs/03-验证记录.md` 为执行记录；本文为全局序号视角的设计文档（六要素设计），事实引用自前二者，重复内容以出处为准。
+`docs/方案/mcp-gw-01-方案.md` 为方案层总览（架构与安全边界细则），`docs/方案/mcp-gw-03-验证记录.md` 为执行记录；本文为全局序号视角的设计文档（六要素设计），事实引用自前二者，重复内容以出处为准。
 
 ---
 
 ## 11 规范符合性
 
-本章依据 `docs/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP/GAP-001-mcp-gw-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名指代。
+本章依据 `docs/规范/20-解决方案统一设计规范.md` v1.0 §5「符合性检查单」（六域 37 项）对本方案逐项判定，判定日期 2026-12-14。判定口径：**符合**＝查得实现证据（`file:line`）；**差距**＝现状与条款冲突（引 `docs/GAP/GAP-001-mcp-gw-差距与待办.md` 编号）；**待整改**＝无法判定或依赖未拍板事项（挂最近任务号或标注待评估）。真实密钥零出现，凭证仅以 docs/19 登记名指代。
 
 ### 11.1 镜像命名与 tag 通道
 
@@ -471,9 +473,9 @@ V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占�
 
 ### A.1 取证范围（v1.0 勘查 2026-12-14 + v1.1 复勘同日）
 
-方案内：`README.md`、`docs/01-方案总览.md`、`docs/03-验证记录.md`、`Dockerfile`、`docker-compose.yml`、`entrypoint.sh.sh`、`tools/`（render/init/validate/verify 四件套、fetch-config/make-backup/fetch-legacy 备份链、restore.sh 还原适配层、lib/backup-lib、lib/config-lib、supervisord.conf）、`sites/`（github/gerrit launcher）、`config/mcp-gw.example.yaml`、`tests/`（run-tests.sh、config-gov.bats、restore.bats、fixtures）、`deploy-up.sh`、`deploy/`（git ls-files 仅 .gitkeep）。
+方案内：`README.md`、`docs/方案/mcp-gw-01-方案.md`、`docs/方案/mcp-gw-03-验证记录.md`、`Dockerfile`、`docker-compose.yml`、`entrypoint.sh.sh`、`tools/`（render/init/validate/verify 四件套、fetch-config/make-backup/fetch-legacy 备份链、restore.sh 还原适配层、lib/backup-lib、lib/config-lib、supervisord.conf）、`sites/`（github/gerrit launcher）、`config/mcp-gw.example.yaml`、`tests/`（run-tests.sh、config-gov.bats、restore.bats、fixtures）、`deploy-up.sh`、`deploy/`（git ls-files 仅 .gitkeep）。
 
-跨仓引用：`.github/workflows/mcp-gw-build.yml`、根 `.gitignore`、`config/images-registry.yaml`、`docs/01/10/10.4/13/14/15/16/18`、`docs/19-Key统一管理规范.md`、`docs/tasks/`（README、T-16、T-19）、`AGENTS.md`、magpie-gw 侧消费证据（install.sh、过程记录）。
+跨仓引用：`.github/workflows/mcp-gw-build.yml`、根 `.gitignore`、`config/images-registry.yaml`、`docs/01/10/10.4/13/14/15/16/18`、`docs/规范/19-Key统一管理规范.md`、`docs/tasks/`（README、T-16、T-19）、`AGENTS.md`、magpie-gw 侧消费证据（install.sh、过程记录）。
 
 v1.1 复勘补充（相对 v1.0 的新事实）：`tools/restore.sh` 已入库（commit 24a0088）、`tests/restore.bats` 首版入库（16ea764）且工作区存在未提交改动与未跟踪 fixtures（GAP-21）、`tools/__pycache__/` 已解除跟踪（16ea764 T-01 批，GAP-06 闭合）、CI test job 新增镜像冒烟步骤（mcp-gw-build.yml:69-75）、`docs/03` §1 表列 V6~V9 待执行与末尾回填段时点差复核（GAP-14）。
 
@@ -493,5 +495,5 @@ a7432b6（v3 全案落地）→ 7c24dba（docs v1.0）→ 57b437b（部署链修
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：固化 mcp-gw 方案定位与边界（局域网面，公网入口归 magpie-gw/devbox-ts 域）、勘查实况架构与组件、方案间调用矩阵、一键部署与还原衔接、接口契约、REQ-001~005 序号映射、测试与 CI 门禁口径、工程遗留问题 LE-01~LE-17。 |
 | v1.1 | 2026-12-14 | zeek.zhao | 按需求方拍板规范拆分「设计」与「差距」两类：章结构重排为六要素（原始需求/实现方式/架构设计/测试方法/部署方式/备份方式）；遗留问题章（LE-01~LE-17）与待勘查项（TBD-1~TBD-3）全部迁出至 docs/GAP/GAP-001-mcp-gw-差距与待办.md（GAP-01~GAP-22），本章改为引用；新增第 9 章备份方式（备份仓快照链/推拉链/还原链/凭证链/保留策略勘查）；第 7 章按 tests/ 与 CI 门禁实况补强（restore.bats、镜像冒烟步骤）；第 8.3 节更新统一还原入口已落地实况。 |
-| v1.2 | 2026-12-14 | zeek.zhao | 新增「11 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 21/差距 12/待整改 4），新增差距 GAP-23/GAP-24 登记于 GAP 文档；原「工程遗留问题」章顺延为第 12 章；头部版本与章节引用同步更新 |
+| v1.2 | 2026-12-14 | zeek.zhao | 新增「11 规范符合性」章：依据 docs/规范/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 21/差距 12/待整改 4），新增差距 GAP-23/GAP-24 登记于 GAP 文档；原「工程遗留问题」章顺延为第 12 章；头部版本与章节引用同步更新 |
 | v1.3 | 2026-12-15 | zeek.zhao | 方案三工程清理批：§6.4 mcp-suite 关系段两处状态收敛——目录删除标已执行（2026-12-15 退役批，GAP-03 收口）、registry 双条目并存改已删单条目；其余 mcp-suite 提及为迁移/承接语境（保留） |

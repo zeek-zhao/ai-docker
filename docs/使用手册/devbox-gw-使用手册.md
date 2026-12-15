@@ -10,7 +10,7 @@
 | 刀口形态 | 安装器镜像 `ghcr.io/zeek-zhao/devbox-gw:kit`（宿主零克隆、零构建） |
 | 版本 / 日期 | v3.0（网关化目标态）/ 2026-12-15 |
 | 读者 | from-zero 新运维（零基础按章照做即可部署、验证、运维） |
-| 事实源 | 本文即目标态契约（与 contract 代理共享 DEPLOY_* 口径）；`docs/devbox-gw-01-方案总览.md`；`common/ts/`（ts-cli 十一子命令）；真机 213 现役栈核对 |
+| 事实源 | 本文即目标态契约（与 contract 代理共享 DEPLOY_* 口径）；`docs/方案/devbox-gw-01-方案.md`；`common/ts/`（ts-cli 十一子命令）；真机 213 现役栈核对 |
 | 红线 | 凭证一律占位符（本文 `<你的authkey>` 等），真实密钥只进安装器交互或本机 `.env`，绝不入库 |
 
 ---
