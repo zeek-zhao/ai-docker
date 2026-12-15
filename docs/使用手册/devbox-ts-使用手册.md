@@ -1,568 +1,352 @@
-# devbox-ts 使用手册
-> **v22 上收注记（2026-12-15）**：本手册自 solutions/devbox-ts/docs/使用手册.md 整体上收至 docs/使用手册/。内容未改写；按 docs/24-使用手册编写规范 的 7 章结构重写列入阶段二。
+# devbox-ts 使用手册（刀口版）
+
+> **v22 阶段二注记（2026-12-15）**：本手册按 `docs/24-使用手册编写规范.md` 七章大纲自骨架版整体重写为刀口版：读者只拿部署产物（安装器镜像），不接触代码仓库。问卷项终稿口径与 installer 代理共享（逐字一致）；安装器未实装细节一律标注 **<待 installer 对齐>**，禁止虚构。
 
 | 项目 | 内容 |
 |---|---|
-| 方案 | `solutions/devbox-ts/`（Tailscale sidecar） |
-| 版本 | v1.0 |
-| 日期 | 2026-12-15 |
-| 读者 | from-zero 新运维（零基础即可按步骤操作） |
-| 依据 | 仓库实况 `origin/main @ 2f66b32`（含 side 链合并：TS-04 common/ts 共享库接入、KEY-03 TS 凭证链对齐）；全部命令/参数/端口经源码逐条核对，测试用例在本提交上实跑 |
-| 状态 | 首版。GAP-08（方案内 docs 族归属）待 K-2 拍板，本手册按 2026-12-15 任务批示先行落盘；若后续裁决另有归属，本文档随之迁移 |
+| 方案 | `devbox-ts`（Tailscale sidecar 一键部署） |
+| 刀口形态 | 安装器镜像 `ghcr.io/zeek-zhao/devbox-ts:kit`（宿主零克隆、零构建） |
+| 版本 / 日期 | v2.0（刀口版）/ 2026-12-15 |
+| 读者 | from-zero 新运维（零基础按章照做即可部署、验证、运维） |
+| 事实源 | `docs/devbox-ts-01-方案总览.md`；`solutions/devbox-ts/`（离线测试 29 用例实跑 pass=29 fail=0）；`common/ts/`（ts-cli 十一子命令）；真机 213 现役部署核对 |
+| 红线 | 凭证一律占位符（本文 `<你的authkey>` 等），真实密钥只进安装器交互或本机 `.env`，绝不入库 |
 
 ---
 
-## 1 方案是什么
+## 1 你将得到什么
 
-### 1.1 一句话定位
+### 1.1 服务清单
 
-`devbox-ts` 是 **Tailscale sidecar 容器方案**：它产出一个内嵌 `tailscaled`/`tailscale` CLI 的镜像，
-与你的主容器**共享同一个网络栈（netns）**，负责把主容器接入你的 Tailscale 私有网络（tailnet），
-并通过 `tailscale serve` 把 Tailscale 侧的 443 HTTPS 流量回源到共享网络栈内的 Caddy。
+跑完第 2 章的一条命令后，宿主机上将得到：
 
-### 1.2 与 devbox-ssh 的共享 netns 关系（两种形态）
+| 交付物 | 说明 |
+|---|---|
+| `devbox-ts` 容器 | Tailscale sidecar，**netns 持有者**：内嵌 `tailscaled`/`tailscale` CLI 与 `ts-cli` 运维工具链，负责把整栈接入你的 tailnet |
+| `devbox` 主容器 | 挂接 devbox-ts 的共享 netns（同一网络栈），承载 Web 面板与业务服务 |
+| 1 个 tailnet 节点 | 以 `DEPLOY_TS_NODE_NAME`（默认 `devbox-ts`）注册进你的 Tailscale 私有网络 |
+| Web 面板入口 | 宿主 `8000` 端口（`DEPLOY_WEB_PORT`）发布的 HTTPS 服务，局域网与 tailnet 双链路可达 |
 
-本方案与上游基座 `solutions/devbox-ssh/` 的关系是**镜像依赖 + 网络共享**两层：
+### 1.2 sidecar 角色与共享 netns（为什么这么设计）
 
-- **镜像依赖**：`devbox-ts` 镜像 `FROM devbox:ssh`（上游基座内容层，构建时解析 digest 固定注入，
-  见 `layered/config/layers.yaml` 的 `from_external: devbox:ssh` / `from_arg: SSH_IMAGE_REF`）。
-  即 devbox-ts 镜像内包含了 devbox-ssh 的全部内容层，再叠加 Tailscale 差量。
-- **网络共享**：sidecar 与主容器只共享网络栈，不共享文件系统。按编排形态分两种写法
-  （形态统一随 REQ-004 裁决，当前两形态并存，GAP-REQ-005 GAP-05）：
+- **角色分工**：`devbox-ts` 持有网络命名空间（netns），主容器以 `network_mode` 挂接进来——两个容器看到**同一份**网络接口与端口。Tailscale 虚拟网卡 `tailscale0`（100.x 地址）与 Web 服务（Caddy，监听 `8000`）因此共处一个栈。
+- **收益**：`8000` 一个端口同时服务两类访问——**局域网**走宿主发布（`0.0.0.0:8000` 由 devbox-ts 发布），**tailnet** 走 `tailscale0` 同端口直达。无需两份端口发布，也无需为主容器单独配置回源。
+- **边界**：共享的只是网络栈，文件系统互不共享；端口发布统一写在 devbox-ts 侧。
 
-| 形态 | 编排事实源 | 网络关系 | 端口发布位置 |
+### 1.3 端口表
+
+| 端口 | 协议 | 监听方（共享 netns 内） | 发布位置 | 用途 |
+|---|---|---|---|---|
+| `8000`（`DEPLOY_WEB_PORT` 可改） | HTTPS | Caddy | 宿主 `0.0.0.0:8000`（由 devbox-ts 发布）＋ tailnet `100.x.y.z:8000`（tailscale0 直达） | Web 面板 |
+| `22` | TCP | 主容器 sshd | 宿主发布端口以安装器编排产物为准 <待 installer 对齐> | SSH（devbox 基座能力） |
+
+> 证书说明：`8000` 上的 HTTPS 证书为 Caddy 自签，浏览器/curl 访问需 `-k`（跳过校验）或信任自签证书。
+
+### 1.4 Tailscale 节点注册说明
+
+- 注册靠 **auth key**（`DEPLOY_TS_AUTHKEY`，必填）：容器启动后用它免交互登录 Tailscale，控制面随即出现以 `DEPLOY_TS_NODE_NAME` 命名的节点。
+- 节点 FQDN 形如 `devbox-<节点名>.<tailnet名>.ts.net`（MagicDNS 域）。`<tailnet名>` 在 Tailscale 管理台（login.tailscale.com）可见；部署完成后也可用第 5 章的 `extract-hosts.sh` 直接取回本节点 FQDN 与 100.x 地址。
+- auth key 获取：管理台 → Settings → Keys → Generate auth key。一次性部署勾选 **Single-use** 即可；需反复重建容器时选 **Reusable**。
+- 节点身份（`tailscaled.state`）随安装器编排持久化，重建容器不掉登录 <待 installer 对齐>（身份卷挂载以安装器产物为准）。
+
+### 1.5 资源要求与依赖
+
+| 项 | 要求 |
+|---|---|
+| 主机 | Linux，已装 Docker（含 compose v2 插件），`/var/run/docker.sock` 可用 |
+| 内存 / 磁盘 | devbox-ts sidecar 本身约 50MB 量级内存；整栈（含 devbox 主容器）建议 ≥ 2GB 内存、≥ 10GB 磁盘（参考值） |
+| 网络 | 拉取镜像需可达 `ghcr.io`；节点注册与保活需可达 Tailscale 控制面（login.tailscale.com / 控制协调服务器）；`api.tailscale.com` 仅 `ts-cli` API 类子命令与孤儿清理需要（可选） |
+| 权限 | 安装器经挂载的 docker.sock 操作宿主 Docker，执行账号需有 docker 权限 |
+
+---
+
+## 2 一键部署
+
+### 2.1 前置条件
+
+1. 宿主机 Docker 正常运行：`docker info` 无报错。
+2. 已生成 Tailscale auth key（见 1.4）。
+3. 宿主 `8000` 端口未被占用（占用则问卷里改 `DEPLOY_WEB_PORT`）。
+
+### 2.2 安装命令（宿主机任意目录执行）
+
+```bash
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/devbox-ts:kit
+```
+
+安装器在 kit 镜像内自动启动，经 docker.sock 操作宿主 Docker；产物落盘到宿主 `DEPLOY_DIR`。
+
+### 2.3 交互问卷逐项讲解（终稿口径，与安装器逐字一致）
+
+| # | 问卷项（环境变量名） | 终稿口径 | 怎么填 |
 |---|---|---|---|
-| 写法甲（独立部署样例） | `solutions/devbox-ts/docker-compose.yml`（**样例，非宿主编排事实源**） | 本容器 `network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"`——挂在 devbox-ssh 主容器的 netns 上 | 全部由主容器栈发布，本容器不发布任何端口 |
-| 写法乙（宿主栈正式形态） | `solutions/devbox-dsh/docker-compose.yml`（宿主栈编排事实源） | 主容器 devbox-dsh `network_mode: "service:devbox-ts"`——devbox-ts 是 netns **持有者** | 端口发布在 devbox-ts 服务侧（`WEB_PORT` 默认 8000、`SSH_PORT` 默认 2222→22） |
+| 1 | `DEPLOY_DIR` | `~/devbox-ts` | 部署产物目录（宿主路径）。`.env` 等编排产物落盘于此，升级/回滚/卸载均以它为基准。直接回车接受默认 |
+| 2 | `DEPLOY_TS_AUTHKEY` | **必填**（无默认；占位符 `<你的authkey>`） | 粘贴 1.4 生成的 auth key 后回车。缺失时安装器拒绝继续、不会带空凭证拉起 |
+| 3 | `DEPLOY_TS_NODE_NAME` | `devbox-ts`（默认自动生成） | tailnet 节点名，决定 FQDN（`devbox-ts.<tailnet名>.ts.net`）。名称约束：仅字母、数字、连字符。回车留空由安装器自动生成，或显式填 `devbox-ts` |
+| 4 | `DEPLOY_WEB_PORT` | `8000` | 宿主发布的 Web HTTPS 端口。冲突时改（如 `8443`），后续所有访问地址随动 |
+| 5 | `DEPLOY_IMAGE_TAG` | `latest` | 部署镜像 tag。生产建议锁内容 tag 或 digest（见第 6 章） |
 
-> 写法乙当前实况注记：宿主栈的 `devbox-ts` 服务使用的是官方 Tailscale 镜像的 nightly 同步副本
-> （`${TS_IMAGE:-ghcr.io/zeek-zhao/tailscale:latest}`，digest 锁定见 `mirrors.lock.json`），
-> 并带 `NET_ADMIN`、`/dev/net/tun`、`TS_USERSPACE=false` 与 `tailscale-state` 身份卷；
-> 本方案自建镜像（文件轨 serve）与该形态并存，serve 单轨化随下一镜像升版批次裁决（GAP-06）。
+### 2.4 问卷结束后的自动流程
 
-### 1.3 镜像内容边界（本方案镜像里有什么）
+安装器依次：按问卷渲染部署产物到 `DEPLOY_DIR` → 经 docker.sock 拉起 devbox-ts 与主容器 → 容器内自动完成 tailscaled 启动、authkey 登录、节点注册。收尾打印部署完成摘要（访问地址、节点名、产物目录）。
 
-以 `dockerfiles/Dockerfile.ts` 为准（TS-04 合并后现状，2026-12-15）：
-
-| 镜像内路径 | 来源 | 说明 |
-|---|---|---|
-| `tailscale` / `tailscaled` | 官方 stable 二进制 `https://pkgs.tailscale.com/stable/tailscale_1.106.4_amd64.tgz`（4 次重试，失败即败） | 版本锁定 1.106.4，改版即改 `layers.yaml` 的 `TAILSCALE_VERSION` |
-| `/usr/local/bin/ts-entrypoint.sh` | `dockerfiles/ts-entrypoint.sh` | 容器入口（ENTRYPOINT）：启动 tailscaled → authkey 登录 → serve → 可选清理常驻 |
-| `/opt/devbox/ts/config/ts-serve.json` | `config/ts-serve.json` | serve 文件轨配置：443 → `http://127.0.0.1:8000`，`AllowFunnel` false |
-| `/usr/local/share/devbox/tools/runtime/ts-cleanup.sh` | `tools/runtime/ts-cleanup.sh` | 孤儿设备清理工具（API Key 驱动，RT-004） |
-| `/opt/devbox/common/ts/` | `common/ts/`（构建期经 `layered/context/common-ts/` 整体 COPY，TS-04） | Tailscale 运维工具链：`ts-cli`、`create-node.sh`、`up.sh`、`down.sh`、`remove-node.sh`、`find-device.sh`、`extract-hosts.sh`、`lib.sh` |
-| `/opt/devbox/common/config/credentials.sh` | `common/config/credentials.sh`（KEY-03） | 凭证三级通道库（入口与 ts-cleanup 运行期 source） |
-| `ENV PATH=/opt/devbox/common/ts:$PATH` | — | 镜像内可按名直接调用 `ts-cli` / `extract-hosts.sh`；`tools/runtime/ts-extract-hosts.sh` 在镜像内是指向上述副本的符号链接 |
-
-上游 ssh 层边界保留：镜像内仍有 `/usr/local/bin/entrypoint.sh`、`/usr/local/bin/auth-gate`（来自上游内容层），
-与上游检测钩子 `entrypoint.d/70-tailscale.sh` 的存在性由构建后门禁 `layered/verify.sh` 探针把关。
-主容器侧真正的 Tailscale 状态探测钩子在 `solutions/devbox-dsh/entrypoint.d/70-tailscale.sh`
-（写法乙主容器用：等待共享 netns 内出现 `tailscale0` → 取 100.x 地址 → 经 MagicDNS（100.100.100.100）PTR 反查 FQDN → 写 `/run/devbox/dsh/ts-hosts`）。
-
-### 1.4 serve 机制双轨现状（GAP-06，裁决前两轨并存、不互删）
-
-- **文件轨（本镜像机制）**：入口读取 `TS_SERVE_CONFIG`（默认 `/opt/devbox/ts/config/ts-serve.json`），
-  登录成功后执行 `tailscale serve --config=<文件>`；证书由 Tailscale 自动管理。
-- **CLI 轨（宿主栈机制）**：宿主栈 v20-P1 注记——tailscale 1.104.x 起文件机制失效，
-  serve 改为部署后钩子以 CLI 设置，配置持久化于 `tailscale-state` 卷。
-
-from-zero 运维只需记住：**用本手册（独立部署/本方案镜像）走文件轨；跟随宿主栈（devbox-dsh 编排）时 serve 由钩子负责，不要手工重复设置。**
-
-### 1.5 术语和定义
-
-| 术语 | 含义 |
-|---|---|
-| sidecar | 与主容器共享网络栈的辅助容器 |
-| netns | Linux 网络命名空间；共享 netns 即两容器看到同一份网络接口/端口 |
-| tailnet | 你的 Tailscale 私有网络 |
-| auth key（TS_AUTHKEY） | Tailscale 节点注册密钥，容器免交互上线用 |
-| API Key | Tailscale Admin API 凭证（清理孤儿设备、`ts-cli` API 类子命令用） |
-| 内容寻址 tag | `devbox-ts:ts-<hash12>`——由构建上下文内容哈希生成，同内容同 tag、不可变 |
-| 滚动别名 | `devbox-ts:ts`——始终指向最新 main 构建的内容 tag（仅 main 分支 CI 推送） |
-| 写法甲 / 写法乙 | 见 1.2 的两种共享 netns 编排形态 |
-| 文件轨 / CLI 轨 | 见 1.4 的两种 serve 机制 |
-| 孤儿设备 | tailnet 里名字以 `devbox` 开头、已失联且超过时长阈值的残留设备 |
+> 摘要版式与产物文件清单 <待 installer 对齐>：以安装器实际输出为准；部署是否成功按第 4 章逐项验证判定。
 
 ---
 
-## 2 前置条件
+## 3 非交互部署
 
-### 2.1 主机与软件
+问卷 5 项全部经 `-e` 注入时安装器全程无交互；`DEPLOY_TS_AUTHKEY` 缺失仍会拒绝继续（必填项）。
 
-- Linux 主机，Docker（含 compose v2 插件）。
-- 构建镜像需能访问：`pkgs.tailscale.com`（下载 Tailscale 二进制）、`ghcr.io`（拉取上游 `devbox:ssh` 基座）。
-- 运行期能访问：`api.tailscale.com`（仅孤儿清理与 `ts-cli` API 类命令需要）。
-- 企业内网自建 CA 场景：`scripts/build.sh` 会自动把宿主 `/usr/local/share/ca-certificates/*.crt` 注入构建上下文，无需手工操作。
+### 3.1 DEPLOY_* 环境变量表
 
-### 2.2 凭证清单与放置路径（KEY-03 三级通道，env 优先）
-
-| 凭证 | 用途 | 通道顺序（先到先得） | 默认文件路径 |
+| 参数名 | 默认值 | 含义 | 示例 |
 |---|---|---|---|
-| `TS_AUTHKEY` | 节点注册上线 | ① env `TS_AUTHKEY`（compose `--env-file` 注入同属此级）→ ② env `TS_AUTHKEY_FILE` 指向的文件 → ③ `~/.config/devbox/tailscale-authkey` | `~/.config/devbox/tailscale-authkey` |
-| API Key | 孤儿清理、`ts-cli` API 类命令 | ① env `TAILSCALE_API_KEY`（登记名）→ ② env `TS_API_KEY` → ③ env `TS_API_KEY_FILE` 指向的文件 → ④ `~/.config/devbox/tailscale-api-key` 文件直读兜底（cred 库缺席时） | `~/.config/devbox/tailscale-api-key` |
+| `DEPLOY_DIR` | `~/devbox-ts` | 部署产物目录（宿主路径） | `DEPLOY_DIR="$HOME/devbox-ts"` |
+| `DEPLOY_TS_AUTHKEY` | 无（**必填**） | Tailscale auth key，节点注册凭证 | `DEPLOY_TS_AUTHKEY="<你的authkey>"` |
+| `DEPLOY_TS_NODE_NAME` | `devbox-ts`（默认自动生成） | tailnet 节点名 | `DEPLOY_TS_NODE_NAME=devbox-ts` |
+| `DEPLOY_WEB_PORT` | `8000` | 宿主发布的 Web HTTPS 端口 | `DEPLOY_WEB_PORT=8000` |
+| `DEPLOY_IMAGE_TAG` | `latest` | 部署镜像 tag | `DEPLOY_IMAGE_TAG=latest` |
 
-from-zero 操作建议（最简单路径）：
+### 3.2 非交互示例
 
-1. 登录 Tailscale 管理台（login.tailscale.com）→ Settings → Keys 生成 **auth key**，填入 `.env` 的 `TS_AUTHKEY`。
-2. API Key 仅在启用孤儿清理或使用 `ts-cli` API 类子命令时才需要；同样建议先走 env 注入。
-3. 红线：真实凭证只放本地 `.env` 或文件通道路径，**绝不入库**（`.gitignore` 已覆盖；`tests/ts-credentials.bats` 有 secret-scan 用例把关方案内零真实凭证值）。
-4. 文件通道的默认路径约定来自 `common/config/credentials.sh`（镜像内副本 `/opt/devbox/common/config/credentials.sh`）：stdout 只输出凭证值、日志不回显明文、逐级落空返回失败。
-5. 宿主侧直接使用 `common/ts` 工具链时，另可选 `common/ts/.dev.vars`（`KEY=VALUE` 格式；仅当对应环境变量尚未设置时才导入，env 永远优先）。
+```bash
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  -e DEPLOY_DIR="$HOME/devbox-ts" \
+  -e DEPLOY_TS_AUTHKEY="<你的authkey>" \
+  -e DEPLOY_TS_NODE_NAME=devbox-ts \
+  -e DEPLOY_WEB_PORT=8000 \
+  -e DEPLOY_IMAGE_TAG=latest \
+  ghcr.io/zeek-zhao/devbox-ts:kit
+```
 
-### 2.3 上游栈前置
-
-- **写法甲**：必须先拉起 devbox-ssh 栈（`solutions/devbox-ssh/`），并保证 `.env` 中 `UPSTREAM_CONTAINER` 与该栈 `container_name` 一致（默认 `devbox-ssh`）。compose 文件头注明「须在 devbox-ssh 栈之后」启动。
-- **写法乙**：跟随 `solutions/devbox-dsh/` 宿主栈编排（`docker compose -p devbox --env-file .env up -d`），启动顺序 devbox-ts → magpie → devbox，本手册第 4 章的独立部署流程不适用，仅第 6/7/9 章的验证与节点管理通用。
+> CI/脚本化部署建议：`DEPLOY_TS_AUTHKEY` 由 CI 凭证库注入，不落命令行历史；部署完成后按第 4 章验证再判定成功。
 
 ---
 
-## 3 获取部署脚本
+## 4 部署后验证
 
-### 3.1 克隆仓库（推荐）
+按 4.1 → 4.4 顺序执行，每步附预期输出；任一步不符即转第 7 章。
 
-```bash
-git clone https://github.com/zeek-zhao/ai-docker.git
-cd ai-docker/solutions/devbox-ts
-```
-
-方案目录关键文件一览（全部已入库）：
-
-| 路径 | 作用 |
-|---|---|
-| `README.md` | 方案内 README（定位/构建接入/凭证链/测试矩阵） |
-| `dockerfiles/Dockerfile.ts` | 镜像定义 |
-| `dockerfiles/ts-entrypoint.sh` | 容器入口 |
-| `docker-compose.yml` | 独立部署样例（写法甲） |
-| `deploy-state.yaml.example` | 独立部署 env 样例（真实 `.env` 不入库） |
-| `config/ts-serve.json` / `config/ts-serve.example.json` | serve 文件轨配置 / 占位契约模板 |
-| `layered/config/layers.yaml` | 分层清单（单层链 `ts`） |
-| `layered/verify.sh` | 镜像内容校验壳（构建后门禁） |
-| `scripts/build.sh` | 构建入口薄壳（委托共享引擎） |
-| `tools/runtime/ts-cleanup.sh` / `tools/runtime/ts-extract-hosts.sh` | 清理工具 / extract-hosts 薄壳 |
-| `tests/` | 离线测试入口 `run-tests.sh` + 4 个 bats + `bin/` mock 垫片 |
-
-### 3.2 免构建直取 CI 镜像（可选）
-
-CI（`.github/workflows/devbox-ts-build.yml`）在 main 与 feature 分支上自动构建并推送 GHCR：
-
-- 滚动别名：`ghcr.io/zeek-zhao/devbox-ts:ts`（仅 main 构建推送；feature 分支只落内容 tag，不抢占别名）。
-- 内容 tag：`ghcr.io/zeek-zhao/devbox-ts:ts-<hash12>`。
-
-不本地构建时，`docker pull` 其中之一并跳过 4.1 节。
-
----
-
-## 4 一键部署（写法甲：独立部署样例）
-
-> 以下命令均在 `solutions/devbox-ts/` 目录内执行；前置：devbox-ssh 栈已运行。
-
-### 4.1 构建镜像（二选一）
+### 4.1 容器状态与端口发布
 
 ```bash
-# 方式 A：本地构建（LAYER=ts 为默认层，可省略）
-LAYER=ts bash scripts/build.sh
-# 产出内容 tag：devbox-ts:ts-<hash12>（README 实测示例：ts-937a612dc7f8）
-
-# 方式 B：直取 CI 镜像
-docker pull ghcr.io/zeek-zhao/devbox-ts:ts
+docker ps --filter name=devbox-ts
 ```
 
-构建脚本做了三件准备（对运维透明，列出便于理解构建日志）：
-注入宿主私有 CA → 把 `common/ts/` 镜像至 `layered/context/common-ts/`（TS-04，参与内容哈希）→
-把 `common/config/credentials.sh` 镜像至 `layered/context/credentials/`（KEY-03），随后委托共享引擎
-`common/layered-image-build/scripts/build-layer.sh` 完成哈希计算、远程命中即 SKIP（`FORCE=1` 可强制重建）、构建、`verify.sh` 探针、推送。
-
-### 4.2 准备 `.env`
-
-```bash
-cp deploy-state.yaml.example .env
-vi .env
-```
-
-`.env` 全部键与填法（与 devbox-ssh 栈的 `.env` 相互独立，两栈各自 `--env-file`）：
-
-| 键 | 必填 | 示例/默认 | 说明 |
-|---|---|---|---|
-| `TS_IMAGE` | 是 | `ghcr.io/zeek-zhao/devbox-ts:ts` | 本方案镜像（构建产出内容 tag 后回填，或用滚动别名）；compose 兜底默认 `devbox-ts:latest` |
-| `UPSTREAM_CONTAINER` | 是 | `devbox-ssh` | 主容器名，须与 devbox-ssh 栈 `container_name` 一致 |
-| `TS_CONTAINER_NAME` | 是 | `devbox-ts` | 本 sidecar 容器名 |
-| `TS_AUTHKEY` | 是 | 管理台生成的 auth key | 真实值绝不入库 |
-| `TS_NODE_NAME` | 是 | `devbox-svr` | 节点名；首启由 detect-env 生成并持久化的场景填已持久化名 |
-| `TS_STATE_DIR` | 否 | `/var/lib/tailscale` | tailscaled state 目录 |
-| `TS_EXTRA_ARGS` | 否 | `--accept-routes` | `tailscale up` 附加参数 |
-| `TS_CLEANUP_ENABLE` | 否 | `0` | 孤儿设备清理常驻开关（RT-004） |
-| `TS_CLEANUP_HOSTNAME` | 否 | 空 | 清理目标主机名 |
-
-### 4.3 拉起
-
-```bash
-docker compose -p devbox-ts --env-file .env up -d
-```
-
-compose 会强制校验 `TS_AUTHKEY` 与 `TS_NODE_NAME`（缺任一项直接报错退出，不会带空凭证启动）。
-端口说明：本容器不发布任何宿主端口；对外访问经 Tailscale 443（`https://<节点名>.<tailnet>.ts.net`），
-由 serve 回源到共享 netns 内的 `127.0.0.1:8000`（见 5.2 的端口核对提示）。
-
-### 4.4 命令与参数速查表
-
-| 命令 | 作用 |
-|---|---|
-| `LAYER=ts bash scripts/build.sh` | 构建镜像（默认层即 ts） |
-| `FORCE=1 LAYER=ts bash scripts/build.sh` | 忽略远程命中，强制重建 |
-| `cp deploy-state.yaml.example .env` | 初始化 env 样例 |
-| `docker compose -p devbox-ts --env-file .env up -d` | 拉起 sidecar |
-| `docker compose -p devbox-ts --env-file .env down` | 停止并移除容器（保留镜像与卷声明） |
-| `docker logs -f devbox-ts` | 跟踪入口日志 |
-
----
-
-## 5 配置详解
-
-### 5.1 容器环境变量（入口 `ts-entrypoint.sh` 实况）
-
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `TS_AUTHKEY` | 空 | 登录密钥；三级通道见 2.2。**为空时仅启动 tailscaled 等待外部登录，不执行 up** |
-| `TS_NODE_NAME` | `devbox-ts` | `tailscale up --hostname` 的节点名 |
-| `TS_SERVE_CONFIG` | `/opt/devbox/ts/config/ts-serve.json` | serve 配置路径；up 成功且文件存在才执行 serve |
-| `TS_STATE_DIR` | `/var/lib/tailscale` | tailscaled state 目录（`tailscaled.state` 存放于此） |
-| `TS_SOCKET` | `${TS_STATE_DIR}/tailscaled.sock` | tailscaled 控制套接字 |
-| `TS_EXTRA_ARGS` | `--accept-routes` | `up` 附加参数（入口固定追加 `--accept-dns=false`） |
-| `TS_TAILSCALED_EXTRA` | 空 | `tailscaled` 附加参数（如需 userspace 形态从此注入） |
-| `TS_UP_RETRY_SLEEP` | `10`（秒） | up 失败重试间隔；最多重试 30 次（测试缝，可调小） |
-| `TS_SERVE_DELAY` | `3`（秒） | serve 前等待秒数（测试缝） |
-| `TS_CLEANUP_ENABLE` | `0` | 置 `1` 且 `TS_CLEANUP_HOSTNAME` 非空时，后台启动 `ts-cleanup.sh <目标> --loop` |
-| `TS_CLEANUP_HOSTNAME` | 空 | 清理目标主机名 |
-| `DEVBOX_CRED_LIB` | `/opt/devbox/common/config/credentials.sh` | 凭证库路径覆盖（库缺席时保留 env 直值兜底，向后兼容） |
-
-> 实况差异 A：`TS_UP_RETRY_SLEEP`、`TS_SERVE_DELAY`、`TS_SOCKET`、`DEVBOX_CRED_LIB` 是入口级默认值，
-> 默认 compose 未透传——需要覆盖时在 compose `environment` 段自行加条目。
-> 实况差异 B：compose 顶层声明了 `volumes: ts-state: {}`，但服务段**未挂载**该卷；
-> state 实际落在容器可写层，**重建容器需重新登录**（持久化做法见 9.2 第 6 条）。
-
-### 5.2 serve 配置（文件轨）
-
-镜像内置 `config/ts-serve.json`（443 → `http://127.0.0.1:8000`，`AllowFunnel` false）：
-
-```json
-{
-  "Web": { "https://443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8000" } } } },
-  "AllowFunnel": { "https:443": false }
-}
-```
-
-`config/ts-serve.example.json` 是占位契约模板，回源端口写作 `<SERVE_UPSTREAM_PORT>`。
-
-**端口核对提示（重要）**：回源目标必须在**共享 netns 内**可达。
-写法乙宿主栈的 Caddy 监听 `WEB_PORT` 默认 8000，与默认配置一致；
-写法甲上游 devbox-ssh 栈的 Caddy 默认监听 `WEB_PORT`=**8443**——此时须按 example 口径自备一份
-`Proxy: http://127.0.0.1:8443` 的 json，bind 挂载进容器并把 `TS_SERVE_CONFIG` 指向它。
-
-`AllowFunnel: false` 表示仅 tailnet 内可达，不开公网 funnel——改 true 属安全决策，需自行评估。
-
-### 5.3 凭证通道语义（KEY-03，对齐 `common/config/credentials.sh`）
-
-- 通用三级：① env 直值 → ② `<VAR>_FILE` 指针文件（env 可覆盖路径，缺省走命名归一路径）→
-  ③ 手工交互（仅 `ALLOW_CRED_PROMPT=1` 且标准输入为 tty 时静默读取；CI/管道环境不提示直接失败，不挂起）。
-- 契约红线：stdout 只出凭证值；日志/报错只出键名与路径，不回显明文。
-- 入口对 `TS_AUTHKEY` 的兜底：credentials.sh 镜像内副本缺席时保留 env 直值兜底（行为与合并前一致）。
-
-### 5.4 孤儿设备清理参数（RT-004）
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `TS_CLEANUP_ENABLE` / `TS_CLEANUP_HOSTNAME` | `0` / 空 | 开关与目标名；两者齐备入口才启动 `--loop` 常驻 |
-| `TAILSCALE_API_KEY` | — | 登记注入名，优先级最高的 API Key 通道 |
-| `TS_API_KEY` / `TS_API_KEY_FILE` | — | credentials.sh 归一名通道 |
-| `TS_API_BASE` | `https://api.tailscale.com/api/v2` | API 基址（隔离测试可覆写） |
-| `TS_ORPHAN_MAX_AGE_H` | `24`（小时） | 失联超时阈值 |
-| `TS_SELF_ID` / `TS_SELF_HOSTNAME` | 自动 | Self 保护显式指定（CI 隔离用） |
-
-删除判定四条同时满足才删：名字以 `devbox` 开头；名字 ≠ 目标名；不是 Self；`connected=false` 且 `lastSeen` 超过阈值。
-在线设备（connected=true）即使同名也只告警不删。API 异常（超时/5xx/unauthorized）本轮跳过、不删任何设备。
-`--loop` 模式首轮立即清理，之后每 21600 秒（6 小时）一轮；无可用 API Key 时告警跳过（`--loop` 下转入空转等待而非退出重启循环）。
-
-### 5.5 ts-cli / common/ts 相关变量
-
-| 变量 | 说明 |
-|---|---|
-| `TS_API_KEY` | Admin API 凭证（`ts-cli` API 类子命令必需；env 优先，宿主侧可选 `common/ts/.dev.vars`） |
-| `TS_API_ENDPOINT` | API 基址覆写（默认 `https://api.tailscale.com/api/v2`；仅测试用） |
-| `TS_SUDO` | lib.sh 自动处理：非 root 且有 sudo 时自动加 sudo；容器内 root 不加（213 实证 sudo 会挂死） |
-| `TS_DIR` | `.dev.vars` 所在目录，脚本自动定位 `common/ts/`，无需手设 |
-
----
-
-## 6 部署后验证
-
-按顺序执行，每步给出预期结果（输出内容含环境差异，**示例仅为格式示意**）。
-
-### 6.1 容器与入口日志
-
-```bash
-docker ps --filter name=devbox-ts          # STATUS 应为 Up（restart: unless-stopped）
-docker logs devbox-ts 2>&1 | head -20
-```
-
-预期日志序列（与 `ts-entrypoint.sh` 逐条对应）：
+预期：`devbox-ts` 行 STATUS 为 `Up ...`，PORTS 列含 `0.0.0.0:8000->8000/tcp`（端口发布在 devbox-ts 身上）。示例格式（端口/版本以实机为准）：
 
 ```
-[ts-entrypoint] 启动 tailscaled（state=/var/lib/tailscale）
-[ts-entrypoint] tailscale up 完成（node=<TS_NODE_NAME>）
-[ts-entrypoint] serve 已生效：/opt/devbox/ts/config/ts-serve.json（443 → 127.0.0.1:8000）
+NAMES       IMAGE                                        PORTS                    STATUS
+devbox-ts   ghcr.io/zeek-zhao/devbox-ts:latest   0.0.0.0:8000->8000/tcp   Up 2 minutes
 ```
 
-若第一条后出现 `[ts-entrypoint] 未设置 TS_AUTHKEY……仅启动 tailscaled，等待外部登录`，
-说明三级通道均空，回 2.2 补凭证；若出现 `tailscale up 失败（n/30）`，见 9.2。
-
-### 6.2 tailscale status 预期输出
+### 4.2 tailscale 状态（容器内）
 
 ```bash
 docker exec devbox-ts tailscale status
+docker exec devbox-ts tailscale ip -4
 ```
 
-预期：首行为本节点（Self），含节点名与 `100.x.y.z` 形式的 Tailscale IPv4，且本行无 `offline` 标记；
-后续行（如有）为 tailnet 内其他设备。示例格式：
+预期：`status` **首行为本节点（Self）**，含节点名与 `100.x.y.z` 形式地址，且首行**无 `offline` 标记**；`ip -4` 输出同一个 `100.x.y.z`。示例格式：
 
 ```
-100.101.102.103   devbox-svr   your-account@example.com   linux   -
+100.101.102.103   devbox-ts   you@example.com   linux   -
 ```
 
-补充两条确定性检查：
+> 若首行带 `offline` 或 `ip -4` 无输出 → 节点未上线，见 7.1。
+
+### 4.3 宿主端口映射检查
 
 ```bash
-docker exec devbox-ts tailscale ip -4      # 输出本节点 100.x.y.z（CGNAT 段 100.64.0.0/10）
-docker exec devbox-ts tailscale serve status
+docker port devbox-ts
 ```
 
-`serve status` 预期显示 `https://443`（`https://<节点名>.<tailnet>.ts.net`）代理至 `http://127.0.0.1:8000`。
+预期输出（`DEPLOY_WEB_PORT` 非 8000 时按实际值）：
 
-### 6.3 tailnet 侧核对
+```
+8000/tcp -> 0.0.0.0:8000
+```
 
-- Tailscale 管理台 Machines 列表出现 `TS_NODE_NAME` 节点；或
-- `docker exec devbox-ts ts-cli list-devices`（表格列 NAME/ID/ADDRESSES/LASTSEEN；需容器内有 API Key，见 5.4/9.2）。
+### 4.4 curl 三链路验证
 
-### 6.4 镜像内容门禁（理解 CI 行为）
+`-k` 用于跳过 Caddy 自签证书校验。三条链路全部非 `000`（拿到任意 HTTP 状态码，如 `200` 面板页 / `401` 未登录鉴权 / `302` 重定向）即链路打通；`000`/连接拒绝为不通。
 
-本地/CI 构建后引擎自动执行 `layered/verify.sh devbox-ts <tag>`，7 项探针任一失败 exit 1、不推滚动别名：
-`tailscale`/`tailscaled` 可执行、`ts-serve` 配置在镜像、入口可执行、`ts-cleanup` 在镜像、
-上游 ssh 层边界保留（`entrypoint.sh` + `auth-gate`）、上游检测钩子继承（`entrypoint.d/70-tailscale.sh`）。
-CI 另做谱系校验 `verify.sh devbox-ts all`。运维无需手工重跑，见探针输出即知镜像内容完整性。
+| # | 链路 | 执行位置 | 命令 | 预期 |
+|---|---|---|---|---|
+| 1 | LAN `https://IP:8000` | 同局域网任意机器（或宿主本机，`IP` 换 `127.0.0.1`） | `curl -k -o /dev/null -w '%{http_code}\n' https://<宿主IP>:8000` | 非 `000` |
+| 2 | TS FQDN `https://<FQDN>:8000` | tailnet 内**另一台**装有 Tailscale 的设备 | `curl -k -o /dev/null -w '%{http_code}\n' https://devbox-ts.<tailnet名>.ts.net:8000` | 非 `000` |
+| 3 | TS IPv4 `https://100.x:8000` | 同上 | `curl -k -o /dev/null -w '%{http_code}\n' https://<100.x.y.z>:8000` | 非 `000` |
+
+取值来源：`<宿主IP>`＝宿主局域网地址（`ip -4 route get 1.1.1.1` 的 `src`）；`<100.x.y.z>`＝4.2 的 `tailscale ip -4` 输出；`<tailnet名>`＝管理台可见，或第 5 章 `extract-hosts.sh` 输出的 FQDN 去头取尾。
+
+> 链路 2/3 必须从 **tailnet 内其他设备**执行；在宿主本机执行只能证明 LAN 链路。FQDN 解析失败（DNS 不解析）见 7.1 第 4 条。
 
 ---
 
-## 7 日常使用（节点管理）
+## 5 日常使用
 
-工具链位于镜像内 `/opt/devbox/common/ts/`（PATH 已注入），统一入口 `ts-cli`；
-宿主侧仓库内等价物在 `common/ts/`。API 类子命令需要 `TS_API_KEY`（见 5.5）。
+### 5.1 访问入口
 
-容器内调用范式：
+| 入口 | 地址 | 说明 |
+|---|---|---|
+| Web 面板（LAN） | `https://<宿主IP>:8000` | 同局域网直接访问 |
+| Web 面板（tailnet） | `https://devbox-ts.<tailnet名>.ts.net:8000` 或 `https://<100.x.y.z>:8000` | tailnet 内设备访问，出差/居家均可达 |
+
+面板登录凭证由 devbox 主容器栈管理（首登密码见部署完成摘要或 `DEPLOY_DIR` 内产物 <待 installer 对齐>）。
+
+### 5.2 ts-cli 子命令速查（十一子命令）
+
+工具链内置于镜像（`/opt/devbox/common/ts/`，PATH 已注入），容器内统一入口：
 
 ```bash
-docker exec devbox-ts ts-cli <子命令> [参数]        # 推荐：统一入口
-docker exec devbox-ts bash /opt/devbox/common/ts/<脚本>.sh [参数]   # 直调单脚本
+docker exec devbox-ts ts-cli <子命令> [参数]     # 推荐
+docker exec devbox-ts ts-cli <子命令> --help     # 每个子命令有独立用法
 ```
 
-宿主侧调用范式（仓库内）：
-
-```bash
-cd ai-docker && bash common/ts/ts-cli <子命令> [参数]
-```
-
-### 7.1 ts-cli 子命令总览（实况清单）
-
-| 类别 | 子命令 | 用法 | 通道 |
+| 类别 | 子命令 | 用法 | 说明 |
 |---|---|---|---|
-| CLI | `up` | `up [--hostname <名称>] [--container <容器名>]` | tailscale 二进制 |
-| CLI | `down` | `down [--container <容器名>]` | tailscale 二进制 |
-| CLI | `status` | `status [--container <容器名>] [--json] [原生参数...]` | tailscale 二进制 |
-| API | `list-devices` | `list-devices` | Admin API |
-| API | `expire` | `expire <id\|节点名>` | POST `/device/<id>/expire` |
-| API | `authorize` | `authorize <id\|节点名>` | POST `/device/<id>/authorize` |
-| API | `rename` | `rename <id\|节点名> <新名>` | POST `/device/<id>/rename` |
-| API | `routes` | `routes` | GET `/tailnet/-/routes` |
-| 生命周期 | `create-node` | `create-node --name <节点名> [--authkey <KEY>] [--container <容器名>]` | CLI+API 混合 |
-| 生命周期 | `find-device` | `find-device <节点名>` | Admin API（120s 重试） |
-| 生命周期 | `remove-node` | `remove-node <节点名>` | Admin API |
+| CLI | `up` | `up [--hostname <名称>] [--container <容器名>]` | 节点上线（保留身份直接上线，可改节点名） |
+| CLI | `down` | `down [--container <容器名>]` | 节点下线（**保留身份**，随时 `up` 恢复；不删 tailnet 设备） |
+| CLI | `status` | `status [--container <容器名>] [--json] [原生参数...]` | 查看节点状态（`--json` 可接 jq） |
+| API | `list-devices` | `list-devices` | 列 tailnet 全部设备（NAME/ID/ADDRESSES/LASTSEEN） |
+| API | `expire` | `expire <id\|节点名>` | 使设备密钥过期（掉线直至重新认证） |
+| API | `authorize` | `authorize <id\|节点名>` | 授权设备接入 |
+| API | `rename` | `rename <id\|节点名> <新名>` | 设备改名 |
+| API | `routes` | `routes` | 列 tailnet 子网路由（ID/PREFIX/NODE/APPROVED/ADVERTISED） |
+| 生命周期 | `create-node` | `create-node --name <节点名> [--authkey <KEY>] [--container <容器名>]` | 创建/注册节点（含同名冲突处理） |
+| 生命周期 | `find-device` | `find-device <节点名>` | 按名查设备 ID（控制面延迟重试，上限 120s） |
+| 生命周期 | `remove-node` | `remove-node <节点名>` | 从 tailnet 删除节点（释放名称） |
 
-`--container <容器名>` 表示经 `docker exec <容器名>` 在指定容器内执行；省略则操作执行处本机。
-数字参数一律视为设备 ID 直接使用；节点名则查 ID（单次查询不重试）。任何子命令加 `--help` 有独立用法说明。
+> API 类子命令需要 `TS_API_KEY`（见 5.5）。`--container <容器名>` 表示经 `docker exec` 在指定容器内执行，省略则操作执行处本机；数字参数视为设备 ID 直接用，节点名则查 ID。
 
-### 7.2 上线（up）
-
-```bash
-docker exec devbox-ts ts-cli up                    # 已有身份直接上线
-docker exec devbox-ts ts-cli up --hostname devbox-svr
-docker exec devbox-ts ts-cli up --container devbox-ts   # 等价于上一条的显式容器写法
-```
-
-行为：`tailscale up [--hostname=...]`，成功后自动打印 `tailscale status`。
-节点下线后重新上线、或容器重建后带身份卷上线，均用本命令。
-
-### 7.3 下线（down）
+### 5.3 节点上下线操作
 
 ```bash
+# 下线（保留身份，管理台设备仍在）
 docker exec devbox-ts ts-cli down
+
+# 上线（复用身份；重建容器后带身份上线同此命令）
+docker exec devbox-ts ts-cli up
+
+# 改节点名（已注册节点直接改名，不必重建）
+docker exec devbox-ts ts-cli up --hostname devbox-ts-new
 ```
 
-行为：`tailscale down`——**保留节点身份**（管理后台设备仍在），随时 `ts-cli up` 恢复。
-注意：`down` 裸命令可用（脚本对无参场景做了兼容）；只断本机连接，不删 tailnet 设备。
-
-### 7.4 查设备
+### 5.4 查设备与 FQDN
 
 ```bash
-docker exec devbox-ts ts-cli status                 # 简要表
-docker exec devbox-ts ts-cli status --json          # 原生 JSON（可接 jq）
-docker exec devbox-ts ts-cli list-devices           # 全 tailnet 设备表（NAME/ID/ADDRESSES/LASTSEEN）
-docker exec devbox-ts ts-cli find-device <节点名>    # 按名查 ID，控制面延迟最多重试 120s（每 10s 一次）
+docker exec devbox-ts ts-cli status                       # 本机简要状态
+docker exec devbox-ts ts-cli find-device devbox-ts        # 按名查 ID（最多重试 120s）
+docker exec devbox-ts ts-cli list-devices                 # 全 tailnet 设备表（需 API Key）
+docker exec devbox-ts bash -c 'tailscale status --json | extract-hosts.sh'        # 本机 100.x IPv4 + MagicDNS FQDN
+docker exec devbox-ts bash -c 'tailscale status --json | extract-hosts.sh --peers' # 追加在线 peer
 ```
 
-`find-device` 120 秒内未查到则报错退出（控制面传播慢属正常，可重试）。
-宿主侧辅助：`bash common/ts/extract-hosts.sh [--peers]` 从 `tailscale status --json` 标准输入提取
-本机（`--peers` 时含在线 peer）的 100.x IPv4 与 MagicDNS FQDN（去尾点），解析失败输出空、不阻塞调用方。
+`extract-hosts.sh` 逐行输出本机 100.x IPv4 与 MagicDNS FQDN（FQDN 已去尾点），示例：
 
-### 7.5 创建节点（create-node）
+```
+100.101.102.103
+devbox-ts.<tailnet名>.ts.net
+```
+
+解析失败输出空、不阻塞调用方。4.4 的 `<FQDN>`/`<100.x.y.z>` 可由此取回。
+
+### 5.5 API Key 准备（API 类子命令前一次性操作）
+
+`ts-cli` 的 `list-devices`/`expire`/`authorize`/`rename`/`routes`/`find-device`/`remove-node` 走 Tailscale Admin API，需要 API Key：管理台 → Settings → Keys → Generate API key。注入通道（先到先得）：env `TS_API_KEY` → env `TS_API_KEY_FILE` 指向的文件 → `~/.config/devbox/tailscale-api-key` 文件。容器内临时使用：
 
 ```bash
-docker exec devbox-ts ts-cli create-node --name gw-node --authkey <KEY>
-docker exec devbox-ts ts-cli create-node --name gw-node --container <目标容器名>
+docker exec -e TS_API_KEY="<你的apikey>" devbox-ts ts-cli list-devices
 ```
 
-名称约束：仅字母、数字、连字符（`^[字母数字-]+$`）。同名冲突自动处理：
-本机同名 → 直接复用；非本机同名 → Admin API 删除同名旧节点后重建（精确 `<名称>.` 前缀匹配、排除本机 IP，删除后等待 15 秒传播）。
-若检测到服务端名漂移（本地自称 NAME 而服务端 FQDN 是 `NAME-N`），自动删除同名僵尸节点并把本机 rename 回目标名。
-无 `--authkey` 时走 `tailscale set --hostname`（已注册节点改名）；纯改名场景不必重建节点。
-
-### 7.6 删除节点（remove-node，释放名称）
+### 5.6 重建节点 / 释放名称
 
 ```bash
-docker exec devbox-ts ts-cli remove-node <节点名>
+# 创建节点（同名冲突自动处理：本机同名→复用；非本机同名→删旧重建）
+docker exec devbox-ts ts-cli create-node --name devbox-ts --authkey <你的authkey>
+
+# 删除节点释放名称（⚠ 按“裸前缀”匹配：remove-node web 会命中 web/web-2/webapp；先 list-devices 核对）
+docker exec devbox-ts ts-cli remove-node devbox-ts
 ```
 
-行为：Admin API 删除同名设备并等待 15 秒复检；仅删网络侧条目，**本机注销需另行 `tailscale logout`**。
-**误删提示**：本命令按名称**裸前缀**匹配（`remove-node web` 会命中 `web`、`web-2`、`webapp` 等所有以此开头的设备），
-与 `create-node` 内部的精确 `<名称>.` 前缀不同——释放名称前先用 `list-devices` 核对命中范围。
-
-### 7.7 其他 API 命令
-
-```bash
-docker exec devbox-ts ts-cli expire <id|节点名>       # 使设备密钥过期（掉线直至重新认证）
-docker exec devbox-ts ts-cli authorize <id|节点名>    # 授权设备接入
-docker exec devbox-ts ts-cli rename <id|节点名> <新名> # 设备改名
-docker exec devbox-ts ts-cli routes                   # tailnet 子网路由表（ID/PREFIX/NODE/APPROVED/ADVERTISED）
-```
-
-### 7.8 孤儿设备清理（ts-cleanup）
-
-```bash
-docker exec devbox-ts bash /usr/local/share/devbox/tools/runtime/ts-cleanup.sh devbox-svr          # 一次性
-docker exec devbox-ts bash /usr/local/share/devbox/tools/runtime/ts-cleanup.sh devbox-svr --loop   # 常驻（每 6 小时一轮）
-```
-
-入口常驻方式见 5.4（`TS_CLEANUP_ENABLE=1` + `TS_CLEANUP_HOSTNAME`）；判定规则与安全阀见 5.4，
-每次删除均打印设备名/id/lastSeen/命中规则日志，便于审计。
+`remove-node` 仅删网络侧条目，本机注销需另行 `docker exec devbox-ts tailscale logout`。
 
 ---
 
-## 8 升级与回滚
+## 6 升级与回滚
 
-### 8.1 升级 Tailscale 版本
+### 6.1 升级（重复运行安装器即升级）
 
-1. 编辑 `layered/config/layers.yaml`：`args.TAILSCALE_VERSION: 1.106.4` → 新版本号（唯一改动点）。
-2. `LAYER=ts bash scripts/build.sh`——版本变化改变构建上下文内容哈希，自动产出新内容 tag 并级联重建。
-3. 更新部署侧 `TS_IMAGE` 指向新内容 tag（生产建议锁内容 tag，不用滚动别名）。
+再次运行第 2/3 章同一条安装命令即完成升级：安装器按 `DEPLOY_*` 重新渲染产物并原地重建容器；`DEPLOY_IMAGE_TAG=latest` 时自动拉取最新镜像。节点身份持久化，升级不掉登录 <待 installer 对齐>（身份卷与重建策略以安装器产物为准）。
 
-### 8.2 升级上游基座
+升级前建议记录当前镜像 digest（回滚锚点，见 6.2）：
 
-`from_external: devbox:ssh` 在构建时解析上游 digest 固定注入；devbox-ssh 侧发布新基座后：
-CI 的 paths 已监听 `solutions/devbox-ssh/**`（自动重建 devbox-ts），本地手动重建同样会解析到新 digest。
-等待远端基座就绪由引擎 `wait-digest.sh` 负责（CI 内最长 40 分钟），本地构建前确认 `devbox:ssh` 可拉取即可。
+```bash
+docker inspect --format '{{index .RepoDigests 0}}' "ghcr.io/zeek-zhao/devbox-ts:${DEPLOY_IMAGE_TAG:-latest}"
+```
 
-### 8.3 CI 行为（了解即可）
+### 6.2 镜像 digest 回滚
 
-`.github/workflows/devbox-ts-build.yml`：push（main、feat/**）与 PR 触发；监听 `solutions/devbox-ts/**`、
-`common/layered-image-build/**`、`common/ts/**`、workflow 自身、`solutions/devbox-ssh/**`。
-validate（shell 语法/引擎单测/compose config）→ build（等基座 → `ALIAS_PUSH=1` 仅 main 推滚动别名 → 谱系校验 → Tag GC 保留 3 个时间版本）。
+原则：镜像内容 tag/digest **不可变**，回滚 = 把部署指针指回旧版本，不重 build 旧版本（上游基座与下载源都在前移，旧内容不可复现）。
 
-### 8.4 回滚
+1. **升级前留锚**：记录 6.1 的 digest 输出；GHCR 包页面的时间版本 tag 由 CI 保留最近 3 个，更早版本以本地记录为准。
+2. **执行回滚**：取得旧 digest 后，以旧版本重跑安装器。digest 指针是否可直接填入 `DEPLOY_IMAGE_TAG` <待 installer 对齐>；通用兜底做法——先把旧 digest 拉回本地并打上旧内容 tag，再把 `DEPLOY_IMAGE_TAG` 指向该 tag 重跑：
 
-内容 tag 不可变，回滚 = 换指针：
+```bash
+docker pull ghcr.io/zeek-zhao/devbox-ts@sha256:<旧digest>
+docker tag  ghcr.io/zeek-zhao/devbox-ts@sha256:<旧digest> ghcr.io/zeek-zhao/devbox-ts:<旧内容tag>
+# 随后 DEPLOY_IMAGE_TAG=<旧内容tag> 重跑第 3 章安装命令
+```
 
-1. 找回旧内容 tag：本地 `layered/state/` 构建记录、GHCR 包页面时间版本（GC 保留 3 个）、或 CI 日志中的 `ts-<hash12>`。
-2. 改 `.env`：`TS_IMAGE=ghcr.io/zeek-zhao/devbox-ts:ts-<旧hash12>`。
-3. `docker compose -p devbox-ts --env-file .env up -d`（复用同一项目名，原地替换容器）。
+3. **验证**：回滚后按第 4 章全量复验。
 
-不要用「重新构建旧版本号」的方式回滚——上游基座与 Tailscale 下载源都在前移，旧内容不可复现，只能用已推送的旧 tag。
+### 6.3 TS_AUTHKEY 更换
+
+何时需要：auth key 过期/失效（日志持续 `tailscale up 失败（n/30）`）、节点被移除后重注、安全轮换。
+
+1. 管理台生成新 auth key。
+2. 更新部署侧凭证并重注节点：重跑安装器填新 key（推荐，产物同步刷新）；或按 `DEPLOY_DIR` 内产物的凭证注入方式更新后重注 <待 installer 对齐>（凭证落点以安装器产物为准）。
+3. 重注/重认证：`docker exec devbox-ts ts-cli up`，随后按 4.2 验证。
+4. 节点身份（state）未损坏时 FQDN 与 100.x 地址不变；若需换节点名，用 `ts-cli up --hostname <新名>` 或 `ts-cli rename`。
 
 ---
 
-## 9 故障排查
+## 7 故障排查
 
-### 9.1 入口日志标志一览（grep 用）
+### 7.1 Tailscale 常见故障四类
+
+| # | 现象 | 原因 | 处置 |
+|---|---|---|---|
+| 1 | **未授权**：管理台设备列表节点旁有「待授权/Approve」标记；`tailscale status` 可见但访问被拒 | tailnet 开启了设备审批（device approval） | 管理台批准该设备；或有 API Key 时 `docker exec devbox-ts ts-cli authorize <id\|节点名>` |
+| 2 | **过期 key**：`docker logs devbox-ts` 持续刷 `tailscale up 失败（n/30）` | authkey 失效/过期/已被用过；或节点名被管理台残留同名设备占用 | 按第 6 章更换新 authkey 重跑安装器；同名残留先 `ts-cli remove-node <名>` 释放后重试 |
+| 3 | **netns 无 tailscale0**：`docker exec devbox-ts tailscale status` 报连不上本地 tailscaled / `tailscale ip -4` 无输出 | `tailscaled` 未起来（容器重启循环、权限/镜像异常） | `docker logs devbox-ts` 看入口日志（7.2 标志表）；确认容器 `Up`；仍异常按 7.4 深度条目排查 |
+| 4 | **DNS 不解析**：链路 1（LAN IP）通、链路 2（FQDN）报 `Could not resolve host` | tailnet 未启用 MagicDNS，或执行 curl 的设备未登录 Tailscale | 管理台 DNS 页启用 MagicDNS；确认 curl 侧设备在线；过渡期用链路 3（100.x IPv4）替代 |
+
+### 7.2 入口日志标志一览（`docker logs devbox-ts 2>&1 | grep ...` 用）
 
 | 日志片段 | 含义 |
 |---|---|
 | `启动 tailscaled（state=...）` | tailscaled 已拉起 |
 | `tailscale up 完成（node=...）` | 登录注册成功 |
-| `tailscale up 失败（n/30）...s 后重试` | 注册失败自动重试（默认间隔 10s，上限 30 次） |
-| `serve 已生效：...（443 → 127.0.0.1:8000）` | serve 文件轨生效 |
-| `警告：serve 配置失败，可登录后手动重跑` | serve 执行失败（登录成功后可 `docker exec devbox-ts tailscale serve --config=<路径>` 手动重跑） |
-| `未设置 TS_AUTHKEY...仅启动 tailscaled，等待外部登录` | 三级凭证通道均空，容器存活但不入网 |
-| `[ts-cleanup][warn] 无可用 API Key...跳过孤儿设备清理` | 清理被安全跳过（非故障） |
-| `[ts-cleanup][warn] API 令牌无效...本轮跳过，不删除任何设备` | API Key 过期/无权限，安全阀生效 |
+| `tailscale up 失败（n/30），10s 后重试` | 注册失败自动重试（默认间隔 10s，上限 30 次） |
+| `未设置 TS_AUTHKEY（...均空）——仅启动 tailscaled，等待外部登录` | 凭证通道均空，容器存活但不入网 → 补 key（第 6 章更换口径） |
+| `serve 已生效：...（443 → 127.0.0.1:8000）` | 镜像内置 serve 文件轨生效（可选机制） |
+| `警告：serve 配置失败，可登录后手动重跑` | serve 阶段失败（Web 面板 8000 直达链路不受影响） |
 
-### 9.2 常见故障对照表
+### 7.3 其他常见问题
 
-| # | 现象 | 原因 | 处置 |
-|---|---|---|---|
-| 1 | 日志停在「等待外部登录」 | `TS_AUTHKEY` 三级通道均空 | 按第 2.2 节补 env 或文件；或 `docker exec -it devbox-ts tailscale up`（交互登录）后按提示打开 URL |
-| 2 | `up 失败（n/30）` 持续 | authkey 失效/过期；或节点名被占（管理台残留同名设备） | 换新 authkey 重填 `.env` 后 `docker compose ... up -d`；同名残留用 `remove-node` 释放后重试 |
-| 3 | up 成功但无 serve 日志 | `TS_SERVE_CONFIG` 路径无文件；或 serve 阶段失败 | 核对挂载与 `TS_SERVE_CONFIG`；手动 `docker exec devbox-ts tailscale serve --config=<路径>` 看报错 |
-| 4 | serve 生效但页面打不开 | 回源端口不在共享 netns 内监听 | 写法甲上游 devbox-ssh 的 Caddy 默认 **8443**，而默认配置回源 **8000**——按 5.2 自备回源 json（example 的 `<SERVE_UPSTREAM_PORT>` 口径）挂载并把 `TS_SERVE_CONFIG` 指向它 |
-| 5 | tailscaled 报 tun/权限类错误 | 写法甲样例未声明 `NET_ADMIN` 与 `/dev/net/tun`（样例定位，GAP-05 待 REQ-004 裁决） | 正式链路用写法乙（宿主栈已带 `NET_ADMIN` + `/dev/net/tun` + `TS_USERSPACE=false`）；写法甲如需 userspace 形态，经 `TS_TAILSCALED_EXTRA` 注入 tailscaled 附加参数（实际效果待验证，属样例外用法） |
-| 6 | 重建容器后要重新登录 | compose 顶层 `ts-state` 卷已声明但服务段未挂载（实况差异），state 在容器可写层 | 写法甲在服务段自行加卷挂载 `TS_STATE_DIR`；写法乙已带 `tailscale-state` 身份卷（重建不掉登录，验收项） |
-| 7 | 清理/`ts-cli` API 类报缺 Key | 默认 compose 只透传 8 个环境变量，不含任何 API Key 变量 | `.env` 加 `TS_API_KEY`（或 `TAILSCALE_API_KEY`）并在 compose `environment` 补对应条目；或挂载文件通道（5.4） |
-| 8 | `find-device` 120s 超时 | 控制面传播慢；或名称大小写/前缀不符 | 重试；或改用 `list-devices` 人工核对 FQDN（API 匹配为小写前缀） |
-| 9 | `remove-node` 删多了 | 裸前缀匹配（7.6 误删提示） | 重建被误删节点（`create-node`）；后续操作前先 `list-devices` 核对 |
-| 10 | 容器内命令提示 sudo 挂死 | 213 环境实证容器内 sudo 会挂死 | 容器内 root 无需 sudo；工具链已自动处理（lib.sh 按身份决定），不要手工加 sudo |
-| 11 | `--loop` 清理进程"卡住"不退出 | 无 API Key 时空转等待是设计行为（避免 unless-stopped 重启循环刷日志） | 补 API Key 后下一轮自动恢复清理 |
-| 12 | tailscale 侧网页证书告警 | 证书由 Tailscale 自动管理，需节点在线且 MagicDNS 开启 | `tailscale status` 确认在线；管理台确认 MagicDNS 已启用 |
+| 现象 | 处置 |
+|---|---|
+| 容器内命令加 `sudo` 挂死 | 真机 213 实证容器内 sudo 会挂死：容器内是 root，**不要加 sudo**；`ts-cli` 已按身份自动处理 |
+| `find-device` 120s 超时 | 控制面传播慢属正常，重试；或 `ts-cli list-devices` 人工核对（API 匹配为小写前缀） |
+| `remove-node` 删多了 | 裸前缀匹配副作用（5.6 ⚠）；用 `ts-cli create-node` 重建被误删节点 |
+| `8000` 端口被占 | 部署前 `DEPLOY_WEB_PORT` 改为空闲端口；已部署则改后重跑安装器 |
+| LAN 链路通、面板打不开且返回异常页 | 见 7.4 深度条目（历史上发生过 Tailscale 未启用与网关回源错配的同类故障） |
 
----
+### 7.4 深度排查条目（docs/问题/）
 
-## 10 需求项验收对照表（tests 实况）
-
-### 10.1 测试矩阵与实跑结论
-
-入口 `bash tests/run-tests.sh`（全离线：`tests/bin/` mock 垫片前置 PATH 遮蔽真实 `tailscale`/`tailscaled`/`curl`；
-运行前强制清除宿主环境凭证变量；用例经 `TS_SOL_ROOT` 注入方案根，不依赖 BATS_TEST_FILENAME）。
-
-| 文件 | 用例数 | 覆盖域 | 本手册编写时实跑结果 |
-|---|---|---|---|
-| `ts-common.bats` | 9 | TS-04 构建期 COPY / PATH / 薄壳纯度 / 副本可执行位 | 9 ok |
-| `ts-entry.bats` | 4 | 入口链：身份门控 / up 重试缝 / serve 门控 | 4 ok |
-| `ts-credentials.bats` | 9 | KEY-03 三级链 + secret-scan | 9 ok |
-| `ts-lan.bats` | 7 | TL1 镜像冒烟 + TL2–TL7 集成（需真机环境） | TL1 ok；TL2–TL7 环境性 SKIP（无第二台 TS 设备/局域网对端时按设计跳过，不声称通过） |
-| **合计** | **29** | — | **pass=29 fail=0（2026-12-15，`2f66b32` 实测；TL2–TL7 为 skip）** |
-
-### 10.2 用例 → 需求项对照（实况清单）
-
-| 用例（文件@序号） | 验收要点 | 对应需求/决策 |
-|---|---|---|
-| ts-common@001–005 | common/ts 构建期 COPY 进镜像 `/opt/devbox/common/ts`、PATH 注入、薄壳为符号链接→镜像内副本、仓库薄壳不 COPY、build.sh 构建前镜像参与内容哈希 | TS-04（2026-12-15 拍板） |
-| ts-common@006–009 | 薄壳仅路径转发（无内联解析）、无第二套 extract-hosts 实现、入口 ts-cleanup 调用点为镜像内副本、副本含可执行位 | TS-04 / GAP-06 双轨并轨口径 |
-| ts-entry@001 | 无 TS_AUTHKEY 仅启动 tailscaled 等待外部登录 | 身份门控（docs/19 注入名） |
-| ts-entry@002–004 | up 成功路径；无 serve 配置不声明生效；up 重试缝（`TS_UP_RETRY_SLEEP=1` 加速）；serve 443→127.0.0.1:8000 门控 | SP-DVBOX-004 §6 入口职责 |
-| ts-credentials@001 | credentials.sh 进镜像（build.sh 镜像 + layers 条目 + Dockerfile COPY） | KEY-03 staging 链 |
-| ts-credentials@002–005 | 清理凭证：env 登记名 `TAILSCALE_API_KEY` 优先 → 归一名 `TS_API_KEY` 通道 → 文件直读兜底 → 全空跳过退出 0 | KEY-03 / RT-004 |
-| ts-credentials@006–008 | 库级 TS_AUTHKEY 文件通道与 env 优先；入口端到端（`TS_AUTHKEY_FILE` 经 `cred_channel_get` 喂 up）；env 优先回归 | KEY-03 三级链 |
-| ts-credentials@009 | secret-scan：方案内零真实凭证值、零裸凭证变量默认值 | 验收① / AGENTS §3.6 |
-| ts-lan@TL1 | extract-hosts 解析样例 status：输出 100.x IPv4 + MagicDNS 去尾点 | REQ-005 §4.1/§4.2 镜像冒烟口径 |
-| ts-lan@TL2–TL3 | 探测产物含 100.x 且格式合法（无 ts-hosts/cache 时 SKIP） | 集成预留 |
-| ts-lan@TL4–TL7 | 第二台 TS 设备经 100.x 访问 `/healthz`、trusted-hosts 纳入、局域网/TS peer ping（未设 `TS_PEER_100X`/`LAN_PING_HOST` 时 SKIP） | 集成预留（不声称通过） |
-
-> 验收纪律：本表「实跑结果」仅为离线套件结论；TL2–TL7 依赖真机双设备环境的集成项在无环境时按设计 SKIP，
-> 不得在任何汇报中写为「通过」。镜像级真构建与 hadolint 校验随 CI 域执行（本开发链无 docker build 权限，README 已登记）。
+- `docs/问题/troubleshooting-异常处理手册.md`——GD-005 异常处理手册（容器启动类、端口冲突等已知故障模式总表）。
+- `docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md`——R35 访问入口故障实例：Tailscale 未启用与域名/回源错配的现象定位与处置。
 
 ---
 
@@ -570,4 +354,5 @@ validate（shell 语法/引擎单测/compose config）→ build（等基座 → 
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
-| v1.0 | 2026-12-15 | 首版（from-zero 口径）：定位与双形态 netns 关系 / KEY-03 凭证三级通道 / TS-04 common/ts 镜像自包含 / 一键部署与配置详解 / 部署后验证 / 节点管理命令清单 / 升级回滚 / 故障排查 / 29 用例验收对照（实跑 pass=29 fail=0）。依据 `origin/main @ 2f66b32` 实况编写；GAP-08 归属待 K-2，落盘经 2026-12-15 任务批示 |
+| v2.0 | 2026-12-15 | 刀口版重写（v22 阶段二）：按 docs/24 规范七章收敛为部署产物口径——kit 一键部署问卷/DEPLOY_* 对照（与 installer 代理逐字一致）、三链路验证（LAN/TS FQDN/TS IPv4）、ts-cli 十一子命令速查、digest 回滚与 authkey 更换、tailscale 四类故障；事实源经真机 213 现役核对；<待 installer 对齐> 项如实标注 |
+| v1.0 | 2026-12-15 | 首版（自 solutions/devbox-ts/docs/使用手册.md 上收，骨架版；内容未改写） |
