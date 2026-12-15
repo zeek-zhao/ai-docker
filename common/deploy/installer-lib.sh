@@ -15,7 +15,7 @@
 #   3. 幂等控制：检测既有部署（compose.yml 存在且容器在）→ 交互菜单 [U]升级/[R]重置/
 #      [V]查看/[Q]退出；升级=拉新镜像重组栈（数据卷/配置不动）；--rollback 用部署快照
 #      （installer-snapshots/<ts>/{digest,env.hash}）回上一版镜像。
-#   4. verify 钩子：部署完成后自动执行 <方案>/deploy/verify.sh（有则跑，失败仅告警）。
+#   4. verify 钩子：部署完成后自动执行 <方案deploy目录>/verify.sh（有则跑，失败仅告警）。
 #
 # questions.yaml 约定（schema v1）：
 #   schema: v1
@@ -470,8 +470,7 @@ tag = mode.strip().upper()
 if not tag:
     sys.stderr.write("[ins] 模板含 MODE_* 分支但 DEPLOY_MODE 为空\n")
     sys.exit(5)
-order, opened, buf = [], None, []
-blocks_seq = []  # (name, buf)：同名块可多次出现（services 内块 + 顶层块，GW-4 实测修正）
+opened, buf, seen_tag = None, [], False
 for ln in body.splitlines(keepends=True):
     stripped = ln.rstrip("\n")
     m_open = re.match(r"^[ \t]*# >>> MODE_([A-Z0-9_]+)$", stripped)
@@ -491,28 +490,23 @@ for ln in body.splitlines(keepends=True):
         if m_close.group(1) != opened:
             sys.stderr.write("[ins] MODE 标记不配对：>>> %s / <<< %s\n" % (opened, m_close.group(1)))
             sys.exit(5)
-        blocks_seq.append((opened, buf))
-        order.append(opened)
+        if opened == tag:
+            seen_tag = True
+            for blk in buf:  # 就位输出（GW-4 实测修正：同名多块须在各自原位渲染，
+                if blk.strip() == "":  # 顺序写出会把 services 内块挪到文件尾）
+                    sys.stdout.write(blk)
+                else:
+                    # 剥行内首个 "# "（保留缩进；"# # " 双井号说明行剥后仍为注释）
+                    sys.stdout.write(re.sub(r"^(\s*)# ", lambda m: m.group(1), blk, count=1))
         opened = None
     else:
         buf.append(ln)
 if opened is not None:
     sys.stderr.write("[ins] MODE 块未闭合：%s\n" % opened)
     sys.exit(5)
-if tag not in order:
-    sys.stderr.write("[ins] DEPLOY_MODE=%s 无对应 MODE_* 块（可选：%s）\n" % (tag, ",".join(order)))
+if not seen_tag:
+    sys.stderr.write("[ins] DEPLOY_MODE=%s 无对应 MODE_* 块\n" % tag)
     sys.exit(5)
-out = []
-for name, blk in blocks_seq:
-    if name != tag:
-        continue  # 另一块整块剔除
-    for ln in blk:
-        if ln.strip() == "":
-            out.append(ln)
-        else:
-            # 剥行内首个 "# "（保留缩进；"# # " 双井号说明行剥后仍为注释）
-            out.append(re.sub(r"^(\s*)# ", lambda m: m.group(1), ln, count=1))
-sys.stdout.write("".join(out))
 PY
 }
 
@@ -685,15 +679,15 @@ ins_wait_running() { # <project> [tries=45]：等待全部容器 running
     return 1
 }
 
-ins_run_verify() { # <solution_dir>：verify 钩子（有则跑，失败仅告警）
+ins_run_verify() { # <solution_deploy_dir>：verify 钩子（有则跑，失败仅告警）
     local sdir="$1"
-    local vf="$sdir/deploy/verify.sh"
+    local vf="$sdir/verify.sh" # --solution-dir 语义=方案 deploy 目录（questions.yaml 同级）
     if [ -f "$vf" ]; then
         ins_log "运行方案 verify 钩子：$vf"
         if bash "$vf" >/dev/null 2>&1; then
             ins_log "verify 通过"
         else
-            ins_warn "verify 未通过（骨架阶段属预期：verify 依赖镜像内工具，待镜像批次接线）；部署本身已完成"
+            ins_warn "verify 未通过（服务栈已拉起；可手动 bash $vf 复查）"
         fi
     else
         ins_log "方案无 verify.sh，跳过 verify 钩子"
