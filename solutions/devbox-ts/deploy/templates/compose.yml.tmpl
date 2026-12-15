@@ -1,0 +1,25 @@
+# =============================================================================
+# compose.yml.tmpl —— devbox-ts 一键部署编排模板（v22 阶段二 installer 公共框架）
+# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）
+# 与 solutions/devbox-ts/docker-compose.yml（现役）同构：sidecar 不发布端口，
+# network_mode 指向主容器名（跨 compose 项目引用，UPSTREAM_CONTAINER→DEPLOY_UPSTREAM_CONTAINER）。
+# kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
+# =============================================================================
+services:
+  devbox-ts:
+    image: ${DEPLOY_IMAGE}
+    container_name: ${DEPLOY_TS_NODE_NAME}
+    restart: unless-stopped
+    network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"   # 端口发布写在上游主容器侧
+    environment:
+      TS_AUTHKEY: "${DEPLOY_TS_AUTHKEY}"            # 必填（问卷）；空则容器日志打印交互登录 URL
+      TS_NODE_NAME: "${DEPLOY_TS_NODE_NAME}"
+      TS_SERVE_CONFIG: /opt/devbox/ts/config/ts-serve.json
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_EXTRA_ARGS: --accept-routes
+      TS_TAILSCALED_EXTRA: ""
+      TS_CLEANUP_ENABLE: "0"
+      TS_CLEANUP_HOSTNAME: ""
+
+volumes:
+  ts-state: {}   # tailscaled state 持久化（重建容器不掉登录）

@@ -1,0 +1,45 @@
+# =============================================================================
+# questions.yaml —— magpie-gw 一键部署问卷（v22 阶段二 installer 公共框架）
+# 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
+# 容器名固定三件套（整机唯一栈契约，与现役 deploy-up.sh 同名，禁止并发双栈）：
+#   magpie-gw-ts / magpie-gw / magpie-gw-caddy；卷名 external 固定（compose 底部）。
+# =============================================================================
+schema: v1
+solution: magpie-gw
+project: magpie-gw
+image_repo: ghcr.io/zeek-zhao/magpie
+questions:
+  - var: DEPLOY_DIR
+    prompt: "部署目录（compose.yml/.env 落放处）"
+    default: "~/magpie-gw"
+    validate: path
+  - var: DEPLOY_GW_PORT
+    prompt: "宿主发布端口（netns 内 Caddy 8000 映射到该端口）"
+    default: "8443"
+    validate: port
+  - var: DEPLOY_MAGPIE_WEB_KEY
+    prompt: "面板登录 key（16+ 字符）"
+    default: "auto"
+    validate: min16
+    secret: true
+    gen: password
+  - var: DEPLOY_MAGPIE_GATEWAY_KEY
+    prompt: "网关部署用 caller key（16+ 字符）"
+    default: "auto"
+    validate: min16
+    secret: true
+    gen: password
+  - var: DEPLOY_HELP_PASSWORD
+    prompt: "/help 帮助页密码"
+    default: "auto"
+    validate: min16
+    secret: true
+    gen: password
+  - var: DEPLOY_BACKUP_REPO
+    prompt: "备份仓 owner/repo（可选，留空跳过）"
+    default: ""
+    validate: any
+  - var: DEPLOY_IMAGE_TAG
+    prompt: "镜像 tag（现役 stable 通道，tag 通道核对待镜像批次）"
+    default: "latest"
+    validate: tag
