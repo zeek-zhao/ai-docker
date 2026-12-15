@@ -1,15 +1,15 @@
-# devbox-ts 方案总览
+# devbox-gw 方案总览
 
 > 文档编号：DEVBOX-TS-01 · 版本：v1.1 · 日期：2026-12-15 · 作者：zeek.zhao（AI 执行） · 状态：v22 上收改版（自方案 README/使用手册提炼精简）
 
 ## 1 范围与定位
 
-本方案为 **Tailscale sidecar 镜像**（devbox-ts）：以 sidecar 形态承载 Tailscale 私网接入，与主容器共享 netns。两种写法：
+本方案为 **Tailscale sidecar 镜像**（devbox-gw）：以 sidecar 形态承载 Tailscale 私网接入，与主容器共享 netns。两种写法：
 
 | 写法 | 形态 | 说明 |
 |---|---|---|
-| 甲 | `solutions/devbox-ts/docker-compose.yml` | 独立部署样例（**非宿主编排事实源**，形态声明 GAP-05，2026-12-15；编排统一随 REQ-004 拍板） |
-| 乙 | 主容器 `devbox-dsh` 的 docker-compose.yml | 宿主栈事实源写法：主容器以 `network_mode: "service:devbox-ts"` 挂接 ts 容器；端口发布在 ts 侧（WEB_PORT 默认 8000、SSH_PORT 2222→22）；ts 侧现用官方 tailscale nightly 副本镜像 + NET_ADMIN + /dev/net/tun + TS_USERSPACE=false + tailscale-state 卷 |
+| 甲 | `solutions/devbox-gw/docker-compose.yml` | 独立部署样例（**非宿主编排事实源**，形态声明 GAP-05，2026-12-15；编排统一随 REQ-004 拍板） |
+| 乙 | 主容器 `devbox-dsh` 的 docker-compose.yml | 宿主栈事实源写法：主容器以 `network_mode: "service:devbox-gw"` 挂接 ts 容器；端口发布在 ts 侧（WEB_PORT 默认 8000、SSH_PORT 2222→22）；ts 侧现用官方 tailscale nightly 副本镜像 + NET_ADMIN + /dev/net/tun + TS_USERSPACE=false + tailscale-state 卷 |
 
 上游镜像链：FROM devbox:ssh（layered layers.yaml `from_external` / SSH_IMAGE_REF，digest 固定）。
 
@@ -17,7 +17,7 @@
 
 - `ts-serve.json`（+ example）：serve 配置文件轨（443 → 127.0.0.1:8000、AllowFunnel false）。
 - `ts-entrypoint.sh`：容器入口（ENTRYPOINT）。
-- `env.example`、`docker-compose.yml`、`Dockerfile.ts`。
+- `env.example`、`docker-compose.yml`、`Dockerfile.gw`。
 - `ts-entrypoint.d/`：检测钩子（文件轨失效时 CLI 轨兜底）。
 - `layered/`：staging `common-ts` + credentials（不入库）。
 - `build.sh`：薄壳，委托 `common/layered-image-build`（LAYER=ts bash scripts/build.sh）。
@@ -28,8 +28,8 @@
 
 ## 3 构建与 CI
 
-- 构建：`LAYER=ts bash solutions/devbox-ts/build.sh`；staging 组装 common/ts 10 件 + credentials.sh；产出内容寻址 tag `devbox-ts:ts-<hash12>`（实测 ts-937a612dc7f8）；ENV PATH=/opt/devbox/common/ts。
-- 遗留登记：真实 docker 构建与 hadolint 门禁待 CI 接入；devbox-ts-build.yml paths 过滤未含 common/ts/**（上游变更不触发 ts 构建，待补）。
+- 构建：`LAYER=ts bash solutions/devbox-gw/build.sh`；staging 组装 common/ts 10 件 + credentials.sh；产出内容寻址 tag `devbox-gw:ts-<hash12>`（实测 ts-937a612dc7f8）；ENV PATH=/opt/devbox/common/ts。
+- 遗留登记：真实 docker 构建与 hadolint 门禁待 CI 接入；devbox-gw-build.yml paths 过滤未含 common/ts/**（上游变更不触发 ts 构建，待补）。
 
 ## 4 凭证注入链（KEY-03）
 
@@ -52,7 +52,7 @@
 | GAP-05 compose 形态统一 | 待 REQ-004 拍板（原 GAP-REQ-005，v22 改号） |
 | GAP-08 方案内 docs 族 | 已按 v22 上收决策落定（本文件与 docs/使用手册/ 即终态） |
 | GAP-02 ts-lan 迁移 | 已完成 |
-| 使用手册 | docs/使用手册/devbox-ts-使用手册.md |
+| 使用手册 | docs/使用手册/devbox-gw-使用手册.md |
 | 变更记录 | 方案 README §修订历史（README 本体保留于方案目录） |
 
 ## 8 修订历史

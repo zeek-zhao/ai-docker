@@ -28,7 +28,7 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 | 容器 | 角色 | 出现条件 | 说明 |
 |---|---|---|---|
 | `devbox` | 方案本体：Caddy 统一入口、sshd、文件共享、终端、导航页 | 常驻 | `DEPLOY_ENABLE_DSH=1` 时内置 DSH 编排面板；`DEPLOY_ENABLE_VPN=1` 时内置 Xray 代理进程（默认关） |
-| `devbox-ts` | Tailscale sidecar，与 devbox 共享网络栈 | `DEPLOY_ENABLE_TAILSCALE=1`（默认开） | userspace networking，无需宿主 TUN 设备 |
+| `devbox-gw` | Tailscale sidecar，与 devbox 共享网络栈 | `DEPLOY_ENABLE_TAILSCALE=1`（默认开） | userspace networking，无需宿主 TUN 设备 |
 | `devbox-magpie` | Magpie 面板与 `/v1/*` 网关 | `DEPLOY_ENABLE_MAGPIE=1`（默认开） | 与 devbox 共享数据卷（`data/.dsh` 双向可见） |
 
 > 容器名随 compose 项目名派生，以安装器实际输出为准（`<待 installer 对齐>`）；上表名称与 213 现役栈实测形态一致。
@@ -148,7 +148,7 @@ DEPLOY_ADMIN_PASSWORD=自动生成
 | `DEPLOY_ENABLE_TLS` | `1` | `1`＝Caddy 自签证书、全站 https；`0`＝明文 http（仅内网排查用） |
 | `DEPLOY_ENABLE_DSH` | `1` | 容器内置 DSH 编排面板（`/dsh/`） |
 | `DEPLOY_ENABLE_MAGPIE` | `1` | Magpie 面板（`/magpie/`）＋ `/v1/*` 网关 |
-| `DEPLOY_ENABLE_TAILSCALE` | `1` | `devbox-ts` sidecar，三链路访问（5.4 节） |
+| `DEPLOY_ENABLE_TAILSCALE` | `1` | `devbox-gw` sidecar，三链路访问（5.4 节） |
 | `DEPLOY_ADMIN_PASSWORD` | 自动生成 | 回车留空＝安装器生成强管理密码并在完成输出中给出（5.2 节凭证获取）；也可显式传入自定义值 |
 
 ### 2.4 安装完成后你会看到
@@ -219,7 +219,7 @@ docker ps --filter name=devbox
 ```text
 CONTAINER ID   IMAGE                                        STATUS         PORTS                                          NAMES
 xxxxxxxxxxxx   ghcr.io/zeek-zhao/devbox-ssh:<tag>   Up 2 minutes   0.0.0.0:8000->8000/tcp, 0.0.0.0:2222->2222/tcp   devbox
-xxxxxxxxxxxx   <tailscale 镜像>                             Up 2 minutes   （与 devbox 共享网络栈）                        devbox-ts
+xxxxxxxxxxxx   <tailscale 镜像>                             Up 2 minutes   （与 devbox 共享网络栈）                        devbox-gw
 xxxxxxxxxxxx   <magpie 镜像>                                Up 2 minutes   （栈内网络）                                    devbox-magpie
 ```
 
@@ -321,7 +321,7 @@ cd solutions/devbox-ssh
 | dev / root 密码 | `<DEPLOY_DIR>/config.yaml` 的 `auth.users` 段（文件 600） |
 | FileBrowser / 终端等服务登录凭证 | 随 `config.yaml` 生成；服务/凭证摘要另见容器内 `/run/devbox/SERVICES.md` |
 | Magpie 网关 key | 安装器完成输出（`/magpie/?k=<key>` 形态，`<待 installer 对齐>`） |
-| Tailscale | `DEPLOY_ENABLE_TAILSCALE=1` 时 sidecar 加入 tailnet；authkey 在 Tailscale 管理台 `login.tailscale.com/admin/settings/keys`（Auth keys 区）申请；注入方式与节点名详见 devbox-ts 使用手册（`<待 installer 对齐>`） |
+| Tailscale | `DEPLOY_ENABLE_TAILSCALE=1` 时 sidecar 加入 tailnet；authkey 在 Tailscale 管理台 `login.tailscale.com/admin/settings/keys`（Auth keys 区）申请；注入方式与节点名详见 devbox-gw 使用手册（`<待 installer 对齐>`） |
 
 > 真实凭证永不入库：`.env`/`config.yaml` 均 600 且不入版本控制；文档与沟通一律占位符。
 
@@ -346,7 +346,7 @@ scp -P 2222 <本地文件> dev@<宿主IP>:/home/dev/data/
 | ② Tailscale IP | 经 tailnet 直达入口端口 | `http://100.x.y.z:8000`（节点上线后 `tailscale ip` 可查） |
 | ③ MagicDNS | `https://<节点名>.<tailnet>.ts.net` | 多站点 SAN 见 `config.yaml` 的 `network.hosts` |
 
-> 三链路在部署器栈中的具体终结形态（统一 8000 还是 MagicDNS 侧 443 汇聚）以安装器 compose 渲染为准（`<待 installer 对齐>`）；sidecar 为 userspace networking，无需宿主 TUN。跨网访问、节点命名与孤儿设备清理详见 devbox-ts 使用手册与 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
+> 三链路在部署器栈中的具体终结形态（统一 8000 还是 MagicDNS 侧 443 汇聚）以安装器 compose 渲染为准（`<待 installer 对齐>`）；sidecar 为 userspace networking，无需宿主 TUN。跨网访问、节点命名与孤儿设备清理详见 devbox-gw 使用手册与 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
 
 ### 5.5 DSH 面板
 
@@ -416,7 +416,7 @@ docker run -it --rm \
 | 5 | verify 某项 FAIL | 对应服务未起或凭证不符 | `docker exec devbox /usr/local/share/devbox/tools/v21/verify <子命令>`；明细看容器内 `/run/devbox/verify.log` |
 | 6 | 备份仓路径 401 | `GH_TOKEN` 缺 `Contents: Read` 或过期 | 换有效 fine-grained token；仅本地新装路径可不用 token |
 | 7 | 拉镜像超时 | 出网不畅（ghcr.io 慢/断） | 配置镜像加速或代理后重试；213 实测出海链路需重试 |
-| 8 | Tailscale 节点不上线 | authkey 无效/过期；同名牌孤儿设备 | `/term/` 内 `tailscale status`；孤儿设备清理与 API key 用法见 devbox-ts 使用手册 |
+| 8 | Tailscale 节点不上线 | authkey 无效/过期；同名牌孤儿设备 | `/term/` 内 `tailscale status`；孤儿设备清理与 API key 用法见 devbox-gw 使用手册 |
 | 9 | `/magpie/` 401/403 | 网关 key 不符 | 使用安装器输出中的 key（5.2 节） |
 | 10 | https 证书告警 | 自签证书（`DEPLOY_ENABLE_TLS=1` 默认） | 浏览器接受一次；或在 `config.yaml` `network.hosts` 加站点 SAN 后重启栈 |
 

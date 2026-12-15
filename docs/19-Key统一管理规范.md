@@ -154,7 +154,7 @@
 | # | Key 名称 | 用途 | 所属方案/域 | 存放位置（不入库） | 注入方式 | 负责人 | 管理方式 | 轮换周期建议 |
 |---|---|---|---|---|---|---|---|---|
 | 1 | GITHUB_TOKEN（workflow 内置） | ghcr 登录（actor 口径）、ci-log-bot 回推日志（`x-access-token:${{ secrets.GITHUB_TOKEN }}`）、mirror-sync crane 推副本 | 仓库根 `.github/workflows/` 全部工作流 | Actions 运行时内置，仓库不存储 | CI secret（内置） | 待确认 | CI 内置（workflow 生命周期，run 结束失效） | workflow 生命周期，无需轮换（不适用） |
-| 2 | secrets.REGISTRY_PAT（user PAT） | 镜像 tag GC：tag-retention 段与 gc-tags.sh（`GH_TOKEN=<user PAT>`；GITHUB_TOKEN 仅具 docker 推拉权限，2026-12-11 实锤） | devbox-ts / devbox-dsh / mirror-sync GC | GitHub Actions secrets（仓库存放于平台侧，值不入库） | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 2 | secrets.REGISTRY_PAT（user PAT） | 镜像 tag GC：tag-retention 段与 gc-tags.sh（`GH_TOKEN=<user PAT>`；GITHUB_TOKEN 仅具 docker 推拉权限，2026-12-11 实锤） | devbox-gw / devbox-dsh / mirror-sync GC | GitHub Actions secrets（仓库存放于平台侧，值不入库） | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 3 | secrets.GH_PAT | mcp-suite 私有层拉取回退（`password: secrets.GH_PAT \|\| secrets.GITHUB_TOKEN`；PAT 推的私有层 GITHUB_TOKEN 无权拉）——**已退役**（消费工作流 mcp-suite-build.yml 已随 mcp-suite 退役删除，2026-12-15，mcp-gw 取代；该 secret 是否吊销/轮换待确认） | mcp-suite | GitHub Actions secrets | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 4 | secrets.MAGPIE_WEB_KEY | magpie-gw-build 冒烟用面板 key | magpie-gw | GitHub Actions secrets | CI secret | 待确认 | 上游签发（测试用途） | 密码类 90 天（2026-12-14 拍板三档制①；面板 key 归档①） |
 | 5 | GIT_PUSH_CRED（fine-grained 个人 token，`user:token` 形态） | devbox-ssh `lib/backup-lib.sh` git 链路 push（v21-M6；213 出站代理下 api.github.com 写路径 404 规避）；读链路 `git clone --depth 1` 免凭证 | devbox-ssh 备份链路 | 本地凭证文件（不入库） | env（GIT_PUSH_CRED） | zeek.zhao | 上游签发（fine-grained PAT；**2026-12-15 实测 API 401 已失效，推送链路已切换 PAT 口径，本行待轮换复核**） | API key 类 180 天（2026-12-14 拍板三档制②） |
@@ -326,7 +326,7 @@
 | magpie-gw 唯一源与凭据键 | solutions/magpie-gw/README.md:55；solutions/magpie-gw/deploy/（实勘：仅 *.example + deploy-up.sh + generated/） |
 | env 注出三把 key 与 help 账号 | solutions/magpie-gw/deploy/deploy-up.sh:70,114-116 |
 | smoke 用 secrets.MAGPIE_WEB_KEY | .github/workflows/magpie-gw-build.yml:123 |
-| REGISTRY_PAT GC 口径 | docs/01-镜像管理规范.md:296；.github/workflows/devbox-ts-build.yml:75；devbox-dsh-build.yml:79；tools/mirror-sync/gc-tags.sh |
+| REGISTRY_PAT GC 口径 | docs/01-镜像管理规范.md:296；.github/workflows/devbox-gw-build.yml:75；devbox-dsh-build.yml:79；tools/mirror-sync/gc-tags.sh |
 | GH_PAT 私有层回退 | .github/workflows/mcp-suite-build.yml:51,74（该工作流已随 mcp-suite 退役删除，2026-12-15，mcp-gw 取代） |
 | ci-log-bot / mirror-sync 内置 token | .github/workflows/devbox-ssh-build.yml:116,127；mirror-sync.yml:64 |
 | devbox-stack-ci 临时测试值 | .github/workflows/devbox-stack-ci.yml:80（工作流已随移除删除，2026-12-14 docs/18；条目保留作退役注记） |

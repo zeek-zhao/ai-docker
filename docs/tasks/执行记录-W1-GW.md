@@ -1,5 +1,7 @@
 # 执行记录 · W1-GW（网关域实施链）
 
+> 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
+
 > 记录人：w1-gw（方案落地工程师）· 分支 `feat/plan-gw`（worktree `ai-docker-main-wt-gw`）
 > 纪律：每任务一 commit，三件套（实现 + 测试断言 + 执行记录）同 commit；真实密钥零出现；
 > 未执行的动作写「待执行」（AGENTS.md §3.5）。

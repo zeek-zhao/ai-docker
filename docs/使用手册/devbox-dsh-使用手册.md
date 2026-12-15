@@ -20,11 +20,11 @@
 
 ### 1.1 一句话定位
 
-devbox-dsh 是「带 DeepSeek Harness（DSH）应用层的开发容器」方案：一条 `docker run` 命令跑完问卷后，你得到一个**共享栈三容器**——`devbox`（DSH 应用层主容器）、`devbox-ts`（Tailscale sidecar，网络栈持有者与端口发布面）、`magpie`（模型网关上游）。DSH 面板经容器内 Caddy 反代，统一从 `https://<宿主IP>:8000/` 访问。
+devbox-dsh 是「带 DeepSeek Harness（DSH）应用层的开发容器」方案：一条 `docker run` 命令跑完问卷后，你得到一个**共享栈三容器**——`devbox`（DSH 应用层主容器）、`devbox-gw`（Tailscale sidecar，网络栈持有者与端口发布面）、`magpie`（模型网关上游）。DSH 面板经容器内 Caddy 反代，统一从 `https://<宿主IP>:8000/` 访问。
 
 ### 1.2 服务清单与端口
 
-唯一必开的宿主端口是 `8000`（问卷项 `DEPLOY_DSH_PORT`，可改），TLS 由容器内 Caddy 终结，端口发布面在 `devbox-ts` 上（宿主端口 = 容器端口，同值映射）。
+唯一必开的宿主端口是 `8000`（问卷项 `DEPLOY_DSH_PORT`，可改），TLS 由容器内 Caddy 终结，端口发布面在 `devbox-gw` 上（宿主端口 = 容器端口，同值映射）。
 
 | 服务 | 入口路径 | 容器内端口 | 说明 |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zh
 
 ### 2.3 问卷之后发生什么
 
-问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`）→ 拉取 `ghcr.io/zeek-zhao/devbox-dsh:<DEPLOY_IMAGE_TAG>` 与配套镜像 → 依 `devbox-ts → magpie → devbox` 顺序启动三容器 → 运行内置自检（容器健康 / 入口连通 / 模型上游可达）。部署完成后终端输出入口清单与验证提示（`<待 installer 对齐>`：输出文案与自检项清单以安装器实际行为为准）。
+问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`）→ 拉取 `ghcr.io/zeek-zhao/devbox-dsh:<DEPLOY_IMAGE_TAG>` 与配套镜像 → 依 `devbox-gw → magpie → devbox` 顺序启动三容器 → 运行内置自检（容器健康 / 入口连通 / 模型上游可达）。部署完成后终端输出入口清单与验证提示（`<待 installer 对齐>`：输出文案与自检项清单以安装器实际行为为准）。
 
 ### 2.4 重复运行（幂等）
 
@@ -141,7 +141,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 ### 4.2 手动验证链
 
 ```bash
-# ① 三容器状态：预期 devbox / devbox-ts / magpie 均 Up（devbox healthy）
+# ① 三容器状态：预期 devbox / devbox-gw / magpie 均 Up（devbox healthy）
 docker ps --filter name=devbox --filter name=magpie \
   --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
@@ -231,7 +231,7 @@ DSH 版本随镜像层交付，**没有运行期升级通道**（容器内 `npm 
 
 1. 重复第 2.1 条命令（或改 `DEPLOY_IMAGE_TAG` 后重跑）；
 2. 安装器检测到既有部署 → 选 **[U] 升级**；
-3. 按当前 `DEPLOY_IMAGE_TAG` 拉取新镜像层重组共享栈（`devbox-ts` / `magpie` 不动或按需重建）；
+3. 按当前 `DEPLOY_IMAGE_TAG` 拉取新镜像层重组共享栈（`devbox-gw` / `magpie` 不动或按需重建）；
 4. 自动执行自检并输出变更摘要（`<待 installer 对齐>`：摘要格式）。
 
 ### 6.2 镜像 tag 与版本窗口
@@ -305,7 +305,7 @@ curl -k -H "Authorization: Bearer <网关Key>" https://<宿主IP>:8000/v1/models
 | --- | --- |
 | 档案播种失败（日志含 seed-failed） | 查 `/run/devbox/dsh/seed-failed` 与磁盘水位（预检 1.2×，不足时自动回落硬链接）；清理磁盘后 `docker restart devbox` |
 | 容器 unhealthy | 健康探测打在 `/login`（auth-gate）；`docker logs devbox` 查 Caddy / auth-gate 段 |
-| `devbox-ts` 未入网 | Tailscale 身份卷或鉴权未就绪；查看 `docker logs devbox-ts`（`<待 installer 对齐>`：kit 下 TS 登录方式） |
+| `devbox-gw` 未入网 | Tailscale 身份卷或鉴权未就绪；查看 `docker logs devbox-gw`（`<待 installer 对齐>`：kit 下 TS 登录方式） |
 | 端口冲突（8000 被占） | 重跑安装器改 `DEPLOY_DSH_PORT`；全部入口路径不变 |
 
 ### 7.7 深度条目（docs/问题/）

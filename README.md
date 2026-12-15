@@ -1,6 +1,6 @@
 # ai-docker · 多方案仓库
 
-> 现行五个解决方案：`devbox-ssh`（基座镜像）、`devbox-ts`（Tailscale sidecar）、
+> 现行五个解决方案：`devbox-ssh`（基座镜像）、`devbox-gw`（Tailscale sidecar）、
 > `devbox-dsh`（DSH 应用层）、`magpie-gw`（Magpie 独立网关）、`mcp-gw`（MCP 网关）。
 > 旧 `solutions/devbox` 一体方案已退役（由上述分容器方案取代）。
 
@@ -33,7 +33,7 @@
 | 方案 | 使用手册（部署/配置/验证/升级/排障） | 一键部署 |
 |---|---|---|
 | devbox-ssh | [docs/使用手册/devbox-ssh-使用手册.md](docs/使用手册/devbox-ssh-使用手册.md) | `docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/devbox-ssh:kit`（v22 方案五实施中） |
-| devbox-ts | [docs/使用手册/devbox-ts-使用手册.md](docs/使用手册/devbox-ts-使用手册.md) | 同上（kit 镜像） |
+| devbox-gw | [docs/使用手册/devbox-gw-使用手册.md](docs/使用手册/devbox-gw-使用手册.md) | 同上（kit 镜像） |
 | devbox-dsh | [docs/使用手册/devbox-dsh-使用手册.md](docs/使用手册/devbox-dsh-使用手册.md) | 同上（kit 镜像） |
 | magpie-gw | [docs/使用手册/magpie-gw-使用手册.md](docs/使用手册/magpie-gw-使用手册.md) | 同上（kit 镜像） |
 | mcp-gw | [docs/使用手册/mcp-gw-使用手册.md](docs/使用手册/mcp-gw-使用手册.md) | 同上（kit 镜像） |
@@ -43,7 +43,7 @@
 | 方案 | 目录 | 定位 | 设计文档 |
 |---|---|---|---|
 | devbox-ssh | `solutions/devbox-ssh/` | 基座镜像（core→toolchain→base→ssh 分层）+ 部署编排面 | [devbox-ssh-01-方案总览](docs/devbox-ssh-01-方案总览.md) |
-| devbox-ts | `solutions/devbox-ts/` | Tailscale sidecar（共享 netns） | [devbox-ts-01-方案总览](docs/devbox-ts-01-方案总览.md) |
+| devbox-gw | `solutions/devbox-gw/` | Tailscale sidecar（共享 netns） | [devbox-gw-01-方案总览](docs/devbox-gw-01-方案总览.md) |
 | devbox-dsh | `solutions/devbox-dsh/` | DSH 应用层（深度求索 Harness 运行时） | [devbox-dsh-01-方案总览](docs/devbox-dsh-01-方案总览.md) |
 | magpie-gw | `solutions/magpie-gw/` | Magpie 独立网关（模型/MCP/hub） | [magpie-gw-01-方案总览](docs/magpie-gw-01-方案总览.md) |
 | mcp-gw | `solutions/mcp-gw/` | MCP 独立网关（四站 MCP 统一） | [mcp-gw-01-方案总览](docs/mcp-gw-01-方案总览.md) |

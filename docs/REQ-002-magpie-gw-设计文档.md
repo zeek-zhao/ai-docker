@@ -101,7 +101,7 @@
 ### 4.3 边界与非目标
 
 1. MCP 供给侧（hub/服务器）归 REQ-001（mcp-gw），本方案仅提供 `/mcp/*` 接口面。
-2. 公网代理（Cloudflare Tunnel 等）归 devbox-ts 方案，本方案 TS 面仅服务 tailnet。
+2. 公网代理（Cloudflare Tunnel 等）归 devbox-gw 方案，本方案 TS 面仅服务 tailnet。
 3. DSH 应用层归 REQ-004（devbox-dsh），本方案不承载 Agent 运行时。
 4. 上游免费额度策略属上游 magpie 项目，本方案仅如实探测（verify-gw model 模式 429=[LIMIT] 不计 FAIL）。
 

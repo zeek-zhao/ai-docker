@@ -1,4 +1,6 @@
 # GAP-REQ-005 devbox-ts 差距与待办
+
+> 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
 > 来源：原 docs/GAP-REQ-005-devbox-ts-差距与待办.md（v22 整改阶段一迁移并更名，2026-12-15）
 
 | 条目 | 内容 |

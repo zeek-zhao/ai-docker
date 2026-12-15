@@ -1,5 +1,7 @@
 # 执行记录-W1-SIDE（实施计划-v2 · W1-SIDE 链）
 
+> 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
+
 > **任务来源**：`docs/tasks/实施计划-v2-20261214.md` §Wave-TS/Wave-KEY/域 B——TS-04（devbox-ts 接入 common/ts）、KEY-03（TS 凭证注入对齐）、DOM-02（T-18 域 B GAP 实施）。
 > **执行者**：w1-side（实施子代理）；**分支**：`feat/plan-side`（基线 HEAD `ebb60b9`，git worktree `ai-docker-main-wt-side`）。
 > **记录时间**：2026-12-15T01:46:00+08:00。

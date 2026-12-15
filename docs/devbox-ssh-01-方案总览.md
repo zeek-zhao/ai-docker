@@ -14,7 +14,7 @@
 | 容器形态 | 单容器多服务（homepage/caddy/ttyd/filebrowser×2/sshd/tailscaled 可选），Caddy 统一反代 + auth-gate 认证门 |
 | 端口 | 宿主 https://\<IP\>:8443（`--web-port` 可改）；SSH 默认不发布（`--ssh-publish` 可选 2222→22） |
 | 配置 | 单一配置源 /etc/devbox/config.yaml（部署侧 deploy/generated/config.yaml 挂载）；模板 config/config.example.yaml |
-| 下游依赖 | devbox-ts、devbox-dsh 均 FROM devbox-ssh:ssh（digest 固定） |
+| 下游依赖 | devbox-gw、devbox-dsh 均 FROM devbox-ssh:ssh（digest 固定） |
 | 测试 | tests/run-tests.sh（bats 14 文件/111 用例，见 03-验证记录）；CI .github/workflows/devbox-ssh-build.yml |
 
 ## 3 文档族索引（v22 上收终态）
@@ -184,14 +184,14 @@ tailscaled(用户态) ──> Tailscale 网状网（state 卷持久化）
 | /home/jenkins/zeek_work/ai-docker/solutions/devbox/magpie | /opt/magpie-glue | ro |
 |  |
 
-### 容器 devbox-ts
+### 容器 devbox-gw
 
 | host 源 | 容器路径 | 模式 |
 |---|---|---|
 | devbox_tailscale-state (volume) | /var/lib/tailscale | rw |
 |  |
 
-### 服务端口映射（devbox-ts 共享网络栈）
+### 服务端口映射（devbox-gw 共享网络栈）
 
 | 服务 | 监听 | 反代入口（tsipv 主 / tsipv4 补充） |
 |---|---|---|

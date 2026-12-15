@@ -21,7 +21,7 @@
 | docs/GAP/GAP-002-magpie-gw-差距与待办.md | magpie-gw | 原 docs/GAP-REQ-002 |
 | docs/GAP/GAP-003-devbox-ssh-差距与待办.md | devbox-ssh | 原 docs/GAP-REQ-003 |
 | docs/GAP/GAP-004-devbox-dsh-差距与待办.md | devbox-dsh | 原 docs/GAP-REQ-004 |
-| docs/GAP/GAP-005-devbox-ts-差距与待办.md | devbox-ts | 原 docs/GAP-REQ-005 |
+| docs/GAP/GAP-005-devbox-ts-差距与待办.md | devbox-gw | 原 docs/GAP-REQ-005 |
 
 ## 4 修订历史
 

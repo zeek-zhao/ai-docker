@@ -79,7 +79,7 @@ mcp-gw 方案的维护者、演进与整改排期（T-02/T-16/T-19/T-20 等任�
 | 数据继承 | 从旧 mcp-suite（schema 2.0）快照迁移生成 v3 配置：`init-config.py --from-legacy` |
 | 还原等级（L1~L4） | `docs/15-通用一键还原设计规范.md` §4 定义的统一还原等级：L1 重启服务容器 / L2 原位重建（保留数据卷）/ L3 全栈重建（删除数据卷，破坏性）/ L4 从备份仓全新重建（含 schema 迁移） |
 | restore.sh 适配层 | 方案按 docs/15 §4.9 契约实现的统一还原入口 `tools/restore.sh`（--dry-run/--json/--yes、还原锁、pre-restore 备份、verify 未过回滚），退出码映射 docs/15 §4.3 |
-| 全局需求序号（REQ-xxx） | 2026-12-14 新增的全局需求编号体系：REQ-001 mcp-gw / REQ-002 magpie-gw / REQ-003 devbox-ssh / REQ-004 devbox-dsh / REQ-005 devbox-ts（预留，见第 10 章） |
+| 全局需求序号（REQ-xxx） | 2026-12-14 新增的全局需求编号体系：REQ-001 mcp-gw / REQ-002 magpie-gw / REQ-003 devbox-ssh / REQ-004 devbox-dsh / REQ-005 devbox-gw（预留，见第 10 章） |
 
 其余术语沿用 `AGENTS.md` §7 及 `docs/01-方案总览.md` §3。
 
@@ -102,11 +102,11 @@ mcp-gw 方案的维护者、演进与整改排期（T-02/T-16/T-19/T-20 等任�
 
 ### 4.3 边界界定（设计性内容，需求方拍板）
 
-a) mcp-gw **只服务局域网 MCP 消费方**；**不做公网入口**——公网入口归 magpie-gw / devbox-ts 域（magpie-gw 为 Tailscale+Magpie+Caddy 三容器栈并承载 Tailscale 域名多路径入口，`docs/16` §1.1 与 `solutions/magpie-gw/docs/过程记录.md:34`；devbox-ts 为 Tailscale sidecar 方案，`docs/16` §1.1）。
+a) mcp-gw **只服务局域网 MCP 消费方**；**不做公网入口**——公网入口归 magpie-gw / devbox-gw 域（magpie-gw 为 Tailscale+Magpie+Caddy 三容器栈并承载 Tailscale 域名多路径入口，`docs/16` §1.1 与 `solutions/magpie-gw/docs/过程记录.md:34`；devbox-gw 为 Tailscale sidecar 方案，`docs/16` §1.1）。
 
 b) 现状与本边界一致：Caddy 仅监听 8888 单端口、tls internal 自签、无公网证书与 Tailscale 组件（render-config.py:129-131；docs/01:14-23）。
 
-c) 演进约束：mcp-gw 不得自行引入公网入口能力；如需跨网访问，由消费侧（magpie-gw / devbox-ts 域）承载入口，mcp-gw 保持局域网服务面（§6.6）。网关路由层无鉴权为该边界内的设计取舍，公网化前置条件（补网关门禁+重大变更评审）登记于 GAP-16（`docs/GAP/GAP-001-mcp-gw-差距与待办.md`）。
+c) 演进约束：mcp-gw 不得自行引入公网入口能力；如需跨网访问，由消费侧（magpie-gw / devbox-gw 域）承载入口，mcp-gw 保持局域网服务面（§6.6）。网关路由层无鉴权为该边界内的设计取舍，公网化前置条件（补网关门禁+重大变更评审）登记于 GAP-16（`docs/GAP/GAP-001-mcp-gw-差距与待办.md`）。
 
 ### 4.4 不做清单
 
@@ -372,7 +372,7 @@ V1 bats 11/11（2026-12-13）；V2 渲染冒烟 4 实例 4 路由 PASS；V3 占�
 | REQ-002 | magpie-gw | Magpie 独立纯网关（Tailscale+Magpie+Caddy，含公网/跨网入口域） | 预留 | 待立项撰写 |
 | REQ-003 | devbox-ssh | SSH 基座镜像 + 部署编排面 | 预留 | 待立项撰写 |
 | REQ-004 | devbox-dsh | DSH 应用层（FROM devbox-ssh:ssh） | 预留 | 待立项撰写 |
-| REQ-005 | devbox-ts | Tailscale sidecar | 预留 | 待立项撰写 |
+| REQ-005 | devbox-gw | Tailscale sidecar | 预留 | 待立项撰写 |
 
 > REQ-002~REQ-005 为 2026-12-14 本轮新增的全局序号预留；对应方案的独立设计文档立项后顺延补齐，编号一经分配不复用。
 

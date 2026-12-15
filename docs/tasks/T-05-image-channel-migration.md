@@ -1,5 +1,7 @@
 # T-05 · docs/01 §9 解决方案镜像通道迁移与引用侧切换（不含引擎层 tag）
 
+> 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
+
 | 字段 | 内容 |
 |---|---|
 | 目标 | 按 docs/01 §9.2/§9.3 迁移映射执行解决方案类镜像通道迁移与引用侧切换：devbox-ssh/-kit latest→stable 双推过渡、magpie-gw-deploy-kit run_number→stable+kit 快照、magpie-gw 业务镜像补产出 stable 通道、mcp-gw final→stable/dev、引用侧 compose/deploy-state 改 stable 并修复悬空 |

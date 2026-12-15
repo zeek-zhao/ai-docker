@@ -1,5 +1,7 @@
 # T-11 · 五库下沉批次一：库内新增件（不动引用方）
 
+> 注记：devbox-ts 已更名 devbox-gw（2026-12-15）；本件为历史记录，正文保持原状。
+
 | 字段 | 内容 |
 |---|---|
 | 目标 | 按 docs/13 §9 批次一完成可先行新增的库件与文档动作：CFG-2 方言登记、CFG-4 credentials.sh、KIT-2 smoke.sh、TS-3 extract-hosts 下沉、CI-2 setup-bats 与 CI-3 script-lint composite；全部新件先行落位，引用方切换不在本任务 |

@@ -2,13 +2,13 @@
 > **v22 上收注记（2026-12-15）**：本文件自 solutions/devbox-dsh/docs/01-方案总览.md 整体上收至顶层 docs/ 并按 docs/22-解决方案命名与布局规范 改名。内容未改写。
 
 > 版本 v1.0 · 2026-12-15 · 状态：生效
-> 关联：AGENTS.md（仓库规范）、docs/03-验证记录.md、docs/04-变更记录.md、`solutions/devbox-ssh/`（基座）、`solutions/devbox-ts/`（Tailscale sidecar）、`solutions/mcp-gw/`（Magpie/四站 MCP 独立网关）、仓库根 docs/16（§10 G-04 本件为首版交付）
+> 关联：AGENTS.md（仓库规范）、docs/03-验证记录.md、docs/04-变更记录.md、`solutions/devbox-ssh/`（基座）、`solutions/devbox-gw/`（Tailscale sidecar）、`solutions/mcp-gw/`（Magpie/四站 MCP 独立网关）、仓库根 docs/16（§10 G-04 本件为首版交付）
 
 ## 1 范围
 
 本文定义 devbox-dsh 方案（DSH 应用层）的架构、配置契约与安全边界。本方案是 v19 RF
 devbox 拆分后的 DSH 差量收敛目录：基座/服务面/部署编排面在 `solutions/devbox-ssh`，
-Tailscale sidecar 在 `solutions/devbox-ts`，本方案只承载 DSH 应用层差量
+Tailscale sidecar 在 `solutions/devbox-gw`，本方案只承载 DSH 应用层差量
 （DSH 钩子真身、DSH 配置、DSH 专属工具与测试）。
 
 ## 2 架构
@@ -17,15 +17,15 @@ Tailscale sidecar 在 `solutions/devbox-ts`，本方案只承载 DSH 应用层�
 
 ```
 devbox-ssh (core→toolchain→base→ssh)
-   └─ devbox-ts   :FROM devbox-ssh:ssh (digest 固定)
+   └─ devbox-gw   :FROM devbox-ssh:ssh (digest 固定)
    └─ devbox-dsh :FROM devbox-ssh:ssh (digest 固定)
 ```
 
 ### 2.2 两容器拓扑（v20 D2 起）
 
 ```
-宿主 ──> devbox-ts（netns 提供者，持端口发布面）
-           ↑ network_mode: "service:devbox-ts"
+宿主 ──> devbox-gw（netns 提供者，持端口发布面）
+           ↑ network_mode: "service:devbox-gw"
          devbox-dsh（DSH 应用层，与 ts 共享网络栈）
               ├─ Caddy（config/vpn/Caddyfile，TLS 终结 + 路由面）
               ├─ cordis（DSH 服务面，配置见 §3）
@@ -63,7 +63,7 @@ devbox-ssh (core→toolchain→base→ssh)
 
 ## 5 部署与运维
 
-- 编排事实源：`docker-compose.yml`（两容器：devbox-ts + devbox-dsh）；
+- 编排事实源：`docker-compose.yml`（两容器：devbox-gw + devbox-dsh）；
   本地一键部署面在 `develop/devbox/local/`（v20 D2 起编排两容器，Magpie 由 magpie-gw 栈承担）。
 - 构建：`bash scripts/build.sh`（或 `LAYER=dsh bash scripts/build.sh`）；
   分层引擎 `common/layered-image-build/`（全方案共用）。
@@ -71,7 +71,7 @@ devbox-ssh (core→toolchain→base→ssh)
 - CI：`.github/workflows/devbox-dsh-build.yml`（构建 + verify 门禁 + 滚动别名 + retention）；
   镜像 `ghcr.io/<org>/devbox-dsh:{dsh-<hash12>,latest,<yyyyMMdd-HHmm>}`。
 - 测试：`bash tests/run-tests.sh <容器名>`（默认 9 文件容器矩阵；需运行中容器；
-  矩阵与用例清点见 `tests/MATRIX.md`；ts-lan.bats 已迁 `solutions/devbox-ts/tests/`）。
+  矩阵与用例清点见 `tests/MATRIX.md`；ts-lan.bats 已迁 `solutions/devbox-gw/tests/`）。
 
 ## 6 修订历史
 
