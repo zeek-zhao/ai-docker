@@ -6,9 +6,11 @@
 #       零仓库依赖完成：问卷 → 生成 .env/compose.yml → 拉起服务栈 → verify → 摘要。
 #
 # 能力：
-#   1. 问卷引擎：TTY 检测（交互/非交互双模式）；questions.yaml（schema v1）定义项
+#   1. 问卷引擎：TTY 检测（交互/非交互双模式）；questions.yaml（schema v1|v2）定义项
 #      （提示语/默认值/校验规则/凭证生成）；DEPLOY_* 环境变量覆盖交互输入（契约）；
 #      答案落 <DEPLOY_DIR>/.env（0600）；凭证自动生成（openssl rand 口径，uuid 回落）。
+#      v24 SV-1（决议 A）：v2 新增 multi-instance 三步问卷（类型多选→每类型实例数→
+#      每实例端口[9101 起跨类型连续递增]+每实例凭证[必填无默认]），动态实例循环渲染。
 #   2. compose 渲染：templates/compose.yml.tmpl + 严格 ${VAR} 替换（envsubst 口径，
 #      实现走 python3 以支持：值内 $ 转义 $$ 进 compose、排除名单、未定义变量即失败）。
 #      变量清单唯一来源 = templates/env.tmpl。
@@ -16,8 +18,12 @@
 #      [V]查看/[Q]退出；升级=拉新镜像重组栈（数据卷/配置不动）；--rollback 用部署快照
 #      （installer-snapshots/<ts>/{digest,env.hash}）回上一版镜像。
 #   4. verify 钩子：部署完成后自动执行 <方案deploy目录>/verify.sh（有则跑，失败仅告警）。
+#   5. 互斥与方案配置生成（v24 SV-1）：安装 mcp-gw/devbox-gw 前检测 devbox-ssh/
+#      devbox-dsh 在役容器（决议 C 网关二选一；devbox-gw 上游默认值取检测态，
+#      ins_default_override 钩子）；方案 deploy/gen-config.py 存在时以 python3 执行
+#      （services.<类型>.instances[] 动态 yaml 结构不适合 envsubst，口径注明）。
 #
-# questions.yaml 约定（schema v1）：
+# questions.yaml 约定（schema v1|v2）：
 #   schema: v1
 #   solution: devbox-ssh          # 方案 ID（会话/快照标识）
 #   project: devbox-ssh           # compose 项目名（= 容器名族前缀，固定契约）
@@ -38,7 +44,7 @@
 #
 # 约束：本库只被 source，不独立执行；不 set -e/-u（避免污染宿主会话），关键错误走 ins_die。
 # =============================================================================
-INS_LIB_VERSION="v23-gw4 1.1.0（GW-4：MODE_* 分支渲染 / proxies 落位渲染 / 条件问项 / 网关 derive）"
+INS_LIB_VERSION="v24-sv1 1.2.0（SV-1：multi-instance 三步问卷 / 在役互斥检测 / 方案配置生成钩子）"
 INS_QUIET="${INS_QUIET:-0}"
 INS_NONINTERACTIVE="${INS_NONINTERACTIVE:-0}"
 
@@ -118,6 +124,10 @@ ins_validate() { # <rule> <value> → 0=通过
         url) echo "$val" | grep -Eq '^https?://' ;;
         tag) echo "$val" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$' ;;
         min16) [ "${#val}" -ge 16 ] ;;
+        # v24 SV-1（决议 A）：multi-instance 步骤② 实例数（上限 INS_MI_COUNT_MAX 由问卷收紧）
+        count) echo "$val" | grep -Eq '^[0-9]+$' && [ "$val" -ge 1 ] && [ "$val" -le "${INS_MI_COUNT_MAX:-99}" ] ;;
+        # v24 SV-1：类型清单 token 形态（子集校验/声明序归一由 ins_mitypes_normalize 负责）
+        mitypes) echo "$val" | grep -Eq '^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$' ;;
         any) return 0 ;;
         *) ins_die "questions.yaml 未知校验规则: $rule" ;;
     esac
@@ -125,7 +135,11 @@ ins_validate() { # <rule> <value> → 0=通过
 
 # -----------------------------------------------------------------------------
 # questions.yaml 加载（python3+yaml 严格校验，输出 | 分隔行）
-# 行格式：var|prompt|default|validate|secret|gen|required
+# 静态行格式：var|prompt|default|validate|secret|gen|required
+# v24 SV-1（决议 A）：v2 multi-instance 项额外输出
+#   @cred|type|field|var_suffix|prompt|validate|secret            （每实例凭证规格）
+#   @multi|var|types_csv|count_prefix|count_default|count_max|
+#         port_prefix|port_base|cred_prefix|prompt                （三步问卷定义）
 # -----------------------------------------------------------------------------
 ins_load_questions() { # <questions.yaml> → stdout（每行一个定义项）
     local yaml="$1"
@@ -141,14 +155,24 @@ try:
 except Exception as e:
     sys.stderr.write("[ins] questions.yaml 解析失败: %s\n" % e)
     sys.exit(3)
-if not isinstance(doc, dict) or doc.get("schema") != "v1":
-    sys.stderr.write("[ins] questions.yaml schema 必须为 v1\n")
+if not isinstance(doc, dict) or doc.get("schema") not in ("v1", "v2"):
+    sys.stderr.write("[ins] questions.yaml schema 必须为 v1|v2\n")
     sys.exit(3)
 qs = doc.get("questions") or []
 if not isinstance(qs, list) or not qs:
     sys.stderr.write("[ins] questions.yaml 缺 questions 列表\n")
     sys.exit(3)
 seen = set()
+
+
+def check_field(var, val):
+    s = str(val)
+    if "|" in s or "\t" in s or "\n" in s:
+        sys.stderr.write("[ins] 字段含非法字符(|/tab/换行): %s\n" % var)
+        sys.exit(3)
+    return s
+
+
 for q in qs:
     var = q.get("var", "")
     if not re.match(r"^[A-Z][A-Z0-9_]*$", var):
@@ -158,10 +182,75 @@ for q in qs:
         sys.stderr.write("[ins] 重复变量: %s\n" % var)
         sys.exit(3)
     seen.add(var)
+    if q.get("type") == "multi-instance":
+        # v24 SV-1（决议 A）：multi-instance 三步问卷项校验 + @cred/@multi 行发射
+        if doc.get("schema") != "v2":
+            sys.stderr.write("[ins] multi-instance 问项需 schema v2: %s\n" % var)
+            sys.exit(3)
+        types = [str(t) for t in (q.get("types") or [])]
+        if not types or len(set(types)) != len(types) \
+                or not all(re.match(r"^[a-z][a-z0-9_]*$", t) for t in types):
+            sys.stderr.write("[ins] %s types 需非空/唯一（^[a-z][a-z0-9_]*$）\n" % var)
+            sys.exit(3)
+        imax = q.get("instances_max")
+        if not isinstance(imax, int) or not (1 <= imax <= 16):
+            sys.stderr.write("[ins] %s instances_max 需 int 1..16\n" % var)
+            sys.exit(3)
+        cnt = q.get("count") or {}
+        port = q.get("port") or {}
+        cprefix = cnt.get("var_prefix", "")
+        pprefix = port.get("var_prefix", "")
+        if not re.match(r"^[A-Z][A-Z0-9_]*$", cprefix) \
+                or not re.match(r"^[A-Z][A-Z0-9_]*$", pprefix):
+            sys.stderr.write("[ins] %s count/port var_prefix 非法\n" % var)
+            sys.exit(3)
+        cdef = str(cnt.get("default", ""))
+        cmax = cnt.get("max")
+        pbase = port.get("base")
+        if not cdef or not isinstance(cmax, int) or not (1 <= cmax <= imax):
+            sys.stderr.write("[ins] %s count.default/max 非法（1..instances_max）\n" % var)
+            sys.exit(3)
+        if not isinstance(pbase, int) or not (1 <= pbase <= 65535):
+            sys.stderr.write("[ins] %s port.base 非法（1..65535）\n" % var)
+            sys.exit(3)
+        cred_prefix = q.get("cred_var_prefix", "")
+        if not re.match(r"^[A-Z][A-Z0-9_]*$", cred_prefix):
+            sys.stderr.write("[ins] %s cred_var_prefix 非法\n" % var)
+            sys.exit(3)
+        per_type = q.get("per_type_credentials") or {}
+        if set(str(k) for k in per_type.keys()) != set(types):
+            sys.stderr.write("[ins] %s per_type_credentials 键须与 types 一致\n" % var)
+            sys.exit(3)
+        for t in types:
+            fields = per_type.get(t) or []
+            if not fields:
+                sys.stderr.write("[ins] %s 类型 %s 凭证字段为空\n" % (var, t))
+                sys.exit(3)
+            sufs = set()
+            for f in fields:
+                fld = f.get("field", "")
+                suf = f.get("var_suffix", "")
+                if not re.match(r"^[a-z][a-z0-9_]*$", fld):
+                    sys.stderr.write("[ins] %s.%s field 非法: %r\n" % (var, t, fld))
+                    sys.exit(3)
+                if not re.match(r"^[A-Z][A-Z0-9_]*$", suf) or suf in sufs:
+                    sys.stderr.write("[ins] %s.%s var_suffix 非法/重复: %r\n" % (var, t, suf))
+                    sys.exit(3)
+                sufs.add(suf)
+                row = ["@cred", t, fld, suf,
+                       check_field(var, f.get("prompt", "")),
+                       f.get("validate", "nonempty"),
+                       "1" if f.get("secret") else ""]
+                sys.stdout.write("|".join(row) + "\n")
+        multi_row = ["@multi", var, ",".join(types),
+                     cprefix, cdef, str(cmax), pprefix, str(pbase), cred_prefix,
+                     check_field(var, q.get("prompt", ""))]
+        sys.stdout.write("|".join(multi_row) + "\n")
+        continue
     default = q.get("default", "")
     row = [
         var,
-        str(q.get("prompt", "")),
+        check_field(var, q.get("prompt", "")),
         "" if default is None else str(default),
         q.get("validate", "any"),
         "1" if q.get("secret") else "",
@@ -169,9 +258,7 @@ for q in qs:
         "1" if q.get("required") else "",
     ]
     for f in row:
-        if "|" in str(f) or "\t" in str(f) or "\n" in str(f):
-            sys.stderr.write("[ins] 字段含非法字符(|/tab/换行): %s\n" % var)
-            sys.exit(3)
+        check_field(var, f)
     sys.stdout.write("|".join(row) + "\n")
 PY
 }
@@ -263,12 +350,191 @@ ins_ask() { # <var> <prompt> <default> <rule> <secret> <gen> <required>
 # 注意：DEPLOY_* 环境变量已提供时仍按契约采纳（跳过仅作用于「未给值」场景）。
 ins_ask_skip() { return 1; }
 
-ins_ask_all() { # <questions.yaml>：全部问项入环境
-    local line var prompt def rule secret gen req
-    ins_log "—— 问卷开始（回车取 [默认值]；DEPLOY_* 环境变量可覆盖交互输入）——"
-    while IFS= read -r line; do
+# -----------------------------------------------------------------------------
+# 在役互斥检测（v24 SV-1，决议 C：SSH/DSH 网关二选一）
+# -----------------------------------------------------------------------------
+INS_DEVBOX_RUNNING=""   # 在役 devbox 家族主容器（检测结果缓存；空=无在役/未检测）
+INS_MULTI_ROWS=""       # multi-instance 动态变量行（var|prompt|def|rule|secret|gen|req）
+INS_MI_COUNT_MAX=99     # 实例数校验上限（ins_ask_multi_instance 按问卷 spec 收紧）
+
+ins_devbox_family_running() { # → stdout：在役主容器名（每行一个），空=无
+    ins_cmd docker || return 0
+    docker ps --format '{{.Names}}' 2>/dev/null \
+        | grep -Ex '(devbox-ssh|devbox-dsh)' | sort -u || true
+}
+
+ins_precheck_devbox_family() { # <solution_id>：网关方案安装前在役互斥检测
+    local sid="$1" found n      # （信息面 + ins_default_override 数据源；不阻断安装）
+    if ! ins_cmd docker; then
+        ins_log "docker 不可用，跳过在役互斥检测（$sid）"
+        INS_DEVBOX_RUNNING=""
+        return 0
+    fi
+    found="$(ins_devbox_family_running)"
+    INS_DEVBOX_RUNNING="$found"
+    n="$(printf '%s\n' "$found" | grep -c . || true)"
+    if [ "$n" -eq 0 ]; then
+        ins_log "在役检测：无 devbox-ssh/devbox-dsh 在役容器"
+    else
+        ins_log "在役检测（决议 C，网关二选一）：$(printf '%s' "$found" | tr '\n' ' ')"
+        if [ "$n" -ge 2 ]; then
+            ins_warn "devbox-ssh 与 devbox-dsh 同时在役（互斥冲突）：devbox-gw 上游需二选一"
+        fi
+    fi
+    return 0
+}
+
+# 动态默认值钩子（v24 SV-1）：返回 0 时 stdout=问卷默认值覆盖（env 未给值时生效）。
+# devbox-gw DEPLOY_UPSTREAM_CONTAINER 默认值取在役检测态（决议 C）；双在役时交互
+# 确认二选一，非交互要求显式 DEPLOY_UPSTREAM_CONTAINER 后重跑。
+ins_default_override() { # <var> → stdout 覆盖值；return 1=无覆盖（用问卷 default）
+    local var="$1" found pick first second
+    case "$var" in
+        DEPLOY_UPSTREAM_CONTAINER)
+            found="${INS_DEVBOX_RUNNING:-}"
+            [ -n "$found" ] || return 1
+            if [ "$(printf '%s\n' "$found" | grep -c .)" -eq 1 ]; then
+                printf '%s\n' "$found"
+                return 0
+            fi
+            first="$(printf '%s\n' "$found" | sed -n 1p)"
+            second="$(printf '%s\n' "$found" | sed -n 2p)"
+            if ins_is_interactive; then
+                while :; do
+                    printf 'devbox-ssh 与 devbox-dsh 同时在役，网关上游二选一 [%s/%s]: ' \
+                        "$first" "$second" >&2
+                    IFS= read -r pick || pick=""
+                    if [ -n "$pick" ] && printf '%s\n' "$found" | grep -qx "$pick"; then
+                        printf '%s\n' "$pick"
+                        return 0
+                    fi
+                    printf '  无效选择（可选 %s/%s）\n' "$first" "$second" >&2
+                done
+            fi
+            ins_die "devbox-ssh/devbox-dsh 双在役且非交互：请显式指定 DEPLOY_UPSTREAM_CONTAINER（$first 或 $second）后重跑"
+            ;;
+    esac
+    return 1
+}
+
+# -----------------------------------------------------------------------------
+# multi-instance 三步问卷（v24 SV-1，决议 A）：类型多选 → 每类型实例数 →
+# 每实例端口（9101 起跨选中类型连续递增，同类型多实例继续递增）+ 每实例凭证
+# （必填无默认）。动态变量契约（env 覆盖同样经 ins_ask 契约生效）：
+#   <types_var>                        类型清单（逗号分隔，声明序归一）
+#   <count_prefix><TYPE>               每类型实例数（1..count_max）
+#   <port_prefix><TYPE>_<N>            每实例端口（env 可覆盖）
+#   <cred_prefix><TYPE>_<SUFFIX>_<N>   每实例凭证（per_type_credentials 声明字段）
+# -----------------------------------------------------------------------------
+ins_mitypes_normalize() { # <input> <declared_csv> → stdout 归一清单（声明序）；非法 return 1
+    local input="$1" declared="$2" t d out="" found
+    input="$(printf '%s' "$input" | tr -d ' \t' | tr '[:upper:]' '[:lower:]')"
+    [ -n "$input" ] || return 1
+    local -a toks=() decl=()
+    IFS=',' read -ra toks <<<"$input"
+    IFS=',' read -ra decl <<<"$declared"
+    for t in "${toks[@]}"; do
+        found=0
+        for d in "${decl[@]}"; do
+            [ "$t" = "$d" ] && { found=1; break; }
+        done
+        [ "$found" = "1" ] || return 1
+    done
+    for d in "${decl[@]}"; do
+        found=0
+        for t in "${toks[@]}"; do
+            [ "$t" = "$d" ] && { found=1; break; }
+        done
+        [ "$found" = "1" ] && out="${out:+$out,}$d"
+    done
+    [ -n "$out" ] || return 1
+    printf '%s\n' "$out"
+}
+
+ins_ask_multi_instance() { # <@multi行> <@cred行...>：三步问卷动态实例循环
+    local row="$1"; shift
+    local _ var types_csv count_prefix count_def count_max port_prefix port_base \
+        cred_prefix mi_prompt
+    IFS='|' read -r _ var types_csv count_prefix count_def count_max \
+        port_prefix port_base cred_prefix mi_prompt <<<"$row"
+    local -a cred_rows=("$@") decl=() sel_arr=()
+    local t tu n cnt cvar pvar cr ctype csuffix cprompt cvalidate csecret \
+        crv counter=0 port_def inp sel="" cur="${!var:-}"
+    IFS=',' read -ra decl <<<"$types_csv"
+    # —— 步骤①：类型多选（env 覆盖 > 交互 > 默认全选；输出按声明序归一）——
+    if [ -n "$cur" ]; then
+        sel="$(ins_mitypes_normalize "$cur" "$types_csv")" \
+            || ins_die "$var 环境变量值非法（需为逗号分隔的声明类型子集）: $cur"
+        ins_log "  $var ← 环境变量覆盖：$sel"
+    elif ins_is_interactive; then
+        while :; do
+            printf '%s [%s]: ' "${mi_prompt:-启用服务类型（逗号分隔多选）}" "$types_csv" >&2
+            IFS= read -r inp || inp=""
+            inp="${inp:-$types_csv}"
+            sel="$(ins_mitypes_normalize "$inp" "$types_csv")" \
+                || { printf '  类型非法（可选：%s），请重试\n' "$types_csv" >&2; continue; }
+            break
+        done
+        ins_log "  $var ← 交互输入：$sel"
+    else
+        sel="$types_csv"
+        ins_log "  $var ← 默认值 $sel"
+    fi
+    export "$var=$sel"
+    INS_MULTI_ROWS+="$var|启用服务类型清单||mitypes|||"$'\n'
+    INS_MI_COUNT_MAX="$count_max"
+    # —— 步骤②：每类型实例数（env 覆盖经 ins_ask 契约生效）——
+    IFS=',' read -ra sel_arr <<<"$sel"
+    for t in "${sel_arr[@]}"; do
+        tu="$(printf '%s' "$t" | tr '[:lower:]' '[:upper:]')"
+        cvar="${count_prefix}${tu}"
+        ins_ask "$cvar" "第二步·${t} 实例数（1-${count_max}）" "$count_def" count "" hex16 ""
+        cnt="${!cvar}"
+        # —— 步骤③：每实例端口（跨选中类型连续递增）+ 凭证（必填无默认）——
+        for n in $(seq 1 "$cnt"); do
+            counter=$((counter + 1))
+            port_def=$((port_base + counter - 1))
+            pvar="${port_prefix}${tu}_${n}"
+            ins_ask "$pvar" "第三步·${t} 实例${n} 端口（跨类型连续递增）" "$port_def" port "" hex16 ""
+            INS_MULTI_ROWS+="$pvar|${t} 实例${n} 端口|${port_def}|port|||"$'\n'
+            for cr in "${cred_rows[@]}"; do
+                IFS='|' read -r _ ctype cfield csuffix cprompt cvalidate csecret <<<"$cr"
+                [ "$ctype" = "$t" ] || continue
+                crv="${cred_prefix}${tu}_${csuffix}_${n}"
+                ins_ask "$crv" "第三步·${t} 实例${n} ${cprompt:-${csuffix}}（必填无默认）" \
+                    "" "$cvalidate" "$csecret" hex16 1
+                INS_MULTI_ROWS+="$crv|${t} 实例${n} ${cprompt:-${csuffix}}||${cvalidate}|${csecret}||1"$'\n'
+            done
+        done
+    done
+}
+
+ins_ask_all() { # <questions.yaml>：全部问项入环境（静态问项 + multi-instance 三步动态展开）
+    local line var prompt def rule secret gen req odef
+    local -a rows=() cred_rows=()
+    mapfile -t rows < <(ins_load_questions "$1")
+    # 预收集 @cred 行（multi-instance 凭证规格；与 @multi 行顺序无关，两遍扫描）
+    for line in "${rows[@]}"; do
         [ -n "$line" ] || continue
+        case "$line" in '@cred|'*) cred_rows+=("$line") ;; esac
+    done
+    ins_log "—— 问卷开始（回车取 [默认值]；DEPLOY_* 环境变量可覆盖交互输入）——"
+    for line in "${rows[@]}"; do
+        [ -n "$line" ] || continue
+        case "$line" in
+            '@cred|'*) continue ;;
+            '@multi|'*)
+                ins_ask_multi_instance "$line" "${cred_rows[@]}"
+                continue
+                ;;
+        esac
         IFS='|' read -r var prompt def rule secret gen req <<<"$line"
+        # 动态默认值（v24 SV-1）：env 未给值时允许检测态覆盖问卷 default
+        # （如 devbox-gw DEPLOY_UPSTREAM_CONTAINER 取在役检测态，决议 C）
+        if [ -z "${!var:-}" ] && odef="$(ins_default_override "$var")"; then
+            ins_log "  $var 默认值取在役检测态：$odef"
+            def="$odef"
+        fi
         # 条件问项：钩子命中且无环境变量覆盖 → 跳过作答（.env 写空串，容器侧缺省语义）
         if declare -F ins_ask_skip >/dev/null 2>&1 && ins_ask_skip "$var" && [ -z "${!var:-}" ]; then
             ins_log "  $var ← 条件跳过（ins_ask_skip 命中）"
@@ -276,7 +542,7 @@ ins_ask_all() { # <questions.yaml>：全部问项入环境
             continue
         fi
         ins_ask "$var" "$prompt" "$def" "$rule" "$secret" "$gen" "$req"
-    done < <(ins_load_questions "$1")
+    done
     ins_log "—— 问卷完成 ——"
 }
 
@@ -552,6 +818,26 @@ ins_render_proxies() { # <deploy_dir> <solution_dir>：proxies.yaml 落位渲染
 }
 
 # -----------------------------------------------------------------------------
+# 方案配置生成钩子（v24 SV-1）：方案 deploy/gen-config.py 存在即以 python3 执行。
+# 口径注明：services.<类型>.instances[] 为随问卷变化的动态嵌套 yaml 结构，不适合
+# envsubst 模板；mcp-gw 配置由脚本按问卷答案环境变量生成（输入 DEPLOY_MCPGW_*，
+# 输出 DEPLOY_CONFIG_FILE，0600），compose/.env 渲染管线不变。
+# -----------------------------------------------------------------------------
+ins_render_solution_config() { # <deploy_dir> <solution_dir>
+    local dir="$1" sdir="$2"
+    local gen="$sdir/gen-config.py"
+    [ -f "$gen" ] || { ins_log "方案无 gen-config.py，跳过配置生成"; return 0; }
+    ins_cmd python3 || ins_die "需要 python3（gen-config.py 配置生成）"
+    DEPLOY_DIR="$dir" python3 "$gen" || ins_die "方案配置生成失败: $gen"
+    local cfg="${DEPLOY_CONFIG_FILE:-$dir/config.yaml}"
+    if [ -f "$cfg" ]; then
+        chmod 600 "$cfg" 2>/dev/null || true
+        ins_log "方案配置已生成：$cfg（0600，挂载 /run/config/<方案>.yaml:ro）"
+    fi
+    return 0
+}
+
+# -----------------------------------------------------------------------------
 # 幂等控制：既有部署检测 / 菜单 / 查看 / 快照 / 回滚
 # -----------------------------------------------------------------------------
 ins_stack_running() { # <project> → 0=栈内有 running 容器
@@ -699,27 +985,37 @@ ins_run_verify() { # <deploy_dir> <solution_deploy_dir>：verify 钩子（有则
 # -----------------------------------------------------------------------------
 # 摘要：地址与凭证
 # -----------------------------------------------------------------------------
-ins_summary() { # <deploy_dir> <questions.yaml> [show_secrets:0|1]
-    local dir="$1" yaml="$2" show="${3:-0}" line var secret
-    echo ""
-    echo "==================== 部署完成摘要（$INS_SOLUTION_ID）===================="
-    echo "部署目录：$dir（compose.yml + .env[0600]）"
-    echo "访问入口与凭证（.env 同步落盘；secret 打码显示，--show-secrets 查看）："
+# 摘要行打印（v24 SV-1 重构）：stdin=var|prompt|def|rule|secret|gen|req 行（@开头跳过）
+ins_summary_rows() { # <show_secrets:0|1>
+    local show="$1" line var secret v
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         IFS='|' read -r var _ _ _ secret _ _ <<<"$line"
+        case "$var" in @*|"") continue ;; esac
         [ -n "${!var:-}" ] || continue
         if [ "$secret" = "1" ] && [ "$show" != "1" ]; then
-            local v="${!var}"
+            v="${!var}"
             printf '  %-26s = %s****%s\n' "$var" "$(printf '%s' "$v" | cut -c1-2)" "$(printf '%s' "$v" | awk '{print substr($0, length($0)-1)}')"
         else
             printf '  %-26s = %s\n' "$var" "${!var}"
         fi
-    done < <(ins_load_questions "$yaml")
-    # 部署产物清单（GW-4）：落位文件一览（proxies.yaml 仅网关方案生成）
+    done
+    return 0
+}
+
+ins_summary() { # <deploy_dir> <questions.yaml> [show_secrets:0|1]
+    local dir="$1" yaml="$2" show="${3:-0}"
+    echo ""
+    echo "==================== 部署完成摘要（$INS_SOLUTION_ID）===================="
+    echo "部署目录：$dir（compose.yml + .env[0600]）"
+    echo "访问入口与凭证（.env 同步落盘；secret 打码显示，--show-secrets 查看）："
+    ins_load_questions "$yaml" | ins_summary_rows "$show"
+    # v24 SV-1：multi-instance 动态变量（类型×实例展开面；secret 打码同口径）
+    [ -n "${INS_MULTI_ROWS:-}" ] && printf '%s\n' "$INS_MULTI_ROWS" | ins_summary_rows "$show"
+    # 部署产物清单（GW-4）：落位文件一览（proxies.yaml/config.yaml 仅相应方案生成）
     echo "---- 部署产物清单（$dir）----"
     local af perm snaps
-    for af in compose.yml .env proxies.yaml; do
+    for af in compose.yml .env proxies.yaml config.yaml; do
         if [ -f "$dir/$af" ]; then
             perm="$(stat -c '%a' "$dir/$af" 2>/dev/null || stat -f '%Lp' "$dir/$af" 2>/dev/null || echo '?')"
             printf '  %-14s %8s 字节  权限 %s\n' "$af" "$(wc -c < "$dir/$af" | tr -d ' ')" "$perm"
@@ -804,6 +1100,13 @@ EOF
         rollback) ins_rollback "$deploy_dir" "$INS_PROJECT"; ins_run_verify "$deploy_dir" "$solution_dir"; return 0 ;;
     esac
 
+    # 在役互斥检测（v24 SV-1，决议 C）：网关方案安装前检测 devbox-ssh/devbox-dsh
+    # （信息面 + devbox-gw 上游默认值数据源；检测态缓存 INS_DEVBOX_RUNNING）
+    case "$INS_SOLUTION_ID" in
+        mcp-gw|devbox-gw) ins_precheck_devbox_family "$INS_SOLUTION_ID" ;;
+        *) INS_DEVBOX_RUNNING="" ;;
+    esac
+
     # 问卷：升级/回滚沿用既有 .env；其余全新作答（DEPLOY_* 覆盖交互）
     if [ "$INS_ACTION" = "upgrade" ]; then
         [ -f "$deploy_dir/.env" ] || ins_die "升级目标无既有 .env（非本框架部署？）: $deploy_dir/.env"
@@ -835,6 +1138,7 @@ EOF
     ins_derive_common "$deploy_dir" "$solution_dir" # derive 依赖问卷值，二次收敛
     ins_render_compose "$deploy_dir" "$solution_dir/templates/compose.yml.tmpl"
     ins_render_proxies "$deploy_dir" "$solution_dir" # GW-4：网关路由表落位渲染（无模板跳过）
+    ins_render_solution_config "$deploy_dir" "$solution_dir" # v24 SV-1：方案配置生成钩子（gen-config.py，无则跳过）
 
     # GW-4：verify 薄壳随部署产物落位（手册契约：宿主侧自检薄壳在部署目录内）
     if [ -f "$solution_dir/verify.sh" ]; then

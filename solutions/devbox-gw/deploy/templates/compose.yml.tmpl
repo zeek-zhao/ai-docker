@@ -28,7 +28,6 @@ services:
     # DEPLOY_IMAGE 由 installer ins_derive_common 派生（<repo>:<IMAGE_TAG>，可显式覆盖；
     # e2e 场景覆盖为本地 tag，GH CR 场景即官方镜像）
     image: ${DEPLOY_IMAGE}
-    container_name: ${DEPLOY_UPSTREAM_CONTAINER}-gw
     restart: unless-stopped
     environment:
       # 网关模式开关（D8 问卷契约；容器内消费 7 件，入口 gw-entrypoint.sh 归一缺省）
@@ -51,6 +50,8 @@ services:
     # >>> MODE_SIDECAR
     # # MODE_SIDECAR 说明：默认分支，决议 D7——网关进上游主容器 netns，网络/端口全部对齐
     # # 上游，端口发布写在上游栈侧；bind/卷挂载仍作用于 gw 容器自身文件系统，不受影响。
+    # # v24 SV-1：sidecar 不设显式 container_name——gw 容器命名随上游栈（compose 项目
+    # # 派生自动命名），共享 netns 下容器名无网络寻址语义，且显式固定名需避让上游栈命名。
     # network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"
     # <<< MODE_SIDECAR
     # >>> MODE_STANDALONE
@@ -58,6 +59,9 @@ services:
     # # 网络已显式命名 <上游容器名>-gw-net（GW-4 实现）：上游容器由运维侧
     # # `docker network connect <上游容器名>-gw-net <上游容器名>` 接入（手册登记）。
     # # DEPLOY_SSH_PORT 为段三内部变量（env.tmpl 提供默认 2222），仅 standalone 消费。
+    # # v24 SV-1：容器名显式固定 devbox-gw（决议 C：网关容器固定命名，互斥检测/
+    # # 在役探测与手册口径依赖该名；standalone 独立 netns 不与上游栈命名冲突）。
+    # container_name: devbox-gw
     # ports:
     #   - "${DEPLOY_WEB_PORT}:${DEPLOY_WEB_PORT}"
     #   - "${DEPLOY_SSH_PORT}:22"

@@ -1,31 +1,48 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-contract-check.py —— 五方案 questions.yaml ↔ env.tmpl ↔ compose.yml.tmpl 三方一致性断言（GW-4）
+contract-check.py —— 五方案 questions.yaml ↔ env.tmpl ↔ compose.yml.tmpl 三方一致性断言
+（GW-4 建立三方口径；v24 SV-1 扩展：multi-instance 三步问卷按「类型×实例」展开）
 
 口径：
-  Q = questions.yaml 声明的问卷变量（契约问项）
+  Q = questions.yaml 声明的问卷变量
+      v1 静态问项逐条计入；v2 multi-instance 项按动态变量契约展开计入：
+        <types_var>                       类型清单
+        <count_prefix><TYPE>              每类型实例数（每声明类型 1 个）
+        <port_prefix><TYPE>_<N>           每实例端口（N=1..instances_max）
+        <cred_prefix><TYPE>_<SUFFIX>_<N>  每实例凭证（每声明字段 × N=1..instances_max）
   E = env.tmpl 赋值行变量（.env 变量清单唯一来源）
   C = compose.yml.tmpl 引用的 ${VAR}/${VAR:-x} 变量（$$ 转义不计）
 
 断言（每方案，差集为零）：
-  1. Q ⊆ E                    —— 每个问项都落 .env
+  1. Q ⊆ E                    —— 每个问项（含动态展开面）都落 .env
   2. C ⊆ E ∪ DERIVE_COMPOSE   —— compose 每个 ${VAR} 都有来源：
-                                  env 源行，或 derive.sh 导出的仅 compose 变量
-  3. E ∖ Q ⊆ DERIVED ∪ INTERNAL —— 非 问项 env 变量必须登记：
-                                  框架派生池 或 方案模板内部变量
+                                 env 源行，或 derive.sh 导出的仅 compose 变量
+  3. E ∖ Q ⊆ DERIVED ∪ INTERNAL —— 非问项 env 变量必须登记：
+                                 框架派生池 或 方案模板内部变量
   4. INTERNAL/DERIVE_COMPOSE 名单与实态互证 —— 名单变量必须真实出现在
-                                  E/C（防名单漂移、防声明过期）
+                                 E/C（防名单漂移、防声明过期）
+  5. multi-instance 结构断言（v24 SV-1，决议 A）：
+     - types 非空/唯一/合法 token；instances_max int 1..16
+     - per_type_credentials 键与 types 一致；var_suffix 唯一合法
+     - count.default=="1"、count.max∈1..instances_max、port.base==9101
+     - mcp-gw 专项：per_type_credentials 各类型 field 集合与
+       solutions/mcp-gw/config/mcp-gw.example.yaml services.<类型>.instances[0]
+       凭证键一致（排除结构键 id/endpoint/tests，问卷字段↔现役配置结构对账）
 
 来源事实：installer-lib ins_envsubst_strict 以进程环境替换（env 文件逐行
-export + derive.sh 钩子 export），未定义即 exit 4 —— 故 C 的合法来源=上述两类。
+export + derive.sh 钩子 export），未定义即 exit 4 —— 故 C 的合法来源=上述两类；
+multi-instance 动态变量由 ins_ask_all/ins_ask_multi_instance 运行时导出，
+env.tmpl 以上限 instances_max 全展开落 .env（未选中类型留空），故展开面计入 E。
 
-mcp-gw 无 deploy 契约（仓库现状 .gitkeep）→ SKIP 并提示，不影响退出码。
-退出码：0 全绿；1 有差集/名单不符。
+无 deploy 契约的方案（questions.yaml 缺位）→ SKIP 并提示，不影响退出码。
+退出码：0 全绿；1 有差集/名单不符/结构断言失败。
 """
 import os
 import re
 import sys
+
+import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCHEMES = ["devbox-ssh", "devbox-dsh", "devbox-gw", "magpie-gw", "mcp-gw"]
@@ -65,7 +82,10 @@ DERIVE_COMPOSE = {
     "mcp-gw": set(),
 }
 
-RE_QVAR = re.compile(r"^\s*-\s*var:\s*([A-Z_][A-Z0-9_]*)\s*$", re.M)
+# mcp-gw 专项对账基准（决议 A：问卷凭证字段 ↔ 现役配置结构）
+MCPGW_EXAMPLE = os.path.join(REPO, "solutions", "mcp-gw", "config", "mcp-gw.example.yaml")
+MCPGW_STRUCT_KEYS = {"id", "endpoint", "tests"}
+
 RE_ENV_ASSIGN = re.compile(r"^([A-Z_][A-Z0-9_]*)=\$\{[A-Z_][A-Z0-9_]*\}\s*$", re.M)
 RE_COMPOSE_VAR = re.compile(r"(?<!\$)\$\{([A-Z_][A-Z0-9_]*)(?::-[^}]*)?\}")
 
@@ -75,6 +95,87 @@ def read(path):
         return fh.read()
 
 
+def expand_multi(entry):
+    """multi-instance 问卷项 → 动态变量集合（类型×实例展开）+ 结构校验错误清单。"""
+    var = entry.get("var", "")
+    types = [str(t) for t in (entry.get("types") or [])]
+    imax = entry.get("instances_max")
+    count = entry.get("count") or {}
+    port = entry.get("port") or {}
+    cred_prefix = entry.get("cred_var_prefix", "")
+    per_type = entry.get("per_type_credentials") or {}
+    dyn = {var}
+    errs = []
+    if not re.match(r"^[A-Z][A-Z0-9_]*$", var):
+        errs.append("%s 变量名非法" % var)
+    if not types or len(set(types)) != len(types) \
+            or not all(re.match(r"^[a-z][a-z0-9_]*$", t) for t in types):
+        errs.append("%s types 非空/唯一/合法 token 断言失败" % var)
+        return dyn, errs
+    if set(str(k) for k in per_type.keys()) != set(types):
+        errs.append("%s per_type_credentials 键须与 types 一致" % var)
+    if not isinstance(imax, int) or not (1 <= imax <= 16):
+        errs.append("%s instances_max 需 int 1..16（现 %r）" % (var, imax))
+        imax = 1
+    if str(count.get("default", "")) != "1":
+        errs.append('%s count.default 决议 A 口径应为 "1"（现 %r）' % (var, count.get("default")))
+    cmax = count.get("max")
+    if not isinstance(cmax, int) or not (1 <= cmax <= imax):
+        errs.append("%s count.max 非法（1..instances_max，现 %r）" % (var, cmax))
+    if port.get("base") != 9101:
+        errs.append("%s port.base 决议 A 口径应为 9101（现 %r）" % (var, port.get("base")))
+    prefixes = [
+        ("count.var_prefix", str(count.get("var_prefix", ""))),
+        ("port.var_prefix", str(port.get("var_prefix", ""))),
+        ("cred_var_prefix", str(cred_prefix)),
+    ]
+    for name, prefix in prefixes:
+        if not re.match(r"^[A-Z][A-Z0-9_]*$", prefix):
+            errs.append("%s %s 非法（^[[A-Z]...$）" % (var, name))
+    count_prefix = str(count.get("var_prefix", "?"))
+    port_prefix = str(port.get("var_prefix", "?"))
+    for t in types:
+        tu = t.upper()
+        dyn.add("%s%s" % (count_prefix, tu))
+        suffixes = []
+        for f in (per_type.get(t) or []):
+            suf = f.get("var_suffix", "")
+            fld = f.get("field", "")
+            if not re.match(r"^[A-Z][A-Z0-9_]*$", suf):
+                errs.append("%s.%s var_suffix 非法: %r" % (var, t, suf))
+            if not re.match(r"^[a-z][a-z0-9_]*$", fld):
+                errs.append("%s.%s field 非法: %r" % (var, t, fld))
+            suffixes.append(suf)
+        if len(set(suffixes)) != len(suffixes):
+            errs.append("%s.%s var_suffix 重复" % (var, t))
+        for n in range(1, imax + 1):
+            dyn.add("%s%s_%d" % (port_prefix, tu, n))
+            for suf in suffixes:
+                dyn.add("%s%s_%s_%d" % (cred_prefix, tu, suf, n))
+    return dyn, errs
+
+
+def check_mcpgw_example_fields(entry, errors):
+    """mcp-gw 专项（决议 A）：问卷凭证字段 ↔ example.yaml instances[0] 键对账。"""
+    try:
+        with open(MCPGW_EXAMPLE, encoding="utf-8") as fh:
+            ex = yaml.safe_load(fh)
+    except Exception as exc:
+        errors.append("mcp-gw.example.yaml 解析失败: %s" % exc)
+        return
+    services = ((ex or {}).get("config") or {}).get("services") or {}
+    per_type = entry.get("per_type_credentials") or {}
+    for t in sorted(str(k) for k in per_type.keys()):
+        insts = ((services.get(t) or {}).get("instances")) or []
+        if not insts:
+            errors.append("example.yaml services.%s 缺 instances[]（对账基准缺位）" % t)
+            continue
+        declared = sorted(f.get("field", "") for f in per_type[t])
+        actual = sorted(k for k in insts[0].keys() if k not in MCPGW_STRUCT_KEYS)
+        if declared != actual:
+            errors.append("services.%s 凭证字段不一致：问卷 %s ↔ example %s" % (t, declared, actual))
+
+
 def check_scheme(sid):
     d = os.path.join(REPO, "solutions", sid, "deploy")
     p_q = os.path.join(d, "questions.yaml")
@@ -82,10 +183,28 @@ def check_scheme(sid):
     p_c = os.path.join(d, "templates", "compose.yml.tmpl")
     if not os.path.exists(p_q):
         return None, ["无 questions.yaml（仓库现状）；契约缺位待补"]
-    q = set(RE_QVAR.findall(read(p_q)))
+    try:
+        qdoc = yaml.safe_load(read(p_q))
+    except Exception as exc:
+        return None, ["questions.yaml 解析失败: %s" % exc]
+    if not isinstance(qdoc, dict) or qdoc.get("schema") not in ("v1", "v2"):
+        return None, ["questions.yaml schema 非法（v1|v2）: %r" % (qdoc.get("schema") if isinstance(qdoc, dict) else qdoc)]
     e = set(RE_ENV_ASSIGN.findall(read(p_e)))
     c = set(RE_COMPOSE_VAR.findall(read(p_c)))
     errors = []
+
+    q = set()
+    dyn_vars = 0
+    for entry in (qdoc.get("questions") or []):
+        if entry.get("type") == "multi-instance":
+            dyn, errs = expand_multi(entry)
+            q |= dyn
+            errors.extend(errs)
+            dyn_vars = len(dyn)
+            if sid == "mcp-gw":
+                check_mcpgw_example_fields(entry, errors)
+        else:
+            q.add(entry.get("var", ""))
 
     if q - e:
         errors.append("问项未落 env.tmpl（Q∖E）: " + ", ".join(sorted(q - e)))
@@ -106,32 +225,36 @@ def check_scheme(sid):
     if stale_dc:
         errors.append("DERIVE_COMPOSE 名单变量不在 compose（声明过期）: " + ", ".join(stale_dc))
 
-    return {"Q": q, "E": e, "C": c}, errors
+    return {"Q": q, "E": e, "C": c, "dyn": dyn_vars}, errors
 
 
 def main():
     total_bad = 0
     print("=" * 72)
     print("contract-check —— 三方变量一致性（questions.yaml ↔ env.tmpl ↔ compose.tmpl）")
+    print("v24 SV-1：multi-instance 按 类型×实例 展开口径；mcp-gw 凭证字段对账 example.yaml")
     print("=" * 72)
     for sid in SCHEMES:
         info, errors = check_scheme(sid)
         if info is None:
             print("[{}] ⊘ SKIP：{}".format(sid, errors[0]))
             continue
-        print("[{}] 问项 {} · env {} · compose 引用 {} · derive-compose {}".format(
-            sid, len(info["Q"]), len(info["E"]), len(info["C"]), len(DERIVE_COMPOSE[sid])))
+        dyn = info["dyn"]
+        extra = "（含 multi-instance 动态展开 {} 变量）".format(dyn) if dyn else ""
+        print("[{}] 问项 {}{} · env {} · compose 引用 {} · derive-compose {}".format(
+            sid, len(info["Q"]), extra, len(info["E"]), len(info["C"]), len(DERIVE_COMPOSE[sid])))
         if errors:
             total_bad += len(errors)
             for msg in errors:
                 print("    ✗ " + msg)
         else:
-            print("    ✓ 差集为零（Q⊆E、C⊆E∪derive、E∖Q⊆名单、名单互证）")
+            print("    ✓ 差集为零（Q⊆E、C⊆E∪derive、E∖Q⊆名单、名单互证{}）".format(
+                "、multi-instance 结构+凭证字段对账" if dyn else ""))
     print("=" * 72)
     if total_bad:
-        print("结果：FAIL（{} 处差集）".format(total_bad))
+        print("结果：FAIL（{} 处差集/断言失败）".format(total_bad))
         return 1
-    print("结果：PASS（五方案三方一致性；mcp-gw 按仓库现状 SKIP）")
+    print("结果：PASS（五方案三方一致性）")
     return 0
 
 
