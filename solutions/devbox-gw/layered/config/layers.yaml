@@ -22,3 +22,10 @@ ts:
                            # 参与 hash 且真实 COPY 进镜像，见引擎 build-layer.sh assemble_ctx 注释）
     - context/credentials/ # KEY-03（2026-12-15）：凭证通道库 common/config/credentials.sh 进镜像
                            # （COPY 至 /opt/devbox/common/config/credentials.sh；入口/清理运行期 source）
+    - dockerfiles/entrypoint.sh # GW-2（2026-12-15 网关化批次）：双模式容器入口
+                           # （安装器/网关分发，决议 §7；镜像内 /usr/local/bin/gw-entrypoint.sh）
+    - context/gw-deploy/   # GW-2：GW-1 契约三件（common/deploy/{gw-render.sh,gw-reload.sh,
+                           # supervisord.conf.tmpl}）进镜像；scripts/build.sh 构建前镜像仓库侧
+                           # common/deploy/ 至 layered/context/gw-deploy/（context/ 语义参与 hash
+                           # 且真实 COPY；契约路径见 docs/tasks/网关化设计决议-20261215.md §5，
+                           # GW-1 未合入时 build.sh 显式失败）
