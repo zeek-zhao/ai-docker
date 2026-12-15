@@ -160,7 +160,7 @@ done
 | `solutions/mcp-gw/tools/lib/backup-lib.sh`（4592 B）+ `config-lib.sh`（10778 B） | 仅 `BK_TOKEN_FILE` 默认路径改为该方案名（6 B 级差异） | `tools/fetch-config.sh:12`、`tools/make-backup.sh:11`、`tools/fetch-legacy.sh:12`、`tests/config-gov.bats:84` |
 | `solutions/devbox-ssh/lib/backup-lib.sh`（5495 B）+ `config-lib.sh`（10778 B） | **实质分叉**：`bk_download_file`/`bk_push_file` 重写为 git 链路（v21-M6，动因：213 出站代理对 api.github.com 写路径 404）；`GIT_PUSH_CRED` 凭证；失败落本地快照（详见 docs/13 附录 B）；副本 `config-lib.sh` 另含 tailscale 凭证段渲染方言 | `tools/v21/config-push:13-15`、`tools/v21/config-fetch:14-17`；devbox-ssh 补注第 5 条强制「备份仓操作一律经 lib/backup-lib.sh」 |
 
-> 副本收敛属**待执行**事项，条目化见 §7 与 docs/13 §10。现状 `solutions/devbox-ssh/docs/00-v21方案书.md` D3（需求方 2026-12-13 拍板）为「复用 common 并内嵌为 lib/」，收敛方案不得违背该决策的镜像内可用性目标。
+> 副本收敛属**待执行**事项，条目化见 §7 与 docs/13 §10。现状 `docs/devbox-ssh-01-方案总览.md（附录D）` D3（需求方 2026-12-13 拍板）为「复用 common 并内嵌为 lib/」，收敛方案不得违背该决策的镜像内可用性目标。
 
 ## 5 目标目录结构（目标态，待执行）
 

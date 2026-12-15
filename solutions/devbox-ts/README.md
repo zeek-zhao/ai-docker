@@ -1,6 +1,6 @@
 # devbox-ts —— Tailscale sidecar 方案
 
-> 定位见 REQ-005 设计文档（仓库根 docs/）与 GAP-REQ-005 差距登记；本文为方案内 README
+> 定位见 REQ-005 设计文档（仓库根 docs/）与 GAP-005 差距登记；本文为方案内 README
 > （docs/16 §10 G-07 交付，2026-12-15）。基座在 `solutions/devbox-ssh`（本镜像 FROM
 > devbox-ssh:ssh，digest 固定），DSH 应用层在 `solutions/devbox-dsh`。
 
@@ -17,7 +17,7 @@ Tailscale sidecar：与主容器共享网络栈（宿主栈形态写法乙——
 | `config/ts-serve.json` | serve 文件轨配置（443→127.0.0.1:8000；AllowFunnel false；容器内挂载消费） |
 | `config/ts-serve.example.json` | 上件的占位契约模板（端口/回源值以 `<...>` 占位） |
 | `deploy-state.yaml.example` | 独立部署 env 样例（真实 .env 不入库） |
-| `docker-compose.yml` | **独立部署样例（非宿主编排事实源）**——写法甲样例：本容器 `network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"`，端口全部由主容器栈发布；宿主栈正式编排事实源为 `solutions/devbox-dsh/docker-compose.yml`（写法乙）。两形态统一随 REQ-004 裁决（GAP-REQ-005 GAP-05） |
+| `docker-compose.yml` | **独立部署样例（非宿主编排事实源）**——写法甲样例：本容器 `network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"`，端口全部由主容器栈发布；宿主栈正式编排事实源为 `solutions/devbox-dsh/docker-compose.yml`（写法乙）。两形态统一随 REQ-004 裁决（GAP-005 GAP-05） |
 | `dockerfiles/Dockerfile.ts` | 镜像定义（COPY common-ts / credentials 两层，见 §3） |
 | `dockerfiles/ts-entrypoint.sh` | 容器入口（初始化→up→serve→调度） |
 | `layered/config/layers.yaml` | 分层清单（copy_entries：context/common-ts/ + context/credentials/） |
@@ -61,7 +61,7 @@ Dockerfile.ts：
 - 文件轨：`config/ts-serve.json`（入口挂载消费，本镜像机制）。
 - CLI 轨：宿主栈 v20-P1 注记——tailscale 1.104.x 起文件机制失效，serve 改部署后钩子
   CLI 设置、配置持久化 tailscale-state 卷。
-- 裁决前两轨各自有效、不互删；单轨化随下一镜像升版批次（GAP-REQ-005 GAP-06）。
+- 裁决前两轨各自有效、不互删；单轨化随下一镜像升版批次（GAP-005 GAP-06）。
 
 ## 6 测试
 
@@ -77,7 +77,7 @@ bash tests/run-tests.sh        # 29 用例（2026-12-15 全绿）
 镜像/CI 冒烟只跑 TL1 口径（REQ-005 §4.1/§4.2）；ts-lan.bats 自 devbox-dsh/tests 迁入
 （GAP-02，git mv 保历史，commit e5cb647）。
 
-## 7 差距与归属注记（GAP-REQ-005 互引）
+## 7 差距与归属注记（GAP-005 互引）
 
 | 差距 | 现状 | 归属 |
 |---|---|---|

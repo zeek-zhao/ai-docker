@@ -39,7 +39,7 @@
 
 9999（仓库根 docs/02 §6 终版矩阵）/ 8000（本 Caddyfile 与 devbox-ts ts-serve.json 实况）/
 8080（部署壳 backup-credentials.sh 硬编码）三值并存；统一基线须需求方 D 批示后全链同步
-（GAP-REQ-005 GAP-04，本文件仅登记现状）。
+（GAP-005 GAP-04，本文件仅登记现状）。
 
 ## 修订历史
 

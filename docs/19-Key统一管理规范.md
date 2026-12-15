@@ -53,7 +53,7 @@
 - `docs/16-代码解决方案设计规范.md` §6.2（`config.backup` 三元组样板）、方案验收与发布门禁口径
 - `docs/18-devbox-stack移除方案.md`（devbox-stack 退役状态）
 - `docs/key-management.md`（magpie-gw 域 Key 操作手册层，见 §11）
-- `solutions/devbox-ssh/docs/guides/security-ops.md`（values.yaml 唯一事实源与严禁提交清单）
+- `docs/使用手册/devbox-ssh-使用手册.md`（values.yaml 唯一事实源与严禁提交清单）
 - `config/manifest.yaml`（渲染清单：凭证渲染目标与权限）
 - `.gitignore`（values.yaml 等明文凭证文件的入库拦截边界）
 
@@ -315,7 +315,7 @@
 | 证据 | 位置 |
 |---|---|
 | magpie-gw 域 Key 表、灰度、泄露处置、访问口径 | docs/key-management.md（全文） |
-| values.yaml 唯一事实源与键清单（ssh/tokens/tailscale/passwords/session/vpn/sharecode） | solutions/devbox-ssh/docs/guides/security-ops.md |
+| values.yaml 唯一事实源与键清单（ssh/tokens/tailscale/passwords/session/vpn/sharecode） | docs/使用手册/devbox-ssh-使用手册.md |
 | SSH 密钥渲染目标 | solutions/devbox-ssh/config/manifest.yaml:92-125 |
 | tailscale-authkey/apiKey 渲染与双凭证区分 | solutions/devbox-ssh/config/manifest.yaml:73-76；solutions/devbox-dsh/docs/tailscale-access.md:52 |
 | devbox-dsh 注入口径（TS_AUTHKEY/ROOT_PASSWORD/MAGPIE_GATEWAY_KEY/MAGPIE_WEB_KEY/TS_API_KEY_FILE） | solutions/devbox-dsh/docker-compose.yml:32,82,97,98,132 |
