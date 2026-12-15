@@ -6,7 +6,7 @@
 # 用法（被 install.sh 首轮自检与后续 svc 入口 source）：
 #   . "${BASH_SOURCE%/*}/selftest-lib.sh"
 #   st_run_all <部署目录> [--level L1|L2|all] [--config <yaml>] [--project <名>]
-#              [--timeout <秒>] [--no-color]
+#              [--service <名>] [--timeout <秒>] [--no-color]
 # 输入解析（按优先级取第一个命中，两级输入兼容）：
 #   1) <部署目录>/services.yaml   SV-3 服务清单：
 #        services.<名>.{container?, instances:[{id, container?, port?, tests:[…]}],
@@ -23,7 +23,9 @@
 #         L1 = 容器内 127.0.0.1 口径直探（docker exec curl；容器不可解析→宿主回环直探）
 #         L2 = 宿主经网关 <scheme>://<gw_host>:<gw_port><path>（scheme 缺省 https）
 #   tcp   端口连通（L1 容器内 /dev/tcp/127.0.0.1；L2 宿主 /dev/tcp/<gw>/<port>）
-#   mcp   语义探针——本期桩实现：恒记 SKIP（SV-3 接入真实语义探针）
+#   mcp   语义探针——引擎侧桩实现：恒记 SKIP（真实语义探针由 SV-3 svc.d 插件
+#         mcpgw.sh 覆盖 svc test 实现对每实例 route 发 initialize JSON-RPC）
+# 服务过滤：--service <名> 只枚举该服务用例（svc <服务名> test 默认实现透传）
 # 分级语义：--level all 默认；L1 全过（SKIP 不计）才跑 L2；L1 有失败 → L2 整级记
 #   SKIP 且 rc=1；--level L1/L2 单级执行；任一已执行探针失败 rc=1；用法错误 rc=2
 # L2 网关寻址：ST_GW_HOST > 部署 .env DEPLOY_LAN_IP > 127.0.0.1；
@@ -44,9 +46,10 @@ st_warn() { printf '[st] 警告：%s\n' "$*" >&2; }
 st_usage() {
     cat <<'EOF'
 用法：st_run_all <部署目录> [--level L1|L2|all] [--config <yaml>] [--project <名>]
-                   [--timeout <秒>] [--no-color]
+                   [--service <名>] [--timeout <秒>] [--no-color]
 说明：两级部署自检（L1=容器内 127.0.0.1 口径；L2=经网关域名/端口）。
       L1 全过才跑 L2（--level all 默认）；结果写 <部署目录>/selftest/results.json。
+      --service <名>：只枚举该服务用例（服务过滤，svc test 默认实现透传）。
 EOF
 }
 
@@ -233,15 +236,17 @@ st_run_row() {
     return 0
 }
 
-st_run_all() { # <部署目录> [--level L1|L2|all] [--config <yaml>] [--project <名>] [--timeout <秒>] [--no-color]
+st_run_all() { # <部署目录> [--level L1|L2|all] [--config <yaml>] [--project <名>] [--service <名>] [--timeout <秒>] [--no-color]
     [ $# -ge 1 ] || { st_usage >&2; return 2; }
     local ddir="" level="all" cfg="" no_color=0
     ST_TO="${ST_TIMEOUT:-10}"
+    ST_SVC_FILTER="${ST_SVC_FILTER:-}"
     while [ $# -gt 0 ]; do
         case "$1" in
             --level)   [ $# -ge 2 ] || { st_warn "--level 缺参数"; return 2; }; level="$2"; shift 2 ;;
             --config)  [ $# -ge 2 ] || { st_warn "--config 缺参数"; return 2; }; cfg="$2"; shift 2 ;;
             --project) [ $# -ge 2 ] || { st_warn "--project 缺参数"; return 2; }; ST_PROJ="$2"; shift 2 ;;
+            --service) [ $# -ge 2 ] || { st_warn "--service 缺参数"; return 2; }; ST_SVC_FILTER="$2"; shift 2 ;;
             --timeout) [ $# -ge 2 ] || { st_warn "--timeout 缺参数"; return 2; }; ST_TO="$2"; shift 2 ;;
             --no-color) no_color=1; shift ;;
             -h|--help) st_usage; return 0 ;;
@@ -288,7 +293,7 @@ st_run_all() { # <部署目录> [--level L1|L2|all] [--config <yaml>] [--project
     # ---- 探针清单解析（python3+PyYAML → TSV；空字段以 "-" 占位防 IFS 吞并）----
     local CASES="" load_rc=0
     if [ -n "$input" ]; then
-        CASES="$(python3 - "$ddir" "$input" <<'STPY'
+        CASES="$(python3 - "$ddir" "$input" "${ST_SVC_FILTER:-}" <<'STPY'
 import sys
 try:
     import yaml
@@ -297,6 +302,7 @@ except ImportError:
     sys.exit(1)
 
 ddir, inp = sys.argv[1], sys.argv[2]
+svc_filter = sys.argv[3] if len(sys.argv) > 3 else ""
 
 def esc(v):
     s = "-" if v is None or str(v).strip() == "" else str(v)
@@ -305,6 +311,8 @@ def esc(v):
 out = []
 def emit(cid, service, instance, container, ctype, scheme, port, path,
          expect_status, expect_contains, gw_port, level):
+    if svc_filter and service != svc_filter:
+        return
     out.append("\t".join(esc(x) for x in
                (cid, service, instance, container, ctype, scheme, port, path,
                 expect_status, expect_contains, gw_port, level)))
@@ -435,6 +443,9 @@ STPY
         [ "$load_rc" -eq 0 ] || { st_warn "探针清单解析失败（$input）"; CASES=""; }
     else
         st_warn "未发现测试输入（services.yaml / tests.yaml / config.yaml 皆缺）：$ddir——写空 results.json"
+    fi
+    if [ -n "$ST_SVC_FILTER" ] && [ -z "$CASES" ] && [ "$load_rc" -eq 0 ]; then
+        st_warn "--service $ST_SVC_FILTER 无匹配用例（服务名核对 services.yaml / config.yaml）"
     fi
 
     # ---- 执行（L1 → 门控 → L2）----

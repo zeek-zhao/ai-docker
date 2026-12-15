@@ -987,6 +987,51 @@ ins_run_verify() { # <deploy_dir> <solution_deploy_dir>：verify 钩子（有则
 #   状态页与 results.json 落位部署目录 selftest/（compose 只读挂载 → gw /selftest 路由）；
 #   失败不影响部署完成态，仅显著告警并给出排查命令。
 # -----------------------------------------------------------------------------
+ins_render_services_yaml() { # <deploy_dir> <solution_dir>：v24 SV-3 services.yaml 派生（gen-services.py；失败不阻断）
+    local ddir="$1" sdir="$2"
+    local gen
+    gen="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/gen-services.py"
+    [ -f "$gen" ] || { ins_warn "gen-services.py 缺失，跳过 services.yaml 派生"; return 0; }
+    ins_cmd python3 || { ins_warn "python3 不可用，跳过 services.yaml 派生（selftest 将退回 compose 推导）"; return 0; }
+    local cfg="$sdir/config.yaml"
+    [ -f "$cfg" ] || cfg=""
+    if python3 "$gen" "$sdir/templates/compose.yml.tmpl" "$sdir/questions.yaml" \
+        --solution "$INS_SOLUTION_ID" --env-file "$ddir/.env" ${cfg:+--config "$cfg"} \
+        --out "$ddir/services.yaml"; then
+        ins_log "services.yaml 已派生（$ddir/services.yaml）"
+    else
+        ins_warn "services.yaml 派生失败（不阻断；selftest 退回既有输入层级）"
+    fi
+    return 0
+}
+
+ins_place_svc() { # <deploy_dir> <solution_dir>：v24 SV-3 svc 入口/公共库/自检引擎/svc.d 插件落位
+    local ddir="$1" sdir="$2"
+    mkdir -p "$ddir/bin/svc.d"
+    local placed=0 f
+    local common_dir
+    common_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    for f in "$common_dir/svc" "$common_dir/svc-lib.sh" "$common_dir/selftest-lib.sh"; do
+        [ -f "$f" ] || continue
+        local dst
+        case "$(basename "$f")" in
+            svc)        dst="$ddir/bin/svc" ;;
+            svc-lib.sh) dst="$ddir/bin/lib.sh" ;;
+            *)          dst="$ddir/bin/$(basename "$f")" ;;
+        esac
+        cp "$f" "$dst" && chmod 755 "$dst" && placed=$((placed + 1))
+    done
+    local plug=0
+    if [ -d "$sdir/svc.d" ]; then
+        for f in "$sdir"/svc.d/*.sh; do
+            [ -f "$f" ] || continue
+            cp "$f" "$ddir/bin/svc.d/$(basename "$f")" && chmod 755 "$ddir/bin/svc.d/$(basename "$f")" && plug=$((plug + 1))
+        done
+    fi
+    ins_log "svc 框架落位：bin/ 文件 $placed 个，svc.d 插件 $plug 个"
+    return 0
+}
+
 ins_run_selftest() { # <deploy_dir> <solution_deploy_dir>
     local ddir="$1" sdir="$2"
     command -v python3 >/dev/null 2>&1 || { ins_log "无 python3，跳过首轮自检"; return 0; }
@@ -1187,6 +1232,11 @@ EOF
         cp "$solution_dir/verify.sh" "$deploy_dir/verify.sh"
         chmod 755 "$deploy_dir/verify.sh"
     fi
+
+    # v24 SV-3：services.yaml 派生落位（gen-services.py，失败不阻断——selftest 退回既有输入层级）
+    ins_render_services_yaml "$deploy_dir" "$solution_dir"
+    # v24 SV-3：svc 统一服务管理入口落位（bin/{svc,lib.sh,selftest-lib.sh,svc.d/*}）
+    ins_place_svc "$deploy_dir" "$solution_dir"
 
     if [ "$INS_ACTION" = "dryrun" ]; then
         ins_log "dry-run 完成：compose.yml/.env 已生成于 $deploy_dir（未拉起服务栈）"
