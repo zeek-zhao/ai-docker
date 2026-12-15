@@ -77,9 +77,18 @@ devbox-ssh (core→toolchain→base→ssh)
 - 测试：`bash tests/run-tests.sh <容器名>`（默认 9 文件容器矩阵；需运行中容器；
   矩阵与用例清点见 `tests/MATRIX.md`；ts-lan.bats 已迁 `solutions/devbox-gw/tests/`）。
 
-## 6 修订历史
+## 6 svc 使用简章（v24 · 决议 D）
+
+> v24 共用框架（入口/动作矩阵/services.yaml 派生/插件机制/退出码契约）详见 devbox-gw-01-方案.md §8；本节只记本方案差异点。事实源：`solutions/devbox-dsh/deploy/svc.d/dsh.sh`。
+
+- **服务清单**：services.yaml 派生条目 `dsh`（容器 devbox-dsh；网络栈共享 devbox-gw TS 容器 netns，D1 决议沿用）。
+- **插件差异点（dsh.sh）**：status 覆盖 = 默认 compose ps/容器健康 + 容器内上游 `/login` 探针双检（`https/http 127.0.0.1:${DEPLOY_DSH_PORT:-8443}/login`，200/30x 过，与 compose healthcheck 同口径）；test 覆盖 = 默认自检 + profile 提示（cordis.yml 补丁树变更不随 test 生效，需重启容器内 dsh 进程后复测）；help 正文记上游探针、profile 渲染说明与凭证口径（问卷 DEPLOY_*，.env 0600，勿容器内落盘 secret）。
+- **常用口径**：`cd <部署目录> && bin/svc dsh status|test|logs`；自检分级与 results.json 契约见 devbox-gw-01-方案.md §9。
+
+## 7 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-15 | 首版：两容器架构、无渲染管线配置契约（指向 config/README.md）、安全边界、部署运维链（docs/规范/16 §10 G-04 交付） |
 | v1.1 | 2026-12-15 | v23 整理：自顶层 docs/ 更名迁入 docs/方案/（原 01-方案总览 → 01-方案），加「理想态」定位行 |
+| v1.2 | 2026-12-16 | v24 SV-5 落档：新增 §6 svc 使用简章（dsh 服务条目 + dsh.sh 插件差异点）；原 §6 修订历史顺延 §7 |

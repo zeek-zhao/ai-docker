@@ -32,11 +32,20 @@
 | 环境记录 | docs/agent/环境-213.md |
 | 执行记录 | docs/tasks/执行记录.md |
 
-## 4 修订历史
+## 4 svc 使用简章（v24 · 决议 D）
+
+> v24 共用框架（入口/动作矩阵/services.yaml 派生/插件机制/退出码契约）详见 devbox-gw-01-方案.md §8；本节只记本方案差异点。事实源：`solutions/devbox-ssh/deploy/svc.d/{files,sshd,ttyd}.sh`。
+
+- **服务清单**：services.yaml 派生条目 `devbox-ssh`（容器 devbox-ssh，L1 tcp-listen 8443）；svc.d 插件另有三个**插件专属服务** files / sshd / ttyd（不在 services.yaml，插件全权管理，默认 compose 类实现拒绝代劳）。
+- **插件差异点**：三插件均实现 help 正文（`svc help files` 等）与 status 探针——sshd = sshd 进程存活 + 容器内 22 端口监听双检（DEPLOY_SSH_PORT=0 不发布宿主端口时仍容器内探测）；ttyd = 容器内 7681 HTTP 可达（200/302 在服；Caddy /term 反代 127.0.0.1:7681）；files = filebrowser 双视图端口（数据视图 8081 读写 / 系统视图 8082 只读，容器内 127.0.0.1，经 WEB_PORT 反代 /file-share、/sys-share）HTTP 可达。
+- **常用口径**：`cd <部署目录> && bin/svc devbox-ssh status|test|logs`（栈级）；`bin/svc files help` 看插件正文；自检 `bin/svc devbox-ssh test --level L1`（results.json 契约与 L1/L2 分级见 devbox-gw-01-方案.md §9）。
+
+## 5 修订历史
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-15 | v22 上收首版：正文速览+文档族索引；附录A~D 由原方案内 01-功能全景矩阵 / architecture/design / mounts / 00-v21方案书 整篇并入（原貌保留，仅修正文末失效文档路径） |
+| v1.1 | 2026-12-16 | v24 SV-5 落档：新增 §4 svc 使用简章（services.yaml 条目 devbox-ssh + files/sshd/ttyd 插件专属服务差异点）；原 §4 修订历史顺延 §5 |
 
 ## 附录A 功能全景矩阵（原 solutions/devbox-ssh/docs/01-功能全景矩阵.md，整篇并入）
 

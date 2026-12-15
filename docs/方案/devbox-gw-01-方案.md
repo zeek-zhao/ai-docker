@@ -59,10 +59,32 @@
 | 使用手册 | docs/使用手册/devbox-gw-使用手册.md |
 | 变更记录 | 方案 README §修订历史（README 本体保留于方案目录） |
 
-## 8 修订历史
+## 8 svc 服务管理框架（v24 · 决议 D · SV-3）
+
+> 事实源：`common/deploy/svc`（入口）、`common/deploy/svc-lib.sh`（公共库，落位 `bin/lib.sh`）、`common/deploy/gen-services.py`（派生器）、`solutions/devbox-gw/deploy/svc.d/gateway.sh`（本方案插件）。本节记 v24 共用框架与本方案差异点；mcp-gw 等其余方案沿用同一框架（差异各记其方案文档）。
+
+- **入口与落位**：安装完成时部署目录内落位 `bin/svc` 唯一入口（755）+ `bin/lib.sh` 公共库 + `bin/selftest-lib.sh` 自检引擎（§9）+ `bin/svc.d/` 插件目录（方案 `deploy/svc.d/*.sh` 拷贝落位）。
+- **动作矩阵**：`svc <服务名|all> <动作> [选项]`——deploy / undeploy（危险动作需 `--yes`）/ status / test（`--level L1|L2|all` 透传自检引擎）/ logs（`--tail N`，默认 -f 可 `--no-follow`）/ help；upgrade / rollback 为占位（rc=3），实际升级回滚走安装器重跑（svc upgrade（SV-4）深度接线，本节不写死细节）。`svc all` 时栈级动作（deploy/undeploy/logs/help/upgrade/rollback）整栈一次，status/test 逐服务汇总执行。
+- **服务清单 services.yaml**：安装时 gen-services.py 自 compose.tmpl + questions.yaml（经 .env 生效值优先）派生 `<部署目录>/services.yaml`（meta.generator 标注派生源，**勿手改**，重跑安装器再生成）；条目字段 container（容器名）/ compose（compose 服务名）/ port / level / help / tests[] / instances[]（id·port·route·tests）；svc 面向用户的服务名由 compose 名映射（gw→gateway、mcp-gw→mcpgw），插件专属服务（不在 services.yaml）由 svc.d 插件全权管理。
+- **插件机制**：`bin/svc.d/<服务名>.sh` 内定义 `svc_<动作>` 函数即覆盖默认实现；`svc_help_text` 提供插件正文（`svc help <服务名>` 拼接 services.yaml 条目 + 插件正文）。退出码契约：0 成功 / 1 动作失败 / 2 用法或未知服务或动作 / 3 占位动作未接线。
+- **container_name 契约**：svc 与自检的容器解析按 services.yaml container 字段 → compose.yml container_name（本方案网关容器固定名 devbox-gw，v22-GW D2 命名契约沿用，互斥检测同源）；compose 项目名取 SVC_PROJECT > services.yaml meta.project > 部署目录名。
+- **本方案插件差异点（gateway.sh）**：
+  - help 正文：网关三进程（caddy + gw-render + gw-reload，supervisor 托管）、健康面 /healthz（本机与 TS 侧均应 200）、proxies.yaml 路由表 → gw-render 渲染 Caddyfile → gw-reload 守护轮询 reload 无中断生效、/selftest 状态页（§9）、sidecar（默认，共享上游 netns）/ standalone（独立发布）双模式。
+  - status 覆盖：默认 compose ps 口径之上加容器内 /healthz 双检（200 通过；无响应提示 gw-render 未完成首渲并 rc=1）。
+  - test 覆盖：默认自检 + reload 联动提示——测试通过即配置渲染一致；如刚改过 proxies.yaml，提示执行 `docker exec <gw容器> /usr/local/bin/gw-reload.sh --once` 立即收敛。
+
+## 9 /selftest 状态页（v24 SV-2 · 决议 B）
+
+- **首轮自检**：install.sh 完成时自动跑两级自检（`common/deploy/selftest-lib.sh`），结果写 `<部署目录>/selftest/results.json`（顶层 timestamp/host/level/cases 九键条目/summary 四键；tmp+replace 原子写）；首轮失败仅显著告警不阻断部署完成态。
+- **状态页落位与访问**：方案 deploy/templates 带 selftest.html.tmpl 时，安装器同时落位 `<部署目录>/selftest/index.html`；本方案（网关）在位时浏览器访问 `https://<host>:<WEB_PORT>/selftest`（Caddy 路由，30s 自动刷新读 results.json）；无网关形态以终端表格 + JSON 原文为准。
+- **分级语义**：L1 = 容器内 127.0.0.1 口径直探；L2 = 经网关路由探针（L1 全过才跑 L2，L1 失败 L2 整级记 SKIP 且 rc=1）；单服务单级口径 `cd <部署目录> && bin/svc gateway test --level L1`。
+- **复跑与升级联动**：`svc gateway test` 随时复跑；svc upgrade（SV-4）后的自动复检与横幅提示属 SV-4 范围，本节不展开。
+
+## 10 修订历史
 
 | 版本 | 日期 | 作者 | 说明 |
 |---|---|---|---|
 | v1.1 | 2026-12-15 | zeek.zhao | v22 上收改版：自 README/使用手册提炼精简为方案总览（docs/规范/16 §10 G-07 README v1.0 为素材底版） |
 | v1.0 | 2026-12-15 | zeek.zhao | README 首版（G-07 交付） |
 | v1.2 | 2026-12-15 | zeek.zhao | v23 整理：自顶层 docs/ 更名迁入 docs/方案/（原 01-方案总览 → 01-方案），加「理想态」定位行 |
+| v1.3 | 2026-12-16 | zeek.zhao | v24 SV-5 落档：新增 §8 svc 服务管理框架（入口/动作矩阵/services.yaml 派生/插件机制/container_name 契约/gateway 插件差异点）与 §9 /selftest 状态页章；原 §8 修订历史顺延 §10 |
