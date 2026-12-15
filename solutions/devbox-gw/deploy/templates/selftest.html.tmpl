@@ -3,7 +3,9 @@
      落位部署目录 selftest/index.html；gw-render 渲染 /selftest 路由静态服务。
      数据源同目录 results.json（st_run_all 产出），每 30 秒自动刷新。
      SV-4 已实装：#available-upgrade 横幅——results.json 携带 available_upgrade
-     （selftest-lib 自部署目录 available-upgrade.json 注入）时展示升级提示。 -->
+     （selftest-lib 自部署目录 available-upgrade.json 注入）时展示升级提示；
+     tooltip 与决议文档 §7 周巡标记语义声明同口径：可用升级由夜间巡检发现，
+     升级前自动快照可回滚（v25-B3，2026-12-16）。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -72,6 +74,7 @@ var up=document.getElementById("available-upgrade");
 var au=d.available_upgrade;
 if(au){
   up.hidden=false;
+  up.title="可用升级由夜间巡检（nightly 周巡）发现；current_digest 为上次可升级基线（非部署侧现役 digest），升级前自动快照（installer-snapshots）可回滚";
   if(typeof au==="string"){up.textContent="可用升级："+au;}
   else{
     up.textContent="可用升级：服务 "+(au.service||"-")+" → 新版本 "
