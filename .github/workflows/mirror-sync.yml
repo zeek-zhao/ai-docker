@@ -295,6 +295,10 @@ jobs:
           BK_PAT: ${{ secrets.REGISTRY_PAT }}   # 需备份仓 contents:write 的 fine-grained PAT
           MP_DIGEST: ${{ needs.build-magpie.outputs.digest }}
           MP_TAG: ${{ needs.build-magpie.outputs.tag }}
+          # B1 实证修复：runner 无 /var/lib 写权限，backup-lib git 模式预落快照
+          # mkdir /var/lib/devbox/backup-snapshot 直接 Permission denied（rc=1，
+          # set -e 中断步骤，推送根本未触达）。重定向本地快照到 runner 临时目录。
+          BK_LOCAL_SNAPSHOT_DIR: ${{ runner.temp }}/backup-snapshot
         run: |
           set -euo pipefail
           # 口径：
