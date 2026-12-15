@@ -61,11 +61,20 @@
 - **薄壳**：方案侧仅保留配置/调用层，实现归 `common/`。
 - **三把网关 Key**：`gateway_key_deploy`（部署测试）/ `gateway_key_usage`（正常使用主 Key）/ `gateway_key_dev`（开发），均 ≥16 字符。
 
-## 9 修订历史
+## 9 svc 使用简章（v24 · 决议 D）
+
+> v24 共用框架（入口/动作矩阵/services.yaml 派生/插件机制/退出码契约）详见 devbox-gw-01-方案.md §8；本节只记本方案差异点。事实源：`solutions/magpie-gw/deploy/svc.d/magpie.sh`。
+
+- **服务清单**：services.yaml 派生条目 `magpie`（容器 magpie-gw）。
+- **插件差异点（magpie.sh）**：status 覆盖 = 默认 compose ps/容器健康 + 容器内面板探针双检（`http://127.0.0.1:3430/` 未登录应 303 跳登录页，303/200 均判在服）；test 覆盖 = 默认自检 + hub 提示（`/v1` `/mcp` 调用需 caller key，/data caller-keys；供应商池经面板配置后即生效）；help 正文记面板 303 探针与 hub 说明。
+- **常用口径**：`cd <部署目录> && bin/svc magpie status|test|logs`；自检分级与 results.json 契约见 devbox-gw-01-方案.md §9。
+
+## 10 修订历史
 
 | 版本 | 日期 | 作者 | 说明 |
 |---|---|---|---|
 | v1.1 | 2026-12-15 | zeek.zhao | v22 上收改版：正文精简收敛，原 access-and-keys / backup-optimization-plan / mcp-and-models / upgrade-strategy 四专题整篇收编附录A~D |
+| v1.2 | 2026-12-16 | zeek.zhao | v24 SV-5 落档：新增 §9 svc 使用简章（magpie 服务条目 + magpie.sh 插件差异点）；原 §9 修订历史顺延 §10 |
 | v1.0 | 2026-12-15 | zeek.zhao | 首版（T-19/G-16 编号化建立） |
 
 ## 附录A 访问与密钥（原 solutions/magpie-gw/docs/access-and-keys.md，整篇并入）
