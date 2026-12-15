@@ -1,0 +1,129 @@
+# ==============================================================================
+# questions.yaml —— mcp-gw 问卷定义（v24 SV-1，决议 A：三步问卷）
+# ==============================================================================
+# 问卷引擎：common/deploy/installer-lib.sh（ins_load_questions / ins_ask_all /
+# ins_ask_multi_instance）；本文件为 schema v2（在 v1 静态问项之上新增
+# multi-instance 问卷类型）。
+#
+# 三步问卷（multi-instance）：
+#   步骤① 服务类型多选：gerrit/atlassian/github/jenkins（逗号分隔，回车=全选，
+#          输出按声明序归一；DEPLOY_MCPGW_TYPES 环境变量可覆盖）
+#   步骤② 每选中类型实例数（默认 1，上限 instances_max；DEPLOY_MCPGW_INST_<TYPE>）
+#   步骤③ 每实例端口（默认 9101 起跨选中类型连续递增，同类型多实例继续递增，
+#          DEPLOY_MCPGW_PORT_<TYPE>_<N>；类型可覆盖）+ 每实例凭证（必填无默认，
+#          DEPLOY_MCPGW_<TYPE>_<FIELD>_<N>，字段名与 per_type_credentials 一致）
+#
+# 动态答案最终落位：
+#   .env（部署目录，0600）——compose 模板与 gen-config.py 的输入面；
+#   config.yaml（部署目录，0600，deploy/gen-config.py 按 yaml 结构生成，
+#   挂载 /run/config/mcp-gw.yaml:ro）——services.<类型>.instances[] 结构与
+#   solutions/mcp-gw/config/mcp-gw.example.yaml v3 同构。
+#
+# 凭证字段对账（contract-check 口径）：per_type_credentials 各类型 field 集合
+# 必须与 config/mcp-gw.example.yaml services.<类型>.instances[0] 的凭证键一致
+# （gerrit: base_url/username/http_password；atlassian: jira_base_url/
+# confluence_base_url/email/pat；github: base_url/pat；jenkins: base_url/
+# username/api_token；实例结构键 id/endpoint/tests 由 gen-config.py 生成）。
+# ==============================================================================
+schema: v2
+solution: mcp-gw
+project: ai-docker
+image_repo: ghcr.io/zeek-zhao/mcp-gw
+
+questions:
+  # --- 静态问项（v1 口径不变） ---
+  - var: DEPLOY_DIR
+    prompt: 部署目录（compose.yml/.env/config.yaml 落位处）
+    default: ~/mcp-gw
+    validate: path
+
+  - var: DEPLOY_LISTEN_PORT
+    prompt: 网关宿主监听端口（容器内固定 8888）
+    default: "8888"
+    validate: port
+
+  - var: DEPLOY_IMAGE_TAG
+    prompt: 镜像 tag（与 devbox 基线一致默认 final）
+    default: final
+    validate: tag
+
+  # --- 三步问卷（multi-instance，v24 SV-1 新问卷类型） ---
+  - var: DEPLOY_MCPGW_TYPES
+    type: multi-instance
+    prompt: 第一步·启用服务类型（逗号分隔多选，回车=全部）
+    types: [gerrit, atlassian, github, jenkins]
+    instances_max: 4
+    count:
+      var_prefix: DEPLOY_MCPGW_INST_
+      default: "1"
+      max: 4
+    port:
+      var_prefix: DEPLOY_MCPGW_PORT_
+      base: 9101
+      validate: port
+    cred_var_prefix: DEPLOY_MCPGW_
+    per_type_credentials:
+      gerrit:
+        - field: base_url
+          var_suffix: BASE_URL
+          prompt: Gerrit 站点地址（如 https://gerrit.example.com）
+          validate: nonempty
+          secret: false
+        - field: username
+          var_suffix: USERNAME
+          prompt: Gerrit 用户名
+          validate: nonempty
+          secret: false
+        - field: http_password
+          var_suffix: HTTP_PASSWORD
+          prompt: Gerrit HTTP 密码（Settings→HTTP Credentials）
+          validate: nonempty
+          secret: true
+      atlassian:
+        - field: jira_base_url
+          var_suffix: JIRA_BASE_URL
+          prompt: Jira 站点地址（如 https://yourorg.atlassian.net）
+          validate: nonempty
+          secret: false
+        - field: confluence_base_url
+          var_suffix: CONFLUENCE_BASE_URL
+          prompt: Confluence 站点地址
+          validate: nonempty
+          secret: false
+        - field: email
+          var_suffix: EMAIL
+          prompt: Atlassian 账号邮箱
+          validate: nonempty
+          secret: false
+        - field: pat
+          var_suffix: PAT
+          prompt: Atlassian API Token（id.atlassian.com→Security）
+          validate: nonempty
+          secret: true
+      github:
+        - field: base_url
+          var_suffix: BASE_URL
+          prompt: GitHub API 地址（github.com 或 GHES 地址）
+          validate: nonempty
+          secret: false
+        - field: pat
+          var_suffix: PAT
+          prompt: GitHub PAT（fine-grained）
+          validate: nonempty
+          secret: true
+      jenkins:
+        - field: base_url
+          var_suffix: BASE_URL
+          prompt: Jenkins 站点地址（如 https://jenkins.example.com）
+          validate: nonempty
+          secret: false
+        - field: username
+          var_suffix: USERNAME
+          prompt: Jenkins 用户名
+          validate: nonempty
+          secret: false
+        - field: api_token
+          var_suffix: API_TOKEN
+          prompt: Jenkins API Token（用户设置→API Token）
+          validate: nonempty
+          secret: true

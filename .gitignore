@@ -92,6 +92,12 @@ solutions/devbox-ssh/deploy/generated/
 # mcp-gw 部署外壳敏感物（solutions/mcp-gw/deploy/）：真实配置/备份快照/token 不入库
 solutions/mcp-gw/deploy/**
 !solutions/mcp-gw/deploy/.gitkeep
+# v24 SV-1：部署契约面入库（问卷定义/配置生成器/模板）；config.yaml 等敏感物仍按上行忽略
+!solutions/mcp-gw/deploy/questions.yaml
+!solutions/mcp-gw/deploy/gen-config.py
+!solutions/mcp-gw/deploy/templates/
+solutions/mcp-gw/deploy/templates/**
+!solutions/mcp-gw/deploy/templates/*.tmpl
 
 # CI prep 拼装物（勿入库）
 solutions/mcp-gw/common/

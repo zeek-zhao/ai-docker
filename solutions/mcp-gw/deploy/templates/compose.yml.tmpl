@@ -1,0 +1,27 @@
+# ==============================================================================
+# compose.yml.tmpl —— mcp-gw 部署 compose 模板（v24 SV-1，installer 公共框架）
+# ==============================================================================
+# 渲染：installer-lib ins_render_compose（严格变量替换，值内 $ 转义 $$）。
+# 与 solutions/mcp-gw/docker-compose.yml（deploy-up.sh 旧路径）同构，差异仅为
+# DEPLOY_* 变量化：
+#   - 唯一端口 DEPLOY_LISTEN_PORT → 容器 8888（网关固定监听）；
+#   - 配置单文件 ro 挂载 DEPLOY_CONFIG_FILE = 部署目录 config.yaml
+#     （由 deploy/gen-config.py 按问卷答案生成，v24 SV-1 新增 python3 yaml
+#     生成步骤：services.<类型>.instances[] 动态结构不适合 envsubst）。
+# ==============================================================================
+services:
+  mcp-gw:
+    image: ${DEPLOY_IMAGE}
+    pull_policy: ${PULL_POLICY}
+    container_name: mcp-gw
+    restart: unless-stopped
+    ports:
+      - "${DEPLOY_LISTEN_PORT}:8888"
+    volumes:
+      - "${DEPLOY_CONFIG_FILE}:/run/config/mcp-gw.yaml:ro"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8888/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
