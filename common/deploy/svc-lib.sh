@@ -23,13 +23,17 @@
 #              （--level/--project 透传；selftest-lib 定位：SVC_SELFTEST_LIB >
 #              bin/selftest-lib.sh > <部署目录>/selftest-lib.sh）
 #   logs     = docker compose logs --tail=<N> [-f]（默认跟随；--no-follow 关闭）
-#   upgrade  = 框架占位（走 install.sh --action upgrade；深度接线 SV-4），rc=3
-#   rollback = 能定位 installer-lib（SVC_INSTALLER_LIB）时委托 ins_rollback 既有
-#              实现，否则给指引占位（深度接线 SV-4），rc=3
+#   upgrade  = available-upgrade 标记驱动的滚动升级（改 .env → pull → up → L1
+#              验证 → 绿摘要/红自动回滚）；无标记时提示已是最新并做远端 digest
+#              比对兜底；--check 自备份仓拉最新标记比对落部署目录
+#   rollback = 自含委托既有快照机制（installer-snapshots/<ts>/，布局与
+#              installer-lib ins_snapshot_save 一致）：定位最新快照 → digest 回滚
+#              → 重组容器 → L1 验证
 #   help     = services.yaml 条目 + svc.d 插件 svc_help_text 正文渲染；无参 = 总览
 # 插件专属服务（仅在 svc.d 有插件、不在 services.yaml）：默认 compose 类实现一律
 #   拒绝并提示（svc_yaml_managed 守护），由插件自行实现差异动作。
-# 退出码约定：0 成功；1 动作失败；2 用法/未知服务或动作；3 占位动作未接线。
+# 退出码约定：0 成功；1 动作失败；2 用法/未知服务或动作；3 标记通道/快照缺失
+#   （upgrade --check 无备份链路凭证、rollback 无部署快照时的指引性退出）。
 # 依赖：bash；docker + docker compose（运行期）；python3 + PyYAML（清单读取）。
 # =============================================================================
 
@@ -238,7 +242,324 @@ svc_selftest_lib() { # 定位 selftest-lib.sh（SVC_SELFTEST_LIB > bin/ > 部署
     return 1
 }
 
+# ---- 升级/回滚（available-upgrade 标记链路，SV-4）----
+
+svc_upgrade_markers() { # [服务名过滤] → TSV 行：service\tcurrent_digest\tnew_digest\tnew_tag\tdiscovered_at
+    # 标记文件 yaml/json 均支持（json 优先，yaml 回退），单对象/数组皆可。
+    local mk="$SVC_DIR/available-upgrade.json"
+    [ -f "$mk" ] || return 1
+    python3 - "$mk" "${1:-}" <<'PY'
+import sys, json
+p, flt = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
+doc = None
+try:
+    with open(p, encoding="utf-8") as f:
+        doc = json.load(f)
+except Exception:
+    try:
+        import yaml
+        with open(p, encoding="utf-8") as f:
+            doc = yaml.safe_load(f)
+    except Exception:
+        sys.exit(1)
+items = doc if isinstance(doc, list) else [doc]
+n = 0
+for it in items:
+    if not isinstance(it, dict) or not it.get("service"):
+        continue
+    if flt and str(it.get("service")) != flt:
+        continue
+    print("\t".join(str(it.get(k) or "") for k in
+                    ("service", "current_digest", "new_digest", "new_tag", "discovered_at")))
+    n += 1
+sys.exit(0 if (n or not flt) else 1)
+PY
+}
+
+svc_marker_consume() { # <服务名>：从 available-upgrade.json 移除该服务条目（空则删文件）
+    local mk="$SVC_DIR/available-upgrade.json"
+    [ -f "$mk" ] || return 0
+    python3 - "$mk" "$1" <<'PY'
+import sys, json, os
+p, svc = sys.argv[1], sys.argv[2]
+try:
+    with open(p, encoding="utf-8") as f:
+        doc = json.load(f)
+except Exception:
+    sys.exit(0)
+items = doc if isinstance(doc, list) else [doc]
+rest = [i for i in items if isinstance(i, dict) and i.get("service") != svc]
+if len(rest) == len(items):
+    sys.exit(0)
+if not rest:
+    os.remove(p); sys.exit(0)
+tmp = p + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(rest, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+os.replace(tmp, p)
+PY
+}
+
+svc_image_repo() { # <镜像引用>：去 @digest 与 :tag 得 repo 基座（registry.example/web@sha256:x → registry.example/web）
+    local r="$1"
+    case "$r" in *@*) r="${r%%@*}" ;; esac
+    case "$r" in *:*) r="${r%:*}" ;; esac
+    printf '%s' "$r"
+}
+
+svc_image_tag() { # <镜像引用>：取 :tag（无 tag → 空）
+    local r="$1" t=""
+    case "$r" in *@*) r="${r%%@*}" ;; esac
+    case "$r" in *:*) t="${r##*:}" ;; esac
+    printf '%s' "$t"
+}
+
+svc_env_set() { # <KEY> <VALUE>：重写部署 .env 中该键（保留其余行与文件权限；不 source）
+    local k="$1" v="$2" f="$SVC_DIR/.env" tmp line found=0
+    [ -f "$f" ] || { slog_err ".env 缺失：$f"; return 1; }
+    tmp="$f.svc-upgrade.tmp"
+    : > "$tmp"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$k="*) printf '%s=%s\n' "$k" "$v"; found=1 ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$f" > "$tmp"
+    [ "$found" = "0" ] && printf '%s=%s\n' "$k" "$v" >> "$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv "$tmp" "$f"
+}
+
+svc_current_digest() { # <服务名>：现役容器镜像 digest（docker inspect .Image；失败回退 .env DEPLOY_IMAGE 原值）
+    local ctr dg
+    ctr="$(svc_compose_container "$1")"
+    if [ -n "$ctr" ]; then
+        dg="$(docker inspect -f '{{.Image}}' "$ctr" 2>/dev/null || true)"
+        [ -n "$dg" ] && { printf '%s' "$dg"; return 0; }
+    fi
+    svc_env_val DEPLOY_IMAGE
+}
+
+svc_remote_digest() { # <镜像引用>：远端 manifest digest（docker manifest inspect -v；失败 → 空，rc1）
+    command -v docker >/dev/null 2>&1 || return 1
+    docker manifest inspect -v "$1" 2>/dev/null | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+if isinstance(d, list):
+    d = d[0] if d else {}
+print(((d.get("Descriptor") or {}).get("digest")) or "")' || return 1
+}
+
+svc_snapshot_latest() { # → 最新快照目录（$SVC_DIR/installer-snapshots/<ts>，与 installer-lib 口径一致；无 → rc1）
+    local base="$SVC_DIR/installer-snapshots" latest
+    [ -d "$base" ] || return 1
+    latest="$(ls -1d "$base"/*/ 2>/dev/null | sort | tail -n 1)"
+    [ -n "$latest" ] || return 1
+    printf '%s' "${latest%/}"
+}
+
+svc_snapshot_save() { # 升级前快照（布局与 installer-lib ins_snapshot_save 一致：digest/env.bak/env.hash/compose.yml）。
+    # 说明：svc 部署目录不强制携带 installer-lib，故此处自含实现；混合版本栈
+    # 的全量回滚以最新快照 digest 为基线（与 installer 口径一致），单服务升级
+    # 场景快照即时留存该服务旧版。
+    command -v docker >/dev/null 2>&1 || { slog_warn "无 docker——无法留存升级前快照（中止升级）"; return 1; }
+    local ts sd cur dg
+    ts="$(date +%Y%m%d-%H%M%S)"
+    sd="$SVC_DIR/installer-snapshots/$ts"
+    mkdir -p "$sd" || { slog_err "快照目录创建失败：$sd"; return 1; }
+    dg=""
+    cur="$(scompose ps -q 2>/dev/null | head -n 1)"
+    [ -n "$cur" ] && dg="$(docker inspect -f '{{.Image}}' "$cur" 2>/dev/null || true)"
+    [ -n "$dg" ] || dg="$(svc_env_val DEPLOY_IMAGE)"
+    [ -n "$dg" ] || dg="$(grep -E '^[[:space:]]*image:' "$SVC_DIR/compose.yml" 2>/dev/null | head -n 1 | awk '{print $2}' | tr -d '"')"
+    printf '%s\n' "$dg" > "$sd/digest"
+    [ -f "$SVC_DIR/.env" ] && { cp "$SVC_DIR/.env" "$sd/env.bak" && chmod 600 "$sd/env.bak"; }
+    [ -f "$SVC_DIR/.env" ] && { sha256sum "$SVC_DIR/.env" 2>/dev/null | awk '{print $1}' > "$sd/env.hash"; }
+    [ -f "$SVC_DIR/compose.yml" ] && cp "$SVC_DIR/compose.yml" "$sd/compose.yml"
+    slog_info "升级前快照已留存：$sd（digest=$(printf '%s' "$dg" | cut -c1-24)…）"
+}
+
+svc_upgrade_check() { # svc upgrade --check：自备份仓拉最新 available-upgrade 标记与部署目录比对并落位。
+    # 中转口径：runner 无宿主，部署目录直写不可达——nightly 巡检把标记写入备份仓，
+    # 部署侧经本命令拉取落位（备份仓中转，见 mirror-sync.yml upgrade-marker 作业注释）。
+    local mk="$SVC_DIR/available-upgrade.json" fetched="$SVC_DIR/.available-upgrade.fetched"
+    rm -f "$fetched"
+    if [ -n "${SVC_UPGRADE_MARKER:-}" ] && [ -f "$SVC_UPGRADE_MARKER" ]; then
+        cp "$SVC_UPGRADE_MARKER" "$fetched"   # 本地直供口径（离线/测试）
+    else
+        local blib repo branch path url work
+        blib="${SVC_BACKUP_LIB:-}"
+        [ -n "$blib" ] && [ -f "$blib" ] || blib="$SVC_DIR/bin/backup-lib.sh"
+        [ -f "$blib" ] || blib="$SVC_DIR/backup-lib.sh"
+        [ -f "$blib" ] || blib="/kit/common/backup-lib.sh"
+        repo="${SVC_BK_REPO:-zeek-zhao/backup}"
+        branch="${SVC_BK_BRANCH:-main}"
+        path="${SVC_BK_PATH:-devbox/available-upgrade.json}"
+        if [ -f "$blib" ]; then
+            # shellcheck disable=SC1090
+            . "$blib"
+            bk_set_mode "${SVC_BK_MODE:---git}"
+            bk_download_file "$repo" "$branch" "$path" "$fetched" \
+                || { slog_warn "备份仓标记拉取失败（${repo}@${branch}:${path}）"; rm -f "$fetched"; return 1; }
+        else
+            # 裸部署目录（无 backup-lib）：git 通道自含兜底，与 backup-lib git 模式同链路
+            [ -n "${GIT_PUSH_CRED:-}" ] || { slog_err "--check 需备份仓凭证：设 GIT_PUSH_CRED=user:token，或 SVC_BACKUP_LIB 指向 backup-lib.sh，或 SVC_UPGRADE_MARKER 直供本地标记"; return 3; }
+            url="https://${GIT_PUSH_CRED}@github.com/${repo}.git"
+            work="$(mktemp -d)"
+            if git clone -q --depth 1 --branch "$branch" "$url" "$work/r" 2>/dev/null && [ -f "$work/r/$path" ]; then
+                cp "$work/r/$path" "$fetched"
+            else
+                slog_warn "备份仓标记拉取失败（${repo}@${branch}:${path}）"; rm -rf "$work"; rm -f "$fetched"; return 1
+            fi
+            rm -rf "$work"
+        fi
+    fi
+    # 比对与落位：与部署目录既有标记逐字节相同则不覆盖（保留首次发现时间口径）
+    if [ -f "$mk" ] && cmp -s "$fetched" "$mk"; then
+        slog_info "备份仓标记与部署目录一致（无变化）"
+        rm -f "$fetched"
+        svc_upgrade_markers | while IFS=$'\t' read -r s _c n _t at; do
+            [ -n "$s" ] && slog_info "$s：新版本可用 ${n:-未知}（发现于 ${at:-未知}）——可执行 svc $s upgrade"
+        done
+        return 0
+    fi
+    mv "$fetched" "$mk" && chmod 644 "$mk" 2>/dev/null || true
+    slog_info "已自备份仓拉取最新标记并落位：$mk"
+    svc_upgrade_markers | while IFS=$'\t' read -r s _c n _t at; do
+        [ -n "$s" ] && slog_info "$s：新版本可用 ${n:-未知}（发现于 ${at:-未知}）——可执行 svc $s upgrade"
+    done
+    return 0
+}
+
+svc_upgrade_one() { # <服务名>：单服务升级状态机（标记→快照→改 .env→pull→up→L1→绿摘要/红自动回滚）
+    local svc="$1" mark mk new_digest new_tag found_at repo old_ref new_ref stl
+    svc_yaml_managed "$svc" || { slog_warn "$svc 为插件专属服务（services.yaml 无条目）——由插件自行实现 svc_upgrade，框架不代升级"; return 1; }
+    mk="$SVC_DIR/available-upgrade.json"
+    mark=""
+    [ -f "$mk" ] && mark="$(svc_upgrade_markers "$svc" | head -n 1)"
+    if [ -z "$mark" ]; then
+        # 无标记：提示已是最新，远端 digest 比对兜底（口径见 svc_remote_digest）
+        slog_info "$svc：无 available-upgrade 标记——已是最新；远端 digest 比对兜底……"
+        local ref cur_d rem_d
+        ref="$(svc_env_val DEPLOY_IMAGE)"
+        [ -n "$ref" ] || { slog_warn "无法兜底：.env 无 DEPLOY_IMAGE（可 svc upgrade --check 自备份仓拉取标记）"; return 1; }
+        if [ -z "$(svc_image_tag "$ref")" ]; then
+            slog_info "DEPLOY_IMAGE 已 digest 锁定（无 tag 基线）——以标记为准（svc upgrade --check 自备份仓拉取）"
+            return 0
+        fi
+        cur_d="$(svc_current_digest "$svc")"
+        rem_d="$(svc_remote_digest "$(svc_image_repo "$ref"):$(svc_image_tag "$ref")")"
+        if [ -z "$rem_d" ]; then
+            slog_warn "远端 digest 不可得（docker manifest inspect 失败）——兜底跳过；如需升级走 svc upgrade --check 拉标记"
+            return 0
+        fi
+        if [ "$rem_d" = "$cur_d" ]; then
+            slog_info "远端 digest 一致——$svc 已是最新"
+            return 0
+        fi
+        slog_warn "$svc 存在更新（当前 ${cur_d:0:24}… ≠ 远端 ${rem_d:0:24}…）但无可用标记；执行 svc upgrade --check 自备份仓拉取最新标记后重试"
+        return 1
+    fi
+    # ---- 标记驱动升级 ----
+    IFS=$'\t' read -r _svc _cur new_digest new_tag found_at <<< "$mark"
+    repo="$(svc_image_repo "$(svc_env_val DEPLOY_IMAGE)")"
+    [ -n "$repo" ] || { slog_err "无法推导镜像仓库（.env DEPLOY_IMAGE 缺失）"; return 1; }
+    if [ -n "$new_digest" ]; then
+        new_ref="${repo}@${new_digest}"
+    elif [ -n "$new_tag" ]; then
+        new_ref="${repo}:${new_tag}"
+    else
+        slog_err "标记缺 new_digest/new_tag（$svc）"; return 1
+    fi
+    old_ref="$(svc_env_val DEPLOY_IMAGE)"
+    slog_info "$svc 升级：$old_ref → $new_ref（标记发现于 ${found_at:-未知}）"
+    svc_snapshot_save || { slog_err "升级前快照失败（中止升级，未做任何变更）"; return 1; }
+    svc_env_set DEPLOY_IMAGE "$new_ref" || return 1
+    if ! scompose pull "$(svc_compose_name "$svc")"; then
+        slog_err "镜像拉取失败——还原 .env 并保持现役容器（未重组）"
+        svc_env_set DEPLOY_IMAGE "$old_ref"
+        return 1
+    fi
+    if ! scompose up -d "$(svc_compose_name "$svc")"; then
+        slog_err "容器重组失败——还原 .env 并重组回旧版"
+        svc_env_set DEPLOY_IMAGE "$old_ref"
+        scompose up -d "$(svc_compose_name "$svc")" || true
+        return 1
+    fi
+    slog_info "L1 自检验证（st_run_all --service $(svc_compose_name "$svc") --level L1）……"
+    stl="$(svc_selftest_lib)" || { slog_err "selftest-lib 缺失——视为验证失败，自动回滚"; svc_rollback_inner "$svc"; return 1; }
+    # shellcheck disable=SC1090
+    . "$stl"
+    if st_run_all "$SVC_DIR" --service "$svc" --project "$(svc_project)" --level L1; then
+        slog_info "升级完成：$svc → $new_ref（旧：$old_ref）——标记已消费"
+        svc_marker_consume "$svc"
+        return 0
+    fi
+    slog_err "L1 验证未通过——自动回滚 $svc（委托 svc rollback 既有快照链路）"
+    svc_rollback_inner "$svc"
+    return 1
+}
+
+svc_rollback_inner() { # <服务名|all>：定位最新快照 → digest 回滚 → 重组容器 → L1 验证
+    local tgt="$1" sd dg stl rc2=0
+    sd="$(svc_snapshot_latest)" \
+        || { slog_err "无部署快照可回滚（$SVC_DIR/installer-snapshots/ 为空）；回滚请走 install.sh --action rollback"; return 3; }
+    dg="$(tr -d '\r\n' < "$sd/digest" 2>/dev/null)"
+    [ -n "$dg" ] || { slog_err "快照 $sd 缺 digest，无法回滚"; return 1; }
+    slog_info "回滚目标镜像：$dg（快照 $sd）"
+    [ -f "$sd/env.bak" ] && { cp "$sd/env.bak" "$SVC_DIR/.env" && chmod 600 "$SVC_DIR/.env"; }
+    # digest 已在本地（升级拉取过），PULL_POLICY=missing 免拉取；shell env 优先于 .env（compose 变量替换口径）
+    export DEPLOY_IMAGE="$dg"
+    export PULL_POLICY="missing"
+    if [ "$tgt" = "all" ]; then
+        scompose up -d --force-recreate || { slog_err "栈重组失败"; return 1; }
+    else
+        scompose up -d --force-recreate "$(svc_compose_name "$tgt")" \
+            || { slog_err "容器重组失败：$(svc_compose_name "$tgt")"; return 1; }
+    fi
+    stl="$(svc_selftest_lib)" || { slog_warn "selftest-lib 缺失——回滚已重组但未验证"; return 0; }
+    # shellcheck disable=SC1090
+    . "$stl"
+    if [ "$tgt" = "all" ]; then
+        st_run_all "$SVC_DIR" --project "$(svc_project)" --level L1 || rc2=$?
+    else
+        st_run_all "$SVC_DIR" --service "$tgt" --project "$(svc_project)" --level L1 || rc2=$?
+    fi
+    if [ "$rc2" -eq 0 ]; then
+        slog_info "回滚完成且 L1 通过（$tgt → $dg）"
+    else
+        slog_err "回滚已重组但 L1 仍有失败（rc=$rc2）——排查 docker compose logs"
+    fi
+    return "$rc2"
+}
+
 # ---- 默认实现（svc_default_<动作>）----
+
+svc_default_upgrade() { # <服务名|all>：available-upgrade 标记驱动的滚动升级；SVC_CHECK=1 时走 --check 通道
+    if [ "${SVC_CHECK:-0}" = "1" ]; then svc_upgrade_check; return $?; fi
+    local tgt="$1" rc=0 marks s
+    if [ "$tgt" = "all" ]; then
+        if ! [ -f "$SVC_DIR/available-upgrade.json" ]; then
+            slog_info "无 available-upgrade 标记——已是最新（svc upgrade --check 可自备份仓拉取最新标记）"
+            return 0
+        fi
+        marks="$(svc_upgrade_markers)" || { slog_warn "标记文件解析失败：$SVC_DIR/available-upgrade.json"; return 1; }
+        [ -n "$marks" ] || { slog_info "标记为空——已是最新"; return 0; }
+        while IFS=$'\t' read -r s _rest; do
+            [ -n "$s" ] || continue
+            svc_upgrade_one "$s" || rc=1
+        done <<< "$marks"
+        return "$rc"
+    fi
+    svc_upgrade_one "$tgt"
+}
+
+svc_default_rollback() { # <服务名|all>：委托既有快照机制（installer-snapshots/<ts>/）回滚
+    svc_rollback_inner "$1"
+}
 
 svc_default_deploy() { # <服务名|all>：docker compose up -d
     local svc="${1:-all}"
@@ -316,32 +637,6 @@ svc_default_logs() { # <服务名|all>：docker compose logs --tail=N [-f]
     scompose logs "${args[@]}" "$(svc_compose_name "$svc")"
 }
 
-svc_default_upgrade() { # 框架占位（深度接线 SV-4）：指引走安装器升级入口
-    cat >&2 <<'EOF'
-[WARN] svc upgrade 为框架占位（SV-3 未深度接线，见任务纪律）：
-       升级请走仓内安装器入口 install.sh --action upgrade（沿用既有 .env 问卷答案，
-       自动快照留证；svc 侧深度接线属 SV-4）。
-EOF
-    return 3
-}
-
-svc_default_rollback() { # 占位：能定位 installer-lib 时委托 ins_rollback 既有实现
-    local ilib="${SVC_INSTALLER_LIB:-}"
-    if [ -n "$ilib" ] && [ -f "$ilib" ]; then
-        # shellcheck disable=SC1090
-        . "$ilib"
-        slog_info "委托 ins_rollback（快照回滚既有实现）：$SVC_DIR / $(svc_project)"
-        ins_rollback "$SVC_DIR" "$(svc_project)"
-        return $?
-    fi
-    cat >&2 <<'EOF'
-[WARN] svc rollback 框架占位：未定位 installer-lib（可设 SVC_INSTALLER_LIB 指向
-       仓内 common/deploy/installer-lib.sh 启用 ins_rollback 委托），深度接线属 SV-4；
-       当前回滚请走 install.sh --action rollback。
-EOF
-    return 3
-}
-
 svc_help_entry() { # <服务名>：渲染 services.yaml 条目段（无该条目 → 静默）
     [ -f "$SVC_DIR/services.yaml" ] || return 0
     python3 - "$SVC_DIR/services.yaml" "$1" <<'PY'
@@ -384,10 +679,14 @@ svc —— 统一服务管理入口（v24 SV-3 · 决议 D）
 动作：deploy | undeploy | status | test | upgrade | rollback | logs | help
 选项：--yes          危险动作（undeploy）免交互确认
       --level <级>   test 分级过滤 L1|L2|all（透传 selftest-lib，默认 all）
+      --check        upgrade 专用：自备份仓拉最新 available-upgrade 标记比对落部署目录
       --tail <N>     logs 回看行数（默认 100）
       --no-follow    logs 不跟随（默认 -f 跟随）
-退出码：0 成功；1 动作失败；2 用法/未知服务或动作；3 占位动作未接线。
-说明：插件覆盖——bin/svc.d/<服务名>.sh 存在则其 svc_<动作> 函数覆盖默认实现。
+退出码：0 成功；1 动作失败；2 用法/未知服务或动作；3 标记通道/快照缺失（指引性退出）。
+说明：插件覆盖——bin/svc.d/<服务名>.sh 存在则其 svc_<动作> 函数覆盖默认实现；
+      upgrade 读部署目录 available-upgrade.json 标记（nightly 巡检经备份仓中转写入，
+      svc upgrade --check 拉取落位），绿=改 .env→pull→up→L1 验证，红=自动回滚；
+      rollback 委托既有快照机制（installer-snapshots/<ts>/ 最新快照 digest 回滚）。
 
 服务全集（services.yaml ∪ bin/svc.d 插件）：
 EOF

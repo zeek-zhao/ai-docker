@@ -2,7 +2,8 @@
 <!-- 自检状态页（v24 SV-2 · 决议 B）：自包含 HTML+内联 CSS/JS，由 install 首轮自检
      落位部署目录 selftest/index.html；gw-render 渲染 /selftest 路由静态服务。
      数据源同目录 results.json（st_run_all 产出），每 30 秒自动刷新。
-     SV-4 预留：#available-upgrade 提示位（results.json 将来携带 available_upgrade 时展示）。 -->
+     SV-4 已实装：#available-upgrade 横幅——results.json 携带 available_upgrade
+     （selftest-lib 自部署目录 available-upgrade.json 注入）时展示升级提示。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -37,7 +38,7 @@ a{color:#1d4ed8}
 <h1>部署自检状态页</h1>
 <div class="sub">每 30 秒自动刷新 · 数据源 <a href="results.json">results.json</a>（st_run_all 产物）</div>
 <div id="banner" class="banner empty">加载中……</div>
-<!-- SV-4 预留位：available-upgrade 提示（本期恒隐藏） -->
+<!-- SV-4 实装位：available-upgrade 横幅（无标记时恒隐藏；渲染服务/新版本/发现时间） -->
 <div id="available-upgrade" class="banner ok" hidden></div>
 <table id="tbl"><thead><tr>
 <th>#</th><th>ID</th><th>服务</th><th>实例</th><th>类型</th><th>级别</th><th>目标</th><th>期望</th><th>实际</th><th>耗时</th><th>结果</th>
@@ -69,7 +70,15 @@ tb.appendChild(tr);
 });
 var up=document.getElementById("available-upgrade");
 var au=d.available_upgrade;
-if(au){up.hidden=false;up.textContent=typeof au==="string"?au:JSON.stringify(au);}
+if(au){
+  up.hidden=false;
+  if(typeof au==="string"){up.textContent="可用升级："+au;}
+  else{
+    up.textContent="可用升级：服务 "+(au.service||"-")+" → 新版本 "
+      +(au.new_tag||au.new_digest||"-")+"（发现于 "+(au.discovered_at||"-")+"）；"
+      +"执行 svc "+(au.service||"<服务>")+" upgrade 完成升级";
+  }
+}
 }).catch(function(){
 var b=document.getElementById("banner");
 b.className="banner empty";

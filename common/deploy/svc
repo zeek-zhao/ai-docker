@@ -22,9 +22,11 @@ usage() {
 动作：deploy | undeploy | status | test | upgrade | rollback | logs | help
 选项：--yes          危险动作（undeploy）免交互确认
       --level <级>   test 分级过滤 L1|L2|all（默认 all）
+      --check        upgrade 专用：自备份仓拉最新 available-upgrade 标记比对落部署目录
       --tail <N>     logs 回看行数（默认 100）
       --no-follow    logs 不跟随（默认 -f 跟随）
 示例：svc gateway status / svc all deploy --yes / svc help mcpgw
+      svc magpie upgrade --check / svc magpie upgrade / svc magpie rollback
 EOF
     exit 2
 }
@@ -39,6 +41,7 @@ while [ $# -gt 0 ]; do
         --tail)      [ $# -ge 2 ] || usage; SVC_TAIL="$2"; shift 2 ;;
         --tail=*)    SVC_TAIL="${1#*=}"; shift ;;
         --no-follow) SVC_FOLLOW=0; shift ;;
+        --check)     SVC_CHECK=1; shift ;;
         -h|--help)   SVC_HELP_FIRST=1; shift ;;
         --*)         slog_warn "未知选项：$1（忽略）"; shift ;;
         *)           POS+=("$1"); shift ;;

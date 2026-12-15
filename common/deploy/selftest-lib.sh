@@ -35,6 +35,9 @@
 # 输出：<部署目录>/selftest/results.json
 #   {timestamp, host, level, cases:[{id, service, instance, type, target, expect,
 #    actual, pass, duration_ms}], summary:{total, pass, fail, skip}}
+#   available-upgrade 标记注入（SV-4）：部署目录存在 available-upgrade.json 时，
+#   results 追加 available_upgrade:{service, new_tag, discovered_at}（取首条目）；
+#   /selftest 页据此点亮升级横幅（selftest.html.tmpl #available-upgrade）。
 # 依赖：bash、python3 + PyYAML；curl（http 探针）；docker（容器内探针，缺省回退宿主）
 # =============================================================================
 
@@ -490,10 +493,38 @@ STPY
     fi
 
     # ---- results.json 组装（python3 保证 JSON 转义正确；原子写 tmp+replace；
-    #      结果 TSV 经 argv 传入——stdin 已被 heredoc 脚本占用，不能走管道）----
-    python3 - "$out_json" "$level" "$ST_RES" <<'STJSON'
+    #      结果 TSV 经 argv 传入——stdin 已被 heredoc 脚本占用，不能走管道；
+    #      available-upgrade 标记作为第 4 个 argv 注入，见下方 au_blob 采集）----
+    local au_blob="" au_mk="$ddir/available-upgrade.json"
+    if [ -f "$au_mk" ]; then
+        au_blob="$(python3 - "$au_mk" <<'AUPY' 2>/dev/null || true
+import sys, json
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        doc = json.load(f)
+except Exception:
+    try:
+        import yaml
+        with open(sys.argv[1], encoding="utf-8") as f:
+            doc = yaml.safe_load(f)
+    except Exception:
+        sys.exit(1)
+items = doc if isinstance(doc, list) else [doc]
+for it in items:
+    if isinstance(it, dict) and (it.get("service") or it.get("new_tag") or it.get("new_digest")):
+        print(json.dumps({
+            "service": it.get("service") or "",
+            "new_tag": it.get("new_tag") or it.get("new_digest") or "",
+            "discovered_at": it.get("discovered_at") or "",
+        }, ensure_ascii=False))
+        break
+AUPY
+)"
+    fi
+    python3 - "$out_json" "$level" "$ST_RES" "$au_blob" <<'STJSON'
 import json, sys, datetime, os, socket
 out_path, level, blob = sys.argv[1], sys.argv[2], sys.argv[3]
+au_blob = sys.argv[4] if len(sys.argv) > 4 else ""
 rows, flags = [], []
 for line in blob.split("\n"):
     line = line.rstrip("\r")
@@ -520,6 +551,11 @@ doc = {
         "skip": sum(1 for v in flags if v == "S"),
     },
 }
+if au_blob:
+    try:
+        doc["available_upgrade"] = json.loads(au_blob)
+    except Exception:
+        pass
 tmp = out_path + ".tmp"
 with open(tmp, "w", encoding="utf-8") as f:
     json.dump(doc, f, ensure_ascii=False, indent=2)
