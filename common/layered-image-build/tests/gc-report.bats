@@ -102,3 +102,54 @@ no_table() { ! printf '%s\n' "$1" | grep -q '^|'; }
   [[ "$output" == *'未知参数'* ]]
   [ "$(dels)" -eq 0 ]
 }
+
+# ---- SV-4（E 分支决议）：dsh/magpie 版本 tag 通道（保留最新 3 + latest 保护）----
+
+@test "report: dsh 版本快照通道——4 个版本保留 3 删除 1，rolling 别名与 latest 豁免（SV-4）" {
+  export GC_PKG="devbox-dsh"
+  export GC_PROTECT_REGEX="^(dsh|latest)\$"
+  export GC_VERSIONS_FILE="${FIX}/versions-dsh.json"
+  run bash "${E}/gc-tags.sh" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'保留 3，删除 1，豁免 2'* ]]
+  printf '%s\n' "$output" | grep -F '| `devbox-dsh:dsh-20261212-0300` | 版本快照（dsh-<版本>） | 2026-12-12T03:00:00Z | 到期（通道内第 4 新，超出保留 3） | 人工确认后另行清理 |'
+  printf '%s\n' "$output" | grep -F '| `devbox-dsh:dsh-20261215-0300` | 版本快照（dsh-<版本>） | 2026-12-15T03:00:00Z | 保留（通道内第 1 新，≤保留 3） | 无需动作 |'
+  printf '%s\n' "$output" | grep -F '| `devbox-dsh:dsh` | 豁免（保护正则） |'
+  printf '%s\n' "$output" | grep -F '| `devbox-dsh:latest` | 豁免（保护正则） |'
+  ROWS="$(printf '%s\n' "$output" | grep -c '^| `devbox-dsh:' || true)"
+  [ "$ROWS" -eq 6 ]
+}
+
+@test "report: magpie 版本快照通道——semver-ts 保留 3 删除 1，stable/latest 豁免（SV-4）" {
+  export GC_PKG="magpie"
+  export GC_PROTECT_REGEX="^(magpie|stable|latest)\$"
+  export GC_VERSIONS_FILE="${FIX}/versions-magpie.json"
+  run bash "${E}/gc-tags.sh" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'保留 3，删除 1，豁免 2'* ]]
+  printf '%s\n' "$output" | grep -F '| `magpie:2.5.2-20261212-0305` | 版本快照（magpie-<版本>） | 2026-12-12T03:05:00Z | 到期（通道内第 4 新，超出保留 3） | 人工确认后另行清理 |'
+  printf '%s\n' "$output" | grep -F '| `magpie:stable` | 豁免（保护正则） |'
+  printf '%s\n' "$output" | grep -F '| `magpie:latest` | 豁免（保护正则） |'
+  ROWS="$(printf '%s\n' "$output" | grep -c '^| `magpie:' || true)"
+  [ "$ROWS" -eq 6 ]
+}
+
+@test "default: dsh 版本 GC 删除语义——候选 4 保留 3 DELETE 1，保护正则豁免 dsh/latest（SV-4）" {
+  export GC_PKG="devbox-dsh"
+  export GC_PROTECT_REGEX="^(dsh|latest)\$"
+  export GC_VERSIONS_FILE="${FIX}/versions-dsh.json"
+  run bash "${E}/gc-tags.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'候选 4，保留最近 3'* ]]
+  [ "$(dels)" -eq 1 ]
+}
+
+@test "default: magpie 版本 GC 删除语义——候选 4 保留 3 DELETE 1，保护正则豁免 magpie/stable/latest（SV-4）" {
+  export GC_PKG="magpie"
+  export GC_PROTECT_REGEX="^(magpie|stable|latest)\$"
+  export GC_VERSIONS_FILE="${FIX}/versions-magpie.json"
+  run bash "${E}/gc-tags.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'候选 4，保留最近 3'* ]]
+  [ "$(dels)" -eq 1 ]
+}

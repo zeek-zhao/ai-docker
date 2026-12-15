@@ -81,9 +81,18 @@ services:
     help: db 存储（fixture）
     tests: []
 EOF
-# 桩 selftest-lib：只回显参数，验证 --service/--project/--level 透传
+# 桩 selftest-lib：回显并记录透传参数（ST_LOG）；返回码由 ST_RC_FILE 控制
+# （SV-4 升级状态机两态测试：L1 绿=0 / 红=1；缺省 0）
 cat > "$F/bin/selftest-lib.sh" <<'EOF'
-st_run_all() { echo "ST_RUN_ALL $*"; return 0; }
+st_run_all() {
+    echo "ST_RUN_ALL $*" >> "${ST_LOG:-/dev/null}"
+    echo "ST_RUN_ALL $*"
+    if [ -n "${ST_RC_FILE:-}" ] && [ -f "$ST_RC_FILE" ]; then
+        rc="$(cat "$ST_RC_FILE")"
+        return "$rc"
+    fi
+    return 0
+}
 EOF
 # 桩插件：web 覆盖 status+help；orphan 为插件专属服务（仅 help）
 cat > "$F/bin/svc.d/web.sh" <<'EOF'
@@ -99,8 +108,21 @@ mkdir -p "$TMP/fakebin"
 cat > "$TMP/fakebin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "CWD=$(pwd) ARGS=$*" >> "$(dirname "${BASH_SOURCE[0]}")/../docker.log"
-if [ "$1" = "compose" ] && [ "$2" = "ps" ] && [ "$3" = "-q" ]; then echo "fake-ctr-id"; exit 0; fi
+# SV-4：ps -q 定位容器（兼容 compose -p <proj> ps -q <svc> 形态——逐参数扫描）
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "ps" ] && [ "$a" = "-q" ]; then echo "fake-ctr-id"; exit 0; fi
+    prev="$a"
+done
+if [ "$1" = "inspect" ] && [ "$2" = "-f" ]; then
+    # SV-4：svc_current_digest/svc_snapshot_save 走此路径——返回 current-digest 文件内容
+    cat "$(dirname "${BASH_SOURCE[0]}")/current-digest" 2>/dev/null; exit 0
+fi
 if [ "$1" = "inspect" ]; then echo "running"; exit 0; fi
+if [ "$1" = "manifest" ]; then
+    # SV-4：svc_remote_digest 走此路径——返回 remote-digest 文件内容（manifest inspect -v JSON）
+    cat "$(dirname "${BASH_SOURCE[0]}")/remote-digest" 2>/dev/null; exit 0
+fi
 exit 0
 EOF
 chmod 755 "$TMP/fakebin/docker"
@@ -155,6 +177,109 @@ grep -qE "ARGS=compose -p projx logs --tail 100 db" "$TMP/docker.log" && ok "log
 rm -f "$TMP/docker.log"
 svc db status >/dev/null 2>&1
 grep -qE "ARGS=compose -p projx ps db" "$TMP/docker.log" && ok "默认 status 走 compose ps <compose名>" || bad "默认 status compose ps 缺失"
+
+
+echo "==== ⑩ svc upgrade 状态机：无标记两态 / all 空转 / --check 拉标记 ===="
+A64="sha256:$(printf 'a%.0s' $(seq 1 64))"
+B64="sha256:$(printf 'b%.0s' $(seq 1 64))"
+C64="sha256:$(printf 'c%.0s' $(seq 1 64))"
+printf '%s\n' "$A64" > "$TMP/fakebin/current-digest"
+rm -f "$F/available-upgrade.json" "$F/.env"
+rm -rf "$F/installer-snapshots"
+svc web upgrade > "$TMP/up1.out" 2>&1; [ $? -ne 0 ] && ok "无标记且 .env 无 DEPLOY_IMAGE → rc≠0" || bad "无标记无 DEPLOY_IMAGE 应失败"
+has "指引 svc upgrade --check 自备份仓拉取" "$TMP/up1.out" "svc upgrade --check"
+printf 'DEPLOY_IMAGE=registry.example/web:stable\n' > "$F/.env"
+printf '{"schemaVersion":2,"Descriptor":{"digest":"%s"}}\n' "$A64" > "$TMP/fakebin/remote-digest"
+svc web upgrade > "$TMP/up2.out" 2>&1; [ $? -eq 0 ] && ok "无标记+远端 digest 一致 → rc=0 已是最新" || bad "一致兜底应成功"
+has "输出远端一致判定" "$TMP/up2.out" "远端 digest 一致"
+printf '{"schemaVersion":2,"Descriptor":{"digest":"%s"}}\n' "$B64" > "$TMP/fakebin/remote-digest"
+svc web upgrade > "$TMP/up3.out" 2>&1; [ $? -ne 0 ] && ok "无标记+远端 digest 不一致 → rc≠0 告警存在更新" || bad "不一致兜底应失败"
+has "告警存在更新（当前≠远端）" "$TMP/up3.out" "存在更新"
+lacks "不一致路径不触碰 .env（未升级）" "$TMP/up3.out" "升级完成"
+svc all upgrade > "$TMP/up4.out" 2>&1; [ $? -eq 0 ] && ok "all 无标记 → 空转 rc=0" || bad "all 无标记应成功空转"
+has "all 空转提示" "$TMP/up4.out" "无 available-upgrade 标记——已是最新"
+printf '{"service":"web","current_digest":"%s","new_digest":"%s","new_tag":"v2","discovered_at":"2026-12-16T00:00:00Z"}\n' "$A64" "$C64" > "$TMP/marker-src.json"
+SVC_UPGRADE_MARKER="$TMP/marker-src.json" svc all upgrade --check > "$TMP/ck1.out" 2>&1; [ $? -eq 0 ] && ok "--check（SVC_UPGRADE_MARKER 直供）→ rc=0" || bad "--check 直供应成功（$(cat "$TMP/ck1.out")）"
+[ -f "$F/available-upgrade.json" ] && ok "--check 落位部署目录 available-upgrade.json" || bad "标记未落位"
+has "--check 提示可执行 svc web upgrade" "$TMP/ck1.out" "可执行 svc web upgrade"
+MKD="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d=d[0] if isinstance(d,list) else d;print(d["new_digest"])' "$F/available-upgrade.json" 2>/dev/null)"
+[ "$MKD" = "$C64" ] && ok "落位标记内容含新 digest（v2）" || bad "落位标记内容不符（$MKD）"
+
+echo "==== ⑪ svc upgrade 有标记绿态：pull/up/L1/改 .env/快照/消费标记 ===="
+rm -f "$TMP/docker.log" "$TMP/st.log"; rm -rf "$F/installer-snapshots"
+ST_LOG="$TMP/st.log" svc web upgrade > "$TMP/up5.out" 2>&1; [ $? -eq 0 ] && ok "有标记 + L1 绿 → 升级成功 rc=0" || bad "有标记绿态应成功（$(cat "$TMP/up5.out")）"
+has "输出升级完成摘要" "$TMP/up5.out" "升级完成"
+grep -qE "ARGS=compose -p projx .* pull web" "$TMP/docker.log" && ok "升级执行 compose pull <compose名>" || bad "compose pull 未执行"
+grep -qE "ARGS=compose -p projx .* up -d web" "$TMP/docker.log" && ok "升级执行 compose up -d <compose名>" || bad "compose up -d 未执行"
+grep -q "ST_RUN_ALL .* --service web .* --level L1" "$TMP/st.log" && ok "升级后自动 L1 自检（--service 过滤）" || bad "L1 自检未执行"
+grep -q "DEPLOY_IMAGE=registry.example/web@$C64" "$F/.env" && ok ".env DEPLOY_IMAGE 改写为 digest 锁定引用" || bad ".env 未改写（$(grep DEPLOY_IMAGE "$F/.env")）"
+[ ! -f "$F/available-upgrade.json" ] && ok "绿态标记已消费（available-upgrade.json 移除）" || bad "标记未消费"
+SN="$(ls -1d "$F/installer-snapshots"/*/ 2>/dev/null | wc -l)"
+[ "$SN" = "1" ] && ok "升级前快照留存（1 个 installer-snapshots/<ts>）" || bad "快照数量不符（$SN）"
+SNAP1="$(ls -1d "$F/installer-snapshots"/*/ | head -n1)"
+grep -q "^$A64\$" "$SNAP1/digest" && ok "快照 digest 记录旧镜像" || bad "快照 digest 不符（$(cat "$SNAP1/digest")）"
+[ -f "$SNAP1/env.bak" ] && ok "快照留存 .env 副本" || bad "快照缺 env.bak"
+
+echo "==== ⑫ svc upgrade 有标记红态：L1 失败自动回滚（还原 .env + 重组旧版）===="
+printf '%s\n' "$C64" > "$TMP/fakebin/current-digest"   # 模拟现役容器已是 ccc（⑪ 升级后）
+printf '{"service":"web","current_digest":"%s","new_digest":"%s","new_tag":"v3","discovered_at":"2026-12-16T01:00:00Z"}\n' "$C64" "$B64" > "$F/available-upgrade.json"
+echo 1 > "$TMP/st-rc"; rm -f "$TMP/docker.log" "$TMP/st.log"
+ST_RC_FILE="$TMP/st-rc" svc web upgrade > "$TMP/up6.out" 2>&1; [ $? -ne 0 ] && ok "有标记 + L1 红 → rc≠0" || bad "红态应失败"
+has "L1 红态自动回滚提示" "$TMP/up6.out" "L1 验证未通过"
+has "回滚委托 svc rollback 链路" "$TMP/up6.out" "自动回滚"
+grep -q "DEPLOY_IMAGE=registry.example/web@$C64" "$F/.env" && ok "红态 .env 还原为旧引用（回滚生效）" || bad "红态 .env 未还原（$(grep DEPLOY_IMAGE "$F/.env")）"
+[ -f "$F/available-upgrade.json" ] && ok "红态标记保留（未消费，待修复后重试）" || bad "红态标记不应消费"
+UPN="$(grep -cE "ARGS=compose -p projx .* up -d (--force-recreate )?web" "$TMP/docker.log")"
+[ "$UPN" -ge 2 ] && ok "红态重组回旧版（up -d 执行 ≥2 次）" || bad "回滚重组未执行（up 次数 $UPN）"
+
+echo "==== ⑬ svc rollback：最新快照定位 / digest 回滚 / L1 验证 / 无快照指引 ===="
+rm -f "$TMP/docker.log" "$TMP/st-rc" "$TMP/st.log"
+ST_LOG="$TMP/st.log" svc web rollback > "$TMP/rb1.out" 2>&1; [ $? -eq 0 ] && ok "rollback 定位最新快照 → rc=0" || bad "rollback 应成功（$(cat "$TMP/rb1.out")）"
+has "输出回滚完成" "$TMP/rb1.out" "回滚完成"
+grep -q "DEPLOY_IMAGE=registry.example/web@$C64" "$F/.env" && ok "rollback 依据最新快照 digest 还原 .env" || bad "rollback .env 不符（$(grep DEPLOY_IMAGE "$F/.env")）"
+grep -qE "ARGS=compose -p projx .* up -d --force-recreate web" "$TMP/docker.log" && ok "rollback 重组容器（up -d --force-recreate）" || bad "rollback 未重组容器"
+grep -q "ST_RUN_ALL .* --service web .* --level L1" "$TMP/st.log" && ok "rollback 后 L1 验证" || bad "rollback L1 未执行"
+mv "$F/installer-snapshots" "$TMP/snaps-bak"
+svc web rollback > "$TMP/rb2.out" 2>&1; [ $? -ne 0 ] && ok "无快照 → rc≠0（指引性退出）" || bad "无快照应失败"
+has "无快照指引 install.sh --action rollback" "$TMP/rb2.out" "install.sh --action rollback"
+mv "$TMP/snaps-bak" "$F/installer-snapshots"
+
+echo "==== ⑭ selftest available_upgrade 注入 + 横幅渲染条件 ===="
+# 真实 selftest-lib + fixture 部署目录带 available-upgrade 标记 → results.json 注入 available_upgrade
+mkdir -p "$TMP/st-run"
+cat > "$TMP/st-run/services.yaml" <<'EOF'
+meta: {project: projx}
+services:
+  web:
+    container: web-ctr
+    compose: web
+    port: 8080
+    level: L1
+    help: web（fixture）
+    tests: [{type: mcp, id: mcp-sem}]
+EOF
+printf 'DEPLOY_IMAGE=registry.example/web:stable\n' > "$TMP/st-run/.env"
+printf '{"service":"web","current_digest":"%s","new_digest":"%s","new_tag":"v2","discovered_at":"2026-12-16T00:00:00Z"}\n' "$A64" "$C64" > "$TMP/st-run/available-upgrade.json"
+( cd /tmp && bash -c '. "'"$COMMON"'/selftest-lib.sh"; st_run_all "'"$TMP"'/st-run" --level L1 --project projx' >/dev/null 2>&1 )
+RJ="$TMP/st-run/selftest/results.json"
+python3 - "$RJ" <<'PY' && ok "selftest 注入 available_upgrade（service/new_tag/discovered_at）" || bad "available_upgrade 未注入或内容不符"
+import json, sys
+d = json.load(open(sys.argv[1]))
+au = d.get("available_upgrade")
+assert au, d
+assert au["service"] == "web" and au["new_tag"] == "v2" and au["discovered_at"] == "2026-12-16T00:00:00Z", au
+PY
+rm -f "$TMP/st-run/available-upgrade.json"
+( cd /tmp && bash -c '. "'"$COMMON"'/selftest-lib.sh"; st_run_all "'"$TMP"'/st-run" --level L1 --project projx' >/dev/null 2>&1 )
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert "available_upgrade" not in d, d' "$RJ" \
+  && ok "无标记 → results.json 不注入 available_upgrade" || bad "无标记不应注入"
+TPL="$REPO_ROOT/solutions/devbox-gw/deploy/templates/selftest.html.tmpl"
+grep -q 'id="available-upgrade"' "$TPL" && grep -q 'available-upgrade" class="banner ok" hidden' "$TPL" \
+  && ok "模板含 #available-upgrade 横幅位且默认 hidden（无标记不渲染）" || bad "模板横幅位缺失"
+grep -qF '可用升级：服务' "$TPL" && grep -qF 'au.new_tag' "$TPL" && grep -qF 'au.discovered_at' "$TPL" \
+  && ok "横幅渲染条件：available_upgrade 存在 → 渲染服务/新版本/发现时间" || bad "横幅渲染字段缺失"
+grep -qF 'up.hidden=false' "$TPL" && grep -qF 'd.available_upgrade' "$TPL" \
+  && ok "横幅仅在 results.available_upgrade 存在时点亮（up.hidden=false）" || bad "点亮条件缺失"
 
 echo ""
 echo "==================== svc-selftest 结果：PASS=$PASS FAIL=$FAIL ====================" 
