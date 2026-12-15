@@ -4,8 +4,9 @@
 #
 # 用法：
 #   oneclick-e2e.sh devbox-gw       # gw upgrade + rollback 两场景连跑
-#   oneclick-e2e.sh devbox-ssh      # ssh upgrade 场景
-#   oneclick-e2e.sh all             # 全部三场景
+#   oneclick-e2e.sh devbox-ssh      # ssh upgrade + svc 三动作场景
+#   oneclick-e2e.sh mcp-gw          # 三步问卷 × svc × selftest 场景（v24 SV-1~3）
+#   oneclick-e2e.sh all             # 全部场景
 #
 # SKIP 口径（沿用既有约定，不误报失败）：宿主无 docker / daemon 不可用 /
 #   无 --privileged / docker:27-cli 或 busybox 基础镜像不可得。
@@ -21,8 +22,15 @@
 #     installer-snapshots/<ts>/{digest,env.hash,...} 结构成立；
 #   devbox-gw-rollback：升级后 --rollback → 断言 .env 与快照 env.bak 一致、
 #     proxies 渲染产物恢复含 mcp-gw 条目、容器重组且数据卷未动；
-#   devbox-ssh-upgrade：fresh → 改 .env 端口 8000→8021 → --upgrade →
-#     断言 compose/渲染端口变化、快照结构与升级前 .env 哈希一致。
+#   devbox-ssh-upgrade：fresh（8020，避开 gw 场景 8000）→ 改 .env 端口 8020→8021 →
+#     --upgrade →
+#     断言 compose/渲染端口变化、快照结构与升级前 .env 哈希一致；
+#     末尾 svc 三动作断言（status/test/help + svc.d 插件覆盖，v24 SV-3）。
+#   mcp-gw-survey：三步问卷 env 注入（双类型×2 实例；PORT_* 不注入→断言引擎
+#     9101 起跨类型自动递增）→ install → 断言 config.yaml services 段结构
+#     （实例/端口/凭证落位/用例内嵌，0600）、services.yaml 派生存在、首轮自检
+#     results.json 九键契约、svc help mcpgw 实例清单（config.yaml 经 mcpgw
+#     插件展开）、svc mcpgw test --level L1 可执行（upgrade 闭环归 SV-4）。
 # =============================================================================
 set -euo pipefail
 
@@ -59,8 +67,9 @@ trap cleanup EXIT
 build_kit_and_stubs() {
   local ctx="$HOST_TMP/ctx"
   mkdir -p "$ctx/common/deploy" "$ctx/solutions"
-  cp "$REPO_ROOT"/common/deploy/{installer-lib.sh,installer-entry.sh,install.sh,gw-render.sh} "$ctx/common/deploy/"
-  cp -r "$REPO_ROOT/solutions/devbox-ssh" "$REPO_ROOT/solutions/devbox-gw" "$ctx/solutions/"
+  cp "$REPO_ROOT"/common/deploy/{installer-lib.sh,installer-entry.sh,install.sh,gw-render.sh,svc,svc-lib.sh,selftest-lib.sh,gen-services.py} "$ctx/common/deploy/"
+  cp -r "$REPO_ROOT/solutions/devbox-ssh" "$REPO_ROOT/solutions/devbox-gw" \
+    "$REPO_ROOT/solutions/mcp-gw" "$ctx/solutions/"
   rm -f "$ctx"/solutions/*/deploy/values.yaml 2>/dev/null || true   # values.yaml 不入库口径
   cat > "$ctx/Dockerfile" <<'DKEOF'
 FROM docker:27-cli
@@ -90,6 +99,8 @@ SDKEOF
     || { echo "SKIP: busybox 基础镜像不可得"; exit 0; }
   printf 'FROM busybox:latest\nCMD ["sleep","100000"]\n' \
     | docker build -q -t devbox-gw-e2e -f - "$ctx" >/dev/null 2>&1 || true
+  printf 'FROM busybox:latest\nCMD ["sleep","100000"]\n' \
+    | docker build -q -t mcp-gw-e2e -f - "$ctx" >/dev/null 2>&1 || true
 }
 
 # ---------------------------------------------------------------- dind 启动
@@ -111,7 +122,7 @@ start_dind() {
 
   echo "[dind] 注入镜像（save|load，全离线）..."
   local img
-  for img in "$KIT_IMG" devbox-ssh-e2e devbox-gw-e2e busybox:latest; do
+  for img in "$KIT_IMG" devbox-ssh-e2e devbox-gw-e2e mcp-gw-e2e busybox:latest; do
     docker image inspect "$img" >/dev/null 2>&1 || { echo "SKIP: 镜像 $img 不可得"; exit 0; }
     docker save "$img" | docker exec -i "$DIND_NAME" docker load >/dev/null
   done
@@ -339,6 +350,7 @@ run_devbox_ssh_upgrade() {
   run_env_reset
   run_env_set DEPLOY_DIR "$WORK"
   run_env_set DEPLOY_IMAGE devbox-ssh-e2e
+  run_env_set DEPLOY_WEB_PORT 8020   # all 连跑隔离：gw standalone 场景已占 8000
 
   echo "[1/4] fresh 安装"
   local log_f="$HOST_TMP/ssh-fresh.log"
@@ -348,13 +360,13 @@ run_devbox_ssh_upgrade() {
     bad "fresh：install.sh rc=0"; note "日志尾部：$(tail -5 "$log_f" | tr '\n' ' ')"; return 0
   fi
   chk "fresh：compose.yml 生成" "$(K sh -c "[ -s '$WORK/compose.yml' ] && echo 1 || echo 0")"
-  chk "fresh：compose 含 8000:8000" "$(K grep -q "8000:8000" "$WORK/compose.yml" && echo 1 || echo 0)"
+  chk "fresh：compose 含 8020:8020" "$(K grep -q "8020:8020" "$WORK/compose.yml" && echo 1 || echo 0)"
   chk "fresh：栈 running" "$(running_of devbox-ssh "$WORK/compose.yml" "$WORK/.env" && echo 1 || echo 0)"
   local pre_cid pre_env_sha
   pre_cid="$(cid_of devbox-ssh "$WORK/compose.yml" "$WORK/.env")"
 
   echo "[2/4] 改 .env 端口 8000→8021"
-  K sed -i "s/^DEPLOY_WEB_PORT=8000\$/DEPLOY_WEB_PORT=8021/" "$WORK/.env"
+  K sed -i "s/^DEPLOY_WEB_PORT=8020\$/DEPLOY_WEB_PORT=8021/" "$WORK/.env"
   chk "env 已改：DEPLOY_WEB_PORT=8021" \
     "$(K grep -q "^DEPLOY_WEB_PORT=8021\$" "$WORK/.env" && echo 1 || echo 0)"
   # 升级前基线取「编辑后、--upgrade 前」的 .env（快照 env.hash 对应此刻内容）
@@ -369,8 +381,8 @@ run_devbox_ssh_upgrade() {
   fi
   chk "upgrade：compose 含 8021:8021（端口变化生效）" \
     "$(K grep -q "8021:8021" "$WORK/compose.yml" && echo 1 || echo 0)"
-  chk "upgrade：compose 不再含 8000:8000" \
-    "$(K grep -q "8000:8000" "$WORK/compose.yml" && echo 0 || echo 1)"
+  chk "upgrade：compose 不再含 8020:8020" \
+    "$(K grep -q "8020:8020" "$WORK/compose.yml" && echo 0 || echo 1)"
   chk "upgrade：.env 保留 DEPLOY_WEB_PORT=8021" \
     "$(K grep -q "^DEPLOY_WEB_PORT=8021\$" "$WORK/.env" && echo 1 || echo 0)"
   chk "upgrade：容器重组（ID 变化）" \
@@ -384,7 +396,144 @@ run_devbox_ssh_upgrade() {
   chk "upgrade：快照 env.hash == 升级前 .env sha256" \
     "$([ "$(K cat "$WORK/installer-snapshots/$snap_ts/env.hash" 2>/dev/null | tr -d '[:space:]')" = "$pre_env_sha" ] && echo 1 || echo 0)"
 
-  echo "[4/4] 场景结束"
+  echo "[4/5] svc 三动作断言（v24 SV-3：bin/svc + services.yaml + svc.d 插件）"
+  chk "svc：bin/svc 落位（可执行）" "$(K sh -c "[ -x '$WORK/bin/svc' ] && echo 1 || echo 0")"
+  chk "svc：services.yaml 派生存在" "$(K sh -c "[ -s '$WORK/services.yaml' ] && echo 1 || echo 0")"
+  chk "svc：help rc=0（统一入口可用）" \
+    "$(K sh -c "cd '$WORK' && bin/svc help >/dev/null 2>&1" && echo 1 || echo 0)"
+  local ssh_help
+  ssh_help="$(K sh -c "cd '$WORK' && bin/svc help 2>&1" || true)"
+  chk "svc：help 服务全集含插件服务（files）" \
+    "$(printf '%s' "$ssh_help" | grep -q "files" && echo 1 || echo 0)"
+  chk "svc：files help 含插件正文（svc.d 插件覆盖生效）" \
+    "$(K sh -c "cd '$WORK' && bin/svc files help 2>&1" | grep -q "插件正文（files）" && echo 1 || echo 0)"
+  chk "svc：devbox-ssh status rc=0（容器健康，container_name 契约）" \
+    "$(K sh -c "cd '$WORK' && bin/svc devbox-ssh status >/dev/null 2>&1" && echo 1 || echo 0)"
+  local ssh_test_rc=0
+  K sh -c "cd '$WORK' && bin/svc devbox-ssh test --level L1 >/dev/null 2>&1" || ssh_test_rc=$?
+  chk "svc：devbox-ssh test --level L1 可执行（rc∈{0,1}；桩镜像无监听失败属预期）" \
+    "$([ "$ssh_test_rc" = 0 ] || [ "$ssh_test_rc" = 1 ] && echo 1 || echo 0)"
+  chk "svc：test 后 selftest/results.json 生成且 summary.total>0" \
+    "$(K python3 -c "
+import json
+try:
+    d = json.load(open('$WORK/selftest/results.json'))
+    s = d.get('summary') or {}
+    print(1 if s.get('total', 0) > 0 else 0)
+except Exception:
+    print(0)")"
+
+  echo "[5/5] 场景结束"
+}
+
+# ---------------------------------------------------------------- 场景：mcp-gw 三步问卷（v24 SV-1~3）
+run_mcpgw_survey() {
+  echo "=== 场景 mcp-gw-survey（三步问卷 × svc × selftest）==="
+  run_env_reset
+  local MD="$WORK/mcp-gw"
+  run_env_set DEPLOY_DIR "$MD"
+  run_env_set DEPLOY_IMAGE mcp-gw-e2e
+  # 三步问卷 env 注入（双类型 × 2 实例；PORT_* 不注入——断言引擎 9101 起跨类型自动递增）
+  run_env_set DEPLOY_MCPGW_TYPES gerrit,github
+  run_env_set DEPLOY_MCPGW_INST_GERRIT 2
+  run_env_set DEPLOY_MCPGW_INST_GITHUB 2
+  run_env_set DEPLOY_MCPGW_GERRIT_BASE_URL_1 https://gerrit-e2e-1.example
+  run_env_set DEPLOY_MCPGW_GERRIT_BASE_URL_2 https://gerrit-e2e-2.example
+  run_env_set DEPLOY_MCPGW_GERRIT_USERNAME_1 e2e-user-1
+  run_env_set DEPLOY_MCPGW_GERRIT_USERNAME_2 e2e-user-2
+  run_env_set DEPLOY_MCPGW_GERRIT_HTTP_PASSWORD_1 e2e-gerrit-pass-1
+  run_env_set DEPLOY_MCPGW_GERRIT_HTTP_PASSWORD_2 e2e-gerrit-pass-2
+  run_env_set DEPLOY_MCPGW_GITHUB_BASE_URL_1 https://github-e2e-1.example
+  run_env_set DEPLOY_MCPGW_GITHUB_BASE_URL_2 https://github-e2e-2.example
+  run_env_set DEPLOY_MCPGW_GITHUB_PAT_1 ghp_e2e_token_1
+  run_env_set DEPLOY_MCPGW_GITHUB_PAT_2 ghp_e2e_token_2
+
+  echo "[1/4] fresh 安装（三步问卷 env 驱动）"
+  local log_f="$HOST_TMP/mcp-fresh.log"
+  if run_install mcp-gw >"$log_f" 2>&1; then
+    ok "fresh：install.sh rc=0"
+  else
+    bad "fresh：install.sh rc=0"; note "日志尾部：$(tail -5 "$log_f" | tr '\n' ' ')"; return 0
+  fi
+  chk "fresh：config.yaml 生成且 0600" \
+    "$(K sh -c "[ -s '$MD/config.yaml' ] && [ \"\$(stat -c %a '$MD/config.yaml' 2>/dev/null)\" = 600 ] && echo 1 || echo 0")"
+  chk "fresh：bin/svc 落位（可执行）" "$(K sh -c "[ -x '$MD/bin/svc' ] && echo 1 || echo 0")"
+
+  echo "[2/4] config.yaml services 段结构（双类型×2 实例 / 9101 递增 / 凭证落位）"
+  chk "config：类型×实例展开 + 端口递增 + 凭证 + 用例内嵌" "$(K python3 -c "
+import yaml
+try:
+    d = yaml.safe_load(open('$MD/config.yaml'))
+    c = d.get('config') or {}
+    ss = c.get('services') or {}
+    g = (ss.get('gerrit') or {}).get('instances') or []
+    h = (ss.get('github') or {}).get('instances') or []
+    ports = [i.get('endpoint', {}).get('port') for i in g + h]
+    ok = (d.get('meta', {}).get('schema_version') == '3.0'
+          and c.get('listen') == 8888
+          and [i.get('id') for i in g] == ['main', 'gerrit-2']
+          and [i.get('id') for i in h] == ['main', 'github-2']
+          and ports == [9101, 9102, 9103, 9104]
+          and g[0].get('http_password') == 'e2e-gerrit-pass-1'
+          and g[1].get('http_password') == 'e2e-gerrit-pass-2'
+          and h[0].get('pat') == 'ghp_e2e_token_1'
+          and h[1].get('pat') == 'ghp_e2e_token_2'
+          and all(i.get('endpoint', {}).get('transport') == 'streamable-http' for i in g + h)
+          and all(i.get('tests') and i['tests'][0].get('expect_status') == 200 for i in g + h))
+    print(1 if ok else 0)
+except Exception:
+    print(0)")"
+
+  echo "[3/4] services.yaml 派生 + 首轮自检 results.json 契约"
+  chk "派生：services.yaml 存在（mcpgw 条目 + meta.generator）" "$(K python3 -c "
+import yaml
+try:
+    d = yaml.safe_load(open('$MD/services.yaml'))
+    s = (d.get('services') or {}).get('mcpgw') or {}
+    gen = (d.get('meta') or {}).get('generator', '')
+    ok = ('gen-services' in gen
+          and s.get('container') == 'mcp-gw'
+          and s.get('compose') == 'mcp-gw'
+          and int(s.get('port') or 0) == 8888
+          and s.get('level') == 'L1'
+          and (s.get('tests') or [{}])[0].get('id') == 'healthz')
+    print(1 if ok else 0)
+except Exception:
+    print(0)")"
+  chk "fresh：首轮自检 results.json（cases 九键 + summary 四键 + total>0）" "$(K python3 -c "
+import json
+try:
+    d = json.load(open('$MD/selftest/results.json'))
+    keys = {'id', 'service', 'instance', 'type', 'target', 'expect', 'actual', 'pass', 'duration_ms'}
+    ok = ('level' in d and 'cases' in d and 'summary' in d
+          and all(keys <= set(c) for c in d['cases'])
+          and all(k in (d.get('summary') or {}) for k in ('total', 'pass', 'fail', 'skip'))
+          and (d.get('summary') or {}).get('total', 0) > 0)
+    print(1 if ok else 0)
+except Exception:
+    print(0)")"
+
+  echo "[4/4] svc help mcpgw 实例清单 + svc mcpgw test --level L1"
+  local mcphelp
+  mcphelp="$(K sh -c "cd '$MD' && bin/svc help mcpgw 2>&1" || true)"
+  chk "svc help mcpgw：实例路由表（:9101 起，四实例可见）" \
+    "$(printf '%s' "$mcphelp" | grep -q ':9101' && printf '%s' "$mcphelp" | grep -q 'gerrit-2' && printf '%s' "$mcphelp" | grep -q 'github-2' && echo 1 || echo 0)"
+  chk "svc help mcpgw：路由 /mcp/github-2 可见" \
+    "$(printf '%s' "$mcphelp" | grep -q '/mcp/github-2' && echo 1 || echo 0)"
+  chk "svc help mcpgw：mcpgw 插件正文拼接（svc.d 覆盖生效）" \
+    "$(printf '%s' "$mcphelp" | grep -q '插件正文（mcpgw）' && echo 1 || echo 0)"
+  local t_rc=0
+  K sh -c "cd '$MD' && bin/svc mcpgw test --level L1 >/dev/null 2>&1" || t_rc=$?
+  chk "svc mcpgw test --level L1 可执行（rc∈{0,1}；busybox 桩探针失败属预期）" \
+    "$([ "$t_rc" = 0 ] || [ "$t_rc" = 1 ] && echo 1 || echo 0)"
+  chk "svc test：results.json level=L1 且 summary.total>0" "$(K python3 -c "
+import json
+try:
+    d = json.load(open('$MD/selftest/results.json'))
+    print(1 if d.get('level') == 'L1' and (d.get('summary') or {}).get('total', 0) > 0 else 0)
+except Exception:
+    print(0)")"
+  echo "[5/5] 场景结束"
 }
 
 # ---------------------------------------------------------------- main
@@ -396,8 +545,9 @@ start_dind
 case "$SID" in
   devbox-gw)  run_devbox_gw_upgrade ;;
   devbox-ssh) run_devbox_ssh_upgrade ;;
-  all)        run_devbox_gw_upgrade; run_devbox_ssh_upgrade ;;
-  *) echo "SKIP: 未知场景 $SID（支持 devbox-ssh / devbox-gw / all）"; exit 0 ;;
+  mcp-gw)     run_mcpgw_survey ;;
+  all)        run_devbox_gw_upgrade; run_devbox_ssh_upgrade; run_mcpgw_survey ;;
+  *) echo "SKIP: 未知场景 $SID（支持 devbox-ssh / devbox-gw / mcp-gw / all）"; exit 0 ;;
 esac
 
 echo
