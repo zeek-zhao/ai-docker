@@ -1,25 +1,47 @@
 # =============================================================================
-# compose.yml.tmpl —— devbox-gw 一键部署编排模板（v22 阶段二 installer 公共框架）
-# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）
-# 与 solutions/devbox-gw/docker-compose.yml（现役）同构：sidecar 不发布端口，
-# network_mode 指向主容器名（跨 compose 项目引用，UPSTREAM_CONTAINER→DEPLOY_UPSTREAM_CONTAINER）。
-# kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
+# compose.yml.tmpl —— devbox-gw 部署 compose 模板（v22-GW 目标态骨架，决议 D1/D3）
+# 见 docs/tasks/网关化设计决议-20261215.md：
+#   - 网关=单容器：tailscaled（ENABLE_TAILSCALE 开关）+ Caddy + 代理生成器
+#     （gw-render）由镜像内 supervisord 托管（<待镜像批次：Dockerfile/supervisord
+#     挂接属阶段三>）；
+#   - proxies.yaml 跨方案集中路由表挂载只读，gw-render 生成 Caddy 配置后由
+#     gw-reload 触发 caddy reload（<待阶段三实现>）；
+#   - DEPLOY_MODE 分支：sidecar=network_mode:"container:<上游主容器>"（不发布端口，
+#     端口发布写在上游栈侧）；standalone=独立栈发布 DEPLOY_WEB_PORT。模板渲染器
+#     对 mode 的分支处理 <待 installer 实现>。
 # =============================================================================
+# mode: sidecar（默认，决议 D3：网关进上游容器 netns，不发布端口）
 services:
-  devbox-gw:
-    image: ${DEPLOY_IMAGE}
-    container_name: ${DEPLOY_TS_NODE_NAME}
+  gw:
+    image: ghcr.io/zeek-zhao/devbox-gw:${DEPLOY_IMAGE_TAG}
+    container_name: ${DEPLOY_UPSTREAM_CONTAINER}-gw
+    # sidecar 模式：共享上游主容器 netns（网络/端口全部对齐上游）
+    network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"
+    # mode: standalone 时改用独立网络并发布端口（模板渲染器按 DEPLOY_MODE 分支
+    # 二选一生成，另一分支整块剔除 <待 installer 实现>）：
+    #   ports:
+    #     - "${DEPLOY_WEB_PORT}:8000"
+    #   networks: [gw]
     restart: unless-stopped
-    network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"   # 端口发布写在上游主容器侧
     environment:
-      TS_AUTHKEY: "${DEPLOY_TS_AUTHKEY}"            # 必填（问卷）；空则容器日志打印交互登录 URL
-      TS_NODE_NAME: "${DEPLOY_TS_NODE_NAME}"
-      TS_SERVE_CONFIG: /opt/devbox/ts/config/ts-serve.json
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_EXTRA_ARGS: --accept-routes
-      TS_TAILSCALED_EXTRA: ""
-      TS_CLEANUP_ENABLE: "0"
-      TS_CLEANUP_HOSTNAME: ""
-
+      # 网关模式开关（D8 问卷契约）
+      - DEPLOY_MODE=${DEPLOY_MODE}
+      - DEPLOY_UPSTREAM_CONTAINER=${DEPLOY_UPSTREAM_CONTAINER}
+      - DEPLOY_ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
+      # Tailscale 三件套（TS=0 时容器内不拉起 tailscaled，env 留空无害）
+      - DEPLOY_TS_AUTHKEY=${DEPLOY_TS_AUTHKEY}
+      - DEPLOY_TS_NODE_NAME=${DEPLOY_TS_NODE_NAME}
+      - DEPLOY_ENABLE_TS_SERVE=${DEPLOY_ENABLE_TS_SERVE}
+      # LAN/TS 变体共用入口端口（D6：两变体共用 8000）
+      - DEPLOY_WEB_PORT=${DEPLOY_WEB_PORT}
+    volumes:
+      # 集中路由表（跨方案全服务条目，feature 门控）只读挂载
+      - ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
+      # TS 状态卷保留：节点身份首启生成后持久化（决议 D3 沿用）
+      - ts-state:/var/lib/tailscale
+      # docker sock 挂接（服务发现/上游容器探测，gw-render 用；<待核对：最小权限
+      # 方案可改 docker api proxy，阶段三定稿>）
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
 volumes:
-  ts-state: {}   # tailscaled state 持久化（重建容器不掉登录）
+  ts-state:
+# 命名遵循现役栈惯例：<方案>-ts-state / <方案>-data（<待核对：gw 独立卷名>）

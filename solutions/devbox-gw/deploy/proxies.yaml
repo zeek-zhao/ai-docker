@@ -1,0 +1,50 @@
+# =============================================================================
+# proxies.yaml —— devbox-gw 网关集中代理路由表（v22-GW 目标态契约，决议 D2/D4）
+# 见 docs/tasks/网关化设计决议-20261215.md；gw-render 生成器实施属阶段三。
+#
+# schema（每条目）：
+#   name    路由名（caddy 站点块 path 前缀 / TS serve 短域名段，小写）
+#   port    上游容器内端口（scheme=http 时 gw-render 生成 reverse_proxy :PORT）
+#   feature 门控：always | ENABLE_X（X=问卷开关后缀；非 always 条目按开关过滤）
+#   scheme  http | https（https 条目由上游自身 TLS 终结，gw-render 生成
+#           reverse_proxy https://name:PORT { tls_insecure_skip_verify }）
+#   note    备注（可省）
+#
+# 本文件为部署目录模板：随 compose 挂载 ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro。
+# 端口核对（2026-12-15，对照现役栈 compose/scripts 实况；不确定条目标 <待核对>）：
+#   ssh 22（10-base.sh sshd）✓；ttyd 7681（10-base.sh:134）✓；files 8081
+#   （30-filebrowser.sh:158）✓【任务书原写 8085，以实况 8081 为准，<待核对>】；
+#   dsh 上游 8000（devbox-dsh docker-compose.yml:44）✓；magpie 上游 3430
+#   （magpie-gw gateway 3425→web 3430）✓；mcp-gw 8888（容器内）✓
+# =============================================================================
+proxies:
+  - name: ssh
+    port: 22
+    feature: always
+    scheme: http
+    note: "ttyd 无关；sshd 直连由独立端口发布承担，此条目为 webssh 类路由占位 <待核对：webssh 组件未定，gw-render 暂跳过 https 外壳>"
+  - name: ttyd
+    port: 7681
+    feature: always
+    scheme: http
+    note: "终端（10-base.sh ttyd 标准端口）"
+  - name: files
+    port: 8081
+    feature: ENABLE_FILES
+    scheme: http
+    note: "filebrowser（30-filebrowser.sh:158）；任务书端口 8085 与实况不符，以 8081 为准 <待核对>"
+  - name: dsh
+    port: 8000
+    feature: ENABLE_DSH
+    scheme: https
+    note: "DSH 面板（上游容器内 8000 自身 TLS 终结）；devbox-ssh 栈侧开关 D7 移交至此"
+  - name: magpie
+    port: 3430
+    feature: ENABLE_MAGPIE
+    scheme: http
+    note: "Magpie hub web（上游容器内 3430；gateway 3425 由客户端直连，不经 web 网关）"
+  - name: mcp-gw
+    port: 8888
+    feature: ENABLE_MCPGW
+    scheme: http
+    note: "MCP 网关（容器内 8888）"
