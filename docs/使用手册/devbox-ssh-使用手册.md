@@ -1,5 +1,9 @@
 # devbox-ssh 使用手册（刀口版）
 
+> ⚠ **v22-draft（网关化目标态，待阶段三实施验收）**
+>
+> 本手册按 v22-GW 网关化决议修订：本方案部署 **devbox-ssh 基座容器（＋可选 devbox-gw 网关）**；DSH 与 Magpie 为独立方案（devbox-dsh / magpie-gw），见各自使用手册。阶段三实施验收通过前，本标注不得撤销。
+>
 > **读者与目标**：你只拿到一个 kit 部署镜像（`ghcr.io/zeek-zhao/devbox-ssh:kit`）和一台 Linux 宿主机，目标是在半小时内得到一个可用的工作台栈：SSH 一个端口进容器、浏览器一个端口进全部面板。
 >
 > **阅读约定**：
@@ -9,7 +13,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | 3.0（七章刀口版，替代 v2.0 骨架版） |
+| 文档版本 | 3.1（七章刀口版；v22-GW 网关化决议修订） |
 | 发布日期 | 2026-12-15 |
 | 适用镜像 | 部署器 `ghcr.io/zeek-zhao/devbox-ssh:kit` ＋ 方案本体 `ghcr.io/zeek-zhao/devbox-ssh:<tag>` |
 | 编写依据 | docs/24-使用手册编写规范.md · docs/tasks/整改方案-20261215b.md §7/§8 |
@@ -27,11 +31,10 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 
 | 容器 | 角色 | 出现条件 | 说明 |
 |---|---|---|---|
-| `devbox` | 方案本体：Caddy 统一入口、sshd、文件共享、终端、导航页 | 常驻 | `DEPLOY_ENABLE_DSH=1` 时内置 DSH 编排面板；`DEPLOY_ENABLE_VPN=1` 时内置 Xray 代理进程（默认关） |
-| `devbox-gw` | Tailscale sidecar，与 devbox 共享网络栈 | `DEPLOY_ENABLE_TAILSCALE=1`（默认开） | userspace networking，无需宿主 TUN 设备 |
-| `devbox-magpie` | Magpie 面板与 `/v1/*` 网关 | `DEPLOY_ENABLE_MAGPIE=1`（默认开） | 与 devbox 共享数据卷（`data/.dsh` 双向可见） |
+| `devbox` | 方案本体：Caddy 统一入口、sshd、文件共享、终端、导航页 | 常驻 | `DEPLOY_ENABLE_VPN=1` 时内置 Xray 代理进程（默认关） |
+| `devbox-gw` | 网关容器（tailscaled＋Caddy＋代理生成器；sidecar 模式挂 devbox netns） | `DEPLOY_ENABLE_TAILSCALE=1`（默认开） | userspace networking，无需宿主 TUN 设备 |
 
-> 容器名随 compose 项目名派生，以安装器实际输出为准（`<待 installer 对齐>`）；上表名称与 213 现役栈实测形态一致。
+> 本方案部署 **devbox-ssh 基座容器（＋可选 devbox-gw 网关）**；DSH 与 Magpie 为独立方案，见各自手册（5.6 相关方案速查表）。上表为 v22 目标态形态，213 现役栈仍含 devbox-magpie（独立方案迁移前），栈切换待实施验收；容器名随 compose 项目名派生，以安装器实际输出为准（`<待 installer 对齐>`）。
 
 ### 1.3 端口表
 
@@ -51,9 +54,6 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 | 8082 | FileBrowser 系统视图（`/sys-share/`，只读） |
 | 7681 | ttyd 终端（`/term/`） |
 | 9090 | portal 认证门 |
-| 3081 | DSH Web（`/dsh/*`） |
-| 3430 | Magpie Web（`/magpie/*`） |
-| 3425 | Magpie Gateway（`/v1/*`） |
 | 10000 / 10001 | Xray VLESS-WS / VLESS-XHTTP（默认未启用，启用才有监听） |
 
 ### 1.4 资源要求
@@ -71,7 +71,7 @@ DevBox SSH 把「容器内 Linux 工作台」收敛成两个入口：**SSH 一�
 | 落点 | 内容 | 说明 |
 |---|---|---|
 | `~/devbox-ssh/`（问卷项 `DEPLOY_DIR`） | 安装器产物：`.env`（600）、`config.yaml`（600）、验证/日志产物 | 问卷默认值，可改 |
-| 命名卷（如 `devbox_magpie-data`、`devbox_tailscale-state`） | Magpie 数据、Tailscale 节点状态 | 卷名随 compose 项目名派生（`<待 installer 对齐>`）；213 现役栈同构实测 |
+| 命名卷（如 `devbox_tailscale-state`） | Tailscale 节点状态 | 卷名随 compose 项目名派生（`<待 installer 对齐>`）；213 现役栈同构实测 |
 | 容器内 `/home/dev/data` | FileBrowser 数据视图根 | 通过 `/file-share/` 读写，SSH/SFTP 同路径可达 |
 
 > `.env` 与 `config.yaml` 权限 600、内容含真实凭证，**严禁提交仓库或贴入文档**；手册与沟通中一律占位符。
@@ -121,7 +121,7 @@ docker run -it --rm \
 
 ### 2.3 问卷逐项讲解（终稿口径）
 
-问卷共 10 项；共享终稿口径如下（与安装器 questions.yaml 一一对应，逐字一致）：
+问卷共 8 项（v22-GW 网关化决议：删除 DEPLOY_ENABLE_DSH 与 DEPLOY_ENABLE_MAGPIE 两项，DSH 与 Magpie 能力移入独立方案）；共享终稿口径如下（与安装器 questions.yaml 一一对应，逐字一致）：
 
 ```text
 DEPLOY_DIR=~/devbox-ssh
@@ -130,8 +130,6 @@ DEPLOY_SSH_PORT=2222
 DEPLOY_IMAGE_TAG=latest（建议 digest）
 DEPLOY_ENABLE_VPN=0
 DEPLOY_ENABLE_TLS=1
-DEPLOY_ENABLE_DSH=1
-DEPLOY_ENABLE_MAGPIE=1
 DEPLOY_ENABLE_TAILSCALE=1
 DEPLOY_ADMIN_PASSWORD=自动生成
 ```
@@ -146,8 +144,6 @@ DEPLOY_ADMIN_PASSWORD=自动生成
 | `DEPLOY_IMAGE_TAG` | `latest`（建议 digest） | 方案本体镜像 tag；`latest` 为 rolling 更新源，生产建议 `stable-<yyyymmdd>` 或 digest 锚点（docs/01-镜像管理规范.md §6.5） |
 | `DEPLOY_ENABLE_VPN` | `0` | Xray 代理链路开关；默认关，`1` 时容器内起 Xray 并开放 `/vless`、`/vws` 路由 |
 | `DEPLOY_ENABLE_TLS` | `1` | `1`＝Caddy 自签证书、全站 https；`0`＝明文 http（仅内网排查用） |
-| `DEPLOY_ENABLE_DSH` | `1` | 容器内置 DSH 编排面板（`/dsh/`） |
-| `DEPLOY_ENABLE_MAGPIE` | `1` | Magpie 面板（`/magpie/`）＋ `/v1/*` 网关 |
 | `DEPLOY_ENABLE_TAILSCALE` | `1` | `devbox-gw` sidecar，三链路访问（5.4 节） |
 | `DEPLOY_ADMIN_PASSWORD` | 自动生成 | 回车留空＝安装器生成强管理密码并在完成输出中给出（5.2 节凭证获取）；也可显式传入自定义值 |
 
@@ -160,6 +156,8 @@ DEPLOY_ADMIN_PASSWORD=自动生成
 - SSH：`ssh -p 2222 dev@<宿主IP>`
 - 配置文件路径：`<DEPLOY_DIR>/config.yaml`
 - 验证结果：`PASS=<N> FAIL=0`（verify 全绿，见第 4 章）
+
+> 本命令部署产物＝**devbox-ssh 基座容器（＋可选 devbox-gw 网关）**；DSH 与 Magpie 为独立方案，见各自使用手册（5.6 相关方案速查表）。
 
 ## 3 非交互部署
 
@@ -175,8 +173,6 @@ DEPLOY_ADMIN_PASSWORD=自动生成
 | `DEPLOY_IMAGE_TAG` | `latest`（建议 digest） | 方案本体镜像 tag |
 | `DEPLOY_ENABLE_VPN` | `0` | Xray 代理链路 |
 | `DEPLOY_ENABLE_TLS` | `1` | 全站 https |
-| `DEPLOY_ENABLE_DSH` | `1` | DSH 面板 |
-| `DEPLOY_ENABLE_MAGPIE` | `1` | Magpie 面板/网关 |
 | `DEPLOY_ENABLE_TAILSCALE` | `1` | Tailscale sidecar |
 | `DEPLOY_ADMIN_PASSWORD` | 自动生成（留空/不设） | 管理密码 |
 
@@ -198,8 +194,6 @@ docker run -i --rm \
   -e DEPLOY_IMAGE_TAG=latest \
   -e DEPLOY_ENABLE_VPN=0 \
   -e DEPLOY_ENABLE_TLS=1 \
-  -e DEPLOY_ENABLE_DSH=1 \
-  -e DEPLOY_ENABLE_MAGPIE=1 \
   -e DEPLOY_ENABLE_TAILSCALE=1 \
   ghcr.io/zeek-zhao/devbox-ssh:kit
 ```
@@ -220,10 +214,9 @@ docker ps --filter name=devbox
 CONTAINER ID   IMAGE                                        STATUS         PORTS                                          NAMES
 xxxxxxxxxxxx   ghcr.io/zeek-zhao/devbox-ssh:<tag>   Up 2 minutes   0.0.0.0:8000->8000/tcp, 0.0.0.0:2222->2222/tcp   devbox
 xxxxxxxxxxxx   <tailscale 镜像>                             Up 2 minutes   （与 devbox 共享网络栈）                        devbox-gw
-xxxxxxxxxxxx   <magpie 镜像>                                Up 2 minutes   （栈内网络）                                    devbox-magpie
 ```
 
-判据：三容器 STATUS 均为 `Up`；主容器健康检查 healthy：
+判据：上表容器 STATUS 均为 `Up`；主容器健康检查 healthy：
 
 ```bash
 docker inspect -f '{{.State.Health.Status}}' devbox
@@ -308,9 +301,6 @@ cd solutions/devbox-ssh
 | FileBrowser 数据视图 | `/file-share/` | 常驻 | 读写，对应容器 `/home/dev/data` |
 | FileBrowser 系统视图 | `/sys-share/` | 常驻 | 只读，排查用 |
 | ttyd 终端 | `/term/` | 常驻 | https 下的 secure context，tmux 拖选经 OSC52 直进浏览器剪贴板 |
-| DSH 面板 | `/dsh/` | `DEPLOY_ENABLE_DSH=1` | 见 5.5 |
-| Magpie 面板 | `/magpie/` | `DEPLOY_ENABLE_MAGPIE=1` | 见 5.6 |
-| Magpie 网关 | `/v1/*` | `DEPLOY_ENABLE_MAGPIE=1` | OpenAI 兼容聚合入口 |
 | Xray 订阅/链路 | `/vless`、`/vws` | `DEPLOY_ENABLE_VPN=1` | 默认关 |
 
 ### 5.2 凭证获取
@@ -320,7 +310,6 @@ cd solutions/devbox-ssh
 | 管理密码 `<ADMIN_PASSWORD>` | 问卷留空时安装器自动生成，完成输出中给出（2.4 节） |
 | dev / root 密码 | `<DEPLOY_DIR>/config.yaml` 的 `auth.users` 段（文件 600） |
 | FileBrowser / 终端等服务登录凭证 | 随 `config.yaml` 生成；服务/凭证摘要另见容器内 `/run/devbox/SERVICES.md` |
-| Magpie 网关 key | 安装器完成输出（`/magpie/?k=<key>` 形态，`<待 installer 对齐>`） |
 | Tailscale | `DEPLOY_ENABLE_TAILSCALE=1` 时 sidecar 加入 tailnet；authkey 在 Tailscale 管理台 `login.tailscale.com/admin/settings/keys`（Auth keys 区）申请；注入方式与节点名详见 devbox-gw 使用手册（`<待 installer 对齐>`） |
 
 > 真实凭证永不入库：`.env`/`config.yaml` 均 600 且不入版本控制；文档与沟通一律占位符。
@@ -346,20 +335,9 @@ scp -P 2222 <本地文件> dev@<宿主IP>:/home/dev/data/
 | ② Tailscale IP | 经 tailnet 直达入口端口 | `http://100.x.y.z:8000`（节点上线后 `tailscale ip` 可查） |
 | ③ MagicDNS | `https://<节点名>.<tailnet>.ts.net` | 多站点 SAN 见 `config.yaml` 的 `network.hosts` |
 
-> 三链路在部署器栈中的具体终结形态（统一 8000 还是 MagicDNS 侧 443 汇聚）以安装器 compose 渲染为准（`<待 installer 对齐>`）；sidecar 为 userspace networking，无需宿主 TUN。跨网访问、节点命名与孤儿设备清理详见 devbox-gw 使用手册与 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
+> v22 目标态：三链路由 devbox-gw 网关统一提供——LAN `http://<LAN_IP>:8000/`、TS `https://<TS_IP>/`（tailscale serve 443 复用 8000）、短域名 `https://<服务短名>.<TS短名>/`；终结形态以 devbox-gw 使用手册为准（`<待 installer 对齐>`）。sidecar 为 userspace networking，无需宿主 TUN。跨网访问、节点命名与孤儿设备清理详见 devbox-gw 使用手册与 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
 
-### 5.5 DSH 面板
-
-- 入口：`https://<宿主IP>:8000/dsh/`（`DEPLOY_ENABLE_DSH=1`）。
-- 访问 Token：容器内 `docker exec devbox cat /run/devbox/dsh/url.txt` 获取带 token 的完整 URL（213 现役栈同构，`<待 installer 对齐>`）。
-
-### 5.6 Magpie 面板
-
-- 入口：`https://<宿主IP>:8000/magpie/?k=<key>`（key 见 5.2）。
-- API：`https://<宿主IP>:8000/v1/*`（OpenAI 兼容上游聚合）。
-- 双容器共享目录 `data/.dsh`：devbox 内 `/home/dev/.dsh` ↔ magpie 侧 `/data/.dsh`，会话与设置互通（v6.5 起统一 uid/gid=1000，settings.yaml 权限 600）。
-
-### 5.7 SSH 使用
+### 5.5 SSH 使用
 
 ```bash
 ssh -p 2222 dev@<宿主IP>
@@ -368,6 +346,17 @@ ssh -p 2222 dev@<宿主IP>
 - 首次密码登录后建议在 `config.yaml` 的 `auth.users[0].ssh_pubkey` 配置公钥——配置公钥后 SSH 关闭密码登录（推荐收敛口）。
 - 容器内长会话用 `tmuxs`（方案内置入口）。
 - 文件传输见 5.3 节 SFTP/scp。
+
+### 5.6 相关方案速查表
+
+v22-GW 网关化决议后，以下能力拆分为独立方案，以各自手册为准：
+
+| 能力 | 方案 / 手册 | 一句话定位 |
+|---|---|---|
+| DSH 应用层容器（基座＋DSH 组件＋Magpie 上游接线） | docs/使用手册/devbox-dsh-使用手册.md | DSH 面板宿主；对外入口由 devbox-gw 网关代理，本容器不自持对外入口 |
+| Magpie 面板与 `/v1` 网关、MCP hub | docs/使用手册/magpie-gw-使用手册.md | 网关容器＋magpie 应用两容器目标态 |
+| MCP 四站网关与 hub 注册 | docs/使用手册/mcp-gw-使用手册.md | mcp-gw.yaml 一处定义四站；端点注册进 Magpie hub |
+| 通用网关（tailscaled＋Caddy＋代理生成器、proxies.yaml） | docs/使用手册/devbox-gw-使用手册.md | 各方案对外入口统一代理 |
 
 ## 6 升级与回滚
 
@@ -399,7 +388,7 @@ docker run -it --rm \
 
 ### 6.3 数据卷说明
 
-- 升级与回滚都**不动**：命名卷（Magpie 数据、Tailscale state 等，卷名随 compose 项目名派生，`<待 installer 对齐>`）与 `<DEPLOY_DIR>` 下配置产物。
+- 升级与回滚都**不动**：命名卷（Tailscale state 等，卷名随 compose 项目名派生，`<待 installer 对齐>`）与 `<DEPLOY_DIR>` 下配置产物。
 - 删除卷＝数据丢失；执行 `[R]` 重置前先备份 `<DEPLOY_DIR>` 与确认卷清单（`docker volume ls`）。
 - `[R]` 重置是否清理数据卷，以安装器交互提示为准（`<待 installer 对齐>`；预期有明确确认步骤）。
 
@@ -417,8 +406,7 @@ docker run -it --rm \
 | 6 | 备份仓路径 401 | `GH_TOKEN` 缺 `Contents: Read` 或过期 | 换有效 fine-grained token；仅本地新装路径可不用 token |
 | 7 | 拉镜像超时 | 出网不畅（ghcr.io 慢/断） | 配置镜像加速或代理后重试；213 实测出海链路需重试 |
 | 8 | Tailscale 节点不上线 | authkey 无效/过期；同名牌孤儿设备 | `/term/` 内 `tailscale status`；孤儿设备清理与 API key 用法见 devbox-gw 使用手册 |
-| 9 | `/magpie/` 401/403 | 网关 key 不符 | 使用安装器输出中的 key（5.2 节） |
-| 10 | https 证书告警 | 自签证书（`DEPLOY_ENABLE_TLS=1` 默认） | 浏览器接受一次；或在 `config.yaml` `network.hosts` 加站点 SAN 后重启栈 |
+| 9 | https 证书告警 | 自签证书（`DEPLOY_ENABLE_TLS=1` 默认） | 浏览器接受一次；或在 `config.yaml` `network.hosts` 加站点 SAN 后重启栈 |
 
 ### 7.2 日志与产物位置
 
@@ -432,12 +420,13 @@ docker run -it --rm \
 ### 7.3 深度排查
 
 - 手册内问题先对照 docs/问题/troubleshooting-异常处理手册.md。
-- 相关案例：docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md；docs/问题/20261209-v65九项整改与crash-loop根因-magpie统一身份.md。
+- 相关案例：docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md。
 - 本手册未覆盖且安装器已实现的行为，以安装器实际输出为准并在验证走查时回填本手册。
 
 ## 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| 3.1 | 2026-12-15 | 网关化决议修订（v22-GW）：问卷 10→8 项（删 DEPLOY_ENABLE_DSH/DEPLOY_ENABLE_MAGPIE，DSH 与 Magpie 改独立方案）；容器清单删 devbox-magpie；端口表/验证/日常使用删全部 DSH/Magpie 断言；新增 5.6 相关方案速查表；对外入口统一由 devbox-gw 网关代理（目标态见 devbox-gw 使用手册） |
 | 3.0 | 2026-12-15 | 七章刀口版重写（docs/24 规范），替代 v2.0 骨架版；问卷 10 项终稿口径（DEPLOY_* 对照表）与安装器共享；`<待 installer 对齐>` 条目按手册先行流程待安装器实现后逐章实测回填 |
 | 2.0 | 2026-12-15 | 骨架版：七章大纲＋原 10 章与 guides 11 篇整篇并入（已被本版替代） |

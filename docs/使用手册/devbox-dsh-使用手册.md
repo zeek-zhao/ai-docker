@@ -1,9 +1,11 @@
 # devbox-dsh 使用手册
 
+> ⚠ **v22-draft（网关化目标态，待阶段三实施验收）**：本手册按 v22-GW 网关化决议修订——devbox-dsh 定位为「基座 + DSH 组件 + Magpie 上游接线的**应用容器**」，对外入口统一由 devbox-gw 网关代理（sidecar 模式挂本容器 netns），**本容器不自持对外入口**；部署形态目标态＝两容器（dsh 主容器 + devbox-gw 网关）。阶段三实施验收通过前，本标注不得撤销。
+
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/使用手册/devbox-dsh-使用手册.md` |
-| 版本 | v2.0（v22 阶段二 · 刀口版） |
+| 版本 | v2.1（v22-GW 网关化决议 · 定位纠正版） |
 | 日期 | 2026-12-15 |
 | 维护人 | zeek.zhao |
 | 读者假设 | 拿不到代码仓库，手里只有 kit 镜像和一台 Linux 宿主（`docs/24-使用手册编写规范.md` 刀口原则） |
@@ -11,7 +13,7 @@
 > **口径说明（诚实性声明）**
 >
 > - 本文事实源：`solutions/devbox-dsh/`（`config/dsh/` 配置契约、`tools/build/` 薄壳工具、`tests/smoke.bats` B10.5）、`docs/devbox-dsh-01-方案总览.md`、骨架版 v1.0、`docs/tasks/整改方案-20261215b.md` §7/§8。DSH 版本 **0.2.2-rc.5** 为 ghcr devbox-dsh 镜像层运行实例实测（`dsh --version` 与 `/opt/devbox/versions.json` 两处一致）。
-> - 一键部署安装器（kit installer）按 `docs/tasks/整改方案-20261215b.md` §7 与本文并行开发，**本文即其验收标准**：问卷五项参数名与默认值与 installer 代理共享终稿口径（逐字一致）。凡标注「<待 installer 对齐>」之处，以安装器实际行为为准。
+> - 一键部署安装器（kit installer）按 `docs/tasks/整改方案-20261215b.md` §7 与本文并行开发，**本文即其验收标准**：问卷七项（本方案五项＋网关联动两项）参数名与默认值与 installer 代理共享终稿口径（逐字一致）。凡标注「<待 installer 对齐>」之处，以安装器实际行为为准。
 > - 本文所有凭证一律使用占位符，不含真实密钥；示例中的 `<宿主IP>`、`<hash12>`、`<网关Key>` 等按尖括号占位符约定替换。
 
 ---
@@ -20,11 +22,13 @@
 
 ### 1.1 一句话定位
 
-devbox-dsh 是「带 DeepSeek Harness（DSH）应用层的开发容器」方案：一条 `docker run` 命令跑完问卷后，你得到一个**共享栈三容器**——`devbox`（DSH 应用层主容器）、`devbox-gw`（Tailscale sidecar，网络栈持有者与端口发布面）、`magpie`（模型网关上游）。DSH 面板经容器内 Caddy 反代，统一从 `https://<宿主IP>:8000/` 访问。
+devbox-dsh ＝「**基座 + DSH 组件 + Magpie 上游接线**的应用容器」方案：一条 `docker run` 命令跑完问卷后，你得到**两容器目标态**——`devbox`（DSH 应用层主容器：基座服务面 + DSH + Magpie 上游接线）＋ `devbox-gw`（通用网关容器：tailscaled〔可选〕＋Caddy＋代理生成器，**sidecar 模式挂本容器 netns**）。本容器**不自持对外入口**，DSH 面板统一经 devbox-gw 网关从 `https://<宿主IP>:8000/` 访问（入口验证见 devbox-gw 使用手册第 4 章）。
+
+> v22-GW 决议前旧形态为「共享栈三容器」（devbox / devbox-gw sidecar / magpie），收敛切换待实施验收；切换完成前现役栈仍按旧形态运行。
 
 ### 1.2 服务清单与端口
 
-唯一必开的宿主端口是 `8000`（问卷项 `DEPLOY_DSH_PORT`，可改），TLS 由容器内 Caddy 终结，端口发布面在 `devbox-gw` 上（宿主端口 = 容器端口，同值映射）。
+唯一必开的宿主端口是 `8000`（问卷项 `DEPLOY_DSH_PORT`，可改）。v22 目标态下端口发布面与 TLS 终结在 **devbox-gw 网关容器**（sidecar 模式挂本容器 netns，宿主端口 = 容器端口同值映射）；本容器内 Caddy 仅做栈内反代。
 
 | 服务 | 入口路径 | 容器内端口 | 说明 |
 | --- | --- | --- | --- |
@@ -39,7 +43,7 @@ devbox-dsh 是「带 DeepSeek Harness（DSH）应用层的开发容器」方案�
 | 门禁 | `/login` | 9090（`devbox`） | auth-gate，入口转发认证 |
 | SSH | 容器 22 | 可选宿主映射 | `<待 installer 对齐>`：宿主侧 SSH 端口映射策略 |
 
-> 3425/3430 为栈内端口，**不发布到宿主**；宿主侧一切流量统一走 8000 的 Caddy 入口。
+> 3425/3430 为上游栈内端口，**不发布到宿主**；宿主侧一切流量统一经 devbox-gw 网关 8000 入口（v22 目标态）。
 
 ### 1.3 与 devbox-ssh 的关系（镜像依赖）
 
@@ -47,13 +51,15 @@ devbox-dsh 是「带 DeepSeek Harness（DSH）应用层的开发容器」方案�
 
 ### 1.4 与 magpie 的关系（模型上游）
 
-DSH 自身不带模型。栈内 `magpie` 容器承担三件事：
+DSH 自身不带模型。Magpie 上游（经 `DEPLOY_MAGPIE_UPSTREAM` 接线，默认 `http://magpie:3425`）承担三件事：
 
 1. **模型网关**：OpenAI 兼容 `/v1` API（问卷项 `DEPLOY_MAGPIE_UPSTREAM` 默认 `http://magpie:3425`，即栈内容器名直连）；
 2. **模型清单**：DSH 模型选择器中 provider 名为 **Magpie**，模型 id 形如 `our-free-model/*`（如 `our-free-model/kilo-auto/free`）——`our-free-model/…` 即网关侧真实模型 id，**无 `magpie/` 前缀**（`Magpie ·` 只是 DSH 侧 provider 显示前缀）；
 3. **MCP hub**：`/mcp/magpie/hub/dsh`，DSH 会话内可直接调用网关侧 MCP 工具。
 
 若你已有外部 Magpie 网关，问卷中把 `DEPLOY_MAGPIE_UPSTREAM` 改为该地址即可（`<待 installer 对齐>`：外部上游场景的 magpie 容器行为）。
+
+> v22 目标态部署形态＝两容器（dsh 主容器 + devbox-gw 网关）；上游 Magpie 容器的归属（同栈保留 or 由 magpie-gw 方案提供）随阶段三实施收敛（`<待 contract 对齐>`）。
 
 ### 1.5 版本与资源要求
 
@@ -82,7 +88,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zh
 
 ### 2.2 问卷逐项讲解
 
-问卷共五项，**回车即采纳默认值**（默认值即本节表格所列终稿口径）：
+问卷共七项（本方案五项 ＋ devbox-gw 网关联动两项），**回车即采纳默认值**（默认值即本节表格所列终稿口径）：
 
 | 问卷项 | 默认值 | 含义 | 修改建议 |
 | --- | --- | --- | --- |
@@ -91,10 +97,12 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zh
 | `DEPLOY_MAGPIE_UPSTREAM` | `http://magpie:3425` | Magpie 网关上游基址：OpenAI 兼容 `/v1` 与 MCP hub 的反代目标（栈内容器名直连） | 已有外部网关时填其地址 |
 | `DEPLOY_ENABLE_DSH` | `1` | DSH 面板开关：`1` 启用；`0` 时 `/dsh/` 返回 503「DSH 未启用（compose: ENABLE_DSH=1）」 | 暂不用面板、只要基座服务面时置 0 |
 | `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag：`latest` 滚动最新，或 `dsh-<hash12>` 锁定具体 DSH 版本 | 生产建议锁 `dsh-<hash12>`（见第 6 章） |
+| `DEPLOY_MODE` | `sidecar` | 网关联动：网关双模式（sidecar＝挂主容器 netns、网关不发布端口；见 devbox-gw 手册 1.3） | 独立网关形态才改 |
+| `DEPLOY_UPSTREAM_CONTAINER` | `devbox-dsh` | 网关联动：网关挂接的主容器名（本方案主容器） | 主容器名定制时同步改 |
 
 ### 2.3 问卷之后发生什么
 
-问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`）→ 拉取 `ghcr.io/zeek-zhao/devbox-dsh:<DEPLOY_IMAGE_TAG>` 与配套镜像 → 依 `devbox-gw → magpie → devbox` 顺序启动三容器 → 运行内置自检（容器健康 / 入口连通 / 模型上游可达）。部署完成后终端输出入口清单与验证提示（`<待 installer 对齐>`：输出文案与自检项清单以安装器实际行为为准）。
+问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`）→ 拉取 `ghcr.io/zeek-zhao/devbox-dsh:<DEPLOY_IMAGE_TAG>` 与配套镜像 → 依 `devbox-gw → devbox` 顺序启动（两容器目标态；Magpie 上游随部署清单，见 `DEPLOY_MAGPIE_UPSTREAM` 说明，`<待 contract 对齐>`）→ 运行内置自检（容器健康 / 入口连通 / 模型上游可达）。部署完成后终端输出入口清单与验证提示（`<待 installer 对齐>`：输出文案与自检项清单以安装器实际行为为准）。
 
 ### 2.4 重复运行（幂等）
 
@@ -115,6 +123,8 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zh
 | `DEPLOY_MAGPIE_UPSTREAM` | `http://magpie:3425` | Magpie 网关上游基址 | `http://magpie:3425` |
 | `DEPLOY_ENABLE_DSH` | `1` | DSH 面板开关（1 启用 / 0 关闭） | `1` |
 | `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag | `dsh-9ff5b2c01236` |
+| `DEPLOY_MODE` | `sidecar` | 网关联动：网关双模式 | `sidecar` |
+| `DEPLOY_UPSTREAM_CONTAINER` | `devbox-dsh` | 网关联动：网关挂接的主容器名 | `devbox-dsh` |
 
 ### 3.2 非交互调用示例
 
@@ -125,6 +135,8 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   -e DEPLOY_MAGPIE_UPSTREAM=http://magpie:3425 \
   -e DEPLOY_ENABLE_DSH=1 \
   -e DEPLOY_IMAGE_TAG=latest \
+  -e DEPLOY_MODE=sidecar \
+  -e DEPLOY_UPSTREAM_CONTAINER=devbox-dsh \
   ghcr.io/zeek-zhao/devbox-dsh:kit
 ```
 
@@ -141,7 +153,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 ### 4.2 手动验证链
 
 ```bash
-# ① 三容器状态：预期 devbox / devbox-gw / magpie 均 Up（devbox healthy）
+# ① 容器状态：预期 devbox（主容器，healthy）与 devbox-gw（网关 sidecar）均 Up（两容器目标态；现役切换前旧形态另含 magpie，见 1.1）
 docker ps --filter name=devbox --filter name=magpie \
   --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
@@ -162,6 +174,8 @@ docker exec devbox cat /run/devbox/dsh/url.txt
 2. **模型列表含 `our-free-model/*`**：面板新建会话，打开模型选择器，provider 选 **Magpie**——应见到 `our-free-model/kilo-auto/free`（默认模型）等 `our-free-model/*` 条目（首播种子 23 个，另有 Magpie·Responses 侧 3 个）。列表为空 → 见 7.3。
 3. **会话自检**：新会话发送一句话，模型正常回复 = `DSH → magpie /v1 → 模型` 全链路贯通。
 4. **服务面抽查**：`https://<宿主IP>:8000/term`（Web 终端）、`/file-share`、`/`（HomePage）应可打开。
+
+> 入口三链路（LAN `http://<LAN_IP>:8000/` ／ TS `https://<TS_IP>/` ／ 短域名 `https://<服务短名>/`）由 devbox-gw 网关统一提供与验证，**验证方法见 devbox-gw 使用手册第 4 章**；本容器不自持对外入口。
 
 ### 4.3 信任来源
 
@@ -305,7 +319,7 @@ curl -k -H "Authorization: Bearer <网关Key>" https://<宿主IP>:8000/v1/models
 | --- | --- |
 | 档案播种失败（日志含 seed-failed） | 查 `/run/devbox/dsh/seed-failed` 与磁盘水位（预检 1.2×，不足时自动回落硬链接）；清理磁盘后 `docker restart devbox` |
 | 容器 unhealthy | 健康探测打在 `/login`（auth-gate）；`docker logs devbox` 查 Caddy / auth-gate 段 |
-| `devbox-gw` 未入网 | Tailscale 身份卷或鉴权未就绪；查看 `docker logs devbox-gw`（`<待 installer 对齐>`：kit 下 TS 登录方式） |
+| `devbox-gw` 未入网 | Tailscale 身份卷或鉴权未就绪；查看 `docker logs devbox-gw`；TS 四类故障与处置见 devbox-gw 使用手册第 7 章 |
 | 端口冲突（8000 被占） | 重跑安装器改 `DEPLOY_DSH_PORT`；全部入口路径不变 |
 
 ### 7.7 深度条目（docs/问题/）
@@ -331,11 +345,12 @@ curl -k -H "Authorization: Bearer <网关Key>" https://<宿主IP>:8000/v1/models
 | `solutions/devbox-dsh/tools/build/gen-dsh-plugin-list.sh` · `plugin-version-match.sh` | 薄壳工具：插件清单生成与版本匹配（B10.5） |
 | `solutions/devbox-dsh/tests/smoke.bats` | B10.5：`--magpie` 独立模式不因缺 `--dsh` 报错 |
 | `docs/tasks/整改方案-20261215b.md` §7/§8 | kit 安装器设计（/opt/installer 结构、幂等/快照/rollback）与手册先行原则 |
-| `docs/使用手册/devbox-dsh-使用手册.md` | 本文（v2.0 刀口版，自 v1.0 骨架版重写） |
+| `docs/使用手册/devbox-dsh-使用手册.md` | 本文（v2.1 定位纠正版，自 v1.0 骨架版 / v2.0 刀口版演进） |
 
 ## 修订历史
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| v2.1 | 2026-12-15 | 网关化决议修订（v22-GW）：定位纠正——「基座 + DSH 组件 + Magpie 上游接线的应用容器；对外入口由 devbox-gw 网关统一代理（sidecar 挂本容器 netns），本容器不自持对外入口」；部署形态目标态两容器；问卷契约 5+2 项（网关联动 DEPLOY_MODE / DEPLOY_UPSTREAM_CONTAINER）；第 4 章入口三链路指向网关验证章节 |
 | v1.0 | 2026-12-15 | 首版：自 `solutions/devbox-dsh/docs/使用手册.md` 上收为骨架版（仅迁移结构，未改写） |
 | v2.0 | 2026-12-15 | 刀口版重写：按 `docs/24-使用手册编写规范.md` 七章大纲组织；一键部署口径改为 kit 安装器（问卷讲解 + DEPLOY_* 对照表）；面向只有镜像的读者 |

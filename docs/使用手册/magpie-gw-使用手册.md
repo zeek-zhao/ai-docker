@@ -1,9 +1,11 @@
 # magpie-gw 使用手册（刀口版）
 
+> ⚠ **v22-draft（网关化目标态，待阶段三实施验收）**：本手册按 v22-GW 网关化决议修订——magpie-gw 栈目标形态＝**两容器**（网关容器〔复用 devbox-gw 镜像：tailscaled〔可选〕＋Caddy＋代理生成器〕＋ magpie 应用容器），替换现役三容器旧形态。阶段三实施验收通过前，本标注不得撤销；213 现役栈收敛切换亦待实施验收。
+
 | 项 | 内容 |
 | --- | --- |
 | 文档编号 | docs/使用手册/magpie-gw-使用手册.md |
-| 版本 | v2.0（v22 阶段二刀口版重写） |
+| 版本 | v2.1（v22-GW 网关化决议 · 两容器目标态） |
 | 读者 | 需要在宿主机上部署、使用、维护 magpie-gw 网关栈的工程师 |
 | 事实基准 | solutions/magpie-gw/（installer/compose/Caddyfile/tools）、docs/magpie-gw-01-方案总览.md |
 | 约定 | 所有凭证一律占位符 `<尖括号>`，本手册不含任何真实密钥；命令均可在宿主机直接复制执行 |
@@ -12,13 +14,14 @@
 
 ## 1 你将得到什么
 
-部署完成后，宿主机上会运行一套固定命名的容器栈（整机唯一，重复部署即升级同一套栈）：
+部署完成后，宿主机上会运行一套容器栈（整机唯一，重复部署即升级同一套栈）。**v22-GW 目标形态＝两容器**：
 
 | 容器 | 角色 |
 | --- | --- |
-| `magpie-gw-ts` | 网络命名空间持有者，为整栈提供受控出网通道 |
-| `magpie-gw` | 服务主体：3430 管理面板 + 3425 OpenAI 兼容网关（容器内端口，不经宿主发布） |
-| `magpie-gw-caddy` | TLS 反向代理入口，监听 netns 内 8000，由宿主发布端口对外 |
+| 网关容器（复用 devbox-gw 镜像） | supervisord 管理 tailscaled〔可选，`DEPLOY_ENABLE_TAILSCALE`〕＋ Caddy ＋ 代理生成器；TLS 反代入口，监听 8000，由宿主发布 `DEPLOY_GW_PORT`（默认 8443）对外 |
+| magpie 应用容器 | 服务主体：3430 管理面板 + 3425 OpenAI 兼容网关（容器内端口，不经宿主发布） |
+
+> 容器命名随 compose 渲染，`<待 contract 对齐>`。**现役旧形态（三容器）**：`magpie-gw`（应用）/ `magpie-gw-caddy`（TLS 入口）/ `magpie-gw-ts`（netns 持有者）——收敛切换**待实施验收**；切换完成前 213 现役栈仍为三容器形态。本文其余端口与路由说明（:8443 Caddy、:3425 上游）对两种形态均成立。
 
 **端口与入口**：宿主只发布一个 HTTPS 入口端口 `DEPLOY_GW_PORT`（默认 **8443**），所有功能都走它：
 
@@ -36,10 +39,10 @@
 | --- | --- |
 | `magpie-gw-data` | magpie `/data`：状态、插件、caller-keys、供应商配置（全部持久化） |
 | `magpie-gw-config` | 栈内共享配置（帮助页产物等） |
-| `magpie-gw_magpie-gw-ts-state` | netns/Tailscale 状态 |
+| `ts-state` 卷（卷名随 compose 派生，`<待 contract 对齐>`） | Tailscale 节点状态（网关容器 tailscaled） |
 | `caddy-data` / `caddy-config` | Caddy 证书与配置 |
 
-**前置依赖**：Docker（含 compose 插件）；宿主入口端口未被占用；（可选）备份快照仓网络可达 + 读取 Token。恢复数据时建议磁盘余量 ≥ 20GB（还原门槛 `MAGPIE_RESTORE_MIN_DISK_GB` 默认值）。
+**前置依赖**：Docker（含 compose 插件）；宿主入口端口未被占用；（可选）备份快照仓网络可达 + 读取 Token；`DEPLOY_ENABLE_TAILSCALE=1` 时还需 Tailscale 控制面可达 + auth key（问卷第 9 项）。恢复数据时建议磁盘余量 ≥ 20GB（还原门槛 `MAGPIE_RESTORE_MIN_DISK_GB` 默认值）。
 
 ---
 
@@ -53,17 +56,19 @@ docker run -it --rm \
   ghcr.io/<org>/magpie-gw:kit
 ```
 
-安装器逐项问卷（全部有默认值，回车即采用默认）：
+安装器逐项问卷（共 9 项：本方案 7 项 ＋ 网关 Tailscale 能力 2 项；全部有默认值，回车即采用默认）：
 
 | # | 问卷项 | 默认 | 讲解 |
 | --- | --- | --- | --- |
 | 1 | `DEPLOY_DIR` | `~/magpie-gw` | 部署目录：compose 渲染产物与 `.env`（含凭证）落在这里。换目录=换一套栈的位置 |
 | 2 | `DEPLOY_GW_PORT` | `8443` | 宿主 HTTPS 入口端口。被占用就换一个（如 9443），部署后用新端口访问 |
 | 3 | `DEPLOY_MAGPIE_WEB_KEY` | 自动生成 | 面板登录 Key。浏览器访问 `/magpie/?k=<此值>` 即登录；它就是面板的"密码"，勿外泄 |
-| 4 | `DEPLOY_MAGPIE_GW_USAGE_KEY` | 自动生成 | 网关 usage Key（Bearer）。发给 DSH 等调用方调用 `/v1/*`、`/mcp/*` 用 |
+| 4 | `DEPLOY_GATEWAY_KEY` | 自动生成 | 网关 usage Key（Bearer）。发给 DSH 等调用方调用 `/v1/*`、`/mcp/*` 用（v22 契约改名，原 `DEPLOY_MAGPIE_GW_USAGE_KEY`） |
 | 5 | `DEPLOY_HELP_PASSWORD` | 自动生成 | `/help` 帮助页密码（账号固定 `help`）。安装器负责生成 bcrypt 哈希写入栈内，你只需记住明文 |
 | 6 | `DEPLOY_BACKUP_REPO` | 空（可选） | 备份快照仓 URL（如 `github.com/<org>/backup`）。填了则部署时拉取该主机最新快照作为配置源；留空则全新生成一套凭证 |
 | 7 | `DEPLOY_IMAGE_TAG` | `latest` | magpie 运行镜像 tag。生产建议 `stable`（每日发布链的最新稳定版） |
+| 8 | `DEPLOY_ENABLE_TAILSCALE` | `1` | 网关 Tailscale 能力开关：`1`＝网关容器 tailscaled 入 tailnet（TS 侧链路）；`0`＝纯 LAN 代理，问卷跳过第 9 项 |
+| 9 | `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填，secret 不回显） | Tailscale auth key（login.tailscale.com → Settings → Keys 生成）；缺失时安装器拒绝继续 |
 
 部署流程：渲染 compose 与 env → 拉取镜像并启动容器栈 → **末尾自动执行自检**（六模式 18 项，见第 4 章）→ 输出凭证摘要。
 
@@ -80,10 +85,12 @@ docker run -it --rm \
 | `DEPLOY_DIR` | `~/magpie-gw` | 部署目录 |
 | `DEPLOY_GW_PORT` | `8443` | 宿主 HTTPS 入口端口 |
 | `DEPLOY_MAGPIE_WEB_KEY` | 自动生成 | 面板登录 Key |
-| `DEPLOY_MAGPIE_GW_USAGE_KEY` | 自动生成 | 网关 usage Key（Bearer） |
+| `DEPLOY_GATEWAY_KEY` | 自动生成 | 网关 usage Key（Bearer）（v22 契约改名，原 `DEPLOY_MAGPIE_GW_USAGE_KEY`） |
 | `DEPLOY_HELP_PASSWORD` | 自动生成 | `/help` 帮助页密码（账号 `help`） |
 | `DEPLOY_BACKUP_REPO` | 空（可选） | 备份快照仓 URL；私有仓需同时传入读取 Token（如 `-e GH_TOKEN=...`） |
 | `DEPLOY_IMAGE_TAG` | `latest` | magpie 运行镜像 tag |
+| `DEPLOY_ENABLE_TAILSCALE` | `1` | 网关 Tailscale 能力开关 |
+| `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填） | Tailscale auth key |
 
 覆盖优先级：环境变量 > 问卷默认值。
 
@@ -95,9 +102,11 @@ docker run --rm \
   -e DEPLOY_DIR=/opt/magpie-gw \
   -e DEPLOY_GW_PORT=8443 \
   -e DEPLOY_MAGPIE_WEB_KEY='<web_key>' \
-  -e DEPLOY_MAGPIE_GW_USAGE_KEY='<usage-key>' \
+  -e DEPLOY_GATEWAY_KEY='<usage-key>' \
   -e DEPLOY_HELP_PASSWORD='<help-密码>' \
   -e DEPLOY_IMAGE_TAG=stable \
+  -e DEPLOY_ENABLE_TAILSCALE=1 \
+  -e DEPLOY_TS_AUTHKEY='<你的authkey>' \
   ghcr.io/<org>/magpie-gw:kit
 ```
 
@@ -205,7 +214,7 @@ docker run --rm \
 | --- | --- | --- |
 | API 返回 401 | Key 错/未带：三类入口三种凭证——`/v1/*`、`/mcp/*` 用 Bearer 网关 Key；`/magpie/?k=` 用 web_key；`/help` 用 `help` + 密码 | 核对调用方用的是哪类入口的哪个凭证；凭证变更后必须重跑安装器使新 env 生效 |
 | 面板 200 但空白页 | Host 头问题：面板按 Host 头判定访问基址，前置链路改写了 Host 就会渲染空白、`?k=` 也不落 303 | 直连 `https://<宿主IP>:8443` 验证；不要再叠一层会改写 Host 的反代。详见 docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md |
-| 自检 000 / 网关 502（上游不可达） | `magpie-gw` 容器未起来或不健康 | `docker ps` 看三容器是否 healthy；`docker logs magpie-gw` 看启动日志；`/v1/models` 清单为空多为内置模型服务未自启（陈旧 `service.lock` 信号），`docker restart magpie-gw` 后重试 |
+| 自检 000 / 网关 502（上游不可达） | `magpie-gw` 容器未起来或不健康 | `docker ps` 看容器是否 healthy（目标态两容器 / 现役三容器）；`docker logs magpie-gw` 看启动日志；`/v1/models` 清单为空多为内置模型服务未自启（陈旧 `service.lock` 信号），`docker restart magpie-gw` 后重试 |
 | 填了备份仓但部署报拉取失败 | 快照仓不可达/无匹配快照/Token 失效 | 安装器会打印候选快照清单与 [FATAL] 原因；检查 `GH_TOKEN`（优先级 GH_TOKEN > GITHUB_TOKEN > 配置内 token）、网络与仓权限；应急可改 `--file` 本地配置或留空备份仓全新生成 |
 
 更多案例见 docs/问题/：
@@ -221,4 +230,5 @@ docker run --rm \
 
 | 日期 | 版本 | 说明 |
 | --- | --- | --- |
+| 2026-12-15 | v2.1 | 网关化决议修订（v22-GW）：架构章改两容器目标态（网关容器复用 devbox-gw 镜像：tailscaled〔可选〕＋Caddy＋代理生成器 ＋ magpie 应用容器）；现役三容器（magpie-gw / magpie-gw-caddy / magpie-gw-ts）标注旧形态、收敛切换待实施验收；问卷契约 7→9 项（+DEPLOY_ENABLE_TAILSCALE / DEPLOY_TS_AUTHKEY；DEPLOY_MAGPIE_GW_USAGE_KEY 契约改名 DEPLOY_GATEWAY_KEY）；help 页/面板/hub 各节 :8443/:3425 端口与路由事实不变 |
 | 2026-12-15 | v2.0 | 按 docs/24-使用手册编写规范.md 重写为刀口版七章；DEPLOY_* 口径与 v22 安装器 questions.yaml 逐字对齐 |
