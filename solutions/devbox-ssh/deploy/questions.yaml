@@ -1,0 +1,54 @@
+# =============================================================================
+# questions.yaml —— devbox-ssh 一键部署问卷（v22 阶段二 installer 公共框架）
+# 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
+# schema v1：schema/solution/project/image_repo + questions[]（var/prompt/default/
+#            validate/secret/gen/required）；default: auto = 安装器自动生成
+# 校验：python3 -c "import yaml;yaml.safe_load(open('questions.yaml',encoding='utf-8'))"
+# =============================================================================
+schema: v1
+solution: devbox-ssh
+project: devbox-ssh
+image_repo: ghcr.io/zeek-zhao/devbox-ssh
+questions:
+  - var: DEPLOY_DIR
+    prompt: "部署目录（compose.yml/.env 落放处）"
+    default: "~/devbox-ssh"
+    validate: path
+  - var: DEPLOY_WEB_PORT
+    prompt: "Web 页面端口（Caddy，唯一必开）"
+    default: "8000"
+    validate: port
+  - var: DEPLOY_SSH_PORT
+    prompt: "SSH 宿主端口（0=不发布）"
+    default: "2222"
+    validate: port0
+  - var: DEPLOY_IMAGE_TAG
+    prompt: "镜像 tag"
+    default: "latest"
+    validate: tag
+  - var: DEPLOY_ENABLE_VPN
+    prompt: "启用 VPN（openconnect）？1/0"
+    default: "0"
+    validate: bool
+  - var: DEPLOY_ENABLE_TLS
+    prompt: "启用 TLS（Caddy 自签）？1/0"
+    default: "1"
+    validate: bool
+  - var: DEPLOY_ENABLE_DSH
+    prompt: "启用 DSH 面板路由？1/0"
+    default: "1"
+    validate: bool
+  - var: DEPLOY_ENABLE_MAGPIE
+    prompt: "启用 Magpie 面板路由？1/0"
+    default: "1"
+    validate: bool
+  - var: DEPLOY_ENABLE_TAILSCALE
+    prompt: "启用 Tailscale？1/0"
+    default: "1"
+    validate: bool
+  - var: DEPLOY_ADMIN_PASSWORD
+    prompt: "管理员密码（镜像内入口消费接线，待镜像批次）"
+    default: "auto"
+    validate: min16
+    secret: true
+    gen: password

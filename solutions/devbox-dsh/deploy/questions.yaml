@@ -1,0 +1,29 @@
+# =============================================================================
+# questions.yaml —— devbox-dsh 一键部署问卷（v22 阶段二 installer 公共框架）
+# 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
+# =============================================================================
+schema: v1
+solution: devbox-dsh
+project: devbox-dsh
+image_repo: ghcr.io/zeek-zhao/devbox-dsh
+questions:
+  - var: DEPLOY_DIR
+    prompt: "部署目录（compose.yml/.env 落放处）"
+    default: "~/devbox-dsh"
+    validate: path
+  - var: DEPLOY_DSH_PORT
+    prompt: "Web 页面端口（Caddy；宿主/TS 同端口）"
+    default: "8000"
+    validate: port
+  - var: DEPLOY_MAGPIE_UPSTREAM
+    prompt: "Magpie 网关地址（DSH provider 基址）"
+    default: "http://magpie:3425"
+    validate: url
+  - var: DEPLOY_ENABLE_DSH
+    prompt: "启用 DSH 面板？1/0"
+    default: "1"
+    validate: bool
+  - var: DEPLOY_IMAGE_TAG
+    prompt: "镜像 tag"
+    default: "latest"
+    validate: tag

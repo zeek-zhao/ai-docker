@@ -1,0 +1,115 @@
+# =============================================================================
+# compose.yml.tmpl —— magpie-gw 一键部署编排模板（v22 阶段二 installer 公共框架）
+# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$；
+#       DEPLOY_HELP_HASH_BCRYPT 在排除名单——保留该占位由
+#       compose 经 --env-file 插值，防 bcrypt 值截断）。
+# 与 solutions/magpie-gw/docker-compose.yml（现役 v1.0）同构：3 容器、固定容器名、
+# external 固定卷名；差异仅为 DEPLOY_* 变量化与 GW_PORT 发布。
+# kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
+# =============================================================================
+name: magpie-gw
+
+services:
+  # ── Tailscale（节点名固定 magpie-ts；身份持久卷，重建不变）─────────────────
+  magpie-ts:
+    image: ghcr.io/zeek-zhao/tailscale:latest
+    dns:   # v20-P4.5：netns 级 DNS（musl AAAA 并发偶发超时绕开）
+      - 223.5.5.5
+      - 119.29.29.29
+    container_name: magpie-gw-ts   # 固定名：整机唯一栈契约
+    hostname: magpie-ts            # 用户批示：节点名固定 magpie-ts
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - TS_HOSTNAME=magpie-ts
+      - TS_AUTHKEY=${DEPLOY_TS_AUTHKEY}   # 空=交互登录（docker logs magpie-gw-ts 查 URL）
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_EXTRA_ARGS=--accept-dns=false
+    ports:
+      - "${DEPLOY_GW_PORT}:8000"   # 宿主发布：netns 内 Caddy 8000（TS 网内走 :443 无需发布）
+    volumes:
+      - magpie-gw-ts-state:/var/lib/tailscale    # 独立身份卷：与 devbox 项目互不干扰
+    healthcheck:
+      test: ["CMD-SHELL", "tailscale status --peers=false >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ── Magpie 纯网关（gateway:3425 + web 面板:3430，TS 网内直达）───────────────
+  magpie:
+    image: ${DEPLOY_IMAGE}
+    network_mode: "service:magpie-ts"            # 共享 TS 网络栈（唯一对外形态）
+    container_name: magpie-gw                    # 固定名
+    restart: unless-stopped
+    depends_on:
+      magpie-ts:
+        condition: service_started
+    entrypoint: ["sh", "/opt/magpie-glue/docker-entrypoint.sh"]
+    environment:
+      MAGPIE_WEB_KEY: "${DEPLOY_MAGPIE_WEB_KEY}"      # 面板登录 key（16+ 字符）
+      MAGPIE_GATEWAY_KEY: "${DEPLOY_MAGPIE_GATEWAY_KEY}"    # 种入 caller-keys（serve 模式自动注册）
+      MAGPIE_PROVIDERS: ""                             # 上游供应商种子（仅本地，问卷外）
+      MAGPIE_CONSOLE_AUTO: "1"
+      MAGPIE_TRUST_PROXY: "1"
+      MAGPIE_ALLOW_IPS: "100.64.0.0/10,127.0.0.0/8,10.22.67.0/24"
+      MAGPIE_REDACT: "1"
+      MAGPIE_UID: "1000"
+      MAGPIE_GID: "1000"
+      GH_TOKEN: ""                                     # 备份仓 PAT（问卷外进阶项）
+      NO_PROXY: "127.0.0.1,localhost,.local,100.64.0.0/10"
+      TZ: Asia/Shanghai
+      LANG: zh_CN.UTF-8
+    volumes:
+      - magpie-gw-data:/data                     # HOME=MAGPIE_HOME=/data：state+插件+caller-keys
+      - magpie-gw-config:/config
+      - ${DEPLOY_GLUE_MOUNT}:/opt/magpie-glue:ro   # glue 入口（kit 形态挂接点待镜像批次）
+    healthcheck:
+      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ || true); [ -n \"$$code\" ] && [ \"$$code\" != 000 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ── Caddy HTTPS 强制入口（R1/R2/R5/R6 · 见 caddy/Caddyfile）────────────────
+  caddy:
+    image: ghcr.io/zeek-zhao/caddy:2
+    network_mode: "service:magpie-ts"            # 与 magpie 同 netns → 上游 127.0.0.1:3430/3425
+    container_name: magpie-gw-caddy              # 固定名
+    restart: unless-stopped
+    depends_on:
+      magpie-ts:
+        condition: service_started
+    environment:
+      CADDY_GATEWAY_KEYS: "${DEPLOY_CADDY_GATEWAY_KEYS}"  # 三把 Key「|」分隔（骨架=部署用 key 兜底，三把分离待镜像批次）
+      HELP_USER: "help"                            # /help 密码门（唯一源=备份配置 credentials.help_password）
+      HELP_HASH: "${DEPLOY_HELP_HASH_BCRYPT}"   # 排除名单：compose 从 .env 插值（防 $ 截断）
+      PANEL_HOST: "${DEPLOY_PANEL_HOST}"
+      LAN_IP: "${DEPLOY_LAN_IP}"
+      TS_DNS_SUFFIX: "${DEPLOY_TS_DNS_SUFFIX}"
+    volumes:
+      - ${DEPLOY_CADDYFILE}:/etc/caddy/Caddyfile:ro   # deploy-up 渲染后注入绝对路径（kit 形态待镜像批次）
+      - ${DEPLOY_GEN_DIR}/wildcard.crt:/etc/caddy/certs/wildcard.crt:ro
+      - ${DEPLOY_GEN_DIR}/wildcard.key:/etc/caddy/certs/wildcard.key:ro
+      - ${DEPLOY_HELP_MOUNT}:/srv/help/index.html:ro   # gen-help.sh 产出（kit gen 链待镜像批次）
+      - ${DEPLOY_HELP_REPORT_MOUNT}:/srv/help/quality-report.html:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S --spider --no-check-certificate https://127.0.0.1:8000/ 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|3[0-9][0-9]|401)' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  # 批示（2026-12-12）：显式 external 复用宿主已有同名卷（消除「非 compose 创建」警告，数据零迁移）
+  magpie-gw-ts-state: {name: magpie-gw_magpie-gw-ts-state}   # TS 节点身份
+  magpie-gw-data: {name: magpie-gw_magpie-gw-data}
+  magpie-gw-config: {name: magpie-gw_magpie-gw-config}
+  caddy-data: {name: magpie-gw_caddy-data}           # internal CA（重建保留）
+  caddy-config: {name: magpie-gw_caddy-config}

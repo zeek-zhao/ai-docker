@@ -1,0 +1,32 @@
+# =============================================================================
+# questions.yaml —— devbox-ts 一键部署问卷（v22 阶段二 installer 公共框架）
+# 口径：v22 问卷项终稿（五方案手册同步使用，逐字一致；env 变量名是契约）
+# DEPLOY_TS_AUTHKEY 为必填项：非交互模式必须以环境变量提供，否则安装器终止。
+# =============================================================================
+schema: v1
+solution: devbox-ts
+project: devbox-ts
+image_repo: ghcr.io/zeek-zhao/devbox-ts
+questions:
+  - var: DEPLOY_DIR
+    prompt: "部署目录（compose.yml/.env 落放处）"
+    default: "~/devbox-ts"
+    validate: path
+  - var: DEPLOY_TS_AUTHKEY
+    prompt: "Tailscale auth key（必填，tskey-auth-…，输入不回显）"
+    default: ""
+    validate: nonempty
+    secret: true
+    required: true
+  - var: DEPLOY_TS_NODE_NAME
+    prompt: "Tailscale 节点名（首启生成后持久化）"
+    default: "devbox-ts"
+    validate: nonempty
+  - var: DEPLOY_WEB_PORT
+    prompt: "Web 页面端口（与上游主容器对齐；独立部署不发布）"
+    default: "8000"
+    validate: port
+  - var: DEPLOY_IMAGE_TAG
+    prompt: "镜像 tag"
+    default: "latest"
+    validate: tag

@@ -1,0 +1,41 @@
+# =============================================================================
+# compose.yml.tmpl —— devbox-ssh 一键部署编排模板（v22 阶段二 installer 公共框架）
+# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）
+# 变量清单唯一来源：templates/env.tmpl；问卷契约：questions.yaml
+# 与 solutions/devbox-ssh/docker-compose.yml（现役）同构，差异仅为 DEPLOY_* 变量化；
+# ENABLE_*/ADMIN_PASSWORD 为问卷值透传（容器入口消费接线待镜像批次）。
+# kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
+# =============================================================================
+name: devbox-ssh
+
+services:
+  devbox-ssh:
+    image: ${DEPLOY_IMAGE}
+    pull_policy: ${PULL_POLICY}   # ghcr.io 镜像=always（保新）；本地/CI 覆盖=missing（install 口径）
+    container_name: devbox-ssh
+    hostname: devbox-ssh
+    environment:
+      DEVBOX_CONFIG: /etc/devbox/config.yaml
+      TZ: Asia/Shanghai
+      WEB_PORT: "${DEPLOY_WEB_PORT}"
+      ENABLE_TLS: "${DEPLOY_ENABLE_TLS}"
+      ENABLE_VPN: "${DEPLOY_ENABLE_VPN}"
+      ENABLE_DSH: "${DEPLOY_ENABLE_DSH}"
+      ENABLE_MAGPIE: "${DEPLOY_ENABLE_MAGPIE}"
+      ENABLE_TAILSCALE: "${DEPLOY_ENABLE_TAILSCALE}"
+      ADMIN_PASSWORD: "$DEPLOY_ADMIN_PASSWORD"   # 管理员密码（容器入口消费接线，待镜像批次）
+      GH_TOKEN: "${DEPLOY_GH_TOKEN}"                # 备份仓模式进阶项（问卷外；默认空）
+      CONFIG_REPO: "${DEPLOY_CONFIG_REPO}"          # 同上
+    ports:
+      - "${DEPLOY_WEB_PORT}:${DEPLOY_WEB_PORT}"     # 唯一必开：Caddy 页面
+${DEPLOY_SSH_PORT_BLOCK}
+    volumes:
+      - "${DEPLOY_CONFIG_FILE}:/etc/devbox/config.yaml:ro"   # 唯一配置源（kit init 生成，待镜像批次）
+    entrypoint: ["/usr/local/bin/entrypoint"]
+    healthcheck:
+      # WEB_PORT 双 $$ 由容器内 shell 运行时解析（compose 转义口径，与现役编排一致）
+      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:$${WEB_PORT:-8443}/login | grep -qE '200|302'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped

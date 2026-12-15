@@ -1,0 +1,81 @@
+# =============================================================================
+# compose.yml.tmpl —— devbox-dsh 一键部署编排模板（v22 阶段二 installer 公共框架）
+# 渲染：installer-lib ins_render_compose（严格 VAR 占位替换；值内 $ 自动转义 $$）
+# 与 solutions/devbox-dsh/docker-compose.yml（现役）同构的骨架子集：
+#   devbox-ts sidecar（网络栈持有者+端口发布）+ devbox 主容器（共享 netns）；
+#   ts-cleanup 手动 profile 服务暂略（待镜像批次随镜像接线一并补齐）。
+# 数据卷口径与现役一致：./data ./config ./mcp-servers 相对部署目录 bind + tailscale-state 卷。
+# kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
+# =============================================================================
+name: devbox-dsh
+
+services:
+  devbox-ts:
+    image: ghcr.io/zeek-zhao/tailscale:latest   # nightly 同步副本（D7/D8）；digest 锁定见 mirrors.lock.json
+    container_name: devbox-dsh-ts
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TS_AUTHKEY: "${DEPLOY_TS_AUTHKEY}"     # 空则容器日志打印交互登录 URL（v14 口径）
+      TS_HOSTNAME: "${DEPLOY_TS_NODE_NAME:-devbox-dsh}"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      TS_EXTRA_ARGS: --accept-dns=false
+    ports:
+      - "${DEPLOY_DSH_PORT}:${DEPLOY_DSH_PORT}"   # v15: Caddy 监听=$WEB_PORT，宿主/TS 同端口
+      - "${DEPLOY_SSH_PORT:-2222}:22"
+    healthcheck:
+      test: ["CMD-SHELL", "tailscale status --peers=false >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  devbox:
+    image: ${DEPLOY_IMAGE}
+    container_name: devbox-dsh
+    restart: unless-stopped
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    network_mode: "service:devbox-ts"   # D1：共享 TS 网络栈；不得再声明 networks/ports
+    depends_on:
+      devbox-ts:
+        condition: service_healthy   # D5：先入网
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sk -o /dev/null --max-time 5 https://127.0.0.1:${DEPLOY_DSH_PORT}/login || curl -s -o /dev/null --max-time 5 http://127.0.0.1:${DEPLOY_DSH_PORT}/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    environment:
+      HOST_UID: "1000"
+      HOST_GID: "1000"
+      DEV_USER: "${DEPLOY_DEV_USER:-dev}"
+      DEVBOX_DEV_PASSWORD: "${DEPLOY_ADMIN_PASSWORD}"   # 容器凭据（待镜像批次接问卷凭据链，默认空）
+      ROOT_PASSWORD: "${ROOT_PASSWORD}"
+      WEB_PORT: "${DEPLOY_DSH_PORT}"
+      SSH_PORT: "${DEPLOY_SSH_PORT}"
+      TZ: Asia/Shanghai
+      ENABLE_TLS: "1"
+      ENABLE_TAILSCALE: "1"
+      ENABLE_DSH: "${DEPLOY_ENABLE_DSH}"
+      MAGPIE_GW_URL: "${DEPLOY_MAGPIE_UPSTREAM}"   # DSH provider 网关 API 基址（v20 D2）
+      ENABLE_MAGPIE: "1"
+      MAGPIE_PANEL_BASE: "https://127.0.0.1:${DEPLOY_DSH_PORT}"
+      MAGPIE_API_BASE: "${DEPLOY_MAGPIE_UPSTREAM}"
+      MAGPIE_GATEWAY_KEY: ""
+      MAGPIE_WEB_KEY: ""
+      LANG: zh_CN.UTF-8
+    volumes:
+      - ./data:/home/dev/data
+      - ./config:/run/wb-config:ro
+      - ./mcp-servers:/opt/mcp-servers   # MCP servers（stdio）持久安装目录
+
+volumes:
+  tailscale-state: {}   # devbox-ts 身份（节点密钥）持久化
