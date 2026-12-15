@@ -9,6 +9,12 @@ BACKUP_REPO="${BACKUP_REPO:-}"            # 通道 B：无挂载配置时从备�
 TOKEN_FILE="${MCP_GW_TOKEN_FILE:-$HOME/.config/mcp-gw/backup.token}"
 HERE=/opt/mcp-gw
 
+# 0) 一次性命令模式：docker run <image> <cmd…> 直接执行用户命令（CI 摸底/调试），跳过初始化
+if [[ "$#" -gt 0 ]]; then
+  echo "$TAG 一次性命令模式：exec $*"
+  exec "$@"
+fi
+
 echo "$TAG ── mcp-gw 启动初始化 ──"
 
 # 1) 配置定位：挂载文件 > 备份仓拉取（容器内 fetch-legacy 迁移或 fetch 本方案快照）

@@ -12,7 +12,7 @@ _lib=""
 for _c in "${HERE}/common/backup-lib.sh" "${HERE}/../common/backup-lib.sh" "${HERE}/../../common/backup-lib.sh" /kit/common/backup-lib.sh; do
   [ -f "$_c" ] && { _lib="$_c"; break; }
 done
-[ -n "$_lib" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（探测链：HERE/common、HERE/../common、HERE/../../common、/kit/common）" >&2; exit 1; }
+[ -n "$_lib" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（探测链：HERE/common、HERE/../common、HERE/../../common、/kit/common；镜像应自包含 /opt/mcp-gw/common/，若缺失请重建镜像）" >&2; exit 1; }
 # shellcheck source=/dev/null
 source "$_lib"
 YAML_SRC="${HERE}/deploy/mcp-gw.yaml"

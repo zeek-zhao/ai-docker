@@ -36,6 +36,10 @@ jobs:
           username: ${{ github.repository_owner }}   # ghcr Basic 用户名须为 token 属主（owner 用户名）；actor=登录名，曾致 denied/403
           password: ${{ secrets.GH_PAT }}            # fine-grained PAT（packages write；实测 push scope 交换后 blob HEAD 404）
 
+      - name: Prep common（公共库并入构建上下文）
+        run: |
+          mkdir -p solutions/mcp-gw/common
+          cp common/backup-lib.sh solutions/mcp-gw/common/backup-lib.sh
       - uses: docker/build-push-action@v6
         with:
           context: solutions/mcp-gw
