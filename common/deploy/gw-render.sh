@@ -23,6 +23,10 @@
 #   caddy validate 复核。每条目生成一个 handle_path /proxies/<name>/* 块反代
 #   127.0.0.1:<port>（sidecar 模式网关与上游同 netns 走回环；standalone 分支以注释
 #   内联保留，按部署 .env 替换上游地址）。
+# /selftest 自检状态页路由（v24 SV-2 · 决议 B）：每个站点块 route 内、proxies 之前
+#   渲染 handle /selftest/* → file_server（root=${ST_SERVE_ROOT:-/opt/devbox/gw/selftest}，
+#   compose 只读挂载部署目录 selftest/；install 首轮自检写入 results.json 与 index.html）；
+#   /selftest 无斜杠 308 跳 /selftest/；最小配置（退出码 3）同样保留该路由。
 # 退出码：0 成功；1 其他错误（PyYAML 缺失 / caddy validate 不通过）；
 #   2 配置缺失（LAN_IP 空 / proxies.yaml 缺失或 schema 违规 / TS=1 而 TS_IP 空）；
 #   3 渲染空（全条目被开关关闭——stderr 告警，仍写最小 Caddyfile 保持监听）。
@@ -113,6 +117,7 @@ web_port = (os.environ.get("WEB_PORT") or "8000").strip()
 ts_on = (os.environ.get("ENABLE_TAILSCALE") or "1").strip().lower() in ("1", "true", "yes")
 tls_cert = os.environ.get("TLS_CERT") or "/var/lib/devbox/tls/cert.pem"
 tls_key = os.environ.get("TLS_KEY") or "/var/lib/devbox/tls/key.pem"
+st_serve_root = os.environ.get("ST_SERVE_ROOT") or "/opt/devbox/gw/selftest"
 
 if not re.fullmatch(r"[0-9]+", web_port) or not (1 <= int(web_port) <= 65535):
     die(2, "WEB_PORT 非法（须 1-65535）：%r" % web_port)
@@ -169,6 +174,17 @@ def site_block(title, addr, tls_note):
     L.append("\ttls %s %s" % (tls_cert, tls_key))
     L.append("\tencode zstd gzip")
     L.append("\troute {")
+    # /selftest 自检状态页（v24 SV-2 · 决议 B）：静态服务部署目录 selftest/
+    # （results.json + index.html，compose 只读挂载；install 首轮自检写入）。
+    # 置于 proxies 之前：状态页路由优先于反代条目。
+    L.append("\t\tredir /selftest /selftest/ 308")
+    L.append("\t\thandle /selftest/* {")
+    L.append("\t\t\turi strip_prefix /selftest")
+    L.append("\t\t\tfile_server {")
+    L.append("\t\t\t\troot %s" % st_serve_root)
+    L.append("\t\t\t\tindex index.html")
+    L.append("\t\t\t}")
+    L.append("\t\t}")
     for e in rendered:
         note = ("；%s" % e["note"]) if e["note"] else ""
         L.append("\t\t# %s -> 127.0.0.1:%d（feature=%s%s）" % (e["name"], e["port"], e["feature"], note))
@@ -220,6 +236,15 @@ if not rendered:
         "%s {" % ("https://%s:%d" % (host(lan_ip), web_port)),
         "\ttls %s %s" % (tls_cert, tls_key),
         "\troute {",
+        "\t\t# /selftest 自检状态页（v24 SV-2 · 决议 B）：最小配置下仍保持可用",
+        "\t\tredir /selftest /selftest/ 308",
+        "\t\thandle /selftest/* {",
+        "\t\t\turi strip_prefix /selftest",
+        "\t\t\tfile_server {",
+        "\t\t\t\troot %s" % st_serve_root,
+        "\t\t\t\tindex index.html",
+        "\t\t\t}",
+        "\t\t}",
         "\t\trespond 404",
         "\t}",
         "}",

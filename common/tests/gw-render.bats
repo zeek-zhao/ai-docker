@@ -11,6 +11,8 @@
 #   ⑦ 退出码语义：2=LAN_IP 缺失 / 2=proxies 缺失 / 2=TS=1 无 TS_IP；
 #      3=全条目被开关关闭（告警但写最小 Caddyfile）
 #   ⑧ bash -n 全部 gw 脚本 + 夹具 YAML python3 可解析
+#   ⑨ /selftest 自检状态页路由（v24 SV-2 · 决议 B）：三站点块各一处
+#     （redir 308 + handle file_server root 挂载点）；TS=0 最小配置保留该路由
 # 运行：仓根 `bats common/tests/gw-render.bats`（host 213 Bats 1.2.1）；
 #   bats 缺失环境兜底：python3 common/tests/gw-render-test.py（等价断言，用例一一对应）。
 # 离线：无网络/docker 依赖；GW_VALIDATE=0 跳过 caddy validate（离线主机无 caddy）。
@@ -145,4 +147,25 @@ assert len(a) == 6 and len(g) == 5, (len(a), len(g))
 assert a[2]["port"] == 8081 and a[2]["feature"] == "ENABLE_FILES"
 assert a[3]["scheme"] == "https" and g[-1].get("skip") is True
 PY
+}
+
+@test "⑨ /selftest 自检状态页路由（v24 SV-2）：三站点块各一处 + 最小配置保留" {
+  run env LAN_IP=192.168.1.10 TS_IP=100.100.2.5 TS_NAME=devbox-gw WEB_PORT=8000 \
+    ENABLE_TAILSCALE=1 ENABLE_FILES=1 ENABLE_DSH=1 ENABLE_MAGPIE=1 ENABLE_MCPGW=1 \
+    GW_VALIDATE=0 bash "$RENDER" --proxies "$FIX/proxies.yaml" --out "$T/out"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'handle /selftest/\*' "$T/out")" -eq 3 ]
+  [ "$(grep -c 'redir /selftest /selftest/ 308' "$T/out")" -eq 3 ]
+  grep -q 'root /opt/devbox/gw/selftest' "$T/out"
+  grep -q 'index index.html' "$T/out"
+  # proxies 之前接线（状态页路由优先于反代条目）：首个 handle /selftest 行号 < 首个 handle_path 行号
+  [ "$(grep -n 'handle /selftest/\*' "$T/out" | head -1 | cut -d: -f1)" \
+    -lt "$(grep -n 'handle_path /proxies/' "$T/out" | head -1 | cut -d: -f1)" ]
+  # TS=0 全关场景（exit 3 最小配置）仍保留 /selftest 路由
+  run env LAN_IP=192.168.1.10 WEB_PORT=8000 ENABLE_TAILSCALE=0 ENABLE_FILES=0 \
+    ENABLE_DSH=0 ENABLE_MAGPIE=0 ENABLE_MCPGW=0 GW_VALIDATE=0 \
+    bash "$RENDER" --proxies "$FIX/proxies-gated.yaml" --out "$T/min"
+  [ "$status" -eq 3 ]
+  grep -q 'handle /selftest/\*' "$T/min"
+  [ "$(grep -c 'handle_path' "$T/min")" -eq 0 ]
 }

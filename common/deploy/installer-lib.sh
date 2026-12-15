@@ -983,6 +983,43 @@ ins_run_verify() { # <deploy_dir> <solution_deploy_dir>：verify 钩子（有则
 }
 
 # -----------------------------------------------------------------------------
+# 首轮自检（v24 SV-2 · 决议 B）：install 渲染完 + up 后自动跑 st_run_all --level all
+#   状态页与 results.json 落位部署目录 selftest/（compose 只读挂载 → gw /selftest 路由）；
+#   失败不影响部署完成态，仅显著告警并给出排查命令。
+# -----------------------------------------------------------------------------
+ins_run_selftest() { # <deploy_dir> <solution_deploy_dir>
+    local ddir="$1" sdir="$2"
+    command -v python3 >/dev/null 2>&1 || { ins_log "无 python3，跳过首轮自检"; return 0; }
+    # selftest-lib.sh 与本库同目录（仓内布局 common/deploy/）；回退方案 deploy 目录
+    local lib; lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/selftest-lib.sh"
+    [ -f "$lib" ] || lib="$sdir/selftest-lib.sh"
+    if [ ! -f "$lib" ]; then
+        ins_log "无 selftest-lib.sh，跳过首轮自检"
+        return 0
+    fi
+    # 状态页落位（方案带 selftest.html.tmpl 才复制；无模板则仅 results.json 原文路由可用）
+    mkdir -p "$ddir/selftest"
+    if [ -f "$sdir/templates/selftest.html.tmpl" ]; then
+        cp "$sdir/templates/selftest.html.tmpl" "$ddir/selftest/index.html"
+        chmod 644 "$ddir/selftest/index.html"
+    fi
+    # shellcheck disable=SC1090
+    source "$lib"
+    ins_log "首轮自检（st_run_all --level all）……"
+    local rc=0
+    st_run_all "$ddir" --level all --project "$INS_PROJECT" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        ins_log "首轮自检完成：结果见 $ddir/selftest/results.json（网关部署可访问 /selftest）"
+    else
+        ins_warn "首轮自检存在未通过项（不影响部署完成态）——排查："
+        ins_warn "  1) 状态页 $ddir/selftest/index.html 或原文 $ddir/selftest/results.json"
+        ins_warn "  2) 复跑：source $lib && st_run_all $ddir --level all --project $INS_PROJECT"
+        ins_warn "  3) 容器侧：docker compose -p $INS_PROJECT ps / logs"
+    fi
+    return 0
+}
+
+# -----------------------------------------------------------------------------
 # 摘要：地址与凭证
 # -----------------------------------------------------------------------------
 # 摘要行打印（v24 SV-1 重构）：stdin=var|prompt|def|rule|secret|gen|req 行（@开头跳过）
@@ -1023,6 +1060,11 @@ ins_summary() { # <deploy_dir> <questions.yaml> [show_secrets:0|1]
             printf '  %-14s （本方案不生成）\n' "$af"
         fi
     done
+    # v24 SV-2：首轮自检产物行（selftest/ 目录整体，含状态页与 results.json）
+    if [ -d "$dir/selftest" ]; then
+        printf '  %-14s %8s 字节（首轮自检；/selftest 状态页）\n' "selftest/" \
+            "$(du -sb "$dir/selftest" 2>/dev/null | awk '{print $1}')"
+    fi
     snaps="$(ls -1 "$dir/installer-snapshots" 2>/dev/null | wc -l | tr -d ' ')"
     [ "$snaps" -gt 0 ] 2>/dev/null && printf '  %-14s %s 份（升级/重置时自动留存）\n' "快照" "$snaps"
     echo "======================================================================"
@@ -1159,6 +1201,7 @@ EOF
         ins_warn "容器未全部进入 running（可 docker compose -p $INS_PROJECT logs 排查）"
     fi
     ins_run_verify "$deploy_dir" "$solution_dir"
+    ins_run_selftest "$deploy_dir" "$solution_dir" # v24 SV-2：首轮自检（失败仅告警）
     ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
     return 0
 }

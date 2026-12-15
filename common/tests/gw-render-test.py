@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # =============================================================================
 # gw-render-test.py —— gw-render.sh 渲染契约等价断言（bats 缺失环境兜底，v23 GW-1）
-# 与 common/tests/gw-render.bats 用例①-⑧一一对应；全过 exit 0，任一失败 exit 1。
+# 与 common/tests/gw-render.bats 用例①-⑨一一对应；全过 exit 0，任一失败 exit 1。
 # 用法：python3 common/tests/gw-render-test.py（离线；无网络/docker 依赖；
 #       GW_VALIDATE=0 跳过 caddy validate）。依赖：python3 + PyYAML。
 # =============================================================================
@@ -139,6 +139,25 @@ try:
     check(ok, "⑧ 夹具 YAML 可解析且条目数/键值合规")
 except Exception as e:  # noqa: BLE001
     check(False, "⑧ 夹具 YAML 解析异常：%s" % e)
+
+# ⑨ /selftest 自检状态页路由（v24 SV-2 · 决议 B）：三站点块各一处 + 最小配置保留
+p, out = run_render(dict(FULL))
+check(p.returncode == 0, "⑨ 全开渲染退出码 0")
+t = rd(out) if p.returncode == 0 else ""
+check(t.count("handle /selftest/*") == 3, "⑨ 三站点块各一处 handle /selftest（6 条目×3 组之外）")
+check(t.count("redir /selftest /selftest/ 308") == 3, "⑨ 无斜杠 308 跳转每组一处")
+check("root /opt/devbox/gw/selftest" in t, "⑨ file_server root 指向挂载点")
+check("index index.html" in t, "⑨ file_server index=index.html")
+first_selftest = next((i for i, ln in enumerate(t.splitlines()) if "handle /selftest/" in ln), -1)
+first_handle_path = next((i for i, ln in enumerate(t.splitlines()) if "handle_path /proxies/" in ln), -1)
+check(0 <= first_selftest < first_handle_path, "⑨ /selftest 在 proxies 之前接线（路由优先）")
+p, out = run_render({"LAN_IP": "192.168.1.10", "WEB_PORT": "8000", "ENABLE_TAILSCALE": "0",
+                     "ENABLE_FILES": "0", "ENABLE_DSH": "0", "ENABLE_MAGPIE": "0",
+                     "ENABLE_MCPGW": "0"}, fixture="proxies-gated.yaml")
+check(p.returncode == 3, "⑨ TS=0 最小配置退出码 3")
+t = rd(out) if os.path.exists(out) else ""
+check("handle /selftest/*" in t, "⑨ 最小配置保留 /selftest 路由")
+check("handle_path" not in t, "⑨ 最小配置仍无代理块")
 
 print()
 if fails:
