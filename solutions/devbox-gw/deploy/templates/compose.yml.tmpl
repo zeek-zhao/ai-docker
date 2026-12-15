@@ -1,30 +1,37 @@
 # =============================================================================
-# compose.yml.tmpl —— devbox-gw 部署 compose 模板（v22-GW 目标态骨架，决议 D1/D3）
+# compose.yml.tmpl —— devbox-gw 部署 compose 模板（v23-GW · GW-2，决议 D1/D3/D7）
 # 见 docs/tasks/网关化设计决议-20261215.md：
 #   - 网关=单容器：tailscaled（ENABLE_TAILSCALE 开关）+ Caddy + 代理生成器
-#     （gw-render）由镜像内 supervisord 托管（<待镜像批次：Dockerfile/supervisord
-#     挂接属阶段三>）；
-#   - proxies.yaml 跨方案集中路由表挂载只读，gw-render 生成 Caddy 配置后由
-#     gw-reload 触发 caddy reload（<待阶段三实现>）；
-#   - DEPLOY_MODE 分支：sidecar=network_mode:"container:<上游主容器>"（不发布端口，
-#     端口发布写在上游栈侧）；standalone=独立栈发布 DEPLOY_WEB_PORT。模板渲染器
-#     对 mode 的分支处理 <待 installer 实现>。
+#     （gw-render）+ 热加载钩子（gw-reload）由镜像内 supervisord 托管
+#     （镜像面已随 GW-2 挂接：feat/v23-gw-kit）；
+#   - proxies.yaml 跨方案集中路由表只读挂载，gw-render 生成 /run/devbox-gw/Caddyfile，
+#     gw-reload 触发 caddy reload（渲染器实现属 GW-1）；
+#   - DEPLOY_MODE 分支：sidecar=共享上游容器 netns（不发布端口，端口发布在上游栈侧）；
+#     standalone=独立 netns 自持发布 DEPLOY_WEB_PORT。
 # =============================================================================
-# mode: sidecar（默认，决议 D3：网关进上游容器 netns，不发布端口）
+# 【MODE_* 分支标记契约（GW-4 installer-lib.ins_render_compose 渲染器消费，两步）】
+#   步骤① ins_envsubst_strict：模板内全部 ${DEPLOY_*} 严格替换（未定义即失败）；
+#     secret 建议：GW-4 将 DEPLOY_TS_AUTHKEY 加入 INS_COMPOSE_VARS 排除名单
+#     （替换时保留原样，值由 compose 从 .env 插值，避免 secret 落渲染产物）。
+#   步骤② 按 DEPLOY_MODE 对 MODE_* 块二选一：
+#     - 保留 DEPLOY_MODE 对应块（MODE_SIDECAR / MODE_STANDALONE），块内每行剥行首"# "；
+#     - 剔除另一 MODE_* 块整块（含标记行）；
+#     - 删除全部 "# >>> MODE_*" / "# <<< MODE_*" 标记行。
+#   约定：标记行为裸行（"# >>> MODE_XXX" / "# <<< MODE_XXX"，不含尾注）；块内说明行以
+#   "# # " 双井号书写（剥前缀后仍为注释）；块体行书写为 前导缩进 + "# " + 最终行内容
+#   （渲染时剥去行内首个 "# "，保留缩进）。因此本模板以 sidecar（默认）为生效形态，
+#   原样（未渲染）不可直接 compose up。
+#   渲染产物应为合法 compose 项目文件（docker compose config 可过）。
+# =============================================================================
 services:
   gw:
-    image: ghcr.io/zeek-zhao/devbox-gw:${DEPLOY_IMAGE_TAG}
+    # DEPLOY_IMAGE 由 installer ins_derive_common 派生（<repo>:<IMAGE_TAG>，可显式覆盖；
+    # e2e 场景覆盖为本地 tag，GH CR 场景即官方镜像）
+    image: ${DEPLOY_IMAGE}
     container_name: ${DEPLOY_UPSTREAM_CONTAINER}-gw
-    # sidecar 模式：共享上游主容器 netns（网络/端口全部对齐上游）
-    network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"
-    # mode: standalone 时改用独立网络并发布端口（模板渲染器按 DEPLOY_MODE 分支
-    # 二选一生成，另一分支整块剔除 <待 installer 实现>）：
-    #   ports:
-    #     - "${DEPLOY_WEB_PORT}:8000"
-    #   networks: [gw]
     restart: unless-stopped
     environment:
-      # 网关模式开关（D8 问卷契约）
+      # 网关模式开关（D8 问卷契约；容器内消费 7 件，入口 gw-entrypoint.sh 归一缺省）
       - DEPLOY_MODE=${DEPLOY_MODE}
       - DEPLOY_UPSTREAM_CONTAINER=${DEPLOY_UPSTREAM_CONTAINER}
       - DEPLOY_ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
@@ -34,14 +41,33 @@ services:
       - DEPLOY_ENABLE_TS_SERVE=${DEPLOY_ENABLE_TS_SERVE}
       # LAN/TS 变体共用入口端口（D6：两变体共用 8000）
       - DEPLOY_WEB_PORT=${DEPLOY_WEB_PORT}
+    # >>> MODE_SIDECAR
+    # # MODE_SIDECAR 说明：默认分支，决议 D7——网关进上游主容器 netns，网络/端口全部对齐
+    # # 上游，端口发布写在上游栈侧；bind/卷挂载仍作用于 gw 容器自身文件系统，不受影响。
+    # network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"
+    # <<< MODE_SIDECAR
+    # >>> MODE_STANDALONE
+    # # MODE_STANDALONE 说明：决议 D7——独立 netns 自持发布；上游容器经 docker 网络名解析，
+    # # 需与上游栈共享 user 网络（网络编排细则由 installer 按栈拓扑落地，GW-4）。
+    # # DEPLOY_SSH_PORT 为段三内部变量（env.tmpl 提供默认 2222），仅 standalone 消费。
+    # ports:
+    #   - "${DEPLOY_WEB_PORT}:${DEPLOY_WEB_PORT}"
+    #   - "${DEPLOY_SSH_PORT}:22"
+    # networks: [gw]
+    # <<< MODE_STANDALONE
     volumes:
-      # 集中路由表（跨方案全服务条目，feature 门控）只读挂载
+      # 集中路由表（跨方案全服务条目，feature 门控）只读挂载（gw-render 消费）
       - ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
-      # TS 状态卷保留：节点身份首启生成后持久化（决议 D3 沿用）
+      # TS 状态卷保留：节点身份首启生成后持久化（决议 D3 沿用；TS=0 时空挂无害）
       - ts-state:/var/lib/tailscale
       # docker sock 挂接（服务发现/上游容器探测，gw-render 用；<待核对：最小权限
       # 方案可改 docker api proxy，阶段三定稿>）
       # - /var/run/docker.sock:/var/run/docker.sock:ro
 volumes:
+  # 命名遵循现役栈惯例：<方案>-ts-state / <方案>-data
   ts-state:
-# 命名遵循现役栈惯例：<方案>-ts-state / <方案>-data（<待核对：gw 独立卷名>）
+# >>> MODE_STANDALONE
+# # 顶层网络声明（standalone 分支启用；sidecar 渲染时整块剔除）
+# networks:
+#   gw:
+# <<< MODE_STANDALONE
