@@ -210,7 +210,7 @@ mcp-gw 容器（USER 10001）
 
 **依赖方（mcp-gw 依赖谁）**：无上游方案依赖，镜像自治（§5.3）。对上游平台（Gerrit/Atlassian Cloud/GitHub/Jenkins）为运行时网络依赖，非方案依赖。文档与工程规范依赖（AGENTS.md、docs/16、docs/15）不构成运行时依赖。
 
-**与退役方案 mcp-suite 的关系**：功能承接——mcp-gw 为 mcp-suite（schema 2.0）的 schema v3.0 演进替代（docs/14:18）；退役走向为删除 `solutions/mcp-suite/` 整目录（docs/14:116-119 §6.2，T-02 域，待执行，GAP-03）。部署面已衔接：deploy-up.sh ②阶段自动下线旧 mcp-suite 容器与卷（deploy-up.sh:78-86），可 `--skip-legacy-off` 跳过；数据继承经 `--init-from-legacy`（§8.2）。registry 中两方案条目并存（`config/images-registry.yaml`:193-207 与 :210-228），mcp-suite 条目随退役处置（T-02/T-05 联动）。
+**与退役方案 mcp-suite 的关系**：功能承接——mcp-gw 为 mcp-suite（schema 2.0）的 schema v3.0 演进替代（docs/14:18）；退役走向为删除 `solutions/mcp-suite/` 整目录（docs/14 §6.2，T-02 域；已执行，2026-12-15 退役批，GAP-03 收口）。部署面已衔接：deploy-up.sh ②阶段自动下线旧 mcp-suite 容器与卷（deploy-up.sh:78-86），可 `--skip-legacy-off` 跳过；数据继承经 `--init-from-legacy`（§8.2）。registry 中 mcp-suite 条目已随退役删除（2026-12-15 退役批），现仅存 mcp-gw 条目（T-02/T-05 联动完成）。
 
 ### 6.5 调用矩阵
 
@@ -494,3 +494,4 @@ a7432b6（v3 全案落地）→ 7c24dba（docs v1.0）→ 57b437b（部署链修
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：固化 mcp-gw 方案定位与边界（局域网面，公网入口归 magpie-gw/devbox-ts 域）、勘查实况架构与组件、方案间调用矩阵、一键部署与还原衔接、接口契约、REQ-001~005 序号映射、测试与 CI 门禁口径、工程遗留问题 LE-01~LE-17。 |
 | v1.1 | 2026-12-14 | zeek.zhao | 按需求方拍板规范拆分「设计」与「差距」两类：章结构重排为六要素（原始需求/实现方式/架构设计/测试方法/部署方式/备份方式）；遗留问题章（LE-01~LE-17）与待勘查项（TBD-1~TBD-3）全部迁出至 docs/GAP-REQ-001-mcp-gw-差距与待办.md（GAP-01~GAP-22），本章改为引用；新增第 9 章备份方式（备份仓快照链/推拉链/还原链/凭证链/保留策略勘查）；第 7 章按 tests/ 与 CI 门禁实况补强（restore.bats、镜像冒烟步骤）；第 8.3 节更新统一还原入口已落地实况。 |
 | v1.2 | 2026-12-14 | zeek.zhao | 新增「11 规范符合性」章：依据 docs/20-解决方案统一设计规范.md v1.0 §5 检查单（六域 37 项）逐项取证判定（符合 21/差距 12/待整改 4），新增差距 GAP-23/GAP-24 登记于 GAP 文档；原「工程遗留问题」章顺延为第 12 章；头部版本与章节引用同步更新 |
+| v1.3 | 2026-12-15 | zeek.zhao | 方案三工程清理批：§6.4 mcp-suite 关系段两处状态收敛——目录删除标已执行（2026-12-15 退役批，GAP-03 收口）、registry 双条目并存改已删单条目；其余 mcp-suite 提及为迁移/承接语境（保留） |
