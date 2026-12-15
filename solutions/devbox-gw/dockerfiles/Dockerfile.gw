@@ -2,6 +2,7 @@
 # Dockerfile.gw —— devbox-gw 镜像（SP-DVBOX-004 §2/§6 · IMG-LAYER-002）
 #   FROM devbox-ssh ssh 内容层（digest 固定，经 SSH_IMAGE_REF 注入——共享引擎 from_external）
 #   差量：Tailscale 二进制 + sidecar 入口 + serve 配置 + 工具脚本（镜像自包含，部署免 bind）
+#   GW-2（2026-12-15）：supervisord 托管 + GW-1 契约三件 + 双模式入口（见下方标注段）
 #   主容器检测钩子（70-tailscale.sh）随上游 ssh 层继承，无需重复 COPY。
 # =============================================================================
 ARG SSH_IMAGE_REF
@@ -35,6 +36,27 @@ RUN chmod 755 /usr/local/bin/ts-entrypoint.sh \
               /opt/devbox/common/ts/*.sh /opt/devbox/common/ts/ts-cli \
     && chmod 644 /opt/devbox/ts/config/ts-serve.json \
     && ln -sf /opt/devbox/common/ts/extract-hosts.sh /usr/local/share/devbox/tools/runtime/ts-extract-hosts.sh
+# GW-2（2026-12-15 网关化批次 · 决议 §5）：supervisord 进程托管 + GW-1 契约三件挂接
+#   契约路径见 docs/tasks/网关化设计决议-20261215.md §5 与 common/deploy/（本仓不实现）：
+#   gw-render.sh/gw-reload.sh → /opt/devbox/gw/bin/；supervisord.conf.tmpl → /opt/devbox/gw/
+#   仓库侧 scripts/build.sh 构建前将 common/deploy/ 三件镜像至 layered/context/gw-deploy/
+#   （context/ 语义：参与内容寻址且真实 COPY 进镜像，同 common-ts/credentials 先例；
+#    GW-1 契约文件未就位时 build.sh 显式失败）
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends supervisor gettext-base; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*; \
+    supervisord --version
+COPY context/gw-deploy/gw-render.sh /opt/devbox/gw/bin/gw-render.sh
+COPY context/gw-deploy/gw-reload.sh /opt/devbox/gw/bin/gw-reload.sh
+COPY context/gw-deploy/supervisord.conf.tmpl /opt/devbox/gw/supervisord.conf.tmpl
+# GW-2 双模式入口（安装器/网关分发，决议 §7；安装器位 /opt/installer 接线属 GW-4）
+COPY dockerfiles/entrypoint.sh /usr/local/bin/gw-entrypoint.sh
+RUN chmod 755 /usr/local/bin/gw-entrypoint.sh \
+              /opt/devbox/gw/bin/gw-render.sh /opt/devbox/gw/bin/gw-reload.sh \
+    && chmod 644 /opt/devbox/gw/supervisord.conf.tmpl
 # 运行期 PATH：镜像内可直接按名调用 ts-cli / extract-hosts.sh（副本固定路径 /opt/devbox/common/ts）
 ENV PATH="/opt/devbox/common/ts:${PATH}"
-ENTRYPOINT ["/usr/local/bin/ts-entrypoint.sh"]
+# GW-2：入口切换为双模式分发（ts-entrypoint.sh 保留供测试与回退直调）
+ENTRYPOINT ["/usr/local/bin/gw-entrypoint.sh"]
