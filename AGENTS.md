@@ -28,6 +28,7 @@
 | `.gitignore` | 入库 | 版本控制边界（任意深度 out/ local/ tmp/ 密钥等） |
 | `.github/workflows/` | 入库 | 仓库根级流水线区（Actions 平台约束）：**一目录一工作流**（v19），文件名 `<方案ID>-build.yml`；当前：`devbox-ssh-build`（基座）、`devbox-gw-build`（sidecar）、`devbox-dsh-build`（DSH 应用层）、`magpie-gw-build`（Magpie 独立网关）、`mcp-gw-build`（MCP 独立网关）、`mirror-sync`（上游镜像同步）；各方案 build workflow 的 name 字段统一为「<方案ID> build」（mirror-sync 类同步型除外）；`local-ci.yml` 文件仍实存但已移出名册（2026-12-15 v22 整改，工作流名册终态 6 文件；`devbox-stack-ci` 已移除，mcp-suite-build 已随 mcp-suite 退役删除（826efd7 后续），devbox-stack 方案目录已删 16ea764）。工作流间只允许**镜像依赖**（paths 监听上游方案目录 + FROM digest 固定），禁止跨目录调用脚本 |
 | `solutions/<方案ID>/` | 入库 | 方案隔离目录（结构见 §2.2） |
+| `docs/` | 入库 | 统一文档目录（结构见 §4）：规范 `docs/规范/`（全仓强制遵循）、方案四件套 `docs/方案/`、使用手册 `docs/使用手册/`、需求/GAP/问题/tasks、Agent 参考知识 `docs/agent/`、决策问询 `docs/询问/` |
 | `develop/<方案ID>/<子域>/` | 入库 | **部署配套目录**：与 `solutions/<方案ID>/` 一一对应，承接某方案的部署外壳（门户/脚本/supervisor/编排/部署文档/部署专属测试）。现例：`develop/devbox/workbuddy/`（WorkBuddy 沙箱托管外壳）与 `develop/devbox/local/`（本地一键部署面，v19 起编排 devbox-dsh 栈；v20 D2 起为两容器 ts+devbox，Magpie 由 magpie-gw 栈承担） |
 | `deploy/` | 不使用 | 旧部署目录已废弃；workbuddy 代码归位至 `develop/devbox/workbuddy/`，不得再新建 `deploy/` 内容 |
 
@@ -38,7 +39,7 @@
 > **v19 devbox 拆分（IMG-LAYER-002）**：`solutions/devbox-ssh/`（基座镜像 + 部署编排面）、`solutions/devbox-gw/`（Tailscale sidecar）、
 > `solutions/devbox-dsh/`（DSH 应用层）为活跃方案；`common/layered-image-build/` 为共享
 > 分层构建引擎（全方案共用，勿在方案内复制引擎代码；归属自
-> `solutions/layered-image-build/` 调整至 common/，已迁移（本次，2026-12-14），拍板与引用修正清单见 docs/10.5）；`solutions/devbox/` 退役中（仅存
+> `solutions/layered-image-build/` 调整至 common/，已迁移（本次，2026-12-14），拍板与引用修正清单见 docs/规范/10.5）；`solutions/devbox/` 退役中（仅存
 > Magpie 自研构建物，待独立分支接管后删除）。镜像依赖链：devbox-dsh → devbox-ssh:ssh →
 > base → toolchain → core；devbox-gw → devbox-ssh:ssh；mcp-suite 已退役（四站 MCP 统一网关由 mcp-gw 取代）。
 
@@ -47,7 +48,7 @@
 | 路径 | 性质 | 说明 |
 |---|---|---|
 | `Dockerfile` | 入库 | 多阶段镜像定义（base/toolchain/final 等），BASE_IMAGE digest 锁定 |
-| `docs/` | 不使用 | **方案目录内不设 docs/**（2026-12-15 v22 整改落地）：方案设计文档一律收顶层 `docs/`（`<方案ID>-<两位序号>-<主题>.md` 前缀命名，见 `docs/22-解决方案命名与布局规范`、`docs/23-方案文档管理规范`），使用手册收 `docs/使用手册/` |
+| `docs/` | 不使用 | **方案目录内不设 docs/**（2026-12-15 v22 整改落地）：方案设计文档一律收仓库 `docs/方案/`（四件套 `<方案ID>-01-方案.md` 等，见 `docs/规范/22-解决方案命名与布局规范`、`docs/规范/23-方案文档管理规范`），使用手册收 `docs/使用手册/`；v23 起硬性约束：方案子目录内不得存放任何文档（见 §4） |
 | `config/` | 入库 | 配置唯一来源：`manifest.yaml`（渲染清单）、`values.default.yaml` / `values.example.yaml`（占位）、`profiles/*.env`（场景开关）、`templates/`（渲染模板）；`values.yaml` 含真实凭证，不入库 |
 | `scripts/` | 入库 | 构建/渲染辅助（如 `build-render.sh`、`build.sh`） |
 | `tools/` | 入库 | 脚本区，按用途分 `runtime/`（运行时）、`build/`（构建期）、`ops/`（运维）；凭证口径见 `runtime/credentials-lib.sh` |
@@ -73,7 +74,7 @@
 ### 3.3 策略与配置
 
 1. 一切体积阈值、扫描频率、请求上限、选举规则只允许写在 `config/*.yaml`，**禁止散落硬编码**（尤其禁止硬编码 `5 GB`、`4 GB`）。
-2. 修改策略前先核对 `docs/02-架构设计.md` 对应 ADR；策略变更必须同步更新 ADR 与修订历史。
+2. 修改策略前先核对 `docs/规范/02-网络方案.md` §8（已确认决策记录）对应 ADR；策略变更必须同步更新 ADR 与修订历史。
 
 ### 3.4 API 与配额
 
@@ -94,27 +95,31 @@
 `config/profiles/*.env`；渲染清单为 `config/manifest.yaml`。任何脚本不得私自硬编码
 凭证默认值或实现第二套凭证生成逻辑（统一走 `tools/runtime/credentials-lib.sh`）。
 
-## 4. 文档规范（摘要，全文见 docs/04）
+## 4. 文档规范（全文见 `docs/规范/00-文档管理规范.md`、`docs/规范/23-方案文档管理规范.md`）
 
-1. 文档按 `docs/<两位序号>-<中文名>.md` 编号命名；新增文档顺延编号，禁止复用已归档编号。
-2. 一律采用 ISO 条款编号风格（1、1.1、1.1.1），含：范围、规范性引用文件、术语和定义、正文、附录、修订历史。
-3. 任何文档变更须在文末「修订历史」追加一行，并遵守 SemVer（结构不兼容升主版本）。
-4. 需求、架构决策、实现三者必须保持追溯：实现改动须能映射到 `docs/03-需求规格.md` 的 FR/NFR 编号。
-5. 任务执行记录一律入 `docs/tasks/`（跨方案过程记录摘要汇总 `docs/tasks/执行记录.md`；方案目录内不设 docs/，2026-12-15 v22 整改）。
+1. **顶层集中**：所有文档只放统一文档目录 `docs/` 或顶层 `README.md` / `AGENTS.md`；**硬性约束：`solutions/`、`develop/`、`common/` 方案子目录内不得存放任何文档**（方案目录内 README 仅作入口指引，不得承载设计正文）。
+2. **规范目录**：统一规则收 `docs/规范/`（`<两位序号>-<中文名>.md`，00~25 顺延，禁止复用已归档编号）；**今后所有设计必须遵循 `docs/规范/` 内规则**。
+3. **方案四件套**：每方案固定四份，收 `docs/方案/`：`<方案ID>-01-方案.md`（只写理想方案）、`<方案ID>-02-现实差异.md`（现实与方案的出入）、`<方案ID>-03-验证记录.md`、`<方案ID>-04-变更记录.md`。
+4. **使用手册**：部署使用指南一律 `docs/使用手册/`（`<方案ID>-使用手册.md`），与方案 01 不得互相顶替。
+5. 一律采用 ISO 条款编号风格（1、1.1、1.1.1），含：范围、规范性引用文件、术语和定义、正文、附录、修订历史；任何文档变更须在文末「修订历史」追加一行，并遵守 SemVer（结构不兼容升主版本）。
+6. 需求、架构决策、实现三者必须保持追溯：设计文档收 `docs/需求/`（REQ），差距登记收 `docs/GAP/`；实现改动须能映射到对应 REQ 设计文档验收准则。
+7. **Agent 参考知识**：环境事实 / 操作备忘 / 教训收 `docs/agent/`，仅供 Agent 参考，不作为需求方文档入口。
+8. **询问机制**：Agent 遇待决策事项在 `docs/询问/` 建 `YYYYMMDD-<主题>.md` 提案；需求方答复后把决策回写同一文件并标注状态（已拍板 / 已否决 / 已澄清）。
+9. 任务执行记录一律入 `docs/tasks/`（跨方案过程记录摘要汇总 `docs/tasks/执行记录.md`；方案目录内不设 docs/，2026-12-15 v22 整改）。
 
 ## 5. 提交规范
 
 1. Conventional Commits：`feat|fix|docs|chore|refactor(范围): 摘要`，范围建议取
    `scan` / `plan` / `build` / `fuse` / `alert` / `docs` / `config`。
 2. 一次提交一个主题；`out/`、`local/`、`tmp/`、密钥永不入库。
-3. 分支模型：`main` 受保护；功能分支 `feat/<阶段>-<主题>`；详见 docs/04 §5。
+3. 分支模型：`main` 受保护；功能分支 `feat/<阶段>-<主题>`；详见 docs/规范/12-分支与合入流程.md §4。
 
 ## 6. 变更管理
 
 1. 任何影响 FR/NFR、ADR、选举规则、预算参数的改动 = **重大变更**：先改文档与 ADR，再改实现，提交说明附需求/决策编号。
 2. 普通实现改动 = 一般变更：提交说明映射到 FR/NFR 编号即可。
-3. 每阶段完成须按 `docs/03-需求规格.md` §10 验收准则自检并在对应文档修订历史记录结论。
+3. 每阶段完成须按对应 `docs/需求/` REQ 设计文档验收准则自检并在对应文档修订历史记录结论。
 
 ## 7. 术语
 
-遵循 `docs/01-方案总览.md` §3「术语和定义」；文档中出现新术语须先在该表定义后使用。
+遵循各规范 / 方案文档 §3「术语和定义」；文档中出现新术语须先在对应表定义后使用。
