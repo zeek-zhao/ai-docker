@@ -1,0 +1,86 @@
+; =============================================================================
+; supervisord.conf.tmpl —— devbox-gw 网关单容器进程面模板（v23 GW-1 · 决议 D1/D4）
+; 契约源：docs/tasks/网关化设计决议-20261215.md §5（进程模型）
+; 进程组（priority 低值先启）：gw-render(10 一次性首渲染) → caddy(20 常驻代理入口)
+;   → gw-reload(30 清单变更守护) → tailscaled(40 条件段，env 哨兵门控)
+; 落位：容器内 /etc/supervisor/conf.d/devbox-gw.conf（主 supervisord.conf [include] 收口，
+;   口径同 solutions/mcp-gw/tools/runtime/supervisord.conf）；脚本源 common/deploy/
+;   {gw-render.sh,gw-reload.sh,gw-caddy.sh} 构建期 COPY 至 /opt/devbox/gw/，ts 入口沿用
+;   solutions/devbox-gw/dockerfiles/ts-entry.sh（落位路径随镜像批次对齐 <待实施·GAP-13>）。
+; env 注入：LAN_IP / TS_IP / TS_NAME / WEB_PORT / ENABLE_TAILSCALE / ENABLE_X 与
+;   DEPLOY_ENABLE_TAILSCALE 由 compose environment 注入（compose 模板映射接线
+;   <待 installer 实现>）；缺省值语义见 gw-render.sh 头注。
+; 条件段说明（tailscaled）：supervisord 无原生条件段语法，本模板采用 env 哨兵包裹
+;   command——%(ENV_DEPLOY_ENABLE_TAILSCALE)s != "1"（含未注入，安全缺省）时 exec
+;   sleep infinity 占位，达成关闭态零 tailscaled 进程、零 TS 残留（决议 D1/GAP-03）；
+;   等价替代实现为生成器预裁剪（安装器渲染时整段剔除），<待 installer 实现>，二选一收口。
+;   写法约束：command 值内禁用分号/井号（supervisord 部分版本按 inline comment 截断），
+;   条件逻辑一律走 &&/|| 链或独立包装脚本（gw-caddy.sh 即此约束的产物）。
+; 日志：/var/log/devbox-gw/*.log（目录由镜像批次创建 <待实施·GAP-13>）；渲染产物
+;   /run/devbox-gw/Caddyfile（gw-render 自建目录；决议文档 §5 的 /opt/devbox/gw/render/
+;   生成物布局属镜像批次收口 <待核对>）。
+; =============================================================================
+
+[program:gw-render]
+command=/opt/devbox/gw/gw-render.sh
+; 一次性首渲染（容器启动即产 /run/devbox-gw/Caddyfile）；autorestart=false：
+; exit 3（全条目被开关关闭，写最小 Caddyfile 告警态）为正常退出不重启；
+; exit 1/2（validate 不通过/配置缺失）属部署问题，重启无益，日志留证。
+autostart=true
+autorestart=false
+startsecs=0
+startretries=0
+stopsignal=SIGTERM
+redirect_stderr=true
+stdout_logfile=/var/log/devbox-gw/gw-render.log
+stdout_logfile_maxbytes=5MB
+stdout_logfile_backups=2
+priority=10
+
+[program:caddy]
+; 经 gw-caddy.sh 包装：等首渲染产物就绪再 exec caddy run，消除 supervisord
+; 无启动依赖编排的时序竞态（见 gw-caddy.sh 头注）
+command=/opt/devbox/gw/gw-caddy.sh
+autostart=true
+autorestart=true
+startsecs=3
+startretries=3
+stopsignal=SIGTERM
+stopwaitsecs=10
+redirect_stderr=true
+stdout_logfile=/var/log/devbox-gw/caddy.log
+stdout_logfile_maxbytes=10MB
+stdout_logfile_backups=2
+priority=20
+
+[program:gw-reload]
+; 守护轮询 proxies.yaml（默认 5s，GW_RELOAD_INTERVAL 可调），变更即渲染+reload
+command=/opt/devbox/gw/gw-reload.sh
+autostart=true
+autorestart=true
+startsecs=3
+startretries=3
+stopsignal=SIGTERM
+stopwaitsecs=10
+redirect_stderr=true
+stdout_logfile=/var/log/devbox-gw/gw-reload.log
+stdout_logfile_maxbytes=5MB
+stdout_logfile_backups=2
+priority=30
+
+[program:tailscaled]
+; 条件段（env 哨兵）：DEPLOY_ENABLE_TAILSCALE=1 才 exec ts 入口，否则 sleep infinity 占位
+command=/bin/bash -c '[ "%(ENV_DEPLOY_ENABLE_TAILSCALE)s" = "1" ] && exec /opt/devbox/gw/ts-entry.sh || exec sleep infinity'
+autostart=true
+autorestart=true
+startsecs=5
+startretries=3
+stopsignal=SIGTERM
+stopwaitsecs=30
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/devbox-gw/tailscaled.log
+stdout_logfile_maxbytes=10MB
+stdout_logfile_backups=2
+priority=40
