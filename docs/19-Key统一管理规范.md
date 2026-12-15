@@ -155,7 +155,7 @@
 |---|---|---|---|---|---|---|---|---|
 | 1 | GITHUB_TOKEN（workflow 内置） | ghcr 登录（actor 口径）、ci-log-bot 回推日志（`x-access-token:${{ secrets.GITHUB_TOKEN }}`）、mirror-sync crane 推副本 | 仓库根 `.github/workflows/` 全部工作流 | Actions 运行时内置，仓库不存储 | CI secret（内置） | 待确认 | CI 内置（workflow 生命周期，run 结束失效） | workflow 生命周期，无需轮换（不适用） |
 | 2 | secrets.REGISTRY_PAT（user PAT） | 镜像 tag GC：tag-retention 段与 gc-tags.sh（`GH_TOKEN=<user PAT>`；GITHUB_TOKEN 仅具 docker 推拉权限，2026-12-11 实锤） | devbox-ts / devbox-dsh / mirror-sync GC | GitHub Actions secrets（仓库存放于平台侧，值不入库） | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
-| 3 | secrets.GH_PAT | mcp-suite 私有层拉取回退（`password: secrets.GH_PAT \|\| secrets.GITHUB_TOKEN`；PAT 推的私有层 GITHUB_TOKEN 无权拉） | mcp-suite | GitHub Actions secrets | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
+| 3 | secrets.GH_PAT | mcp-suite 私有层拉取回退（`password: secrets.GH_PAT \|\| secrets.GITHUB_TOKEN`；PAT 推的私有层 GITHUB_TOKEN 无权拉）——**已退役**（消费工作流 mcp-suite-build.yml 已随 mcp-suite 退役删除，2026-12-15，mcp-gw 取代；该 secret 是否吊销/轮换待确认） | mcp-suite | GitHub Actions secrets | CI secret | 待确认 | 上游签发（user PAT） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 4 | secrets.MAGPIE_WEB_KEY | magpie-gw-build 冒烟用面板 key | magpie-gw | GitHub Actions secrets | CI secret | 待确认 | 上游签发（测试用途） | 密码类 90 天（2026-12-14 拍板三档制①；面板 key 归档①） |
 | 5 | GIT_PUSH_CRED（fine-grained 个人 token，`user:token` 形态） | devbox-ssh `lib/backup-lib.sh` git 链路 push（v21-M6；213 出站代理下 api.github.com 写路径 404 规避）；读链路 `git clone --depth 1` 免凭证 | devbox-ssh 备份链路 | 本地凭证文件（不入库） | env（GIT_PUSH_CRED） | zeek.zhao | 上游签发（fine-grained PAT；**2026-12-15 实测 API 401 已失效，推送链路已切换 PAT 口径，本行待轮换复核**） | API key 类 180 天（2026-12-14 拍板三档制②） |
 | 6 | devbox-stack-ci 临时 TS_AUTHKEY / WEB_KEY | e2e 测试值（CI 内临时生成，run 结束失效） | devbox-stack（退役中） | workflow 运行时内存（`devbox-stack-ci.yml:80`） | CI 运行时生成 | zeek.zhao（待确认） | 随机生成（一次性测试值） | run 生命周期，无需轮换（不适用） |
@@ -327,7 +327,7 @@
 | env 注出三把 key 与 help 账号 | solutions/magpie-gw/deploy/deploy-up.sh:70,114-116 |
 | smoke 用 secrets.MAGPIE_WEB_KEY | .github/workflows/magpie-gw-build.yml:123 |
 | REGISTRY_PAT GC 口径 | docs/01-镜像管理规范.md:296；.github/workflows/devbox-ts-build.yml:75；devbox-dsh-build.yml:79；tools/mirror-sync/gc-tags.sh |
-| GH_PAT 私有层回退 | .github/workflows/mcp-suite-build.yml:51,74 |
+| GH_PAT 私有层回退 | .github/workflows/mcp-suite-build.yml:51,74（该工作流已随 mcp-suite 退役删除，2026-12-15，mcp-gw 取代） |
 | ci-log-bot / mirror-sync 内置 token | .github/workflows/devbox-ssh-build.yml:116,127；mirror-sync.yml:64 |
 | devbox-stack-ci 临时测试值 | .github/workflows/devbox-stack-ci.yml:80（工作流已随移除删除，2026-12-14 docs/18；条目保留作退役注记） |
 | GIT_PUSH_CRED 链路 | solutions/devbox-ssh/lib/backup-lib.sh（v21-M6）；tools/v21/config-push:13-15；docs/13.1:150 |
@@ -378,3 +378,4 @@
 |---|---|---|---|
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：全仓 Key 统一管理规范。勘查登记 32 项（S1 23 项 / S2 3 项 / S3 6 项 / 备份仓 2 项）；确立 S1/S2/S3 分级、存放红线、注入口径、轮换四步流程与周期建议表、泄露处置、登记册维护规则；与 docs/key-management.md 确立「规范层/操作手册层」互引关系；轮换周期与负责人归属含待确认项 |
 | v1.1 | 2026-12-14 | zeek.zhao | 轮换周期回填：需求方拍板三档制（docs/tasks/待确认清单-20261214.md B-7）——档①SSH/密码类 90 天、档②API key 类（GH/TS）180 天、档③会话类随登出轮换；§5 登记册 35 处与 §8.2 8 处待补充占位标记全量回填（三档未单列类目注明维持原建议）；附录 B #1、工程遗留 #1 同步收敛；负责人归属等其余待确认项不变 |
+| v1.2 | 2026-12-15 | zeek.zhao | 方案三工程清理批：§5 登记册 GH_PAT 行加已退役注记（消费工作流 mcp-suite-build.yml 已随 mcp-suite 退役删除 2026-12-15，mcp-gw 取代；吊销/轮换待确认）；§9 引用面 GH_PAT 行加工作流已删除注记；余下 mcp-suite 提及为历史登记（保留） |

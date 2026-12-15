@@ -26,7 +26,7 @@
 |---|---|---|---|---|---|---|
 | GAP-01 | 方案文档族含 `docs/04-变更记录.md`（docs/16 §6 G-18：方案目录文档族四件套） | `solutions/mcp-gw/docs/` 仅 `01-方案总览.md`、`03-验证记录.md`，无 04（git ls-files 复核） | 变更记录缺位，FR/ADR 追溯断链（违反 docs/16 §6） | 按 `docs/16` §6 模板补 `docs/04-变更记录.md`，回溯录入提交链（设计文档附录 A.2） | T-19（docs/tasks/T-19-rectify-magpie-mcpgw.md，G-18） | 已执行（2026-12-15 T-19 域 C：docs/04-变更记录.md v1.0 建立，回溯 v1.0 至 T-19 里程碑） |
 | GAP-02 | tools/ 按用途三分区 `runtime/`、`build/`、`ops/`（AGENTS §2.2、docs/16 §10 G-19） | `solutions/mcp-gw/tools/` 平铺：四件套 + 备份链三脚本 + lib/（git ls-files 复核） | 未分区，与仓库规范不符 | 按 docs/16 §10 分区迁移并同步引用（docs/03、CI、restore.sh、deploy-up.sh 内路径） | T-19（G-19） | 已执行（2026-12-15 T-19 域 C：runtime/ops/build 三分区+全引用同步（tests/Dockerfile/layered/verify.sh/docs/README），映射登记 tools/README.md） |
-| GAP-03 | 退役方案 mcp-suite 整目录删除（docs/14 §6.2 :116-119：T-02 完成后删 `solutions/mcp-suite/`） | `solutions/mcp-suite/` 仍在；registry 两方案条目并存（`config/images-registry.yaml`:210-228 与 :193-207） | 退役未收口，AGENTS 名册仍引七层链（docs/01 关联） | mcp-suite 退役（T-02）后删目录并同步 registry/名册 | T-02（docs/tasks/README.md Batch2） | 待执行 |
+| GAP-03 | 退役方案 mcp-suite 整目录删除（docs/14 §6.2 :116-119：T-02 完成后删 `solutions/mcp-suite/`） | 原状：`solutions/mcp-suite/` 在、registry 双条目并存——已收口（2026-12-15 退役批：目录已删、registry 条目已删 v1.0.2） | 退役未收口风险已消除（AGENTS 名册已同步改写，mcp-gw 取代） | mcp-suite 退役（T-02）后删目录并同步 registry/名册 | T-02（docs/tasks/README.md Batch2） | 已执行（2026-12-15 退役批：目录已删 16ea764、registry 条目已删、AGENTS 名册已改写，mcp-gw 取代） |
 | GAP-04 | 公共库单一来源：备份公共库正源 `common/backup-lib.sh`，方案不持副本（docs/13 §备份公共库 :169） | `tools/lib/backup-lib.sh` 为 magpie-gw 公共库副本（backup-lib.sh:1-12 自述「本文件为 `solutions/magpie-gw/tools/lib/backup-lib.sh` 的副本」；docs/14:99） | 双源漂移风险 | 按收敛走向改引用 `common/`（docs/13:169），删除方案内副本 | T-12（Batch2） | 待执行 |
 | GAP-05 | 配置读取公共库正源 `common/config-lib.sh`（含 v20-P4.2k 修复）（docs/14:100） | `tools/lib/config-lib.sh` 为 magpie-gw 旧版副本（缺 v20-P4.2k 修复；docs/14:100） | 旧版副本行为不一致 | 同步 v20-P4.2k 后按收敛走向改引用，删除副本 | T-12（Batch2） | 待执行 |
 | GAP-06 | `__pycache__` 等构建产物不入库（根 .gitignore:27-28） | v1.0 记录 tools/__pycache__ 被跟踪；2026-12-14 复核已解除跟踪并入库 .gitignore 修正（T-01 批，commit 16ea764） | 无（已闭合） | 无 | T-01（已完成） | 已闭合 |
@@ -36,7 +36,7 @@
 | GAP-10 | 部署产物管理符合「不入库 + 登记册溯源」（AGENTS §3.6：产物不入库；`docs/19-Key`统一管理规范） | `deploy/` 三件不入库（compose 拦截生效）；但 `deploy/mcp-gw.yaml` 生产配置无 registry 登记，溯源靠部署现场 | 生产配置溯源弱 | 生产配置元信息（host/stamp/快照名）入 `config/images-registry.yaml` 或部署台账（方式待需求方确认）【已拍板 2026-12-14 B-1：部署台账（registry 只管镜像）】 | T-19 或新登记 | 已拍板：部署台账（2026-12-14）；待执行 |
 | GAP-11 | 方案文档与 docs/10.4 CI 改造清单状态一致（docs/10.4 §10 W7 C-701~C-705 全部待执行） | mcp-gw 文档族未引用 C-701~C-705 编号，CI 现状与改造设计脱节 | 文档间追溯缺引用 | 方案 docs/01/03 补 C-701~C-705 引用与执行状态栏 | T-19 或新登记 | 已执行（2026-12-15 T-19 域 C：docs/01 §5 新增 CI 通道行、docs/03 V6 行补挂 C-701~C-705 引用；执行归 T-07 Batch1） |
 | GAP-12 | 密钥文件拦截出处记载准确（docs/19:334-335 记「solutions/mcp-gw/.gitignore」） | 实况为根 `.gitignore:92-95`（注释 :93 指明 deploy/** 覆盖 mcp-gw）；方案内无 .gitignore 文件（git ls-files 复核） | 出处记载勘误 | 回写 `docs/19-Key统一管理规范.md`:334-335 与 `docs/16`:96-97 出处为根 .gitignore:92-95 | T-20（Batch1） | 待执行 |
-| GAP-13 | 文档与实况一致（AGENTS §3.5 诚实性） | `AGENTS.md:44` 仓库地图仍引「mcp-suite 七层链」作现行示例 | 名册与退役走向脱节 | 随 T-02 退役同步改写 AGENTS §2.1 名册 | T-02 联动 | 待执行 |
+| GAP-13 | 文档与实况一致（AGENTS §3.5 诚实性） | 原状：`AGENTS.md:44` 仓库地图引「mcp-suite 七层链」作现行示例——已改写（2026-12-15：§2.1 标注 mcp-suite 已退役，mcp-gw 取代） | 名册与退役走向脱节已消除 | 随 T-02 退役同步改写 AGENTS §2.1 名册 | T-02 联动 | 已执行（2026-12-15 方案三清理批改写） |
 | GAP-14 | 验证记录表列状态与回填段一致（docs/03 §1 :15-18 表列 V6~V9 待执行 vs :47-49 回填段 V7/V8 全绿、:49 V6 以 run 49070676731(57b437b) 待回填） | 同左 | 表列与回填段时点差 | 统一刷新 docs/03 §1 状态列；V6 以 run 49070676731 回填后置 PASS | T-19 或新登记 | 已执行（2026-12-15 T-19 域 C：V6/V7/V8 表列刷新为 PASS（依据既有回填段与 run 49070676731）；V9 仍待执行（在役依赖，诚实口径）） |
 | GAP-15 | verify 探针协议版本随规范演进（docs/15 §4 探针契约精神） | `tools/verify.py:82` protocolVersion 硬编码 "2024-11-05" | 版本漂移风险（备忘级） | 探针协议版本可配置化或随上游演进登记（非阻塞） | 新登记 | 备忘 |
 | GAP-16 | 局域网边界保持（设计文档 §4.3：网关路由层无鉴权为边界内取舍） | Caddy 无鉴权中间件（render-config.py:113-139 无 basic_auth/forward_auth）；`docs/19-Key`:141-142 | 公网化前置条件未登记 | 登记「公网化前置条件=补网关门禁+重大变更评审」于本文档（备案），不改实现 | —（边界备案） | 边界备案 |
@@ -59,7 +59,7 @@
 
 **GAP-02（原 LE-02）· tools/ 未三分区**：现状平铺（G-19，docs/16:313），违反 AGENTS §2.2 分区规范。弥补：T-19 分区迁移 + 全量引用同步（docs/03、CI workflow、restore.sh、deploy-up.sh 内相对路径）。状态：待执行。
 
-**GAP-03（原 LE-03）· mcp-suite 未退役**：`solutions/mcp-suite/` 整目录仍在（docs/14:98,:116-119），registry 双条目并存。弥补：T-02 退役删目录 + registry/名册同步（联动 GAP-13）。状态：待执行。
+**GAP-03（原 LE-03）· mcp-suite 退役**：原 `solutions/mcp-suite/` 整目录在（docs/14:98,:116-119）、registry 双条目并存——已收口（2026-12-15 退役批：目录已删 16ea764、registry mcp-suite 条目已删 v1.0.2）。弥补：T-02 退役删目录 + registry/名册同步（联动 GAP-13）——已执行。状态：已执行（2026-12-15 退役批，mcp-gw 取代）。
 
 **GAP-04（原 LE-04）· backup-lib.sh 为副本**：`tools/lib/backup-lib.sh` 自述为 magpie-gw 公共库副本（backup-lib.sh:1-12；docs/14:99），双源漂移。弥补：T-12 收敛至 `common/backup-lib.sh`（docs/13:169）。状态：待执行。
 
@@ -79,7 +79,7 @@
 
 **GAP-12（原 LE-12）· 密钥拦截出处记载勘误**：docs/19:334-335 与 docs/16:96-97 记「方案内 .gitignore」，实况根 `.gitignore:92-95`（方案内无该文件）。弥补：T-20 回写出处。状态：待执行。
 
-**GAP-13（原 LE-13）· AGENTS 名册仍引 mcp-suite 七层链**：AGENTS.md:44（docs/01 关联段），随 T-02 退役同步改写。状态：待执行。
+**GAP-13（原 LE-13）· AGENTS 名册仍引 mcp-suite 七层链**：原 AGENTS.md:44（docs/01 关联段）作现行示例——已改写（2026-12-15 方案三清理批：§2.1 标注 mcp-suite 已退役，mcp-gw 取代）。状态：已执行。
 
 **GAP-14（原 LE-14）· docs/03 表列与回填段时点差**：§1 表列 V6~V9 待执行（:15-18,:36）vs 回填段 V7/V8 全绿（:47-48）、V6 待以 run 49070676731（57b437b）回填（:49）。弥补：统一刷新表列。状态：待执行。
 
@@ -129,3 +129,4 @@
 | v1.0 | 2026-12-14 | zeek.zhao | 首版：按需求方拆分规范自 `docs/REQ-001-mcp-gw-设计文档.md` v1.0 §11 迁入 LE-01~LE-17（转 GAP-01~GAP-17）与 TBD-1~TBD-3（GAP-18/GAP-19，TBD-3 并入 GAP-17）；v1.1 复勘新增 GAP-20~GAP-22；GAP-06 复核闭合、GAP-09 部分闭合（tools/restore.sh 已入库）；建立差距总表、逐条展开与按 docs/tasks 批次的弥补路线。 |
 | v1.1 | 2026-12-14 | zeek.zhao | 规范符合性判定新增：GAP-23（CI 无镜像 GC 尾步）、GAP-24（无 buildx registry cache/artifact 规范），总表 22→24 项；随 docs/REQ-001-mcp-gw-设计文档.md v1.2「11 规范符合性」章产出 |
 | v1.2 | 2026-12-14 | zeek.zhao | 需求方拍板回填（docs/tasks/待确认清单-20261214.md）：GAP-10 已拍板部署台账（B-1）、GAP-17 已拍板两者都接入（B-2，推翻 mcp-gw 暂缓推荐）、GAP-22 已拍板保留 5 份+weekly patrol（B-3，并备案清单误引「GAP-REQ-002 GAP-22」之勘误）；状态列待确认→已拍板（待执行），取证正文未动 |
+| v1.3 | 2026-12-15 | zeek.zhao | 方案三工程清理批：GAP-03/GAP-13 总表行与详情段状态收敛为已执行（2026-12-15 退役批：mcp-suite 目录删除 16ea764、registry 条目删除 v1.0.2、AGENTS §2.1 名册改写，mcp-gw 取代）；其余 mcp-suite 提及为历史批次登记（保留） |
