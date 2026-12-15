@@ -1,4 +1,4 @@
-name: devbox-ssh-v21-build
+name: devbox-ssh build
 
 on:
   push:

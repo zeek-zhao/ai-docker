@@ -3,7 +3,7 @@
 #   镜像依赖链：devbox-dsh → devbox:ssh（digest 固定 FROM；上游变化经 paths 自动重建）
 #   构建（共享引擎，命中即 SKIP）→ 谱系校验 → rolling 别名（ts-<UTC>快照+latest）→ retention
 # =============================================================================
-name: devbox-dsh-build
+name: devbox-dsh build
 
 on:
   push:

@@ -7,7 +7,7 @@
 # e2e（§7.3）：临时栈探针（登录页/容器健康/网关 API）；真浏览器验收走 213 抽查（agent-browser MCP）。
 # 真实链路 live 用例仅在部署宿主机执行（tests/run-tests.sh）。
 # =============================================================================
-name: 解决方案 · magpie-gw 构建
+name: magpie-gw build
 
 on:
   push:

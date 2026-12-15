@@ -2,7 +2,7 @@
 # mcp-gw-build.yml —— mcp-gw 镜像构建 + 配置治理测试（一目录一工作流 v19）
 # 触发：solutions/mcp-gw/** 变更；产物：ghcr.io/zeek-zhao/mcp-gw:final-<UTC 时间戳>
 # =============================================================================
-name: mcp-gw-build
+name: mcp-gw build
 
 on:
   push:

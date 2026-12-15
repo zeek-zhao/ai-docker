@@ -1,4 +1,4 @@
-name: devbox-ts-build
+name: devbox-ts build
 
 on:
   push:
