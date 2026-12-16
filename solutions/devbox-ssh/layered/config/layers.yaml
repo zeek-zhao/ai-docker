@@ -19,4 +19,10 @@ app:                               # v21 部署面（唯一配置源 + 纯化入
   from_arg: BASE_LAYER_TAG         # 引擎以 --build-arg 传入 base 层内容寻址 tag
   args:
     BASE_LAYER_TAG: "ghcr.io/zeek-zhao/devbox@sha256:0f460c9717f4112b5e7532045d40088aba838000735194fed0fa91825d8cb5fa"   # v20 base 层（ghcr base 滚动 tag digest，2026-12-12 构建产物）
-  copy_entries: []                 # 源即本方案目录（Dockerfile.app 内 COPY 相对 build context）
+  copy_entries:                   # GW-6 实装：引擎合成上下文（非方案目录），Dockerfile.app 全量 COPY 清单须在此登记
+    - config
+    - entrypoint.sh
+    - entrypoint.d
+    - lib
+    - tools
+    - tests

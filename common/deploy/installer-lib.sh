@@ -995,7 +995,11 @@ ins_render_services_yaml() { # <deploy_dir> <solution_dir>：v24 SV-3 services.y
     ins_cmd python3 || { ins_warn "python3 不可用，跳过 services.yaml 派生（selftest 将退回 compose 推导）"; return 0; }
     local cfg="$sdir/config.yaml"
     [ -f "$cfg" ] || cfg=""
-    if python3 "$gen" "$sdir/templates/compose.yml.tmpl" "$sdir/questions.yaml" \
+    # GW-6 真机批次补齐：优先消费已渲染 compose.yml（container_name/healthcheck 等
+    #   MODE 渲染后才可见的字段）；部署产物缺席（首装时序在渲染前）时退回模板。
+    local src_compose="$ddir/compose.yml"
+    [ -f "$src_compose" ] || src_compose="$sdir/templates/compose.yml.tmpl"
+    if python3 "$gen" "$src_compose" "$sdir/questions.yaml" \
         --solution "$INS_SOLUTION_ID" --env-file "$ddir/.env" ${cfg:+--config "$cfg"} \
         --out "$ddir/services.yaml"; then
         ins_log "services.yaml 已派生（$ddir/services.yaml）"

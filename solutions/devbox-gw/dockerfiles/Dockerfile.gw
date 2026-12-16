@@ -50,6 +50,10 @@ RUN set -eux; \
     supervisord --version
 COPY context/gw-deploy/gw-render.sh /opt/devbox/gw/bin/gw-render.sh
 COPY context/gw-deploy/gw-reload.sh /opt/devbox/gw/bin/gw-reload.sh
+# GW-6 真机批次补齐：gw-caddy.sh（caddy 启动包装：等首渲染产物就绪再 exec）此前只在
+#   common/deploy/ 有源、从未进镜像，模板 [program:caddy] 指向 /opt/devbox/gw/gw-caddy.sh 落空
+COPY context/gw-deploy/gw-caddy.sh /opt/devbox/gw/bin/gw-caddy.sh
+COPY context/gw-deploy/gw-certgen.sh /opt/devbox/gw/bin/gw-certgen.sh
 COPY context/gw-deploy/supervisord.conf.tmpl /opt/devbox/gw/supervisord.conf.tmpl
 # GW-6（2026-12-16 真机核销 · GAP-13 收口）：ts 入口同步落位 /opt/devbox/gw/ts-entry.sh
 # （supervisord tailscaled 条件段 command 按该路径引用；源文件 ts-entrypoint.sh 复制即重命名）

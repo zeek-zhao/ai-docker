@@ -244,6 +244,7 @@ else
 fi
 log "Caddy 启动（对外 :$WEB_PORT，${SCHEME}，统一会话鉴权；v15 全站 https）"
 /usr/local/bin/caddy run --config "$CADDY_CONF" --adapter caddyfile &
+CADDY_PID=$!   # GW-6 修复：紧随 caddy 捕获真实 PID（原位 $! 捕到的是下方监听自检子壳，wait 秒退致容器 exit 0）
 # caddy 监听自检（m26079：防 gen 后旧进程/半启动竞态——15s 内 :WEB_PORT 必须监听，否则报错并展示 caddy 日志尾部）
 (
   _cw=0
@@ -255,7 +256,6 @@ log "Caddy 启动（对外 :$WEB_PORT，${SCHEME}，统一会话鉴权；v15 全
   done
   log "错误：caddy ${_cw}s 内未监听 :${WEB_PORT}（配置见 $CADDY_CONF）"
 ) &
-CADDY_PID=$!
 _wait_i=0
 while [ "$_wait_i" -lt 30 ]; do
   if curl -skf -o /dev/null "${SCHEME}://127.0.0.1:$WEB_PORT/" 2>/dev/null; then

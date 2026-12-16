@@ -128,8 +128,24 @@ def main():
 
     tls_line = "  tls internal\n" if scheme == "https" else ""
     site = f"{scheme}://127.0.0.1:{listen}, {scheme}://localhost:{listen}"  # 裸 ":port" 无证书身份（TLS internal error）；127.0.0.1+localhost 双名签一张内部证书
+    # GW-6 真机批次：外部访问口子。容器仅回环可握手（127.0.0.1/localhost 名）——宿主经
+    # docker-proxy（源=网桥 IP、无 SNI）命中站点匹配失败即 TLS alert internal error。
+    #   MCP_GW_SITE_EXTRA    逗号分隔追加站点名（LAN IP / 对外域名等），并入同一站点组；
+    #   MCP_GW_DEFAULT_SNI   无 SNI 客户端（IP 直连/健康探针）的证书身份兜底（全局 default_sni）。
+    _extra = (os.environ.get("MCP_GW_SITE_EXTRA", "") or "").strip()
+    if _extra:
+        _names = ",".join(
+            f"{scheme}://{_n.strip()}:{listen}" for _n in _extra.split(",") if _n.strip()
+        )
+        if _names:
+            site = f"{site}, {_names}"
+    _default_sni = (os.environ.get("MCP_GW_DEFAULT_SNI", "") or "").strip()
+    _global = "{\n  admin off\n"
+    if _default_sni:
+        _global += f"  default_sni {_default_sni}\n"
+    _global += "}\n\n"
     caddy = (
-        '{\n  admin off\n}\n\n'
+        _global +
         f'{site} {{\n'
         + tls_line
         + "".join(routes)

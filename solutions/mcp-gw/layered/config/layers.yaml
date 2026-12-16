@@ -83,3 +83,4 @@ final:
     - tools/
     - entrypoint.sh
     - config/mcp-gw.example.yaml
+    - common/backup-lib.sh   # 本地构建 shim（CI prep 从仓根 common/ 注入；GW-6 真机批次补登记）

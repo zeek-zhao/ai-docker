@@ -101,6 +101,7 @@ services:
       - "3430"                          # web 面板
     environment:
       MAGPIE_WEB_KEY: "${DEPLOY_MAGPIE_WEB_KEY}"      # 面板登录 key（16+ 字符）
+      MAGPIE_GATEWAY_KEY: "${DEPLOY_MAGPIE_GATEWAY_KEY}"               # 网关 caller key（GW-6 承旧：magpie 内部 /v1 校验）
       MAGPIE_PROVIDERS: ""                             # 上游供应商种子（仅本地，问卷外）
       MAGPIE_CONSOLE_AUTO: "1"
       MAGPIE_TRUST_PROXY: "1"
@@ -110,7 +111,7 @@ services:
       MAGPIE_REDACT: "1"
       MAGPIE_UID: "1000"
       MAGPIE_GID: "1000"
-      GH_TOKEN: ""                                     # 备份仓 PAT（问卷外进阶项）
+      GH_TOKEN: "${DEPLOY_GH_TOKEN:-}"                 # 备份仓 PAT（GW-6 承旧：备份推仓凭证）
       NO_PROXY: "127.0.0.1,localhost,.local,100.64.0.0/10"
       TZ: Asia/Shanghai
       LANG: zh_CN.UTF-8
@@ -132,3 +133,12 @@ volumes:
   magpie-gw-config: {name: magpie-gw_magpie-gw-config}
   # 旧 caddy 卷（magpie-gw_caddy-data / magpie-gw_caddy-config）随三容器废弃：本模板不再引用；
   # 宿主卷删除待 GW-6 切换验收后统一清理。
+
+# ── GW-6 真机批次（20261216）：compose 网络钉扎 172.28.16.0/24 ──────────────
+# 模板 MAGPIE_ALLOW_IPS 的 172.16.0.0/12 假设依赖可预期网段；实测 docker 默认池给了
+# 192.168.16.0/20 → magpie refused ... not on the allow list。钉扎到 172.16/12 内空闲子网。
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.16.0/24

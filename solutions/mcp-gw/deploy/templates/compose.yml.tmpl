@@ -19,8 +19,14 @@ services:
       - "${DEPLOY_LISTEN_PORT}:8888"
     volumes:
       - "${DEPLOY_CONFIG_FILE}:/run/config/mcp-gw.yaml:ro"
+    environment:
+      MCP_GW_MODE: "${MCP_GW_MODE:-}"
+      BACKUP_REPO: "${BACKUP_REPO:-}"
+      # GW-6 真机批次：外部访问口子（render-config.py 消费；空缺省=旧行为不变）
+      MCP_GW_SITE_EXTRA: "${MCP_GW_SITE_EXTRA:-}"
+      MCP_GW_DEFAULT_SNI: "${MCP_GW_DEFAULT_SNI:-}"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8888/healthz"]
+      test: ["CMD", "sh", "-c", "curl -skf https://127.0.0.1:8888/healthz || curl -sf http://127.0.0.1:8888/healthz"]
       interval: 30s
       timeout: 5s
       retries: 5

@@ -5,7 +5,7 @@
 # 逐条断言并打印标签化结果（CI 日志可直接定位失败项），任一失败 exit 1。
 # =============================================================================
 set -uo pipefail
-LAYER="${1:?usage: verify.sh <core|toolchain|base|ssh> <tag>}"; TAG="${2:?need tag}"
+LAYER="${1:?usage: verify.sh <core|toolchain|base|ssh|app> <tag>}"; TAG="${2:?need tag}"
 rc=0
 check() { # check <描述> <sh 表达式> —— --entrypoint sh 覆盖镜像 ENTRYPOINT；timeout 防挂
   if timeout 120 docker run --rm --entrypoint sh "${TAG}" -c "$2" >/dev/null 2>&1; then
@@ -55,7 +55,7 @@ case "${LAYER}" in
     check "分层边界：无入口"   'test ! -e /usr/local/bin/entrypoint.sh'
     ;;
   ssh)
-    check "entrypoint 可执行"  'test -x /usr/local/bin/entrypoint.sh'
+    check "entrypoint 可执行"  'test -x /usr/local/bin/entrypoint'
     check "entrypoint.d 目录"  'test -d /usr/local/bin/entrypoint.d'
     check "gitconfig"          'test -f /etc/gitconfig'
     check "Caddyfile"          'test -f /etc/devbox/caddy/Caddyfile'
@@ -68,7 +68,19 @@ case "${LAYER}" in
     check "无 dsh（分层边界）" 'test ! -e /usr/local/bin/dsh && test ! -e /opt/devbox/dsh-version.env'
     check "无 magpie（分层边界）" 'test ! -e /usr/local/bin/magpie && test ! -e /opt/devbox/magpie-version.env'
     ;;
-  *) echo "usage: verify.sh <core|toolchain|base|ssh> <tag>"; exit 2 ;;
+  app)
+    check "entrypoint 可执行"  'test -x /usr/local/bin/entrypoint'
+    check "entrypoint.d 目录"  'test -d /usr/local/bin/entrypoint.d'
+    check "config 模板目录"    'test -f /usr/local/share/devbox/config/manifest.yaml'
+    check "lib 目录"           'test -d /usr/local/share/devbox/lib'
+    check "tools/v21 五件套"   'test -x /usr/local/share/devbox/tools/v21/init && test -x /usr/local/share/devbox/tools/v21/verify && test -x /usr/local/share/devbox/tools/v21/config-fetch && test -x /usr/local/share/devbox/tools/v21/config-push && test -x /usr/local/share/devbox/tools/v21/restore.sh'
+    check "devbox-verify 链接" 'test -x /usr/local/bin/devbox-verify'
+    check "devbox-init 链接"   'test -x /usr/local/bin/devbox-init'
+    check "tests 目录"         'test -d /usr/local/share/devbox/tests'
+    check "无 dsh（分层边界）" 'test ! -e /usr/local/bin/dsh && test ! -e /opt/devbox/dsh-version.env'
+    check "无 magpie（分层边界）" 'test ! -e /usr/local/bin/magpie && test ! -e /opt/devbox/magpie-version.env'
+    ;;
+  *) echo "usage: verify.sh <core|toolchain|base|ssh|app> <tag>"; exit 2 ;;
 esac
 if [ "${rc}" = "0" ]; then echo "[verify][${LAYER}] OK ${TAG}"; else echo "[verify][${LAYER}] FAIL ${TAG}"; fi
 exit "${rc}"

@@ -34,6 +34,14 @@
 # =============================================================================
 set -u
 
+# GW-6 运行期事实源：ts-entry 在 tailscale up 后将真实节点 FQDN 落
+# /run/devbox-gw/ts-facts（KEY=VAL 行）；存在则以其覆盖 TS_NAME env
+# （安装期派生值可能缺节点名前缀，运行期以 Self.DNSName 为准）。
+if [ -r /run/devbox-gw/ts-facts ]; then
+  . /run/devbox-gw/ts-facts
+  export TS_NAME
+fi
+
 usage() {
   sed -n '3,9p' "$0" | sed 's/^# //; s/^#//'
 }
@@ -115,6 +123,9 @@ if not isinstance(entries_raw, list):
 lan_ip = (os.environ.get("LAN_IP") or "").strip()
 ts_ip = (os.environ.get("TS_IP") or "").strip()
 ts_name = (os.environ.get("TS_NAME") or "").strip()
+# GW-6 真机批次：default_sni（全局段）——IP 字面量 URL 不发 SNI，需固定兜底名使命中证书池。
+#   派生序：GW_DEFAULT_SNI env > TS_NAME > LAN_IP（三者均在自签 cert SAN 内）。
+gw_default_sni = (os.environ.get("GW_DEFAULT_SNI") or "").strip() or ts_name or lan_ip
 web_port = (os.environ.get("WEB_PORT") or "8000").strip()
 ts_on = (os.environ.get("ENABLE_TAILSCALE") or "1").strip().lower() in ("1", "true", "yes")
 tls_cert = os.environ.get("TLS_CERT") or "/var/lib/devbox/tls/cert.pem"
@@ -226,11 +237,17 @@ def site_block(title, addr, tls_note):
     L.append("\t\t}")
     help_user = (os.environ.get("HELP_USER") or "").strip()
     help_hash = (os.environ.get("HELP_HASH") or "").strip()
+    # /healthz 健康面（GW-6 真机批次补齐）：svc status 双检与 compose healthcheck 的依赖面；
+    #   容器内自探无上游依赖，supervisor 存活即 200。置于 proxies 之前（优先于反代条目）。
+    L.append("\t\t# /healthz 健康面（svc status / compose healthcheck 依赖，GW-6 补齐）")
+    L.append("\t\thandle /healthz {")
+    L.append("\t\t\trespond \"ok\" 200")
+    L.append("\t\t}")
     if help_user and help_hash:
         # GW-6 真机核销：/help 帮助页——HELP_USER/HELP_HASH(bcrypt) basic_auth 门
         # + /srv/help 静态目录（magpie-gw 栈 compose 只读挂载，旧栈生成物沿用）
         L.append("\t\t# /help 帮助页（basic_auth 门 + /srv/help 静态，GW-6 核销）")
-        L.append("\t\thandle /help/* {")
+        L.append("\t\thandle_path /help/* {")
         L.append("\t\t\tbasic_auth {")
         L.append("\t\t\t\t%s %s" % (help_user, help_hash))
         L.append("\t\t\t}")
@@ -273,6 +290,10 @@ head = [
     "\t# admin 端点仅本机回环：gw-reload 执行 caddy reload 依赖",
     "# \t（区别于现行 v21 站点级 Caddyfile 的 admin off——网关形态需 reload 生效链）",
     "\tadmin localhost:2019",
+    "# GW-6 真机批次补齐：IP 字面量 URL（https://<LAN_IP>:8000）不发送 SNI，缺 default_sni 时",
+    "# \t证书池按名查找落空 → tlsv1 alert internal error。优先 TS_NAME（DNS 名，cert SAN 必含），",
+    "# \tTS=0 时回落 LAN_IP（cert SAN IP:LAN_IP）。GW_DEFAULT_SNI 允许 env 覆盖（不设则按上述派生）。",
+    "\tdefault_sni %s" % gw_default_sni,
     "}",
     "",
 ]
@@ -294,6 +315,10 @@ if not rendered:
         "\t\t\t\troot %s" % st_serve_root,
         "\t\t\t\tindex index.html",
         "\t\t\t}",
+        "\t\t}",
+        "\t\t# /healthz 健康面（svc status / compose healthcheck 依赖，GW-6 补齐）",
+        "\t\thandle /healthz {",
+        "\t\t\trespond \"ok\" 200",
         "\t\t}",
         "\t\trespond 404",
         "\t}",
