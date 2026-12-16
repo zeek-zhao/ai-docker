@@ -68,6 +68,7 @@ build_kit_and_stubs() {
   local ctx="$HOST_TMP/ctx"
   mkdir -p "$ctx/common/deploy" "$ctx/solutions"
   cp "$REPO_ROOT"/common/deploy/{installer-lib.sh,installer-entry.sh,install.sh,gw-render.sh,svc,svc-lib.sh,selftest-lib.sh,gen-services.py} "$ctx/common/deploy/"
+  cp -r "$REPO_ROOT"/common/deploy/templates "$ctx/common/deploy/" # v26 T-D3：公共报告模板随 kit
   cp -r "$REPO_ROOT/solutions/devbox-ssh" "$REPO_ROOT/solutions/devbox-gw" \
     "$REPO_ROOT/solutions/mcp-gw" "$ctx/solutions/"
   rm -f "$ctx"/solutions/*/deploy/values.yaml 2>/dev/null || true   # values.yaml 不入库口径
@@ -362,6 +363,37 @@ run_devbox_ssh_upgrade() {
   chk "fresh：compose.yml 生成" "$(K sh -c "[ -s '$WORK/compose.yml' ] && echo 1 || echo 0")"
   chk "fresh：compose 含 8020:8020" "$(K grep -q "8020:8020" "$WORK/compose.yml" && echo 1 || echo 0)"
   chk "fresh：栈 running" "$(running_of devbox-ssh "$WORK/compose.yml" "$WORK/.env" && echo 1 || echo 0)"
+
+  echo "—— 部署报告断言（v26 T-D3，拍板 d）——"
+  local rep pw sec
+  rep="$(K sh -c "ls -1 '$WORK/reports' 2>/dev/null | sort | tail -n1" | tr -d '[:space:]')"
+  chk "fresh：reports/部署报告-<ts>.md 生成" "$([ -n "$rep" ] && echo 1 || echo 0)"
+  if [ -n "$rep" ]; then
+    rep="$WORK/reports/$rep"
+    chk "报告：文件名时间戳格式" \
+      "$(printf '%s' "$rep" | grep -qE '部署报告-[0-9]{8}-[0-9]{6}\.md$' && echo 1 || echo 0)"
+    for sec in "基本信息" "镜像 digest" "问卷摘要" "各步执行结果" "容器状态表" "验证清单结果" "告警与遗留"; do
+      chk "报告：必需节「$sec」" "$(K grep -qF "$sec" "$rep" && echo 1 || echo 0)"
+    done
+    chk "报告：各步 rc 行齐（问卷/渲染/拉栈/verify钩子）" \
+      "$(K grep -qE '^\| 问卷 \| 0 \|' "$rep" && K grep -qE '^\| 渲染 \| 0 \|' "$rep" \
+        && K grep -qE '^\| 拉栈 \| 0 \|' "$rep" && K grep -qE '^\| verify钩子 \| 0 \|' "$rep" && echo 1 || echo 0)"
+    chk "报告：容器状态表含在役容器（devbox-ssh，running）" \
+      "$(K grep -qE '\| devbox-ssh \|' "$rep" && K grep -qiE 'running' "$rep" && echo 1 || echo 0)"
+    chk "报告：镜像 digest sha256 形态可见" \
+      "$(K grep -qE 'sha256:[0-9a-f]{6,}' "$rep" && echo 1 || echo 0)"
+    chk "报告：模板占位无残留" \
+      "$(K grep -qE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "$rep" && echo 0 || echo 1)"
+    pw="$(K sh -c "sed -n 's/^DEPLOY_ADMIN_PASSWORD=//p' '$WORK/.env'" | tr -d '[:space:]')"
+    if [ -n "$pw" ]; then
+      chk "报告：管理员密码未明文（脱敏生效）" \
+        "$(K grep -F -q "$pw" "$rep" && echo 0 || echo 1)"
+      chk "报告：[REDACTED] 标记存在" "$(K grep -qF '[REDACTED]' "$rep" && echo 1 || echo 0)"
+    else
+      note "报告：.env 无管理员密码值可校验（跳过脱敏断言）"
+    fi
+  fi
+
   local pre_cid pre_env_sha
   pre_cid="$(cid_of devbox-ssh "$WORK/compose.yml" "$WORK/.env")"
 
