@@ -1,0 +1,9 @@
+# =============================================================================
+# fixtures/gc/gc-policy-keep5.yaml —— gc-report.bats 配置化用例夹具（AN-09）
+# 通道覆盖样本：snap:stable 通道保留 5，其余通道/包取 default_keep 3
+# =============================================================================
+default_keep: 3
+packages:
+  devbox-ssh: 3
+channels:
+  snap:stable: 5

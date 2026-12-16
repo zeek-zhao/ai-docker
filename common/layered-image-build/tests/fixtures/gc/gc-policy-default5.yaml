@@ -1,0 +1,8 @@
+# =============================================================================
+# fixtures/gc/gc-policy-default5.yaml —— gc-report.bats 配置化用例夹具（AN-09）
+# 全局缺省样本：default_keep=5、packages.devbox-ssh=5（验证删除模式配置驱动、
+# 包未列入 packages 时回落 default_keep、--keep 与遗留 KEEP 环境变量优先级）
+# =============================================================================
+default_keep: 5
+packages:
+  devbox-ssh: 5
