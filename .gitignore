@@ -89,15 +89,52 @@ solutions/magpie-gw/deploy/remote-config.yaml
 solutions/magpie-gw/deploy/backup-latest-local.yaml
 solutions/devbox-ssh/deploy/generated/
 
-# mcp-gw 部署外壳敏感物（solutions/mcp-gw/deploy/）：真实配置/备份快照/token 不入库
-solutions/mcp-gw/deploy/**
-!solutions/mcp-gw/deploy/.gitkeep
-# v24 SV-1：部署契约面入库（问卷定义/配置生成器/模板）；config.yaml 等敏感物仍按上行忽略
-!solutions/mcp-gw/deploy/questions.yaml
-!solutions/mcp-gw/deploy/gen-config.py
-!solutions/mcp-gw/deploy/templates/
-solutions/mcp-gw/deploy/templates/**
-!solutions/mcp-gw/deploy/templates/*.tmpl
+# =============================================================
+# v25-B4（2026-12-16）：deploy 模板类白名单固化——solutions/*/deploy/
+# 模板面（questions.yaml / derive.sh / svc.d / templates/ 等模板类）
+# 入库免 git add -f。gitignore「后匹配优先」：下行白名单会重开上方
+# 历史段忽略过的 deploy 路径，故渲染产物与密钥类紧随其后以更具体规则
+# 重新忽略。父目录 solutions/*/deploy/ 本身未被目录级忽略（历史规则
+# 均为 /** 内容级），白名单可直接生效；方案级嵌套 .gitignore（如
+# solutions/magpie-gw/.gitignore）优先级高于本文件，其 deploy/generated/
+# 等规则不受本白名单影响（check-ignore -v 已逐路径验证）。
+# =============================================================
+!solutions/*/deploy/**
+# —— 渲染产物区：deploy-up/derive 运行时生成，不入库 ——
+solutions/*/deploy/generated/
+solutions/*/deploy/deploy/
+solutions/*/deploy/tools/
+solutions/*/deploy/common/
+solutions/*/deploy/data/
+solutions/*/deploy/run/
+solutions/*/deploy/secrets/
+solutions/*/deploy/backup/
+solutions/*/deploy/out/**
+!solutions/*/deploy/out/.gitkeep
+solutions/*/deploy/local/**
+!solutions/*/deploy/local/.gitkeep
+# —— 真实配置与凭证快照（历史段 magpie-gw / devbox-ssh 敏感物口径全方案化）——
+solutions/*/deploy/config.yaml
+solutions/*/deploy/config-from-backup.yaml
+solutions/*/deploy/backup-latest-local.yaml
+solutions/*/deploy/local-config.yaml
+solutions/*/deploy/remote-config.yaml
+solutions/*/deploy/*.local
+solutions/*/deploy/deploy-state.yaml
+
+# —— 密钥与凭证（同根级 *.key / *.pem / .env 红线，白名单不得重开）——
+solutions/*/deploy/*.key
+solutions/*/deploy/*.pem
+solutions/*/deploy/.env
+solutions/*/deploy/.env.*
+!solutions/*/deploy/.env.example
+solutions/*/deploy/*.env
+# —— 运行痕迹（同根级口径）——
+solutions/*/deploy/**/__pycache__/
+solutions/*/deploy/**/*.pyc
+solutions/*/deploy/**/*.pyo
+solutions/*/deploy/**/.venv/
+solutions/*/deploy/**/*.log
 
 # CI prep 拼装物（勿入库）
 solutions/mcp-gw/common/
