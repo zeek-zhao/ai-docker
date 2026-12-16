@@ -3,7 +3,7 @@
 # installer-lib.sh —— v22 一键部署公共框架（阶段二，方案五 形态 A）
 #
 # 定位：五方案共用的一键部署引擎。kit 镜像内由 installer-entry.sh 调起，
-#       零仓库依赖完成：问卷 → 生成 .env/compose.yml → 拉起服务栈 → verify → 摘要。
+#       零仓库依赖完成：问卷 → 生成 .env/compose.yml → 拉起服务栈 → verify → 部署报告 → 摘要。
 #
 # 能力：
 #   1. 问卷引擎：TTY 检测（交互/非交互双模式）；questions.yaml（schema v1|v2）定义项
@@ -22,6 +22,9 @@
 #      devbox-dsh 在役容器（决议 C 网关二选一；devbox-gw 上游默认值取检测态，
 #      ins_default_override 钩子）；方案 deploy/gen-config.py 存在时以 python3 执行
 #      （services.<类型>.instances[] 动态 yaml 结构不适合 envsubst，口径注明）。
+#   6. 部署报告（v26 T-D3，拍板 d）：成功收尾自动写 <DEPLOY_DIR>/reports/
+#      部署报告-<YYYYMMDD-HHMMSS>.md（ins_write_report：模板渲染 reports/deploy-report.md.tmpl
+#      方案级可覆盖；问卷摘要凭证 [REDACTED] 脱敏；失败不阻断部署完成态）。
 #
 # questions.yaml 约定（schema v1|v2）：
 #   schema: v1
@@ -44,15 +47,20 @@
 #
 # 约束：本库只被 source，不独立执行；不 set -e/-u（避免污染宿主会话），关键错误走 ins_die。
 # =============================================================================
-INS_LIB_VERSION="v24-sv1 1.2.0（SV-1：multi-instance 三步问卷 / 在役互斥检测 / 方案配置生成钩子）"
+INS_LIB_VERSION="v26-d3 1.3.0（v24-sv1 基线 + T-D3：ins_write_report 部署报告自动生成——模板渲染/方案级覆盖/凭证脱敏）"
 INS_QUIET="${INS_QUIET:-0}"
 INS_NONINTERACTIVE="${INS_NONINTERACTIVE:-0}"
+INS_WARN_LOG="" # 告警收集（ins_warn 登记；installer_main 每轮复位 → 部署报告「告警与遗留」节，v26 T-D3）
 
 # -----------------------------------------------------------------------------
 # 基础工具
 # -----------------------------------------------------------------------------
 ins_log() { [ "$INS_QUIET" = "1" ] || printf '[ins] %s\n' "$*"; }
-ins_warn() { printf '[ins][警告] %s\n' "$*" >&2; }
+ins_warn() { # 告警：stderr 即时输出 + 收集登记（INS_WARN_LOG，部署报告「告警与遗留」节消费）
+    printf '[ins][警告] %s\n' "$*" >&2
+    INS_WARN_LOG+="[ins][警告] $*"$'\n'
+    return 0
+}
 ins_die() {
     printf '[ins][错误] %s\n' "$*" >&2
     exit 1
@@ -969,11 +977,14 @@ ins_run_verify() { # <deploy_dir> <solution_deploy_dir>：verify 钩子（有则
     local ddir="$1" sdir="$2"
     local vf="$ddir/verify.sh" # 优先部署产物内薄壳；仓内布局回退方案 deploy 目录
     [ -f "$vf" ] || vf="$sdir/verify.sh"
+    INS_VERIFY_RC="" # 复位（v26 T-D3：rc 供部署报告「各步执行结果/验证清单」节消费）
     if [ -f "$vf" ]; then
         ins_log "运行方案 verify 钩子：$vf"
         if bash "$vf" >/dev/null 2>&1; then
+            INS_VERIFY_RC=0
             ins_log "verify 通过"
         else
+            INS_VERIFY_RC=1
             ins_warn "verify 未通过（服务栈已拉起；可手动 bash $vf 复查）"
         fi
     else
@@ -1069,6 +1080,271 @@ ins_run_selftest() { # <deploy_dir> <solution_deploy_dir>
 }
 
 # -----------------------------------------------------------------------------
+# 部署报告（v26 T-D3，拍板 d）：install.sh 主流程成功收尾自动写
+#   <DEPLOY_DIR>/reports/部署报告-<YYYYMMDD-HHMMSS>.md（模板渲染，方案级可覆盖）。
+#   报告生成失败不阻断部署成功判定（告警即可）。归档入库由验收流程手工复制
+#   （docs/部署方案集/<方案ID>/reports/，仓库不自动写）。
+# -----------------------------------------------------------------------------
+INS_STEP_RCROWS="" # 各步执行结果行（name|rc|note\n；ins_step_rc 登记 / ins_steps_reset 复位）
+INS_VERIFY_RC=""   # 最近一次 verify 钩子 rc（0 通过 / 1 未通过 / 空=无 verify.sh 未执行）
+
+ins_steps_reset() { # 每轮 installer_main 复位报告状态（防同进程多次 install 串味）
+    INS_STEP_RCROWS=""
+    INS_WARN_LOG=""
+    INS_VERIFY_RC=""
+    return 0
+}
+
+ins_step_rc() { # <步骤名> <rc> [说明]：登记一行各步执行结果（报告「各步执行结果」节）
+    INS_STEP_RCROWS+="$1|$2|${3:-}"$'\n'
+    return 0
+}
+
+ins_report_lib_dir() { # 库文件所在目录（仓内=common/deploy；kit=/kit/common/deploy）
+    (cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
+}
+
+ins_report_resolve_tmpl() { # <solution_dir> → stdout：模板路径；无则 return 1
+    # 解析序：方案级覆盖（solutions/<ID>/deploy/templates/reports/，渲染逻辑与
+    #   compose 模板同管线）> 库同目录公共模板 > kit 公共目录回落（entry 单方案布局）。
+    local sdir="$1" cand lib_dir
+    lib_dir="$(ins_report_lib_dir)"
+    for cand in \
+        "$sdir/templates/reports/deploy-report.md.tmpl" \
+        "${lib_dir:+$lib_dir/}templates/reports/deploy-report.md.tmpl" \
+        "${INS_KIT_ROOT:-/kit}/common/deploy/templates/reports/deploy-report.md.tmpl"; do
+        [ -f "$cand" ] && { printf '%s\n' "$cand"; return 0; }
+    done
+    return 1
+}
+
+ins_report_redact() { # <var名> <值> [secret标志] → stdout：脱敏后的问卷摘要展示值
+    # 拍板 d 规则：字段名含 KEY/PASSWORD/TOKEN/AUTHKEY/SECRET 即 [REDACTED]
+    #   （大小写不敏感，如 PAT/PASSWORD_*/AUTHKEY 变体全命中）；问卷 secret:true 问项
+    #   （含 multi-instance @cred 行）无论命名一律脱敏（凭证类兜底）。
+    local name="$1" val="${2:-}"
+    if printf '%s' "$name" | grep -qiE 'KEY|PASSWORD|TOKEN|AUTHKEY|SECRET' \
+        || [ "${3:-0}" = "1" ]; then
+        printf '%s\n' "[REDACTED]"
+    elif [ -n "$val" ]; then
+        printf '%s\n' "$val"
+    else
+        printf '%s\n' "（空）"
+    fi
+    return 0
+}
+
+ins_report_images_md() { # <deploy_dir> <project> → stdout：镜像 digest 节 md 表体
+    # docker inspect 现役容器 .Image（sha256:…）；容器不在役/无 docker → compose config
+    # 口径（compose.yml image: 行，与 ins_snapshot_save 快照同口径）。
+    local dir="$1" proj="$2" out="" cid name img
+    if ins_cmd docker; then
+        for cid in $(docker compose -p "$proj" ps -q 2>/dev/null); do
+            name="$(docker inspect -f '{{.Name}}' "$cid" 2>/dev/null || true)"; name="${name#/}"
+            img="$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true)"
+            [ -n "$img" ] || continue
+            out+="| ${name:-?} | \`${img}\` | docker inspect 现役容器 .Image |"$'\n'
+        done
+    fi
+    if [ -z "$out" ]; then
+        local im
+        while IFS= read -r im; do
+            [ -n "$im" ] || continue
+            out+="| - | \`${im}\` | compose config 口径（容器不在役） |"$'\n'
+        done < <(grep -E '^[[:space:]]*image:' "$dir/compose.yml" 2>/dev/null \
+            | awk '{print $2}' | tr -d '"' | sort -u)
+    fi
+    [ -n "$out" ] || out="| - | （不可得） | docker/compose 均不可用 |"$'\n'
+    printf '%s' "$out"
+}
+
+ins_report_containers_md() { # <project> → stdout：容器状态表节（docker compose ps 输出转 md 表）
+    local proj="$1"
+    if ! ins_cmd docker; then
+        printf '%s\n' "（docker 不可用，无容器状态）"
+        return 0
+    fi
+    local js
+    js="$(docker compose -p "$proj" ps --format json 2>/dev/null || true)"
+    if [ -z "$js" ]; then
+        printf '%s\n' "（无容器在役）"
+        return 0
+    fi
+    if ins_cmd python3 && printf '%s\n' "$js" \
+        | python3 -c '
+import json, sys
+
+def esc(x):
+    return str(x).replace("|", "\\|")
+
+raw = sys.stdin.read().strip()
+rows = []
+try:
+    doc = json.loads(raw)
+    if isinstance(doc, dict):
+        doc = [doc]
+    if isinstance(doc, list):
+        rows = doc
+except Exception:
+    rows = []
+if not rows:
+    for ln in raw.splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            rows.append(json.loads(ln))
+        except Exception:
+            pass
+if not rows:
+    print("（无容器在役）")
+else:
+    print("| 容器 | 镜像 | 状态 | 详情 |")
+    print("|---|---|---|---|")
+    for d in rows:
+        name = d.get("Name") or d.get("Service") or "?"
+        image = d.get("Image") or "?"
+        state = d.get("State") or d.get("Status") or "?"
+        extra = " ".join(x for x in (d.get("Status"), d.get("Health"), d.get("Ports")) if x)
+        print("| %s | %s | %s | %s |" % (esc(name), esc(image), esc(state), esc(extra)))
+'; then
+        return 0
+    fi
+    # 回落：compose ps 原文代码块（python3/NDJSON 不可得时）
+    printf '```\n'
+    docker compose -p "$proj" ps 2>/dev/null || printf '（compose ps 失败）\n'
+    printf '```\n'
+    return 0
+}
+
+ins_report_questions_md() { # <questions.yaml> → stdout：问卷摘要节 md 表体（凭证脱敏）
+    # 行源=ins_load_questions 七列行 + INS_MULTI_ROWS 动态行（multi-instance 同格式）；
+    # 未作答变量（条件跳过/未启用类型）不出行；@cred/@multi 规格行不出行。
+    local qyaml="$1" line var val secret
+    { ins_load_questions "$qyaml"
+      [ -n "${INS_MULTI_ROWS:-}" ] && printf '%s\n' "$INS_MULTI_ROWS"
+      return 0; } \
+        | while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            case "$line" in @*) continue ;; esac
+            IFS='|' read -r var _ _ _ secret _ _ <<<"$line"
+            [ -n "$var" ] || continue
+            [ -n "${!var:-}" ] || continue
+            val="$(ins_report_redact "$var" "${!var}" "${secret:-0}")"
+            val="${val//|/\\|}"
+            printf '| `%s` | %s |\n' "$var" "$val"
+        done
+    return 0
+}
+
+ins_report_steps_md() { # → stdout：各步执行结果节 md 表体（INS_STEP_RCROWS：name|rc|note）
+    local row name rc note
+    printf '| 步骤 | rc | 说明 |\n|---|---|---|\n'
+    while IFS='|' read -r name rc note; do
+        [ -n "$name" ] || continue
+        [ -n "$rc" ] || rc="-"
+        printf '| %s | %s | %s |\n' "$name" "$rc" "${note:-}"
+    done <<<"${INS_STEP_RCROWS:-}"
+    return 0
+}
+
+ins_report_verify_md() { # <deploy_dir> → stdout：验证清单结果节（verify 钩子 + 首轮自检摘要）
+    local ddir="$1" out="" rj sm
+    case "${INS_VERIFY_RC:-}" in
+        0) out+="verify 钩子：通过（rc=0）"$'\n' ;;
+        1) out+="verify 钩子：**未通过**（rc=1，遗留项——可手动 bash $ddir/verify.sh 复查）"$'\n' ;;
+        *) out+="verify 钩子：本方案无 verify.sh（跳过）"$'\n' ;;
+    esac
+    rj="$ddir/selftest/results.json"
+    if [ -f "$rj" ] && ins_cmd python3; then
+        sm="$(python3 - "$rj" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    s = d.get("summary") or {}
+    print("首轮自检 summary：total=%s pass=%s fail=%s skip=%s（明细：selftest/results.json，状态页 selftest/index.html）"
+          % (s.get("total"), s.get("pass"), s.get("fail"), s.get("skip")))
+except Exception as e:
+    print("首轮自检 results.json 解析失败：%s" % e)
+PY
+)"
+        out+="$sm"$'\n'
+    else
+        out+="首轮自检：无 selftest/results.json（方案未带自检或未执行）"$'\n'
+    fi
+    printf '%s' "$out"
+}
+
+ins_report_warnings_md() { # → stdout：告警与遗留节（ins_warn 收集 + 非 0 步骤 rc）
+    local out="" l row name rc note
+    if [ -n "${INS_WARN_LOG:-}" ]; then
+        while IFS= read -r l; do
+            [ -n "$l" ] || continue
+            out+="- ${l#\"[ins][警告] \"}"$'\n'
+        done <<<"$INS_WARN_LOG"
+    fi
+    while IFS='|' read -r name rc note; do
+        [ -n "$name" ] || continue
+        [ "$rc" = "0" ] || out+="- 遗留：步骤「$name」rc=$rc（${note:-}）"$'\n'
+    done <<<"${INS_STEP_RCROWS:-}"
+    [ -n "$out" ] || out="（无告警与遗留）"$'\n'
+    printf '%s' "$out"
+}
+
+ins_write_report_impl() { # <deploy_dir> <solution_dir> <questions.yaml> → 模板渲染落报告；失败 return 非 0
+    local dir="$1" sdir="$2" qyaml="$3" tmpl out ts names n
+    tmpl="$(ins_report_resolve_tmpl "$sdir")" || { ins_warn "未找到部署报告模板（方案级与公共模板均缺）"; return 1; }
+    ts="$(date +%Y%m%d-%H%M%S)" || return 1
+    mkdir -p "$dir/reports" || { ins_warn "报告目录不可创建：$dir/reports"; return 1; }
+    out="$dir/reports/部署报告-$ts.md"
+    # 报告变量装配（渲染前整块注入；全部 export 供模板 ${VAR} 严格替换消费）
+    INS_REPORT_TS="$(date '+%Y-%m-%d %H:%M:%S %z')"
+    INS_REPORT_SOLUTION="${INS_SOLUTION_ID:-?}"
+    INS_REPORT_SCHEME_ARG="${INS_SOLUTION_ID:-?}"
+    INS_REPORT_PROJECT="${INS_PROJECT:-?}"
+    INS_REPORT_DEPLOY_DIR="$dir"
+    INS_REPORT_ACTION="${INS_ACTION:-fresh}"
+    INS_REPORT_INSTALLER="${INS_LIB_VERSION:-installer}"
+    INS_REPORT_TMPL_SRC="$tmpl"
+    INS_REPORT_IMAGES_MD="$(ins_report_images_md "$dir" "${INS_PROJECT:-?}")" \
+        || INS_REPORT_IMAGES_MD="| - | （不可得） | docker/compose 均不可用 |"$'\n'
+    INS_REPORT_QUESTIONS_MD="$(ins_report_questions_md "$qyaml")" || INS_REPORT_QUESTIONS_MD=""
+    INS_REPORT_STEPS_MD="$(ins_report_steps_md)" || INS_REPORT_STEPS_MD=""
+    INS_REPORT_CONTAINERS_MD="$(ins_report_containers_md "${INS_PROJECT:-?}")" \
+        || INS_REPORT_CONTAINERS_MD="（容器状态不可得）"$'\n'
+    INS_REPORT_VERIFY_MD="$(ins_report_verify_md "$dir")" || INS_REPORT_VERIFY_MD=""
+    INS_REPORT_WARNINGS_MD="$(ins_report_warnings_md)" || INS_REPORT_WARNINGS_MD=""
+    local v
+    for v in TS SOLUTION SCHEME_ARG PROJECT DEPLOY_DIR ACTION INSTALLER TMPL_SRC \
+        IMAGES_MD QUESTIONS_MD STEPS_MD CONTAINERS_MD VERIFY_MD WARNINGS_MD; do
+        export "INS_REPORT_$v"
+    done
+    # 模板占位预导出（同 ins_write_env 口径：未定义占位导出空串，严格替换不失败）
+    names="$(python3 - "$tmpl" <<'PY'
+import re, sys
+txt = open(sys.argv[1], encoding="utf-8").read()
+for n in sorted(set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", txt))):
+    print(n)
+PY
+)" || { ins_warn "报告模板占位解析失败：$tmpl"; return 1; }
+    for n in $names; do
+        [ -n "${!n:-}" ] || export "$n="
+    done
+    ins_envsubst_strict "$tmpl" 0 "" > "$out" || { ins_warn "报告模板渲染失败：$tmpl"; return 1; }
+    chmod 644 "$out" 2>/dev/null || true
+    ins_log "部署报告已生成：$out"
+    return 0
+}
+
+ins_write_report() { # <deploy_dir> <solution_dir> <questions.yaml>：成功收尾自动生成部署报告
+    # 拍板 d：报告生成失败不阻断部署成功判定（告警即可），本函数恒 return 0。
+    ins_write_report_impl "$1" "$2" "$3" || {
+        ins_warn "部署报告生成失败（不阻断部署完成态；检查模板/报告目录后重跑可补生成）"
+    }
+    return 0
+}
+
+# -----------------------------------------------------------------------------
 # 摘要：地址与凭证
 # -----------------------------------------------------------------------------
 # 摘要行打印（v24 SV-1 重构）：stdin=var|prompt|def|rule|secret|gen|req 行（@开头跳过）
@@ -1113,6 +1389,12 @@ ins_summary() { # <deploy_dir> <questions.yaml> [show_secrets:0|1]
     if [ -d "$dir/selftest" ]; then
         printf '  %-14s %8s 字节（首轮自检；/selftest 状态页）\n' "selftest/" \
             "$(du -sb "$dir/selftest" 2>/dev/null | awk '{print $1}')"
+    fi
+    # v26 T-D3：部署报告产物行（reports/ 目录，成功收尾自动生成）
+    if [ -d "$dir/reports" ] && [ -n "$(ls -1 "$dir/reports" 2>/dev/null)" ]; then
+        printf '  %-14s %8s 字节（部署报告 %s 份）\n' "reports/" \
+            "$(du -sb "$dir/reports" 2>/dev/null | awk '{print $1}')" \
+            "$(ls -1 "$dir/reports" 2>/dev/null | wc -l | tr -d ' ')"
     fi
     snaps="$(ls -1 "$dir/installer-snapshots" 2>/dev/null | wc -l | tr -d ' ')"
     [ "$snaps" -gt 0 ] 2>/dev/null && printf '  %-14s %s 份（升级/重置时自动留存）\n' "快照" "$snaps"
@@ -1159,6 +1441,8 @@ EOF
     INS_PROJECT="${project:-$(ins_read_meta "$qyaml" project)}"
     [ -n "$INS_PROJECT" ] || INS_PROJECT="$INS_SOLUTION_ID"
     [ -n "$INS_SOLUTION_ID" ] || INS_SOLUTION_ID="$INS_PROJECT"
+    # 报告状态复位（v26 T-D3）：各步 rc / 告警收集 / verify rc（防同进程多次 install 串味）
+    ins_steps_reset
 
     echo "==== 一键部署（installer 公共框架 $INS_LIB_VERSION）===="
     echo "方案：$INS_SOLUTION_ID（compose 项目：$INS_PROJECT）"
@@ -1203,8 +1487,10 @@ EOF
         [ -f "$deploy_dir/.env" ] || ins_die "升级目标无既有 .env（非本框架部署？）: $deploy_dir/.env"
         ins_load_env "$deploy_dir/.env"
         ins_log "升级模式：沿用既有 .env 答案（如需改配置请用 --reset）"
+        ins_step_rc "问卷" 0 "升级模式沿用既有 .env（未重新作答）"
     else
         ins_ask_all "$qyaml"
+        ins_step_rc "问卷" $? "DEPLOY_* env 覆盖/交互作答"
         # 落位目录以问卷答案为准（GW-4）：问卷改答 DEPLOY_DIR 时迁移落位（~ 同步展开）
         if [ -n "${DEPLOY_DIR:-}" ] && [ "$DEPLOY_DIR" != "$deploy_dir" ]; then
             deploy_dir="$(ins_expand_tilde "$DEPLOY_DIR")"
@@ -1227,6 +1513,7 @@ EOF
     ins_write_env "$deploy_dir" "$solution_dir/templates/env.tmpl"
     ins_load_env "$deploy_dir/.env"
     ins_derive_common "$deploy_dir" "$solution_dir" # derive 依赖问卷值，二次收敛
+    ins_step_rc "derive" $? "DEPLOY_IMAGE/PULL_POLICY 等派生"
     ins_render_compose "$deploy_dir" "$solution_dir/templates/compose.yml.tmpl"
     ins_render_proxies "$deploy_dir" "$solution_dir" # GW-4：网关路由表落位渲染（无模板跳过）
     ins_render_solution_config "$deploy_dir" "$solution_dir" # v24 SV-1：方案配置生成钩子（gen-config.py，无则跳过）
@@ -1241,6 +1528,7 @@ EOF
     ins_render_services_yaml "$deploy_dir" "$solution_dir"
     # v24 SV-3：svc 统一服务管理入口落位（bin/{svc,lib.sh,selftest-lib.sh,svc.d/*}）
     ins_place_svc "$deploy_dir" "$solution_dir"
+    ins_step_rc "渲染" $? "env/compose/proxies/config/services/svc 落位"
 
     if [ "$INS_ACTION" = "dryrun" ]; then
         ins_log "dry-run 完成：compose.yml/.env 已生成于 $deploy_dir（未拉起服务栈）"
@@ -1251,11 +1539,25 @@ EOF
     ins_up "$deploy_dir" "$INS_PROJECT"
     if ins_wait_running "$INS_PROJECT" 45; then
         ins_log "服务栈全部容器运行中"
+        ins_step_rc "拉栈" 0 "全部容器 running"
     else
         ins_warn "容器未全部进入 running（可 docker compose -p $INS_PROJECT logs 排查）"
+        ins_step_rc "拉栈" 1 "容器未全部进入 running（遗留）"
     fi
     ins_run_verify "$deploy_dir" "$solution_dir"
+    case "${INS_VERIFY_RC:-}" in
+        0) ins_step_rc "verify钩子" 0 "verify 通过" ;;
+        1) ins_step_rc "verify钩子" 1 "verify 未通过（告警，遗留）" ;;
+        *) ins_step_rc "verify钩子" 0 "方案无 verify.sh（跳过）" ;;
+    esac
     ins_run_selftest "$deploy_dir" "$solution_dir" # v24 SV-2：首轮自检（失败仅告警）
+    if [ -f "$deploy_dir/selftest/results.json" ]; then
+        ins_step_rc "首轮自检" 0 "results.json 已落位（selftest/）"
+    else
+        ins_step_rc "首轮自检" 0 "无 selftest 产物（方案未带自检或派生缺失）"
+    fi
+    # v26 T-D3（拍板 d）：部署报告——verify 钩子后、终端摘要前；失败不阻断部署完成态
+    ins_write_report "$deploy_dir" "$solution_dir" "$qyaml"
     ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
     return 0
 }

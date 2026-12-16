@@ -207,6 +207,97 @@ grep -q 'fakegerritpw1' "$MCP_DIR/compose.yml" \
     && bad "凭证泄漏进 compose 渲染产物" || ok "凭证不落 compose 渲染产物（仅 .env/config.yaml 面）"
 
 # =============================================================================
+# v26 T-D3：部署报告 ins_write_report——纯文件级单元渲染（假值 env + 假 rc/告警注入，
+#   拍板 d）。断言：文件名时间戳格式 / 模板占位全替换 / 必需节齐全 / 凭证脱敏
+#   （命名 KEY/PASSWORD/TOKEN/AUTHKEY/SECRET 规则 + secret 标志兜底）/
+#   各步 rc 行 / 告警行 / 镜像 digest compose 口径回落 / dry-run 不产报告 / 模板解析序。
+# =============================================================================
+echo "==== v26 T-D3 部署报告（ins_write_report 单元渲染）===="
+# shellcheck disable=SC1091
+source "$REPO_ROOT/common/deploy/installer-lib.sh"
+
+RP="$TMP/report-unit"; mkdir -p "$RP"
+printf '# 假部署目录（报告单元渲染）\nimage: ghcr.io/example/fake-report-image:v26\n' > "$RP/compose.yml"
+export DEPLOY_DIR="$RP" DEPLOY_WEB_PORT=8443 DEPLOY_SSH_PORT=2222 DEPLOY_IMAGE_TAG=latest \
+    DEPLOY_ENABLE_VPN=0 DEPLOY_ENABLE_TLS=1 DEPLOY_ENABLE_TAILSCALE=1 \
+    DEPLOY_ADMIN_PASSWORD="$PW" \
+    DEPLOY_TS_AUTHKEY="$PW" \
+    DEPLOY_REPORT_FAKE_TOKEN="$PW" \
+    DEPLOY_REPORT_FAKE_PAT_1="$PW"
+INS_SOLUTION_ID="devbox-ssh"
+INS_PROJECT="ins-report-selftest-fake" # 假项目名：无在役容器 → 镜像 digest 走 compose 口径
+INS_ACTION="fresh"
+INS_VERIFY_RC=0
+INS_MULTI_ROWS='DEPLOY_TS_AUTHKEY|TS 接入密钥||any|0||0
+DEPLOY_REPORT_FAKE_TOKEN|报告假 TOKEN||any|0||0
+DEPLOY_REPORT_FAKE_PAT_1|report 实例1 PAT||nonempty|1||1'
+INS_STEP_RCROWS="问卷|0|DEPLOY_* env 覆盖/交互作答
+derive|0|DEPLOY_IMAGE/PULL_POLICY 等派生
+渲染|0|env/compose/proxies/config/services/svc 落位
+拉栈|0|全部容器 running
+verify钩子|0|verify 通过
+首轮自检|0|无 selftest 产物（方案未带自检或派生缺失）"
+INS_WARN_LOG='[ins][警告] 部署报告自测假告警样例'
+INS_QUIET=1
+ins_write_report "$RP" "$REPO_ROOT/solutions/devbox-ssh/deploy" \
+    "$REPO_ROOT/solutions/devbox-ssh/deploy/questions.yaml"
+REP="$(ls -1 "$RP/reports"/部署报告-*.md 2>/dev/null | head -n1)"
+[ -n "$REP" ] && ok "报告文件生成（reports/部署报告-*.md）" || bad "报告文件未生成"
+printf '%s' "$REP" | grep -qE '/部署报告-[0-9]{8}-[0-9]{6}\.md$' \
+    && ok "报告文件名时间戳格式（YYYYMMDD-HHMMSS.md）" || bad "报告文件名时间戳格式不符：$REP"
+[ "$(ls -1 "$RP/reports" 2>/dev/null | wc -l | tr -d ' ')" = "1" ] \
+    && ok "单轮安装恰生成 1 份报告" || bad "报告份数异常"
+grep -qE '^# 部署报告 —— devbox-ssh$' "$REP" && ok "报告标题含方案 ID" || bad "报告标题缺方案 ID"
+grep -qE '部署时间 \| [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}' "$REP" \
+    && ok "部署时间行格式（含时区偏移）" || bad "部署时间行格式不符"
+for sec in "基本信息" "镜像 digest" "问卷摘要" "各步执行结果" "容器状态表" "验证清单结果" "告警与遗留"; do
+    grep -qF "$sec" "$REP" && ok "必需节齐全：$sec" || bad "缺必需节：$sec"
+done
+grep -qE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "$REP" \
+    && bad "模板占位残留（未全替换）" || ok "模板占位全替换（无 \${VAR} 残留）"
+grep -qF 'ghcr.io/example/fake-report-image:v26' "$REP" \
+    && ok "镜像 digest compose 口径回落（容器不在役）" || bad "镜像 digest 缺 compose 口径行"
+grep -qF '[REDACTED]' "$REP" && ok "凭证脱敏标记存在" || bad "无 [REDACTED] 脱敏标记"
+grep -qF "$PW" "$REP" && bad "凭证假值明文泄漏进报告（管理员密码/AUTHKEY/TOKEN/PAT 之一）" \
+    || ok "四类凭证假值均未明文（管理员密码+AUTHKEY+TOKEN 命名规则 + PAT secret 兜底）"
+grep -qF 'DEPLOY_REPORT_FAKE_PAT_1' "$REP" && ok "multi-instance 动态变量入摘要" \
+    || bad "multi-instance 动态变量未入问卷摘要"
+grep -qE '`DEPLOY_WEB_PORT` \| 8443' "$REP" \
+    && ok "非凭证值明文可见（DEPLOY_WEB_PORT=8443，未过度脱敏）" || bad "非凭证值不可见（脱敏过度？）"
+grep -qE '^\| 问卷 \| 0 \| DEPLOY_\* env 覆盖/交互作答 \|' "$REP" && ok "各步 rc：问卷行" || bad "各步 rc 缺问卷行"
+grep -qE '^\| derive \| 0 \| ' "$REP" && ok "各步 rc：derive 行" || bad "各步 rc 缺 derive 行"
+grep -qE '^\| 渲染 \| 0 \| ' "$REP" && ok "各步 rc：渲染行" || bad "各步 rc 缺渲染行"
+grep -qE '^\| 拉栈 \| 0 \| 全部容器 running \|' "$REP" && ok "各步 rc：拉栈行" || bad "各步 rc 缺拉栈行"
+grep -qE '^\| verify钩子 \| 0 \| verify 通过 \|' "$REP" && ok "各步 rc：verify钩子行" || bad "各步 rc 缺 verify钩子行"
+grep -qF '部署报告自测假告警样例' "$REP" && ok "告警行收集（ins_warn → 报告）" || bad "告警行未收集"
+grep -qE 'verify 钩子：通过（rc=0）' "$REP" && ok "验证清单：verify 通过行" || bad "验证清单缺 verify 通过行"
+grep -qE '首轮自检：无 selftest/results\.json' "$REP" && ok "验证清单：自检空态回落" || bad "验证清单缺自检空态"
+grep -qE '（无容器在役|docker 不可用）' "$REP" && ok "容器状态表空态回落（假项目无容器）" || bad "容器状态表空态缺失"
+grep -qE '^\| - \| 遗留' "$REP" && bad "无遗留却报遗留" || ok "无 rc≠0 步骤时不误报遗留"
+# ins_report_redact 单元直测（拍板 d 脱敏规则边界）
+[ "$(ins_report_redact DEPLOY_TS_AUTHKEY x)" = "[REDACTED]" ] \
+    && ok "redact：AUTHKEY 命名规则" || bad "redact：AUTHKEY 规则失效"
+[ "$(ins_report_redact deploy_fake_secret_v y)" = "[REDACTED]" ] \
+    && ok "redact：SECRET 小写不敏感" || bad "redact：大小写敏感"
+[ "$(ins_report_redact DEPLOY_FAKE_PAT v 1)" = "[REDACTED]" ] \
+    && ok "redact：secret 标志兜底" || bad "redact：标志兜底失效"
+[ "$(ins_report_redact DEPLOY_WEB_PORT 8443)" = "8443" ] \
+    && ok "redact：非凭证原样" || bad "redact：非凭证误脱敏"
+[ "$(ins_report_redact DEPLOY_EMPTY_VAR '')" = "（空）" ] \
+    && ok "redact：空值占位" || bad "redact：空值占位异常"
+# 模板解析序：方案级覆盖 > 公共；dry-run 路径不产报告
+mkdir -p "$TMP/ovr/templates/reports"
+printf '## 方案级覆盖模板 ${INS_REPORT_SOLUTION}\n' > "$TMP/ovr/templates/reports/deploy-report.md.tmpl"
+T="$(ins_report_resolve_tmpl "$TMP/ovr")"
+[ "$T" = "$TMP/ovr/templates/reports/deploy-report.md.tmpl" ] \
+    && ok "模板解析序：方案级优先" || bad "模板解析序：方案级未优先（$T）"
+T="$(ins_report_resolve_tmpl "$TMP/nonexist-sdir")"
+[ "$T" = "$REPO_ROOT/common/deploy/templates/reports/deploy-report.md.tmpl" ] \
+    && ok "模板解析序：公共模板回落" || bad "模板解析序：公共回落失败（$T）"
+[ ! -d "$TMP/devbox-ssh/reports" ] && ok "dry-run 不生成报告（仅成功收尾产出）" \
+    || bad "dry-run 生成报告（超出契约）"
+
+# =============================================================================
 # v24 SV-2：自检引擎 st_run_all（fixture 部署目录 + 本地 http.server 真探针）
 # 断言：L1 fail 阻断 L2 / L1 过跑 L2（含 L2 PASS）/ results.json schema 完整性 /
 #   表格输出含 FAIL 行 / --no-color 无 ANSI / services.yaml 优先于 tests.yaml /
