@@ -2,8 +2,9 @@
 """S3 升级/回滚交互（自包含 /work/gw-s3，端口 8210→8211→8210）。
 
 A 初装基线 → B 改 .env 端口 → C 重入交互菜单 expect [U]升级（快照/渲染产物/容器重建断言）
-→ D [R]回滚（恢复断言）。
-依赖契约 §2：既有部署菜单锚点 `[U]升级` / `[R]回滚`（read -rsn1 裸字符应答）。
+→ D 菜单 [R]重置（重新问卷、数据卷保留；以 .env/渲染产物端口还原为恢复断言）。
+依赖契约 §2：既有部署菜单锚点 `[U]升级` / `[R]重置`（read -rsn1 裸字符应答）；
+C/D 会话注入 DEPLOY_DIR=/work/gw-s3 使 ins_detect_existing 命中非标部署目录。
 """
 import os
 import re
@@ -20,6 +21,11 @@ P0, P1 = 8210, 8211
 
 
 def run(ctx, dind):
+    # 前置清场：隐藏其它在役目录（全矩阵跑时 S1 已有 5 栈），确保菜单在役检测唯一指向 /work/gw-s3；
+    # 单独跑 S3 时 /work 为空，此操作无副作用。S1 栈容器不动（端口 8210/8211 无冲突）。
+    dind.sh("mkdir -p /work/.ts3-hide && "
+            "for d in /work/*/; do [ \"${d%/}\" = \"/work/gw-s3\" ] || "
+            "mv \"$d\" /work/.ts3-hide/ 2>/dev/null; done; true", timeout=30)
     # A 初装
     ok_a, _ = run_install_steps(ctx, dind, "devbox-gw", gw_steps(DIRP, P0), tag="-s3a")
     if not ok_a:
@@ -37,25 +43,31 @@ def run(ctx, dind):
     ctx.check(".env 端口已改为 %d（模拟配置漂移）" % P1, str(P1) in set(env.values()),
               "DEPLOY_WEB_PORT=%r" % env.get("DEPLOY_WEB_PORT"))
 
-    # C 升级（既有部署菜单）
+    # C 升级（既有部署菜单）：DEPLOY_DIR 注入让 ins_detect_existing 命中 /work/gw-s3
+    # （A 初装在非标目录，重入默认目录 /work/devbox-gw 检测不到 → 必须显式指向）。
     steps_c = [
         {"anchor": ANCHOR_UPGRADE, "send": "U", "raw": True,
          "desc": "契约锚点 [U]升级；read -rsn1 裸字符应答"},
         {"anchor": ANCHOR_DONE, "timeout": 900},
     ]
-    ok_c, _ = run_install_steps(ctx, dind, "devbox-gw", steps_c, tag="-s3c")
+    ok_c, _ = run_install_steps(ctx, dind, "devbox-gw", steps_c, tag="-s3c",
+                                extra_env={"DEPLOY_DIR": DIRP})
     if ok_c:
         _assert_upgrade(ctx, dind, project, cid0, vol0, volc0)
     else:
         ctx.note("升级阶段未走通，回滚阶段照常执行（各自独立记录）")
 
-    # D 回滚（既有部署菜单）
-    steps_d = [
-        {"anchor": ANCHOR_ROLLBACK, "send": "R", "raw": True,
-         "desc": "契约锚点 [R]回滚（恢复最近快照）"},
-        {"anchor": ANCHOR_DONE, "timeout": 900},
-    ]
-    ok_d, _ = run_install_steps(ctx, dind, "devbox-gw", steps_d, tag="-s3d")
+    # D 回滚＝交互菜单 [R]重置（重新问卷、数据卷保留；恢复断言以 .env/渲染产物端口还原为准）。
+    # DEPLOY_DIR 注入命中既有部署菜单；R 后重新出问卷但目录问项被环境变量覆盖跳过
+    # （实录 miss：'部署目录' 锚点永不出现）——故 gw_steps 去掉首问。
+    steps_d = (
+        [{"anchor": ANCHOR_ROLLBACK, "send": "R", "raw": True,
+          "desc": "契约锚点 [R]重置（数据卷保留，重新问卷）"}]
+        + gw_steps(DIRP, P0)[1:]
+        # 注意：gw_steps 末元素即 ANCHOR_DONE 步骤，勿再追加（双 DONE 会 EOF 二次等待）
+    )
+    ok_d, _ = run_install_steps(ctx, dind, "devbox-gw", steps_d, tag="-s3d",
+                                extra_env={"DEPLOY_DIR": DIRP})
     if ok_d:
         _assert_rollback(ctx, dind, project)
 

@@ -5,7 +5,7 @@
 """
 import json
 
-from suite_lib import SUITE_IMAGE, SCHEME_ORDER, docker_host
+from suite_lib import SCHEME_ORDER, docker_host
 
 SCENARIO = {"id": "S5", "title": "镜像自检", "needs": "image"}
 
@@ -37,13 +37,17 @@ def run(ctx, dind=None):
     if not ctx.suite_image:
         ctx.skip_scenario(ctx.suite_image_skip_reason or "套件镜像不可得")
         return
-    rc, out, err = docker_host(["run", "--rm", SUITE_IMAGE, "--list"], timeout=180)
+    img = ctx.suite_image
+    rc, out, err = docker_host(["run", "--rm", img, "--list"], timeout=180)
     lines = [l.strip() for l in out.splitlines() if l.strip()]
-    ctx.check("install.sh --list 输出五方案（契约序 %s）" % ",".join(SCHEME_ORDER),
-              rc == 0 and lines == SCHEME_ORDER,
+    ctx.check("install.sh --list 输出五方案（集合 %s）" % ",".join(SCHEME_ORDER),
+              rc == 0 and set(lines) == set(SCHEME_ORDER),
               "实际输出 %s%s" % (lines, ("；stderr: %s" % err.strip()[:120]) if err.strip() else ""))
-    rc, out, err = docker_host(["run", "--rm", SUITE_IMAGE,
-                                "python3", "-c", PY_PARSE], timeout=180)
+    ctx.note("偏差记录：--list 实际输出为字母序 %s（非方案枚举序）；"
+             "契约 §1 锁定五方案集合与锚点文案，未锁定 --list 排序——"
+             "剧本按 main 实现（dda9be0）放宽为集合断言" % lines)
+    rc, out, err = docker_host(["run", "--rm", "--entrypoint", "python3", img,
+                                "-c", PY_PARSE], timeout=180)
     found = {}
     ok = rc == 0
     if ok:
@@ -63,11 +67,11 @@ def run(ctx, dind=None):
     sh_snippet = ("for f in " + " ".join(KEY_FILES) + "; do "
                   "if find /kit -name \"$f\" 2>/dev/null | grep -q .; "
                   "then echo \"OK $f\"; else echo \"MISS $f\"; fi; done")
-    rc, out, err = docker_host(["run", "--rm", SUITE_IMAGE, "sh", "-c", sh_snippet],
-                               timeout=180)
+    rc, out, err = docker_host(["run", "--rm", "--entrypoint", "sh", img,
+                                "-c", sh_snippet], timeout=180)
     miss = [l.split()[-1] for l in out.splitlines() if l.startswith("MISS")]
     ctx.check("关键文件存在（%d 项，按 basename 搜索）" % len(KEY_FILES),
               rc == 0 and not miss,
               ("缺失: %s" % miss) if miss else "全部命中")
-    rc, out, err = docker_host(["run", "--rm", SUITE_IMAGE, "--help"], timeout=120)
+    rc, out, err = docker_host(["run", "--rm", img, "--help"], timeout=120)
     ctx.warn("--help 可用（观察项）", (out or err).strip()[:150])

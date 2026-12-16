@@ -7,7 +7,11 @@ ss -tln / /dev/tcp 双口径探测都能看见占位容器的发布端口。
 from suite_lib import anchor_port_conflict, ANCHOR_DONE, dind_env_of, dind_file_nonempty
 from .common import assert_stack, run_install_steps
 
-SCENARIO = {"id": "S2", "title": "端口冲突→锚点→改答重装", "needs": "dind"}
+SCENARIO = {"id": "S2", "title": "端口冲突→锚点→改答重装", "needs": "dind",
+            # 桩路径：端口冲突交互锚点与镜像内容无关；真实 mcp-gw 的 uid-10001
+            # EACCES（/run/config/mcp-gw.yaml 0600 属主 vs USER 10001）为 T-S1 镜像侧
+            # 已知偏差，报告观察项如实记录，不在此重复付失败代价。
+            "ensure": []}
 
 HOG = "ts3-port-hog"
 DIRP = "/work/mcp-s2"

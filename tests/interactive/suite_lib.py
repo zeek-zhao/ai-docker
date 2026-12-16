@@ -49,9 +49,9 @@ TS_API_KEY_HINT = "TS_API_KEY"
 ANCHOR_WORK_MISSING = "未检测到 /work 挂载"
 ANCHOR_WORK_PREFIX = "宿主 WORK="
 ANCHOR_MENU = "==== 一键部署 · 请选择方案 ===="
-ANCHOR_DONE = "部署完成"
+ANCHOR_DONE = "部署完成摘要"  # 精确锚点：ins_summary 横幅；不能只用"部署完成"——自检告警文案"不影响部署完成态"含同子串，会误命中提前收walk
 ANCHOR_UPGRADE = "[U]升级"
-ANCHOR_ROLLBACK = "[R]回滚"
+ANCHOR_ROLLBACK = "[R]重置"  # 交互菜单 R 动作（重新问卷、数据卷保留）；digest 级回滚走 CLI --rollback
 
 def anchor_port_conflict(port):
     """契约锚点：`端口 <N> 已被占用`。"""
@@ -79,20 +79,24 @@ STUB_DOCKERFILE = "\n".join([
     "    printf '#!/bin/sh\\ncase \" $* \" in *\" -w \"*) echo 200 ;; *) echo \"HTTP/1.1 200 OK\" ;; esac\\nexit 0\\n' > /usr/local/bin/curl && chmod +x /usr/local/bin/curl && \\",
     "    printf '#!/bin/sh\\necho \"  HTTP/1.1 200 OK\"\\nexit 0\\n' > /usr/local/bin/wget && chmod +x /usr/local/bin/wget && \\",
     "    printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/tailscale && chmod +x /usr/local/bin/tailscale && \\",
+    # 假 magpie：glue 脚本（compose 以卷挂载 /opt/magpie-glue/*.sh，桩 retag 拦不住它）
+    # 经 `command -v magpie || echo /magpie` 找可执行——找不到即 FATAL 重启循环。
+    # serve/gateway 前台驻留（容器保活），其余子命令（plugin list/add、provider add）
+    # 静默成功；seed 步骤自身超时/失败只 WARN，不受桩影响。
+    "    printf '#!/bin/sh\\ncase \"$1\" in serve|gateway|\\\"\\\") exec sleep 100000 ;; *) echo \\\"[]\\\" ;; esac\\nexit 0\\n' > /usr/local/bin/magpie && chmod +x /usr/local/bin/magpie && \\",
+    "    cp /usr/local/bin/magpie /magpie && \\",
     "    printf '#!/bin/sh\\nexec sleep 100000\\n' > /entry.sh && chmod +x /entry.sh",
-    'CMD ["/entry.sh"]',
+    'ENTRYPOINT ["/entry.sh"]',
 ])
 
 # 桩覆盖的应用镜像名（compose 模板 image 派生 ${DEPLOY_IMAGE} 与固定 sidecar 镜像）
-STUB_TARGETS = [
-    "ghcr.io/rollingwireless/devbox-gw:latest",
-    "ghcr.io/rollingwireless/devbox-ssh:latest",
-    "ghcr.io/rollingwireless/devbox-dsh:latest",
-    "ghcr.io/rollingwireless/magpie:latest",
-    "ghcr.io/rollingwireless/tailscale:latest",
-    "ghcr.io/rollingwireless/mcp-gw:latest",
-    "ghcr.io/rollingwireless/mcp-gw:final",
-]
+STUB_APPS = ["devbox-gw", "devbox-ssh", "devbox-dsh", "magpie",
+             "tailscale", "mcp-gw"]
+STUB_TAGS = ["latest", "final", "stable"]
+
+
+def stub_targets(ns):
+    return ["%s/%s:%s" % (ns.rstrip("/"), a, t) for a in STUB_APPS for t in STUB_TAGS]
 
 
 # ---------------------------------------------------------------------------
@@ -183,7 +187,10 @@ class ScenarioResult:
         return any(c.status == "warn" for c in self.checks)
 
     def finalize(self):
-        if self.status == "SKIP":
+        if self.status == "SKIP" and self.skip_reason:
+            # 显式 SKIP（带原因）保持 SKIP——曾被 PASS 分支覆盖（S4 首轮实录）；
+            # 无 reason 的 SKIP = 初始占位，正常参与判定（S4 全过项被误标 SKIP 实录）
+            self.ended = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             return
         if self.failed:
             self.status = "FAIL"
@@ -206,7 +213,9 @@ class Ctx:
         self.artifacts = artifacts
         self.tscale = tscale
         self.with_ts = with_ts
-        self.run_id = now_ts()
+        # runid 秒级时间戳 + 进程号尾缀：同一秒并发多场景运行时 dind/容器名不冲突
+        # （实录：同秒三跑全部生成 ts3-dind-20261217-002041 → name Conflict 崩两跑）。
+        self.run_id = "%s-%s" % (now_ts(), os.getpid() % 10000)
         self.results = []          # ScenarioResult[]
         self.run_notes = []        # 场景外运行备注
         self.current = None        # 当前 ScenarioResult
@@ -228,7 +237,8 @@ class Ctx:
 
     def skip_scenario(self, reason):
         assert self.current is not None
-        self.current.skip_reason = reason
+        self.current.skip_reason = reason or "（未提供原因）"
+        self.current.status = "SKIP"
         self.current.finalize()
 
     def check(self, name, ok, detail="", kind="artifact", warn_only=False):
@@ -266,17 +276,20 @@ class Ctx:
 # ---------------------------------------------------------------------------
 
 class Dind:
-    def __init__(self, ctx, name, work_volume, api_port=None):
+    def __init__(self, ctx, name, work_dir, api_port=None):
+        """work_dir=宿主 bind 目录：宿主→dind(-v host:/work)→套件容器(-v /work:/work，
+        由 dind daemon 解析=dind fs /work)——三层同一内容，bind 源在 dind fs 真实存在。"""
         self.ctx = ctx
         self.name = name          # ts3-dind-<runid>
-        self.work_volume = work_volume
+        self.work_dir = work_dir
         self.api_port = api_port  # 可选：2375 发布到宿主 127.0.0.1:<port>
         self.token_mounted = os.path.isfile(TS_TOKEN_HOST)
 
     def up(self):
         docker_host(["rm", "-f", self.name], timeout=120)
+        os.makedirs(self.work_dir, exist_ok=True)
         args = ["run", "-d", "--privileged", "--name", self.name,
-                "-v", "%s:%s" % (self.work_volume, WORK_MOUNT)]
+                "-v", "%s:%s" % (self.work_dir, WORK_MOUNT)]
         if self.token_mounted:
             args += ["-v", "%s:%s:ro" % (TS_TOKEN_HOST, TS_TOKEN_DIND)]
         if self.api_port:
@@ -319,20 +332,59 @@ class Dind:
     def ensure_busybox(self, timeout=300):
         rc, _, _ = self.docker_in(["image", "inspect", "busybox:latest"], timeout=60)
         if rc == 0:
-            return True
+            return True, ""
         rc, out, err = self.load_image("busybox:latest", timeout=timeout)
         if rc != 0:
             # 网络可达时直接 pull
             rc, out, err = self.docker_in(["pull", "-q", "busybox:latest"], timeout=timeout)
-            return rc == 0
-        return True
+            return (rc == 0), ("" if rc == 0 else (err or out).strip()[:200])
+        return True, ""
+
+    def _ghcr_ns(self):
+        """命名空间运行时派生：取 solutions/*/deploy/questions.yaml 的 image_repo。"""
+        import glob, re
+        pats = glob.glob(os.path.join(self.ctx.repo_root, "solutions", "*",
+                                      "deploy", "questions.yaml"))
+        for p in pats:
+            m = re.search(r"image_repo:\s*ghcr\.io/([^/\s]+)/",
+                          open(p, encoding="utf-8").read())
+            if m:
+                return "ghcr.io/" + m.group(1)
+        return GHCR_NS
 
     def build_stub(self):
-        """构建探针桩镜像并 retag 为各应用镜像名（见 README「桩镜像」节）。"""
+        """构建探针桩镜像并 retag 为各应用镜像名（见 README「桩镜像」节）。
+
+        失败不阻断：套件 compose pull_policy=always 会直接拉真实镜像。
+        """
         ok, miss = self.ensure_busybox()
         if not ok:
             return False, "busybox 注入 dind 失败（无网络且宿主无 busybox）"
-        payload = b64(STUB_DOCKERFILE)
+        # 从套件镜像内五方案 compose 模板提取 entrypoint 覆写的二进制路径——
+        # compose `entrypoint:` 完全替换 ENTRYPOINT，桩里必须有同名可执行包装器，
+        # 否则 compose up 报 OCI "exec: … no such file"（v27 联调实录：devbox-ssh）。
+        ep_paths = []
+        suite_ref = getattr(self.ctx, "suite_image", None)
+        if suite_ref:
+            rc2, ep_out, _ = self.docker_in(
+                ["run", "--rm", "--entrypoint", "sh", suite_ref, "-c",
+                 "cat /kit/solutions/*/deploy/templates/compose.yml.tmpl 2>/dev/null "
+                 "| grep -E '^[[:space:]]*entrypoint:' || true"],
+                timeout=120)
+            for line in (ep_out or "").splitlines():
+                for tok in line.split(":", 1)[-1].replace("[", " ").replace("]", " ").split(","):
+                    tok = tok.strip().strip('"').strip("'")
+                    if tok.startswith("/") and tok not in ("sh", "bash"):
+                        ep_paths.append(tok)
+        wrapper = "#!/bin/sh\nexec /entry.sh \"$@\"\n"
+        extra = "".join(
+            "RUN mkdir -p %s && echo %s | base64 -d > %s && chmod +x %s\n"
+            % (os.path.dirname(pp).rstrip("/") or "/", b64(wrapper), pp, pp)
+            for pp in sorted(set(ep_paths)))
+
+        # STUB_DOCKERFILE 末行不带换行——必须补 \n，否则第一条 RUN 会并进
+        # ENTRYPOINT 令牌（实录：ENTRYPOINT 变成 `[/entry.sh]RUN echo …`，容器重启循环）。
+        payload = b64(STUB_DOCKERFILE + "\n" + extra)
         rc, out, err = self.sh(
             "mkdir -p /tmp/ts3-stub && echo %s | base64 -d > /tmp/ts3-stub/Dockerfile" % payload,
             timeout=60)
@@ -342,18 +394,68 @@ class Dind:
                                       timeout=300)
         if rc != 0:
             return False, "桩镜像构建失败: %s" % (err or out).strip()[:300]
-        for ref in STUB_TARGETS:
+        ns = self._ghcr_ns()
+        for ref in stub_targets(ns):
             self.docker_in(["tag", STUB_IMAGE, ref], timeout=60)
         return True, ""
 
-    def install_fake_tailscale_guard(self):
-        """标记当前 tailscale:latest 是桩（S4 前需要 rmi 后拉真镜像）。"""
-        return STUB_TARGETS[4]
+    def stub_tailscale_ref(self):
+        """当前被 retag 成桩的 tailscale:latest 完整 ref（S4 前 rmi 用）。"""
+        return self._ghcr_ns() + "/tailscale:latest"
+
+    def ensure_images(self, refs, retries=2, timeout=900):
+        """预拉真实镜像（retry×retries；每镜像独立尽力）。
+
+        背景：compose pull_policy=always 的方案（mcp-gw/devbox-ssh）会在部署时拉真实镜像，
+        而 docker pull 的下载流偶发在 dind 网络下停滞（CLI 进程挂起且无输出）。
+        预拉成功后，安装器 ins_up 的无条件 docker pull 只剩 manifest 比对（秒级），
+        绕开大层传输；若预拉失败留下桩镜像，安装器拉真实层会触发停滞（故超时放宽 900s）。
+        返回 (成功列表, 失败明细列表)。
+        """
+        ok, failed = [], []
+        for ref in refs:
+            # ①宿主已有同 ref 镜像：save|load 注入（实测 875MB dind→dind 6s，网络拉取 15min+）
+            if self.seed_from_host(ref):
+                ok.append(ref)
+                continue
+            got = False
+            for i in range(retries):
+                rc, out, err = self.docker_in(["pull", ref], timeout=timeout)
+                if rc == 0:
+                    got = True
+                    break
+            (ok if got else failed).append(ref if got else
+                                           "%s: %s" % (ref, (err or out).strip()[:120]))
+        return ok, failed
+
+    def block_registry(self):
+        """ghcr.io → 127.0.0.1（/etc/hosts）：预拉结束后封锁 registry。
+
+        安装器 ins_up 会无条件 docker pull；对桩镜像（本地 digest≠registry）会触发
+        真实层下载→套件侧下载流停滞。封锁后 pull 对 manifest unknown/连接拒绝**秒败**，
+        走 ins_warn「镜像预拉取失败」分支 → compose（pull_policy=missing）用本地桩/预拉镜像。
+        必须在 ensure_images 之后调用，否则预拉自身也会被封。
+        """
+        rc, _, err = self.sh(
+            "grep -q '127.0.0.1 ghcr.io' /etc/hosts || echo '127.0.0.1 ghcr.io' >> /etc/hosts",
+            timeout=30)
+        return rc == 0, err
+
+    def seed_from_host(self, ref):
+        """宿主存在同 ref 镜像时 docker save → dind load（免外网，秒级）。
+
+        管道需 shell：用 sh() 直跑（docker_host 会前置 docker，`docker sh -c` 实录翻车）。
+        """
+        rc, _, _ = docker_host(["image", "inspect", ref], timeout=30)
+        if rc != 0:
+            return False
+        rc, _, _ = sh("docker save %s | docker exec -i %s docker load"
+                      % (shlex.quote(ref), self.name), timeout=600)
+        return rc == 0
 
     def down(self):
         docker_host(["rm", "-f", self.name], timeout=180)
-        # 工作卷随 dind 容器销毁；尽力而为（被占用时留给 docker 自动回收）
-        docker_host(["volume", "rm", self.work_volume], timeout=60)
+        sh(["rm", "-rf", self.work_dir], timeout=60)
 
     def __enter__(self):
         self.up()
@@ -403,7 +505,10 @@ def dind_file_nonempty(dind, path):
     return rc == 0
 
 def dind_glob(dind, pattern):
-    rc, out, _ = dind.sh("ls -1 %s 2>/dev/null" % shlex.quote(pattern), timeout=30)
+    # pattern 含 glob 元字符，不能再 shlex.quote（引号会吞掉 * 展开）；
+    # 调用方均为框架内部常量拼接，无注入面。
+    rc, out, _ = dind.sh("ls -1d %s 2>/dev/null" % pattern, timeout=30)
+    # -d：目录参数保持目录本身（裸 ls 会列出目录内容——快照目录断言曾拿到 "env.hash"）
     return [l.strip() for l in out.splitlines() if l.strip()] if rc == 0 else []
 
 def dind_read_file(dind, path, max_bytes=4000):
@@ -450,10 +555,16 @@ def dind_published_ports(dind):
         ["ps", "--format", "{{.Names}}\\t{{.Ports}}"], timeout=60)
     return parse_published_ports(out)
 
-def dind_net_dns_probe(dind, net, name):
-    """busybox nslookup 验证 dind 内 DNS 记录存在。"""
+def dind_net_dns_probe(dind, net, name, port=8000):
+    """跨栈服务名解析+TCP 实测：busybox wget 直连 http://name:port。
+
+    不用 nslookup：busybox 版会把单标签 name 拼上 search 域（ts.net）导致假 NXDOMAIN；
+    wget 走 libc 解析器（name+search 域均试），直接验证「能解析且能连通」。
+    """
     rc, out, err = dind.docker_in(
-        ["run", "--rm", "--network", net, "busybox:latest", "nslookup", name],
+        ["run", "--rm", "--network", net, "busybox:latest",
+         "wget", "-q", "-O-", "-T", "8", "--no-check-certificate",
+         "http://%s:%d/" % (name, port)],
         timeout=90)
     return rc == 0, (out + err).strip()[:300]
 
@@ -483,16 +594,28 @@ class SuiteSession:
     """一次 `docker run -it --rm … deploy-suite:kit` 交互会话。"""
 
     def __init__(self, ctx, dind, scheme=None, network=None, extra_args=None,
-                 with_token=False, log_path=None, name_suffix=""):
+                 with_token=False, log_path=None, name_suffix="", extra_env=None):
         if pexpect is None:
             raise RuntimeError("缺少 pexpect 模块（python3 -m pip install pexpect）")
         self.ctx = ctx
         self.dind = dind
-        self.log_path = log_path or ctx.log_path(ctx.current.id, scheme or "menu")
+        self.log_path = log_path or ctx.log_path(ctx.current.id,
+                                                 (scheme or "menu") + name_suffix)
         self.name = "ts3-suite-%s-%s%s" % (ctx.run_id, scheme or "menu", name_suffix)
         args = ["run", "-it", "--rm", "--name", self.name,
+                # dind 测试环境注入：PULL_POLICY=missing——安装器的 always-pull 在
+                # dind 网络下 docker pull 下载流会停滞（CLI 挂起无输出，5/5 复现）；
+                # 镜像一律由框架预置（真实镜像 ensure_images 预拉 / 其余 busybox 桩），
+                # missing 语义=本地镜像已存在直接用，行为其余部分不变。
+                "-e", "PULL_POLICY=missing",
                 "-v", "%s:%s" % (HOST_SOCK, HOST_SOCK),
-                "-v", "%s:%s" % (dind.work_volume, WORK_MOUNT)]
+                # 注意：套件容器由 dind daemon 创建，bind 源按 dind fs 解析——
+                # /work 即 dind 挂载的宿主 bind 目录（不能写成宿主 volume 名）。
+                "-v", "%s:%s" % (WORK_MOUNT, WORK_MOUNT)]
+        # 场景级环境注入（如 S3 重入的 DEPLOY_DIR——问卷契约 DEPLOY_* 覆盖交互输入，
+        # 同时被 ins_detect_existing 用作既有部署检测目录）
+        for _k, _v in (extra_env or {}).items():
+            args += ["-e", "%s=%s" % (_k, _v)]
         if with_token and dind.token_mounted:
             args += ["-v", "%s:%s:ro" % (TS_TOKEN_DIND, TS_TOKEN_DIND)]
         if network:
@@ -530,8 +653,11 @@ class SuiteSession:
                 self._log_fh.close()
             except Exception:
                 pass
-        # 兜底清容器
-        docker_host(["rm", "-f", self.name], timeout=60)
+        # 兜底清容器（容器在 dind 里，必须经 dind 的 docker 删——宿主 docker 看不到它）
+        try:
+            self.dind.docker_in(["rm", "-f", self.name], timeout=60)
+        except Exception:
+            pass
         self.ctx.current.logs.append(self.log_path)
 
     def dump(self, why):
@@ -551,11 +677,14 @@ class SuiteSession:
         return path
 
     def expect(self, anchor, timeout, optional=False):
-        """expect_exact 等待锚点。miss：optional→False 返回；否则抛 ScenarioFail。"""
+        """expect_exact 等待锚点。miss：optional→False 返回；否则抛 ScenarioFail。
+
+        EOF 竞态救援：套件打印摘要后立即退出（rc0）时，锚点与 EOF 可能落在同一
+        读块，部分 pexpect 版本先抛 EOF 再搜缓冲——实测 S3-D 摘要在 before 里仍
+        判 EOF（exit=0 正常退出实录）。故 EOF 分支先回搜 before 缓冲，命中即算 hit。
+        """
         try:
-            self.child.expect_exact(anchor, timeout=timeout)
-            self.ctx.count_anchor(hit=True)
-            return True
+            idx = self.child.expect_exact([anchor, pexpect.EOF], timeout=timeout)
         except pexpect.TIMEOUT:
             self.ctx.count_anchor(hit=False)
             if optional:
@@ -563,19 +692,30 @@ class SuiteSession:
             path = self.dump("timeout waiting anchor: %r" % anchor)
             raise ScenarioFail("锚点超时 %ds 未命中: %r（截屏: %s；全量日志: %s）" %
                                (int(timeout), anchor, path, self.log_path))
-        except pexpect.EOF:
-            self.ctx.count_anchor(hit=False)
-            if optional:
-                return False
-            path = self.dump("EOF while waiting anchor: %r" % anchor)
-            status = ""
-            try:
-                status = "exitstatus=%s signalstatus=%s" % (self.child.exitstatus,
-                                                            self.child.signalstatus)
-            except Exception:
-                pass
-            raise ScenarioFail("进程提前退出（%s）等待锚点: %r（截屏: %s；全量日志: %s）" %
-                               (status, anchor, path, self.log_path))
+        if idx == 0:
+            self.ctx.count_anchor(hit=True)
+            return True
+        # idx == 1：EOF——回搜缓冲救援
+        buf = self.child.before or ""
+        if isinstance(buf, bytes):
+            buf = buf.decode("utf-8", "replace")
+        if anchor in buf:
+            self.ctx.count_anchor(hit=True)
+            self.ctx.note("EOF 竞态救援：锚点 %r 在退出缓冲中命中（套件 rc=%s）" %
+                          (anchor, getattr(self.child, "exitstatus", "?")))
+            return True
+        self.ctx.count_anchor(hit=False)
+        if optional:
+            return False
+        path = self.dump("EOF while waiting anchor: %r" % anchor)
+        status = ""
+        try:
+            status = "exitstatus=%s signalstatus=%s" % (self.child.exitstatus,
+                                                        self.child.signalstatus)
+        except Exception:
+            pass
+        raise ScenarioFail("进程提前退出（%s）等待锚点: %r（截屏: %s；全量日志: %s）" %
+                           (status, anchor, path, self.log_path))
 
     def sendline(self, text):
         self.child.sendline(text)
@@ -594,7 +734,11 @@ def walk(ctx, sess, steps, label=""):
         # optional（条件问项，如 TS=0 被钩子跳过）：缺省 6s 快速略过——
         # 问项若真被提出会在毫秒级出现；无该问项时不必长等。
         timeout = st.get("timeout", (6 if st.get("optional") else 90)) * ctx.tscale
-        sess.expect(anchor, timeout, optional=st.get("optional", False))
+        hit = sess.expect(anchor, timeout, optional=st.get("optional", False))
+        if st.get("optional") and not hit:
+            # 问项未出现（如 TS=0 钩子跳过）：绝不能把答案打给下一个在位问项
+            ctx.note("跳过未出现的问项锚点: %r" % anchor)
+            continue
         send = st.get("send", None)
         if send is not None:
             if st.get("raw"):

@@ -117,12 +117,12 @@ def main():
     dind = None
     try:
         if need_dind and host_ok:
-            dind = Dind(ctx, "ts3-dind-%s" % ctx.run_id, "ts3-work-%s" % ctx.run_id,
+            dind = Dind(ctx, "ts3-dind-%s" % ctx.run_id, "/tmp/ts3-work-%s" % ctx.run_id,
                         api_port=args.dind_api_port)
             dind.up()
             ctx.dind = dind
-            ctx.note("dind 就绪：容器 %s（镜像 %s）/ volume %s 挂载点 %s%s" %
-                     (dind.name, DIND_IMAGE, dind.work_volume, "/work",
+            ctx.note("dind 就绪：容器 %s（镜像 %s）/ 宿主工作目录 %s → dind:%s%s" %
+                     (dind.name, DIND_IMAGE, dind.work_dir, "/work",
                       ("；api 发布 127.0.0.1:%d→2375" % args.dind_api_port)
                       if args.dind_api_port else ""))
             if dind.token_mounted:
@@ -138,11 +138,38 @@ def main():
                 stub_ok, stub_err = dind.build_stub()
                 if stub_ok:
                     ctx.note("桩镜像就绪：busybox 构建 %s 并 retag 为 %d 个应用镜像名"
-                             "（健康检查链路真实执行，见 README「桩镜像」）" %
-                             (suite_lib.STUB_IMAGE, len(suite_lib.STUB_TARGETS)))
+                             "（compose pull_policy=always 时直接拉真实镜像，桩为兜底）" %
+                             (suite_lib.STUB_IMAGE, len(suite_lib.stub_targets(suite_lib.GHCR_NS))))
                 else:
-                    host_ok = False
-                    ctx.suite_image_skip_reason = "桩镜像构建失败：%s" % stub_err
+                    ctx.note("桩镜像构建失败（不阻断，compose 拉真实镜像）：%s" % stub_err)
+                # always-pull 方案的真实镜像预拉（retry）：部署时 always-pull 退化为 manifest 比对。
+                # 按所选场景聚合需要预拉的真实镜像（SCENARIO["ensure"]，ns 相对名）；
+                # S3/S5 等纯桩场景为空 → 完全跳过预拉（ssh:latest 网络拉取极慢，无需者不付代价）。
+                ns = dind._ghcr_ns()
+                want = sorted({r for _sid in ids
+                               for r in mods[_sid].SCENARIO.get("ensure", [])})
+                ok_imgs, bad_imgs = [], []
+                if want:
+                    refs = [ns + "/" + r for r in want]
+                    ctx.note("真实镜像预拉（按场景需要）：%s" % ", ".join(refs))
+                    try:
+                        ok_imgs, bad_imgs = dind.ensure_images(refs, retries=1, timeout=240)
+                    except Exception as exc:  # 预拉异常不阻断
+                        ctx.note("真实镜像预拉异常（不阻断）：%s" % exc)
+                    if ok_imgs:
+                        ctx.note("真实镜像预拉成功：%s（部署时 always-pull 秒级比对）" %
+                                 ", ".join(ok_imgs))
+                    if bad_imgs:
+                        ctx.note("真实镜像预拉失败（不阻断，部署时由 compose 重试）：%s" %
+                                 "; ".join(bad_imgs))
+                else:
+                    ctx.note("本批场景无需真实镜像（纯桩路径），跳过预拉")
+                # 预拉后封锁 registry：安装器无条件 docker pull 对桩镜像秒败（走 ins_warn 分支），
+                # 避免套件侧真实层下载停滞（详见 suite_lib.Dind.block_registry）
+                blocked, berr = dind.block_registry()
+                ctx.note("registry 封锁（ghcr.io→127.0.0.1）：%s%s" %
+                         ("已生效" if blocked else "失败（不影响，仅退化为慢路径）",
+                          "" if blocked else "：%s" % (berr or "")[:80]))
         for sid in ids:
             mod = mods[sid]
             sc = mod.SCENARIO

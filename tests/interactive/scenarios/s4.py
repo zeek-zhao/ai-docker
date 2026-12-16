@@ -17,7 +17,8 @@ from .common import dsh_steps, run_install_steps
 
 SCENARIO = {"id": "S4", "title": "TS 集成（真实 tailnet）", "needs": "dind", "with_ts": True}
 
-TS_IMAGE = "ghcr.io/rollingwireless/tailscale:latest"
+# TS 镜像 ref 运行时按 questions.yaml image_repo 派生（见 suite_lib._ghcr_ns）
+TS_IMAGE = None  # run() 内赋值：dind._ghcr_ns() + "/tailscale:latest"
 OLD_NODE_IP = "100.85.128.71"
 OLD_NODE_NAME = "devbox-dsh"
 DIRP = "/work/dsh-s4"
@@ -32,13 +33,18 @@ def run(ctx, dind):
     if not dind.token_mounted:
         ctx.skip_scenario("宿主缺少 %s，无法注入 ts_token" % TS_TOKEN_HOST)
         return
-    # 真 tailscale 镜像替换桩
-    dind.docker_in(["rmi", "-f", TS_IMAGE], timeout=120)
-    rc, out, err = dind.docker_in(["pull", TS_IMAGE], timeout=600)
-    if rc != 0:
-        ctx.skip_scenario("真 tailscale 镜像拉取失败（dind 出网或镜像仓不可达）：%s" %
-                          ((err or out).strip()[:200]))
-        return
+    # 真 tailscale 镜像替换桩（ref 运行时按 image_repo 派生）
+    ts_image = dind._ghcr_ns() + "/tailscale:latest"
+    dind.docker_in(["rmi", "-f", ts_image], timeout=120)
+    # 首选宿主注入（save|load，秒级且不受 dind registry 封锁影响）；无宿主镜像再真拉
+    if dind.seed_from_host(ts_image):
+        ctx.note("真 tailscale 镜像已自宿主注入：%s" % ts_image)
+    else:
+        rc, out, err = dind.docker_in(["pull", ts_image], timeout=600)
+        if rc != 0:
+            ctx.skip_scenario("真 tailscale 镜像获取失败（宿主无镜像且 dind 拉取不可达）：%s" %
+                              ((err or out).strip()[:200]))
+            return
     # TS_AUTHKEY 从挂载文件读值
     rc, tok, _ = dind.sh("grep '^TS_AUTHKEY=' %s | cut -d= -f2-" % TS_TOKEN_DIND,
                          timeout=30)
@@ -50,7 +56,12 @@ def run(ctx, dind):
         return
 
     steps = dsh_steps(DIRP, PORT, authkey=authkey)
-    ok, _ = run_install_steps(ctx, dind, "devbox-dsh", steps, tag="-s4", with_token=True)
+    # 契约偏差（v27 实测，记入报告）：dsh 问卷（questions.yaml）仅 5 问项，**无
+    # Tailscale authkey 问项**——authkey 走 DEPLOY_TS_AUTHKEY 环境变量注入
+    # （installer GW-4：secret 不落渲染产物）。剧本中的 authkey optional 步保留，
+    # 实跑按「问项未出现」跳过并记录。
+    ok, _ = run_install_steps(ctx, dind, "devbox-dsh", steps, tag="-s4", with_token=True,
+                              extra_env={"DEPLOY_TS_AUTHKEY": authkey})
     if not ok:
         return
     all_run, all_healthy, rows = dind_wait_stack_healthy(dind, "devbox-dsh", timeout=300)

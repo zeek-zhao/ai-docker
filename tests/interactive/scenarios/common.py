@@ -19,6 +19,7 @@ from suite_lib import (  # noqa: F401  再导出给各场景用
     dind_net_dns_probe, dind_container_inspect, docker_host,
 )
 import os
+import time
 
 # TS 问项的条件兜底答案：TS=0 流程中该问项被跳过、此值不会被消费；
 # 万一被问（异常路径），也是无危害的假 key（真实 authkey 仅 S4 从 ts_token 读取）。
@@ -42,7 +43,11 @@ def gw_steps(deploy_dir, web_port, ts="0"):
         {"anchor": "TS 网内主机名", "send": "", "optional": True},
         {"anchor": "启用 TS serve", "send": "", "optional": True},
         {"anchor": "部署模式", "send": "standalone", "desc": "独立栈（端口可发布）"},
-        {"anchor": "上游主容器名", "send": ""},
+        # 网关上游二选一：仅当 dind 内 devbox-ssh 与 devbox-dsh 同时在役才出现（全矩阵实录）；
+        # 回答后套件不再问「上游主容器名」，故后者也设 optional——两种流程都兼容
+        {"anchor": "devbox-dsh/devbox-ssh", "send": "devbox-dsh", "optional": True,
+         "desc": "网关上游二选一（ssh+dsh 同在役才出现）"},
+        {"anchor": "上游主容器名", "send": "", "optional": True},
         {"anchor": "镜像 tag", "send": ""},
         {"anchor": ANCHOR_DONE, "timeout": 900, "desc": "部署完成锚点（含 reports/ 产物行）"},
     ]
@@ -184,22 +189,29 @@ def assert_stack(ctx, dind, scheme, deploy_dir, expected_ports, tag=""):
                else "; ".join("%s %s" % (n, s) for n, s in names)[:300]))
     got = dind_project_published_ports(dind, project)
     exp = sorted(expected_ports)
-    ctx.check("%s 宿主发布端口=%s" % (pfx, exp), got == exp, "实际 %s" % got)
-    rep = dind_glob(dind, os.path.join(deploy_dir, "reports", "*.md"))
+    # 子集断言：模板可能附带计划外辅端口（如 gw 的 22→临时端口）；期望端口必须全部在位
+    ctx.check("%s 宿主发布端口含%s" % (pfx, exp), all(p in got for p in exp),
+              "期望 %s ⊆ 实际 %s" % (exp, got))
+    rep = []
+    for _ in range(15):  # 报告渲染在摘要横幅前一瞬，留重试窗防竞速
+        rep = dind_glob(dind, os.path.join(deploy_dir, "reports", "*.md"))
+        if rep:
+            break
+        time.sleep(2)
     ctx.check("%s 部署报告生成" % pfx, bool(rep),
               os.path.basename(rep[-1]) if rep else "reports/ 无文件")
     return project, env
 
 
 def run_install_steps(ctx, dind, scheme, steps, tag="", network=None, extra_args=None,
-                      with_token=False):
+                      with_token=False, extra_env=None):
     """拉起一次套件交互并按剧本走完。返回 (ok, sess)。
 
     ScenarioFail 已捕获并记为断言失败（截屏路径入 detail），不再向上抛。
     """
     sess = SuiteSession(ctx, dind, scheme=scheme, network=network,
                         extra_args=extra_args, with_token=with_token,
-                        name_suffix=tag)
+                        name_suffix=tag, extra_env=extra_env)
     ok = True
     try:
         sess.spawn()
