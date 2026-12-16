@@ -1,23 +1,21 @@
 # mcp-gw 使用手册（刀口版 · 一键部署与运维）
 
-> ⚠ v22-draft（网关化目标态，待阶段三实施验收）
-
 | 条目 | 内容 |
 |---|---|
 | 文档编号 | `docs/使用手册/mcp-gw-使用手册.md` |
-| 版本 | v2.2（v24 三步问卷/svc 对齐，基于 v2.1 网关化决议修订版） |
+| 版本 | v2.3（v24 契约=现役对齐 + GW-6 实证口径修订） |
 | 日期 | 2026-12-16 |
-| 状态 | 生效——手册先行：本手册即 mcp-gw kit 一键部署的验收标准（docs/规范/24 §1） |
+| 状态 | 生效——本手册即 mcp-gw kit 一键部署的验收标准（docs/规范/24 §1） |
 | 编制 | zeek.zhao |
 | 读者假设 | from-zero 新运维：手上只有部署产物（kit 镜像 + 运行镜像），拿不到代码仓库，按章节顺序照做即可完成部署、验证与日常运维 |
-| 取证基线 | `origin/main` @ `3c752d9`（2026-12-15） |
+| 取证基线 | `origin/main` @ `0da1bf3`（2026-12-16） |
 | 大纲依据 | `docs/规范/24-使用手册编写规范.md` 七章；架构与配置契约见 `docs/方案/mcp-gw-01-方案.md`（内部实现不进本手册） |
 
 > **正文约定**
 > 1. 全部命令可在目标宿主机原样粘贴执行；占位符一律 `<尖括号>` 并在紧邻处说明取值来源。
 > 2. **凭证一律占位符**：手册中出现的站点凭证与 Token 全部以 `<...>` 书写；真实值只允许存在于宿主部署目录（`~/mcp-gw`）配置内，禁止入库、禁止写进日志。
 > 3. 部署问项口径以 installer 实装为准（v24 三步问卷，见 2.2；静态问项 3 项 + 三步动态问项，逐项可被同名 `DEPLOY_*` 环境变量覆盖）：问卷输入与环境变量为同一契约的两条通道。
-> 4. 213 宿主现役口径：宿主发布端口实测 **8888**，与 v24 问卷契约默认一致（`DEPLOY_LISTEN_PORT=8888`，compose `${DEPLOY_LISTEN_PORT}:8888` 直映容器 8888，见 `docs/方案/mcp-gw-01-方案.md` §6），四站 + `/healthz` 正常，端口无契约/现役差异。`/healthz` 返回 `{"status":"ok"}`、管理页属 kit 代交付行为，与 3c752d9 仓内渲染器现输出（plain `ok`、无管理页）存在差异，以现役口径为准，已销账为归属口径：差异属 kit 镜像层、非安装器渲染层——安装器对 compose 模板原样渲染，不改写 healthz/管理页行为；现场以现役口径实测为准。
+> 4. 213 宿主现役口径（2026-12-16 实勘）：宿主发布端口 **8888**，与 v24 问卷契约默认一致（`DEPLOY_LISTEN_PORT=8888`，compose `${DEPLOY_LISTEN_PORT}:8888` 直映容器 8888），契约与现役无差异；四站 + `/healthz` 正常，L2 真实探针绿（GW-6 实证口径，见 4.4/4.8）。`/healthz` 返回 plain `ok`（text/plain，200），与仓内渲染器一致；管理页与 `DEPLOY_MCP_ADMIN_TOKEN` 属 v22 旧契约遗留，**v24 契约无此项**（见 4.3/5.2 如实口径）。hub 注册落位（<待实勘>②）与 compose 项目名归属（<待实勘>⑤）见 6.4/1.2——**T-D4 重置部署时实定后回填**。
 
 ---
 
@@ -25,36 +23,38 @@
 
 ### 1.1 一句话定位
 
-mcp-gw 是**四站 MCP 统一网关**：单个容器承载 Gerrit / Atlassian / GitHub / Jenkins 四站 MCP server（每实例一个 supergateway，stdio→streamableHttp 桥），由 Caddy 对外暴露**唯一端口**（默认 8443，https 自签）。部署形态是「配置唯一输入」：运行镜像内置全部代码与工具，行为完全由一份网关配置（由上游清单渲染）决定，容器重建即按配置全量重初始化。
+mcp-gw 是**四站 MCP 统一网关**：单个容器承载 Gerrit / Atlassian / GitHub / Jenkins 四站 MCP server（每实例一个 supergateway，stdio→streamableHttp 桥），由 Caddy 对外暴露**唯一端口**（默认 8888，https 自签）。部署形态是「配置唯一输入」：运行镜像内置全部代码与工具，行为完全由一份网关配置（由三步问卷渲染）决定，容器重建即按配置全量重初始化。
 
 ### 1.2 服务与端口清单
 
 | 对象 | 形态 | 说明 |
 |---|---|---|
 | `mcp-gw` 容器 | 常驻单容器（Caddy + supervisord + N 个实例 supergateway） | 容器名固定 `mcp-gw` |
-| 宿主发布端口 | **8888**（`DEPLOY_LISTEN_PORT` 契约默认值，213 现役一致），https 自签 | 唯一对外暴露面 |
-| 容器内监听 | Caddy 8888（宿主 `${DEPLOY_LISTEN_PORT}` 直映）；上游实例端口自 9101 跨类型递增（方案 §6.3） | 实例端口仅容器内回环监听，无宿主映射（最小暴露面） |
+| 宿主发布端口 | **8888**（`DEPLOY_LISTEN_PORT` 契约默认值 = 213 现役，无差异），https 自签 | 唯一对外暴露面 |
+| 容器内监听 | Caddy 8888（宿主 `${DEPLOY_LISTEN_PORT}` 直映）；上游实例端口自 9101 跨类型递增 | 实例端口仅容器内回环监听，无宿主映射（最小暴露面） |
 | 数据卷 | **无命名卷** | 网关配置单文件只读挂载 `/run/config/mcp-gw.yaml`；数据面在备份仓快照 |
-| 落位目录 | `~/mcp-gw`（`DEPLOY_DIR` 默认值） | compose 编排、.env、网关配置、services.yaml、selftest/results.json、部署快照均在此 |
-| 管理页 | `https://<宿主IP>:<DEPLOY_LISTEN_PORT>/`（安装摘要按问卷答案打印实际地址） | kit 代交付行为，鉴权口径以现役镜像为准 |
-| 健康自检 | `/healthz` → `{"status":"ok"}`（200） | compose healthcheck 同源探测 |
+| 落位目录 | `~/mcp-gw`（`DEPLOY_DIR` 默认值） | compose 编排、.env、网关配置、services.yaml、selftest/results.json、部署快照均在此；真机 213 现部署目录为 `/home/jenkins/mcp-gw`（compose 项目名 `ai-docker` 为历史命名遗留 <待实勘>⑤：T-D4 重置部署时实定后回填，命令不依赖项目名字面） |
+| 可观测面 | `/healthz` + `/selftest` 状态页（devbox-gw 网关形态，见 4.7）+ `bin/svc` | 见 4/5 章 |
+| 健康自检 | `/healthz` → plain `ok`（200，text/plain，现役实测口径） | compose healthcheck 同源探测 |
 
-四站内置推荐集（默认上游清单形态）：
+四站内置推荐集（默认三步问卷全选形态）：
 
 | 站点 | 默认路由（streamableHttp） | 服务端版本锁 |
 |---|---|---|
 | gerrit | `/mcp/gerrit` | gerrit-mcp-server 1.0.8（依赖 mcp 1.30.0） |
 | atlassian | `/mcp/atlassian` | mcp-atlassian 0.23.1（0.x 升级需重新验证） |
 | github | `/mcp/github` | github-mcp-server v2.1.0（官方二进制，构建期 SHA256 校验） |
-| jenkins | `/mcp/jenkins-site-a` | jenkins-mcp-server 1.0.3 |
+| jenkins | `/mcp/jenkins` | jenkins-mcp-server 1.0.3 |
 
-### 1.3 上游 MCP 清单形态
+路由命名规则（gen-config.py）：单实例 `/mcp/<type>`（实例 id `main`）；第 N（N≥2）实例 `/mcp/<type>-<N>`（id `<type>-<N>`，如 jenkins 第二实例 `/mcp/jenkins-2`）——端点以部署清单 `endpoint.route` 为准。
 
-上游清单是你告诉网关「接哪些上游站点、用什么凭证」的唯一输入。问卷项 `DEPLOY_UPSTREAMS` 接受**清单文件或内联文本**；不给则用**内置推荐集**（上表四站各一实例，凭证为占位符）。清单最终渲染为网关配置 `mcp-gw.yaml`（schema 3.0），核心形态：
+### 1.3 配置唯一输入（三步问卷 → gen-config 渲染）
+
+v24 契约下全部站点与实例由 **2.2 三步问卷**（或第 3 章同名 `DEPLOY_*` 环境变量）定义，安装器调用 gen-config.py 渲染为网关配置 `config.yaml`（schema 3.0，0600），核心形态：
 
 ```yaml
 config:
-  listen: 8888                     # 容器内监听（宿主发布端口 = DEPLOY_MCP_PORT）
+  listen: 8888                     # 容器内监听（宿主发布端口 = DEPLOY_LISTEN_PORT）
   scheme: https                    # tls internal 自签
   backup: { repo: "zeek-zhao/backup", dir: mcp-gw, prefix: MCPGW }   # 备份仓三元组
   services:
@@ -68,7 +68,7 @@ config:
     # atlassian / github / jenkins 同构：凭证字段 + endpoint{port,route,transport} + tests[]
 ```
 
-校验器强制（渲染前唯一门禁）：`endpoint.port` 与 `endpoint.route` 全局唯一；实例端口自 9101 递增；`transport` 白名单（streamable-http/sse/ws/stdio）；**值以 `<` 开头即 FAIL**——占位符必须替换为真实值后才能过门禁。清单文件即方案 deploy 目录的 `upstreams.yaml`：安装器对方案模板原样落位渲染，容器内挂载路径维持 `/kit/upstreams.yaml`（compose 模板既有约定，安装器不改写）。
+校验门禁（gen-config + validate 双层）：`endpoint.port` 与 `endpoint.route` 全局唯一；实例端口自 9101 跨类型连续递增；`transport` 白名单（streamable-http/sse/ws/stdio）；**值以 `<` 开头即 FAIL**——占位符必须替换为真实值后才能过门禁。容器启动时入口脚本由 config.yaml 渲染 Caddyfile 与 supervisor 程序段（落 `/run/mcp-gw/rendered/`）。v22 旧契约的独立「上游清单文件」通道（`DEPLOY_UPSTREAMS`/upstreams.yaml）已废。
 
 ### 1.4 宿主依赖与资源
 
@@ -76,9 +76,9 @@ config:
 |---|---|
 | Docker + docker compose v2 | 必须（kit 安装器经 docker.sock 在宿主落位并拉起 compose 栈） |
 | `/var/run/docker.sock` | 必须可挂载（一键部署形态） |
-| 端口 | 8443（或自定义 `DEPLOY_MCP_PORT`）在目标宿主未被占用 |
-| 出网 | 拉取 ghcr.io 镜像；容器需可达四站站点；备份仓快照链需可达 GitHub（可选功能） |
-| 内存/磁盘 | 无实测门槛登记：单容器常驻（Caddy + 四站实例 + supervisord），磁盘占用以 ghcr.io 镜像体积 + 日志为准（销账：安装器不设资源门槛问卷项与校验；实测回填由运维章负责） |
+| 端口 | 8888（或自定义 `DEPLOY_LISTEN_PORT`）在目标宿主未被占用；防火墙放行该端口 TCP |
+| 出网 | 拉取 ghcr.io 镜像；容器需可达四站站点（出网受限环境见 8.1 代理注入条目）；备份仓快照链需可达 GitHub（可选功能） |
+| 内存/磁盘 | 无实测门槛登记：单容器常驻（Caddy + 四站实例 + supervisord），磁盘占用以 ghcr.io 镜像体积 + 日志为准 |
 
 ## 2 一键部署（交互问卷）
 
@@ -101,7 +101,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 | 2 | `DEPLOY_LISTEN_PORT` | `8888` | 整机唯一对外端口，https 自签。改法：输入空闲端口；改后全部访问 URL 同步换端口 |
 | 3 | `DEPLOY_IMAGE_TAG` | `final` | 运行镜像 `ghcr.io/zeek-zhao/mcp-gw:<tag>`。升级/回滚即改此项重跑安装器 |
 
-三步动态问项（契约细节见方案 §6；步骤①②给缺省、步骤③端口自动递增，唯凭证必填）：
+三步动态问项（步骤①②有缺省、步骤③端口自动递增，唯凭证必填）：
 
 | 步骤 | 问什么 | 默认 | 说明 |
 |---|---|---|---|
@@ -109,11 +109,11 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 | ② | 每选中类型的实例数 | `1` | 上限 4；逐类型作答 |
 | ③ | 每实例端口 + 凭证 | 端口 9101 起跨类型连续递增；**凭证必填无默认** | 端口/路由全局唯一；凭证字段表见 5.1；`<...>` 占位符会被生成器拒绝 |
 
-示例：默认全选各 1 实例 → gerrit/atlassian/github/jenkins 端点分别为 9101/9102/9103/9104；选 gerrit+github 各 2 实例 → gerrit=9101/9102、github=9103/9104（路由 `/mcp/gerrit`、`/mcp/gerrit-2`、`/mcp/github`、`/mcp/github-2`）。
+示例：默认全选各 1 实例 → gerrit/atlassian/github/jenkins 端点分别为 9101/9102/9103/9104（路由 `/mcp/gerrit`、`/mcp/atlassian`、`/mcp/github`、`/mcp/jenkins`）；选 gerrit+github 各 2 实例 → gerrit=9101/9102、github=9103/9104（路由 `/mcp/gerrit`、`/mcp/gerrit-2`、`/mcp/github`、`/mcp/github-2`）。
 
 ### 2.3 安装流程（安装器代劳的动作）
 
-问卷收口 → 落位 `DEPLOY_DIR`（.env(0600) + compose 编排 + 网关配置 config.yaml(0600，gen-config.py 按三步问卷渲染)）→ **services.yaml 派生**（gen-services.py 生成服务清单，svc/自检的事实源）+ **svc 框架落位**（`bin/svc` 入口 + `bin/svc.d/` 插件）→ `docker pull` 运行镜像 → compose 拉起 → 容器健康轮询 → verify 全量探测 → **首轮部署自检**（结果写 `<部署目录>/selftest/results.json`，失败仅显著告警不阻断，见 4.7）→ 打印访问清单（端口 / 管理页链接 / 各站点端点与实例）。**verify 全量探测存在 FAIL 时安装器判部署未通过（非零退出），不要带病交付；首轮部署自检失败仅显著告警不阻断（见 4.7）。**
+问卷收口 → 落位 `DEPLOY_DIR`（.env(0600) + compose 编排 + 网关配置 config.yaml(0600，gen-config.py 按三步问卷渲染)）→ **services.yaml 派生**（gen-services.py 生成服务清单，svc/自检的事实源）+ **svc 框架落位**（`bin/svc` 入口 + `bin/svc.d/` 插件）→ `docker pull` 运行镜像 → compose 拉起 → 容器健康轮询 → verify 全量探测 → **首轮部署自检**（结果写 `<部署目录>/selftest/results.json`，失败仅显著告警不阻断，见 4.7）→ 打印访问清单（端口 / 各站点端点与实例）。**verify 全量探测存在 FAIL 时安装器判部署未通过（非零退出），不要带病交付；首轮部署自检失败仅显著告警不阻断（见 4.7）。**
 
 ### 2.4 重复运行（幂等控制）
 
@@ -191,18 +191,14 @@ docker inspect mcp-gw --format '{{.State.Health.Status}}'
 ### 4.2 网关自检 /healthz
 
 ```bash
-curl -sk https://127.0.0.1:8443/healthz
+curl -sk https://127.0.0.1:8888/healthz
 ```
 
-预期输出：`{"status":"ok"}`（HTTP 200）。反证：`curl -sk https://127.0.0.1:8443/whatever` 返回 404（未配置路径；响应文案以渲染 Caddyfile 为准）。
+预期输出：`ok`（HTTP 200，plain 文本——现役实测口径 2026-12-16，与仓内渲染器一致，非 JSON）。反证：`curl -sk https://127.0.0.1:8888/whatever` 非 200（未配置路径）。
 
-### 4.3 管理页
+### 4.3 管理页与 Admin Token（v22 遗留口径，现役无）
 
-```bash
-curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/
-```
-
-预期输出：`200`。浏览器打开 `https://<宿主IP>:8443/` 应出现 Token 登录门，输入 `DEPLOY_MCP_ADMIN_TOKEN`（安装结束摘要打印）后进入。（销账：管理页路径=网关根路径，安装摘要打印实际地址与 Token；未带 Token 的响应形态属 kit 镜像交付行为，不属安装器渲染层）
+v24 契约**无管理页交付面**：v22 旧契约的 `DEPLOY_MCP_ADMIN_TOKEN` 与根路径 Token 登录门已废，现役仓内渲染器输出不含管理页。若现场 kit 镜像层在根路径存在页面，属镜像层行为、不属安装器渲染层，**不作为本手册部署验收面**；部署验收以 4.1/4.2/4.4/4.5/4.7 为准，日常观测走 5.2/5.6（bin/svc + /selftest 页）。
 
 ### 4.4 上游连通探测（语义级，可随时重跑）
 
@@ -219,7 +215,7 @@ docker exec mcp-gw verify /run/config/mcp-gw.yaml
 ### 4.5 端点路由抽查（可选）
 
 ```bash
-curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/mcp/gerrit
+curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8888/mcp/gerrit
 ```
 
 预期：**非 404**（路由已挂载；协议级连通以 4.4 verify 为准）。
@@ -228,12 +224,15 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/mcp/gerrit
 
 方案仓离线质量基线：`bash tests/run-tests.sh` ＝ python 语法编译 + bats 5 文件共 **35 用例**全绿，即为「35 ok」；登记于 `docs/方案/mcp-gw-03-验证记录.md` V12（2026-12-15，213 宿主，35/35 绿）。该口径属发版质量基线（随镜像版本走；`tests/tools-path.bats` 为独立回归文件，不计入 35）；宿主部署侧验证以 4.1～4.5 为准，读者无需自行重跑。
 
-### 4.7 部署自检结果（v24 selftest）
+### 4.7 部署自检结果（v24 selftest）与 /selftest 状态页
 
-- **首轮自检**：安装完成时自动跑两级自检（L1 容器内直探 / L2 经网关），结果写 `~/mcp-gw/selftest/results.json`（JSON 原文，含逐用例 pass/fail 与 summary）；首轮失败仅显著告警不阻断部署完成态，失败明细先看该文件。
+- **首轮自检**：安装完成时自动跑两级自检（L1 容器内直探 / L2 经网关），结果写 `~/mcp-gw/selftest/results.json`（JSON 原文，含逐用例 pass/fail 与 summary）。诚实口径：213 现役部署形态首轮自检为零用例（summary 全 0）——判定以 4.8 `bin/svc mcpgw test` 复跑后的 results.json 为准；首轮失败仅显著告警不阻断部署完成态，失败明细先看该文件。
+- **/selftest 状态页**：状态页（浏览器 `https://<宿主IP>:8000/selftest`，30s 自动刷新读 results.json）属 devbox-gw 方案形态（网关反代 + selftest 落位）；mcp-gw 条目由网关集中路由 `ENABLE_MCPGW` 门控。mcp-gw 独立部署形态以 `selftest/results.json` + `bin/svc mcpgw test` 终端口径为准。
 - **复跑**：`cd ~/mcp-gw && bin/svc mcpgw test`（全量）或 `--level L1`（单级）；svc 框架见 5.6。
-- **语义探针**：svc.d 插件对每实例路由发 JSON-RPC initialize（HTTP 200 + JSON/SSE 响应判过），比 L1 端口探针更贴近真实可用性。
-- **/selftest 状态页说明**：状态页（浏览器 `https://<host>:<WEB_PORT>/selftest`，30s 自动刷新读 results.json）属 devbox-gw 方案形态（网关反代 + selftest/index.html 落位，见 devbox-gw-01-方案.md §9）；mcp-gw 独立部署形态以 `selftest/results.json` + `bin/svc mcpgw test` 终端口径为准。
+
+### 4.8 L2 真实探针（GW-6 已实证口径）
+
+L2 语义探针（4.4 + svc 逐实例 initialize）之上，真机 213 已实证全链真实业务口径（feat/v25-gw6 真机批次）：容器内上游出网经 magpie gateway `:3425` HTTP 代理注入后，`svc mcpgw test --level L2` 全绿——github 仓库查询、gerrit change 查询返回**真实站点数据**（非仅握手成功）。验收口径：L2 不止 200+协议头，四站各完成一次真实只读工具调用（github/gerrit 已实证；atlassian/jenkins 按同口径补验；出网直连环境无代理注入环节，代理注入属现场组网事实，见 8.1）。
 
 ## 5 日常使用
 
@@ -241,12 +240,12 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/mcp/gerrit
 
 | 站点 | 端点（streamableHttp） |
 |---|---|
-| gerrit | `https://<宿主IP>:8443/mcp/gerrit` |
-| atlassian | `https://<宿主IP>:8443/mcp/atlassian` |
-| github | `https://<宿主IP>:8443/mcp/github` |
-| jenkins | `https://<宿主IP>:8443/mcp/jenkins-site-a` |
+| gerrit | `https://<宿主IP>:8888/mcp/gerrit` |
+| atlassian | `https://<宿主IP>:8888/mcp/atlassian` |
+| github | `https://<宿主IP>:8888/mcp/github` |
+| jenkins | `https://<宿主IP>:8888/mcp/jenkins` |
 
-- 端点以部署清单 `endpoint.route` 为准；多实例命名 `/mcp/<svc>-<id>`。https 自签：客户端需跳过证书校验或信任内部 CA。
+- 端点以部署清单 `endpoint.route` 为准；命名规则 `/mcp/<type>`、多实例 `/mcp/<type>-<N>`（如 `/mcp/jenkins-2`）。https 自签：客户端需跳过证书校验或信任内部 CA。
 - 凭证字段（一律占位符书写；真实值只存宿主 `DEPLOY_DIR` 配置内，不入库）：
 
 | 站点 | 凭证字段 |
@@ -258,9 +257,16 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/mcp/gerrit
 
 - 边界备案：网关路由层无鉴权，属局域网边界内取舍；公网化前置条件 = 补网关门禁 + 重大变更评审。
 
-### 5.2 管理页操作
+### 5.2 运行观测（svc + 日志 + /selftest）
 
-浏览器打开 `https://<宿主IP>:8443/`，用 `DEPLOY_MCP_ADMIN_TOKEN` 登录。Token 轮换：改 `~/mcp-gw` 内 .env 的 `DEPLOY_MCP_ADMIN_TOKEN` 后重建容器（`docker compose up -d --force-recreate`）生效。管理页可观测项（实例状态 / 探针结果 / 日志入口）属 kit 镜像交付行为；安装器只负责渲染与摘要（销账：不属安装器范围）。
+现役无管理页（4.3）；运行观测走三条通道：
+
+```bash
+cd ~/mcp-gw && bin/svc mcpgw status        # 容器健康 + config.yaml 在位
+docker logs mcp-gw --tail 100              # 入口初始化日志
+```
+
+浏览器侧看 `/selftest` 状态页（网关形态，4.7）；实例级状态与探针走 5.6 `bin/svc mcpgw test`。
 
 ### 5.3 一次性命令模式（调试通道）
 
@@ -277,7 +283,7 @@ docker run --rm ghcr.io/zeek-zhao/mcp-gw:latest \
 
 ### 5.4 站点/实例变更
 
-修改 `~/mcp-gw` 内上游清单/网关配置（或重跑安装器重新作答）→ 重跑安装器选 **[U] 升级**（按新配置重渲染并重建容器）；亦可直接 `cd ~/mcp-gw && docker compose up -d --force-recreate`。新增实例 = 对应 `services.<svc>.instances[]` 追加条目（port/route 全局唯一，端口自 9101 递增）。配置不变则行为不变。
+修改站点/实例 = **重跑安装器重新作答三步问卷**（或改 `DEPLOY_DIR` 内 config.yaml 后 `cd ~/mcp-gw && docker compose up -d --force-recreate`）；重跑安装器选 **[U] 升级**即按新配置重渲染并重建容器。新增实例 = 对应 `services.<svc>.instances[]` 追加条目（port/route 全局唯一，端口自 9101 递增；命名规则见 1.2）。配置不变则行为不变。
 
 ### 5.5 备份回写与拉回（快照链）
 
@@ -314,9 +320,9 @@ bin/svc help mcpgw                # 实例清单（逐实例端口/路由）+ �
 bin/svc mcpgw undeploy --yes      # 危险动作免交互确认
 ```
 
-- 动作矩阵：deploy / undeploy（需 `--yes`）/ status / test / logs / help；`svc all` 时栈级动作整栈一次、status/test 逐服务汇总。
+- 动作矩阵：deploy / undeploy（需 `--yes`）/ status / test / logs / help / upgrade / rollback；`svc all` 时栈级动作整栈一次、status/test 逐服务汇总。
 - 退出码：0 成功 / 1 动作失败 / 2 用法或未知服务 / 3 占位动作未接线。
-- **升级与回滚**：`svc upgrade` / `svc rollback` 当前为占位动作（rc=3）——升级回滚仍按第 7 章重跑安装器；svc upgrade（SV-4）接线后的深度联动以该批次交付为准。
+- **升级与回滚（SV-4 已实装）**：`bin/svc mcpgw upgrade`——升级前自动快照 `installer-snapshots/<时间戳>/`（digest/env.bak[0600]/env.hash/compose.yml），快照失败即中止升级；`bin/svc mcpgw rollback` 委托快照机制按 digest 固定回滚。诚实口径：可用升级标记通道（nightly 周巡写备份仓 `devbox/available-upgrade.json`）现覆盖 magpie/dsh 两键，mcp-gw 暂无 nightly 标记键——升级以重跑安装器/kit [U] 为主（第 7 章），svc upgrade 作执行通道。
 - 插件差异：本方案插件 `svc.d/mcpgw.sh` 覆盖 status（config.yaml 在位检查）/ test（默认自检 + 逐实例 JSON-RPC initialize 语义探针）/ help（实例清单渲染，config.yaml 缺失时提示先重跑安装器）。
 
 ## 6 在 DSH/Magpie 中使用 MCP 服务（hub 方式）
@@ -325,13 +331,13 @@ bin/svc mcpgw undeploy --yes      # 危险动作免交互确认
 
 ### 6.1 服务端：一份清单集中定义（网关侧）
 
-全部站点与实例由**一份网关配置集中定义**：`DEPLOY_DIR` 内上游清单渲染为 `mcp-gw.yaml`，站点/实例挂在 `config.services.<svc>.instances[]` 下（形态见 1.3）。新增站点或实例 = 改这份清单（`instances[]` 追加条目，`endpoint.port/route` 全局唯一、端口自 9101 递增）→ 按 5.4 重渲染并重建生效。网关侧一处改动，所有消费端即刻可用——**无需逐台机器手装 MCP server**，这是 hub 方式的第一半。
+全部站点与实例由**一份网关配置集中定义**：三步问卷（或第 3 章环境变量）渲染为 `config.yaml`，站点/实例挂在 `config.services.<svc>.instances[]` 下（形态见 1.3）。新增站点或实例 = 按 5.4 重答问卷/改清单并重建生效（`endpoint.port/route` 全局唯一、端口自 9101 递增）。网关侧一处改动，所有消费端即刻可用——**无需逐台机器手装 MCP server**，这是 hub 方式的第一半。
 
 ### 6.2 消费端推荐路径：端点注册进 Magpie hub
 
 把 5.1 的端点注册进 **Magpie hub**（Magpie 的 MCP 聚合入口，面板入口见 magpie-gw 手册），两种方式任选其一：
 
-- **UI 方式**：Magpie 面板 → MCP → 添加 MCP 服务，端点填 `https://<宿主IP>:8888/mcp/<svc>/<id>`（示例：`https://<宿主IP>:8888/mcp/gerrit`）。端口按现场实际发布端口填写（213 现役 8888；问卷契约默认 `DEPLOY_MCP_PORT=8443`，见正文约定 4）。https 自签证书：Magpie 侧需跳过证书校验或信任内部 CA。
+- **UI 方式**：Magpie 面板 → MCP → 添加 MCP 服务，端点填 `https://<宿主IP>:8888/mcp/<type>`（示例：`https://<宿主IP>:8888/mcp/gerrit`；端口=现场实际发布端口，契约默认与 213 现役一致 8888）。https 自签证书：Magpie 侧需跳过证书校验或信任内部 CA。
 - **配置文件方式**：在 Magpie 的 MCP 服务配置清单中登记同一端点后重载生效（配置项形态以现役 Magpie 版本为准）。
 
 每注册一个端点，在 Magpie 内做一次连通验证（查看服务连接状态或 invoke 一次工具），再继续下一个。
@@ -340,17 +346,17 @@ bin/svc mcpgw undeploy --yes      # 危险动作免交互确认
 
 ### 6.3 直连方式（不经 hub，临时调试用）
 
-DSH 或 Magpie 也可在各自 MCP 配置中**直接填网关端点** `https://<宿主IP>:8888/mcp/<svc>/<id>`。绕过 hub、点对点，适合临时调试单个站点；生产消费一律走 6.2 hub 路径，避免端点分散登记后失管。
+DSH 或 Magpie 也可在各自 MCP 配置中**直接填网关端点** `https://<宿主IP>:8888/mcp/<type>`。绕过 hub、点对点，适合临时调试单个站点；生产消费一律走 6.2 hub 路径，避免端点分散登记后失管。
 
-### 6.4 现状如实标注（注册差距）
+### 6.4 现状如实标注（注册差距，<待实勘>②）
 
-现役 Magpie hub **当前仅注册 `calc` 一个 MCP 服务**；本网关四站端点（gerrit / atlassian / github / jenkins，路由以部署清单 `endpoint.route` 为准，如 `/mcp/gerrit`、`/mcp/github-site-a`、`/mcp/jenkins-site-a`）**尚未注册进 hub**。四端点注册无需改动本网关任何配置，按 6.1/6.2 步骤逐一执行即可；注册完成后本节差距随之销账。
+现役 Magpie hub **当前仅注册 `calc` 一个 MCP 服务**；本网关四站端点（gerrit / atlassian / github / jenkins，路由以部署清单 `endpoint.route` 为准，如 `/mcp/gerrit`、`/mcp/github`、`/mcp/jenkins`）**尚未注册进 hub**，且 mcp-gw 站点路由经 hub 聚合消费的注册条目在仓内 deploy/config 中未见显式落位（部署拓扑与依赖总览 §6.3，<待实勘>②）——**T-D4 重置部署时实定后回填**（R6 重装后核录注册路径、R7 验证复核）。四端点注册无需改动本网关任何配置，按 6.1/6.2 步骤逐一执行即可；注册完成后本节差距随之销账。
 
 ## 7 升级与回滚
 
-### 7.1 升级（重跑安装器）
+### 7.1 升级（重跑安装器 / svc upgrade）
 
-重复运行第 2/3 章命令 → 检测到既有部署选 **[U] 升级**：拉新镜像（`DEPLOY_IMAGE_TAG=latest` 即最新）→ 重组栈 → verify → 输出变更摘要。落位目录/配置不动；本方案无数据卷，无数据迁移。版本锁提醒：mcp-atlassian 0.x 升级需重新验证。
+重复运行第 2/3 章命令 → 检测到既有部署选 **[U] 升级**：拉新镜像（`DEPLOY_IMAGE_TAG=latest` 即最新）→ 重组栈 → verify → 输出变更摘要。落位目录/配置不动；本方案无数据卷，无数据迁移。亦可 `bin/svc mcpgw upgrade`（SV-4：升级前自动快照，见 5.6）。版本锁提醒：mcp-atlassian 0.x 升级需重新验证。
 
 ### 7.2 镜像 tag/digest 回滚
 
@@ -371,7 +377,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   ghcr.io/zeek-zhao/mcp-gw:kit --rollback
 ```
 
-实装口径：升级/重置前自动留存快照至 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（内含 `digest`、`env.bak`[0600]、`env.hash`、`compose.yml`）；`--rollback` 取**最新一份**快照按 digest 固定重组栈并还原 `.env`（单级回退；多级回退可手动指定历史快照时间戳目录，自动多级轮转待后续版本）。
+实装口径：升级/重置前自动留存快照至 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（内含 `digest`、`env.bak`[0600]、`env.hash`、`compose.yml`）；`--rollback` 或 `bin/svc mcpgw rollback` 取**最新一份**快照按 digest 固定重组栈并还原 `.env`（单级回退；多级回退可手动指定历史快照时间戳目录，自动多级轮转待后续版本）。
 
 ### 7.4 数据与配置保留语义 + 栈级还原
 
@@ -397,13 +403,14 @@ docker exec mcp-gw bash /opt/mcp-gw/tools/ops/restore.sh [L1|L2|L3|L4] [--dry-ru
 
 | 症状 | 根因 | 处置 |
 |---|---|---|
-| `/healthz` 连不上 / 非 200 | 容器未起 / 端口被占 / 配置缺失 | `docker logs mcp-gw --tail 100`；`ss -ltnp` 查 8443 占用（换 `DEPLOY_MCP_PORT`）；`FATAL 无可用配置` → 确认 DEPLOY_DIR 配置落位 |
-| validate FAIL（占位符） | 内置推荐集凭证未替换 | 全部以 `<` 开头的值替换为真实值后重建 |
+| `/healthz` 连不上 / 非 200 | 容器未起 / 端口被占 / 配置缺失 | `docker logs mcp-gw --tail 100`；`ss -ltnp` 查 8888 占用（换 `DEPLOY_LISTEN_PORT`，容器内仍 8888）；`FATAL 无可用配置` → 确认 DEPLOY_DIR 配置落位 |
+| validate FAIL（占位符） | 问卷凭证未替换 | 全部以 `<` 开头的值替换为真实值后重建 |
 | validate FAIL（端口/路由冲突） | port/route 全局唯一被违反 | 多实例改端口（9101 递增）或改 route |
-| 上游 401/403 | 凭证错误或未替换 | 替换真实凭证 → 重建 → verify |
-| 上游 404 | 客户端 URL 与 route 不符 | 对照清单 `endpoint.route`；`docker exec mcp-gw cat /run/mcp-gw/rendered/caddy/Caddyfile` 查渲染路由 |
+| 上游 401/403 | 凭证错误/过期（token 失效） | 站点侧重发凭证 → 更新 env-file 对应变量 → 重跑安装器 [U]（或改 config.yaml 后 force-recreate）→ verify |
+| 上游不可达/超时（宿主直连正常） | 容器内出网链路受限 | GW-6 实证处置：经代理注入出网——`UPSTREAM_MAGPIE_PROXY=http://gateway:3425` + config proxy 字段（经 magpie gateway HTTP 代理）；Caddy 直连站点需双名（`127.0.0.1`+`localhost`，`MCP_GW_SITE_EXTRA`/`MCP_GW_DEFAULT_SNI` 渲染变量） |
+| 上游 404 | 客户端 URL 与 route 不符 | 对照清单 `endpoint.route`（命名规则见 1.2）；`docker exec mcp-gw cat /run/mcp-gw/rendered/caddy/Caddyfile` 查渲染路由 |
 | verify FAIL：`-32603 MCP server process failed` | 实例进程未起 | `docker exec mcp-gw ls /var/log/mcp-gw/` 看 `mcp-<svc>-<id>.err.log` |
-| 管理页打不开 / 401 | Token 不符或路径不对 | 用安装结束摘要打印的 Token 与链接（摘要三段式：地址/凭证/产物清单） |
+| 首轮自检 summary 全 0 | 部署形态首轮零用例（现役如实口径，非故障） | 判定以 `bin/svc mcpgw test` 复跑为准（4.7） |
 | `FATAL 缺少备份仓 token` | token 未传入 | `docker exec -e GH_TOKEN=…` 显式传入（compose 仅透传 MCP_GW_MODE/BACKUP_REPO） |
 | 宿主配置丢失 | 误删/损毁 | 走 8.2 恢复链 |
 
@@ -427,6 +434,7 @@ docker cp mcp-gw:/opt/mcp-gw/deploy/config-from-backup.yaml ~/mcp-gw/config-from
 - Caddy 站点必须双名（`127.0.0.1` + `localhost`）才能签内部证书。
 - make-backup 备份仓分支显式 `main`（空串会 404）。
 - verify 对 initialize 响应含 error 判 FAIL（防假绿）。
+- 容器内上游出网受限时经 magpie gateway `:3425` HTTP 代理注入（`UPSTREAM_MAGPIE_PROXY` + config proxy 字段）后 L2 全绿（GW-6 真机实证）。
 
 ### 8.4 排障常用命令
 
@@ -450,7 +458,7 @@ docker exec mcp-gw ls /var/log/mcp-gw/                                     # sup
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-15 | 骨架版：自 solutions/mcp-gw/docs/使用手册.md 整体上收（10 章模板，deploy-up.sh 口径），内容未改写 |
-| v2.1 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：幂等菜单字面与非交互口径、快照落位与 `--rollback`、摘要三段式与打码、digest 回滚机制按实装核销；kit 层差异（healthz/管理页）归属口径澄清 |
-| v2.0 | 2026-12-15 | 刀口版重写（docs/规范/24 七章）：kit 一键部署口径（问卷 5 项默认值表 / DEPLOY_* 对照表）；213 现役口径（8443 https、/healthz JSON、管理页 + Admin Token）；备份/还原链 docker exec 化（读者无仓形态）；installer 未合入细节标 <待 installer 对齐> |
-| v2.1 | 2026-12-15 | v22-GW 网关化决议修订：页眉 draft 标注；新增第 6 章「在 DSH/Magpie 中使用 MCP 服务（hub 方式）」（服务端一处集中定义 / Magpie hub 聚合 / DSH 单入口 / 直连调试 / 现役 hub 仅注册 calc 如实标注）；213 现役端口口径修正（实测 8888，契约默认 8443 <待 contract 对齐>）；原 6/7 章顺延为 7/8 |
-| v2.2 | 2026-12-16 | v24 SV-5 落档：部署章改 v24 三步问卷流程（§2.2 静态 3 项 + 三步动态表；§3 非交互变量表按实装契约重写，DEPLOY_MCP_PORT/DEPLOY_MCP_ADMIN_TOKEN/DEPLOY_UPSTREAMS 为 v22 旧契约已废）；§1.2/正文约定 3、4 端口口径改 DEPLOY_LISTEN_PORT=8888（契约=现役，无差异）；§2.3 安装流程补 services.yaml 派生/svc 落位/首轮自检；新增 §4.7 部署自检（results.json + /selftest 状态页归属口径）与 §5.6 svc 统一服务管理章（动作矩阵/退出码/svc upgrade（SV-4）占位口径） |
+| v2.0 | 2026-12-15 | 刀口版重写（docs/规范/24 七章）：kit 一键部署口径；213 现役口径（当时 8443 https、/healthz JSON、管理页 + Admin Token）；备份/还原链 docker exec 化 |
+| v2.1 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：幂等菜单字面与非交互口径、快照落位与 `--rollback`、摘要三段式与打码、digest 回滚机制按实装核销；v22-GW 网关化决议修订：新增第 6 章 hub 方式（现役 hub 仅注册 calc 如实标注）；页眉 draft 标注 |
+| v2.2 | 2026-12-16 | v24 SV-5 落档：部署章改 v24 三步问卷流程（§2.2/§3 重写，DEPLOY_MCP_PORT/DEPLOY_MCP_ADMIN_TOKEN/DEPLOY_UPSTREAMS 标 v22 旧契约已废）；端口口径改 DEPLOY_LISTEN_PORT=8888（契约=现役）；§2.3 补 services.yaml 派生/svc 落位/首轮自检；新增 §4.7 与 §5.6 svc 章 |
+| v2.3 | 2026-12-16 | GW-6 后现状对齐（T-D2）：§4.2 /healthz 现役实测口径改 plain `ok`（原记 JSON 形态销账）；§4.3/§5.2 管理页+ADMIN_TOKEN 按 v24 契约如实改口径（无管理页交付面，观测走 svc//selftest）；§1.2/§1.3/§4.5/§5.1/§6.2/§8.1 端口统一 8888（契约=现役无差异）、jenkins 路由改 `/mcp/jenkins` 并补 `/mcp/<type>-<N>` 命名规则；§1.3 改 gen-config 渲染链（upstreams.yaml 通道已废）；§5.6/§7.1 svc upgrade/rollback 改 SV-4 实装口径（自动快照/digest 回滚/标记通道 magpie+dsh 如实）；§4.8 新增 L2 真实探针 GW-6 实证口径；§8.1/§8.3 补出网代理注入教训；§1.2/§6.4 补 <待实勘>⑤ 项目名与 <待实勘>② hub 注册「T-D4 回填」标注；取证基线 0da1bf3 |
