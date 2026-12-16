@@ -135,7 +135,7 @@ jobs:
           fi
           grep -q "未检测到 /work 挂载" /tmp/guard.log || { echo "C3 失败：锚点缺失"; cat /tmp/guard.log; exit 1; }
           echo "== ③ questions.yaml 全解析（python yaml 循环，断言 5 份）=="
-          docker run --rm -v /tmp/empty-work:/work "${IMG}" bash -c '
+          docker run --rm --entrypoint bash -v /tmp/empty-work:/work "${IMG}" -c '
             set -e
             n=0
             for f in /kit/solutions/*/deploy/questions.yaml; do
@@ -144,7 +144,7 @@ jobs:
             done
             [ "$n" -eq 5 ] || { echo "C3 失败：期望 5 份问卷，实得 $n"; exit 1; }'
           echo "== ④ 镜像内关键文件存在性 + 运行时依赖 =="
-          docker run --rm "${IMG}" bash -c '
+          docker run --rm --entrypoint bash "${IMG}" -c '
             set -e
             for f in /kit/common/deploy/install.sh /kit/common/deploy/installer-lib.sh \
                      /kit/common/config-lib.sh /kit/common/backup-lib.sh \
