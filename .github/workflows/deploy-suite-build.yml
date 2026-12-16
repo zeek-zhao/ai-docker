@@ -150,7 +150,7 @@ jobs:
                      /kit/common/config-lib.sh /kit/common/backup-lib.sh \
                      /kit/common/ts/lib.sh /kit/common/ts/ts-cli \
                      /kit/solutions/magpie-gw/magpie/docker-entrypoint.sh \
-                     /usr/bin/tini /usr/bin/docker /usr/binpython3 /usr/bin/ss; do
+                     /usr/bin/tini /usr/bin/docker /usr/bin/python3 /usr/bin/ss; do
               [ -e "$f" ] || { echo "C3 失败：缺关键文件 $f"; exit 1; }
             done
             command -v python3 >/dev/null
