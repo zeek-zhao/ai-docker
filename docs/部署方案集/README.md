@@ -30,7 +30,7 @@ docs/部署方案集/<方案ID>/
 |---|---|---|
 | 1 | 目标与产出 | 本方案装完得到什么：容器清单、端口、数据面（bind/卷）、资源要求 |
 | 2 | 前置条件 | 宿主要求（/dev/net/tun、端口空闲清单）、依赖栈与检查命令、凭证就绪清单 |
-| 3 | 一键部署 | kit 镜像 `docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/.../<方案>:kit` 交互问卷逐项讲解 + 默认值说明 |
+| 3 | 一键部署 | 套件镜像 `deploy-suite:kit` 标准调用（`docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work … deploy-suite:kit --scheme <ID>`，见 §6）交互问卷逐项讲解 + 默认值说明 |
 | 4 | 非交互部署 | DEPLOY_* 环境变量表（参数名/默认值/含义/示例；与 questions.yaml 逐字一致） |
 | 5 | 部署后验证 | verify 用法、浏览器访问点逐项、svc status/test 门槛、健康探针预期 |
 | 6 | 回滚与拆除 | `--rollback` 口径、compose down --volumes 影响面、卷/bind 清除清单（引用总览矩阵） |
@@ -95,8 +95,38 @@ docs/部署方案集/<方案ID>/
 | `docs/规范/24-使用手册编写规范.md` | 七章体例来源；svc 章模板要求（§5.1）同样约束《部署方案》第 5 章 |
 | `docs/tasks/方案集与完全重置方案-20261216.md` | 本目录立项与拍板记录（a/b②/c/d） |
 
-## 6 修订历史
+## 6 交付形态：deploy-suite:kit 单镜像套件（v27 T-S4）
+
+五方案一键部署统一交付为**单一部署套件镜像** `ghcr.io/<owner>/deploy-suite:kit`（决议 A1）：宿主零克隆、安装器统一、依赖顺序内建，`docker run` 一条命令完成「选方案 → 问卷 → 部署 → 报告落盘」。
+
+### 6.1 内容清单（镜像内）
+
+| 层 | 内容 |
+|---|---|
+| 基础 | ubuntu:24.04 + bash + python3(+pyyaml) + docker-cli + docker-compose 插件 + openssh-client + iproute2（ss 端口探测）+ tini |
+| 安装器 | `common/deploy/{install.sh,installer-lib.sh,templates/}`（CMD＝install.sh 交互选单；`--scheme <ID>`／`--list`／`--help` 直传） |
+| 方案包 | `solutions/<ID>/deploy/` ×5（questions.yaml / templates / gen-config.py / svc.d）+ 各方案 verify 脚本 |
+| svc 框架 | svc bin/lib + 五方案 svc.d 插件（部署后运维入口） |
+| TS 工具 | `common/ts/`（ts-cli + 七脚本；ts_token 不进镜像，经 `-v …:/run/secrets/ts_token:ro` 注入） |
+| CI | `deploy-suite-build.yml`（paths 触发 + 周巡 + 手动；构建后容器内自检＝`--list` 五方案 + questions.yaml 可解析；GC 保留 3） |
+
+> 镜像与 CI 工作流由《方案-部署套件镜像与交互测试-20261216》T-S2 批次交付（Dockerfile.suite / deploy-suite-build.yml），本目录文档按最终形态口径先行同步。
+
+### 6.2 标准调用命令（契约 §1 逐字）
+
+```bash
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work [-v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro] ghcr.io/zeek-zhao/deploy-suite:kit [--scheme <ID>]
+```
+
+各方案《部署方案》§3 与《使用手册》安装章的命令均由本行逐字具体化（`--scheme <ID>` 选定方案）；启动行为锚点（`/work` 强制挂载、HOST_WORK 三级探测零传参、端口占用检测占用重问／`--force-port`、`部署完成` 摘要与 `reports/部署报告-<时间戳>.md` 自动落盘）以《docs/tasks/套件接口契约-20261216.md》§2 为准。
+
+### 6.3 与旧形态的对照
+
+旧「每方案各自 kit 镜像」形态（devbox-ssh:kit（v21）、magpie-gw-deploy-kit（v20）、mcp-gw:kit（幽灵 tag）等）**已退役**（决议 A1＋§3 删除清单：直接删除，不保留；git 历史可追溯），由本单镜像套件取代；本目录各文档一律只描述新形态。
+
+## 7 修订历史
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-16 | 首版：三件套体例、五方案索引、报告归档规则与模板字段（T-D1） |
+| v1.1 | 2026-12-16 | T-S4：新增 §6 交付形态章（deploy-suite:kit 单镜像：内容清单／标准调用命令＝契约 §1 逐字／旧每方案 kit 形态已退役一句带过）；原修订历史顺延为 §7 |
