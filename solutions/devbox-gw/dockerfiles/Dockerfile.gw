@@ -51,6 +51,9 @@ RUN set -eux; \
 COPY context/gw-deploy/gw-render.sh /opt/devbox/gw/bin/gw-render.sh
 COPY context/gw-deploy/gw-reload.sh /opt/devbox/gw/bin/gw-reload.sh
 COPY context/gw-deploy/supervisord.conf.tmpl /opt/devbox/gw/supervisord.conf.tmpl
+# GW-6（2026-12-16 真机核销 · GAP-13 收口）：ts 入口同步落位 /opt/devbox/gw/ts-entry.sh
+# （supervisord tailscaled 条件段 command 按该路径引用；源文件 ts-entrypoint.sh 复制即重命名）
+COPY dockerfiles/ts-entrypoint.sh /opt/devbox/gw/ts-entry.sh
 # GW-2 双模式入口（安装器/网关分发，决议 §7；安装器位 /opt/installer 接线属 GW-4）
 COPY dockerfiles/entrypoint.sh /usr/local/bin/gw-entrypoint.sh
 RUN chmod 755 /usr/local/bin/gw-entrypoint.sh \

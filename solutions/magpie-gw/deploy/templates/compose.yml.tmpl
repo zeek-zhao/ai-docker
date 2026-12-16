@@ -63,15 +63,21 @@ services:
       - TS_NAME=${DEPLOY_TS_NAME}
       - WEB_PORT=8000
       - ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
-      # 鉴权契约（gateway key 门 / help basic_auth）不在 compose env：gw-render 渲染
-      # proxies.yaml 时从部署目录 .env 消费（镜像/gw-render 承接，GW-6 实测核销；
-      # installer 仅落位渲染 proxies.yaml，不携 auth 面；镜像契约=上述五件 + TS_SERVE
-      # + LAN/TS 裸名三件，不杜撰镜像 env 名）
+      # 鉴权契约（GW-6 2026-12-16 真机核销落地）：gw-render 读容器 env 裸名渲染——
+      # GATEWAY_KEYS=Bearer 门密钥清单（proxies 条目 auth: key 消费）；
+      # HELP_USER/HELP_HASH=/help basic_auth 门（bcrypt；installer 从问卷派生落 .env）。
+      # 镜像契约=原五件 + TS_SERVE + LAN/TS 裸名三件，GW-6 增注鉴权裸名三件。
+      - GATEWAY_KEYS=${DEPLOY_CADDY_GATEWAY_KEYS}
+      - HELP_USER=${DEPLOY_MAGPIE_HELP_USER}
+      - HELP_HASH=${DEPLOY_HELP_HASH_BCRYPT}
     ports:
       - "${DEPLOY_GW_PORT}:8000"        # 宿主发布：容器内入口 8000；TS 网内走 :443 serve 无需发布（现役口径）
     volumes:
       # 集中路由表（magpie-gw 子集，见文件头）只读挂载，gw-render 消费
       - ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
+      # /help 帮助页静态内容（GW-6 核销：旧栈生成物 help.html 等沿用，切换时复制至
+      # ${DEPLOY_DIR}/help/；installer 不生成该目录——切换作业侧落位）
+      - ${DEPLOY_DIR}/help:/srv/help:ro
       # TS 身份卷沿用现役 external 卷名：切换零迁移（批示 2026-12-12 口径）
       - magpie-gw-ts-state:/var/lib/tailscale
     healthcheck:

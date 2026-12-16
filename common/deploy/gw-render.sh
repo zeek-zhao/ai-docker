@@ -163,8 +163,45 @@ for i, e in enumerate(entries_raw, 1):
         gate = (os.environ.get(feat) or "0").strip().lower()
         if gate not in ("1", "true", "yes"):
             continue  # feature 开关关闭：该条目全变体不渲染（决议 D3/D6）
+    upstream = str(e.get("upstream") or "127.0.0.1").strip()
+    host_header = str(e.get("host_header") or "").strip()
+    catch_all = str(e.get("catch_all") or "").strip().lower() in ("1", "true", "yes")
+    auth = str(e.get("auth") or "").strip().lower()
+    if auth not in ("", "key"):
+        die(2, "proxies[%d].auth 非法（空|key）：%r" % (i, auth))
+    if auth == "key" and not (os.environ.get("GATEWAY_KEYS") or "").strip():
+        die(2, "proxies[%d].auth=key 但 env GATEWAY_KEYS 为空（Bearer 门无密钥）" % i)
     rendered.append({"name": name, "port": port, "scheme": scheme,
-                     "feature": feat, "note": note_line(e.get("note"))})
+                     "feature": feat, "note": note_line(e.get("note")),
+                     "upstream": upstream, "host_header": host_header,
+                     "catch_all": catch_all, "auth": auth})
+
+def _emit_upstream(L, e, ups, indent):
+    # GW-6 真机核销：上游寻址/鉴权/Host 改写渲染——upstream 字段缺省 127.0.0.1
+    # （sidecar 同 netns 回环口径不变）；standalone 网关自持 netns，填上游容器名
+    # （docker 网络名解析，决议 D7）。auth=key 渲染 Bearer 门（GATEWAY_KEYS 白名单）。
+    m = "\t" * indent
+    if e["auth"] == "key":
+        keys = [k.strip() for k in (os.environ.get("GATEWAY_KEYS") or "").replace(",", " ").split() if k.strip()]
+        pat = "^Bearer (%s)$" % "|".join(re.escape(k) for k in keys)
+        L.append('%s@unauth_%s not header_regexp Authorization "%s"' % (m, e["name"], pat))
+        L.append("%srespond @unauth_%s 401" % (m, e["name"]))
+    if e["scheme"] == "https":
+        # scheme=https：上游自身 TLS 终结，跳过自签上游证书校验（proxies.yaml 模板口径）
+        L.append("%sreverse_proxy https://%s {" % (m, ups))
+        L.append("%s\ttransport http {" % m)
+        L.append("%s\t\ttls_insecure_skip_verify" % m)
+        L.append("%s\t}" % m)
+        if e["host_header"]:
+            L.append("%s\theader_up Host %s" % (m, e["host_header"]))
+        L.append("%s}" % m)
+    elif e["host_header"]:
+        L.append("%sreverse_proxy %s {" % (m, ups))
+        L.append("%s\theader_up Host %s" % (m, e["host_header"]))
+        L.append("%s}" % m)
+    else:
+        L.append("%sreverse_proxy %s" % (m, ups))
+
 
 def site_block(title, addr, tls_note):
     L = []
@@ -185,22 +222,33 @@ def site_block(title, addr, tls_note):
     L.append("\t\t\t\tindex index.html")
     L.append("\t\t\t}")
     L.append("\t\t}")
+    help_user = (os.environ.get("HELP_USER") or "").strip()
+    help_hash = (os.environ.get("HELP_HASH") or "").strip()
+    if help_user and help_hash:
+        # GW-6 真机核销：/help 帮助页——HELP_USER/HELP_HASH(bcrypt) basic_auth 门
+        # + /srv/help 静态目录（magpie-gw 栈 compose 只读挂载，旧栈生成物沿用）
+        L.append("\t\t# /help 帮助页（basic_auth 门 + /srv/help 静态，GW-6 核销）")
+        L.append("\t\thandle /help/* {")
+        L.append("\t\t\tbasic_auth {")
+        L.append("\t\t\t\t%s %s" % (help_user, help_hash))
+        L.append("\t\t\t}")
+        L.append("\t\t\troot * /srv/help")
+        L.append("\t\t\tfile_server")
+        L.append("\t\t}")
     for e in rendered:
         note = ("；%s" % e["note"]) if e["note"] else ""
-        L.append("\t\t# %s -> 127.0.0.1:%d（feature=%s%s）" % (e["name"], e["port"], e["feature"], note))
+        ups = "%s:%d" % (e["upstream"], e["port"])
+        auth_note = "；auth=key(Bearer 门)" if e["auth"] == "key" else ""
+        L.append("\t\t# %s -> %s（feature=%s%s%s）" % (e["name"], ups, e["feature"], auth_note, note))
         L.append("\t\thandle_path /proxies/%s/* {" % e["name"])
-        if e["scheme"] == "https":
-            # scheme=https：上游自身 TLS 终结，跳过自签上游证书校验（proxies.yaml 模板口径）
-            L.append("\t\t\treverse_proxy https://127.0.0.1:%d {" % e["port"])
-            L.append("\t\t\t\ttransport http {")
-            L.append("\t\t\t\t\ttls_insecure_skip_verify")
-            L.append("\t\t\t\t}")
-            L.append("\t\t\t}")
-        else:
-            L.append("\t\t\treverse_proxy 127.0.0.1:%d" % e["port"])
-        L.append("\t\t\t# standalone 分支（网关自持 netns，上游改经 docker 网络名解析；"
-                 "sidecar 同 netns 用上行回环）：%s://<上游容器名>:%d" % (e["scheme"], e["port"]))
+        _emit_upstream(L, e, ups, 3)
         L.append("\t\t}")
+        if e["catch_all"]:
+            # GW-6 真机核销：catch-all 兜底（根路径直达上游；magpie 面板 303 探针口径）
+            L.append("\t\t# %s catch-all 兜底（根路径直达上游）" % e["name"])
+            L.append("\t\thandle {")
+            _emit_upstream(L, e, ups, 3)
+            L.append("\t\t}")
     L.append("\t\t# 兜底：未命中任何 handle 的请求 404（沿用现行 Caddyfile 口径）")
     L.append("\t\trespond 404")
     L.append("\t}")

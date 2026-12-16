@@ -11,9 +11,14 @@ proxies:
     port: 3430
     feature: always
     scheme: http
-    note: "Magpie hub web（上游容器内 3430）"
+    upstream: magpie-gw           # GW-6 核销：standalone 自持 netns，容器名寻址（同 compose 网络解析）
+    host_header: magpie-ts        # 现役口径沿用：面板对自身 base Host 忽略 ?k= → 全入口 303 置 cookie
+    catch_all: "true"             # GW-6 核销：根路径兜底 → 面板（303 探针口径）
+    note: "Magpie hub web（上游容器 magpie-gw 3430）"
   - name: gateway
     port: 3425
     feature: always
     scheme: http
-    note: "magpie gateway 客户端直连端口（3425，不经 web 路由）"
+    upstream: magpie-gw           # GW-6 核销：同上容器名寻址
+    auth: key                     # GW-6 核销：Bearer 门（GATEWAY_KEYS 白名单，Authorization 校验）
+    note: "magpie gateway API（3425，Bearer key 门；客户端经 /proxies/gateway/* 或 gw:8443 直达）"
