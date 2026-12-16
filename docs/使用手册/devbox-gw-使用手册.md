@@ -103,24 +103,43 @@
 
 ### 2.2 安装命令
 
-统一入口 `install.sh`，两种形态：
-
-**形态 A：kit 镜像（宿主零克隆，推荐）**
+五方案共用单一**套件镜像** `ghcr.io/zeek-zhao/deploy-suite:kit`（每方案不再各有部署器镜像，交付形态详见《部署方案集》README §6）。标准调用命令（契约 §1 逐字）：
 
 ```bash
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work [-v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro] ghcr.io/zeek-zhao/deploy-suite:kit [--scheme <ID>]
+```
+
+本方案即 `--scheme devbox-gw`（省略 `--scheme` 进入交互选单 `==== 一键部署 · 请选择方案 ====`）：
+
+```bash
+# 示例：部署根 ~/my-deploy；TS 场景追加 ts_token 只读挂载
 docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  -v ~/devbox-gw:/work ghcr.io/zeek-zhao/devbox-gw:kit
+  -v ~/my-deploy:/work \
+  -v /home/jenkins/zeek_work/.secrets/ts_token:/run/secrets/ts_token:ro \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-gw
 ```
 
-**形态 B：仓内直跑**
+安装器启动行为（契约 §2 行为锚点）：
+
+- **/work 强制挂载**：`<部署根>` 缺失时打印 `未检测到 /work 挂载`（含正确 `-v` 命令）并以非 0 退出。
+- **HOST_WORK 三级自动探测（用户零传参）**：env `HOST_WORK` 显式指定 → 部署目录 ancestor 反查 → mountinfo；成功打印 `宿主 WORK=<绝对路径>`，三级全失败打印 `无法定位宿主 WORK` 退出非 0。问卷 `DEPLOY_DIR` 建议答 `/work/devbox-gw`（宿主侧产物落 `<部署根>/devbox-gw`；套件自动按宿主 UID/GID 归还产物归属，无需手工传 UID/GID）。
+- **端口占用检测**：questions.yaml 全部 `validate:port` 问项（含多实例端口段）渲染前经 `/dev/tcp` 试探＋`ss -tln` 双口径探测宿主侧占用，命中打印 `端口 <N> 已被占用` 并重新提问该项；确需跳过检测可加 `--force-port`（高级）。
+- **ts_token 挂载**（TS=1 形态建议）：宿主 `/home/jenkins/zeek_work/.secrets/ts_token`（两键 `TS_AUTHKEY` / `TS_API_KEY`）只读挂载为 `/run/secrets/ts_token`；文件不打包入镜像、不入仓；TS 工具链经 `TS_TOKEN_FILE` 读取（默认 `/run/secrets/ts_token`）。
+- **部署完成**：打印 `部署完成` 摘要，产物清单含 `reports/` 行；部署报告自动生成于 `<部署根>/reports/部署报告-<时间戳>.md`。
+
+**仓内直跑形态**（已克隆仓库时的等价入口，安装器同源）：
 
 ```bash
-bash solutions/devbox-gw/install.sh            # 方案一键入口（交互问卷）
-bash common/deploy/install.sh --list           # 列出可装方案
+bash solutions/devbox-gw/install.sh                 # 方案一键入口（交互问卷）
+bash common/deploy/install.sh --scheme devbox-gw    # 统一入口（交互问卷）
+bash common/deploy/install.sh --list                # 列出可装方案
 ```
+
+安装器参数（两种形态同源，参数直传生效）：
 
 | 参数 | 作用 |
 |---|---|
+| `--scheme <方案ID>` | 直选方案（套件形态经镜像参数直传） |
 | `--deploy-dir <目录>` | 覆盖落位目录（缺省 `~/devbox-gw`） |
 | `--non-interactive` / `--yes` | 非交互（配 `-e DEPLOY_*` 注入，缺项取默认值） |
 | `--upgrade` / `--reset` / `--rollback` / `--view` | 既有部署动作（见第 6 章） |
@@ -136,7 +155,7 @@ bash common/deploy/install.sh --list           # 列出可装方案
 | 1 | `DEPLOY_DIR` | `~/devbox-gw` | 部署产物目录；`.env`/`compose.yml`/`proxies.yaml`/`selftest/` 落盘于此，升级/回滚/卸载以它为基准 |
 | 2 | `DEPLOY_WEB_PORT` | `8000` | Web 入口端口（LAN/TS 变体共用）；standalone=宿主发布端口，sidecar 不发布；冲突按总览避让规则 |
 | 3 | `DEPLOY_ENABLE_TAILSCALE` | `1` | 启用 Tailscale（TS IP + 短域名变体入口）；0=纯 LAN 面（跳过 4-6 问） |
-| 4 | `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填，输入不回显） | 粘贴 authkey；缺失时安装器拒绝继续 |
+| 4 | `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填，输入不回显） | 粘贴 authkey；缺失时安装器拒绝继续；**可从 ts_token 文件取值**（§2.2 挂载行；文件两键 `TS_AUTHKEY` / `TS_API_KEY`） |
 | 5 | `DEPLOY_TS_NODE_NAME` | `devbox-gw` | TS 网内主机名（首启生成后随 ts-state 卷持久化） |
 | 6 | `DEPLOY_ENABLE_TS_SERVE` | `1` | TS serve 域名入口（443→8000 复用）；0=仅 8000 直达 |
 | 7 | `DEPLOY_MODE` | `sidecar` | sidecar=共享上游 netns；standalone=独立栈自持发布 8000+SSH |
@@ -149,7 +168,7 @@ bash common/deploy/install.sh --list           # 列出可装方案
 
 渲染 `.env`/`compose.yml`（MODE 分支二选一；`DEPLOY_TS_AUTHKEY` 只落 `.env` 不进渲染产物）→ `proxies.yaml` 落位 → `docker compose up -d` → `services.yaml` 派生（gen-services.py）→ **首轮自检**（`st_run_all --level all`，结果落 `selftest/results.json` 并经 `/selftest` 页发布；失败不阻断部署完成态但必须按 §7 处置）→ 收尾摘要。
 
-> 部署报告机制（问卷答案/镜像 digest/自检结果落 `reports/`，`ins_write_report`）属 **T-D3 批次，当前待执行**——现阶段以 `selftest/results.json` + `--view` 摘要作部署留痕。
+> 部署报告由安装器**自动生成**（`ins_write_report`，已实装）：`部署完成` 摘要产物清单含 `reports/` 行，报告落 `<部署根>/reports/部署报告-<时间戳>.md`（问卷答案/镜像 digest/自检结果，凭证脱敏）；`selftest/results.json` 与 `--view` 摘要仍可作过程留痕。
 
 ---
 
@@ -173,6 +192,8 @@ bash common/deploy/install.sh --list           # 列出可装方案
 
 ### 3.2 非交互示例
 
+> 套件镜像形态等价命令：`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work -e DEPLOY_NONINTERACTIVE=1 ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-gw`（env 随 `-e`/`--env-file` 注入）。`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷。
+
 ```bash
 # TS=1 sidecar（9 项全量）
 DEPLOY_MODE=sidecar DEPLOY_UPSTREAM_CONTAINER=devbox-ssh \
@@ -187,7 +208,7 @@ bash solutions/devbox-gw/install.sh --scheme devbox-gw \
   --deploy-dir "$HOME/devbox-gw" --non-interactive
 ```
 
-> CI 注入 `DEPLOY_TS_AUTHKEY` 走凭证库，不落命令行历史；部署成败按第 4 章验证判定。
+> CI 注入 `DEPLOY_TS_AUTHKEY` 走凭证库，不落命令行历史；部署成败按第 4 章验证判定。套件形态下 `DEPLOY_*` env 注入仅限高级用途（框架自检类「非交互回归」场景），常规部署走交互问卷。
 
 ---
 
@@ -316,7 +337,7 @@ svc gateway upgrade            # ② 执行：重渲染 → force-recreate → s
 ```
 
 - **L1 失败自动回滚**旧栈（selftest 缺失亦视为失败回滚）——升级安全性由 L1 门槛保证，勿带病推进。
-- 仓内侧：`bash solutions/devbox-gw/install.sh --scheme devbox-gw --upgrade`（交互检测到既有部署时菜单 `[U]升级` 等价）。
+- 仓内侧：`bash solutions/devbox-gw/install.sh --scheme devbox-gw --upgrade`（交互检测到既有部署时菜单 `[U]升级` 等价）；套件形态等价：重跑 §2.2 标准命令选 `[U]升级`，非交互显式 `--upgrade`。
 - `ts-state` 卷持久化节点身份，升级/重建不掉登录。
 
 ### 6.2 digest 回锚
@@ -333,7 +354,7 @@ DEPLOY_IMAGE="<repo>/devbox-gw@sha256:<digest>" \
 
 ### 6.3 --rollback（部署快照回滚）
 
-安装器每次部署前留存快照；`install.sh ... --rollback`（或 `svc gateway rollback`）回退上一快照并重组拉起，回滚后再跑 L1 自检确认。
+安装器每次部署前留存快照；`install.sh ... --rollback`（或 `svc gateway rollback`）回退上一快照并重组拉起，回滚后再跑 L1 自检确认。套件形态：`docker run ... deploy-suite:kit --scheme devbox-gw --rollback`（`--rollback` 短选项与交互菜单 `[R]回滚` 均支持）。
 
 ### 6.4 TS_AUTHKEY 更换
 
@@ -383,6 +404,7 @@ key 过期（日志持续 `tailscale up 失败（n/30）`）时：管理台生�
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v4.1 | 2026-12-16 | T-S4 套件镜像形态：§2.2 安装命令改五方案共用套件镜像 `deploy-suite:kit` 标准调用（契约 §1 逐字；旧 `devbox-gw:kit` 用法段删除），补 /work 强制挂载、HOST_WORK 三级探测（零传参）、端口占用检测（占用重问/`--force-port`）、ts_token 挂载与部署报告自动生成行为说明（契约 §2 锚点）；问卷 AUTHKEY 项注明可从 ts_token 文件取值；§2.4 部署报告改自动生成口径（ins_write_report 已实装）；§3.2/§6 补套件等价命令与 env 注入仅高级用途注 |
 | v4.0 | 2026-12-16 | **GW-6 真机切换现状对齐**：8000 HTTPS 主入口锚点（先到先得避让引总览）；TLS 面改为 gw-certgen 自签对实况（3650 天不复签，SAN 三变体，运行期 FQDN 收敛重签；与旧 90d 轮换口径差异标 <待实勘>）；TS 短域名经集中路由三变体组（LAN IP/TS IP/TS 短域名同 8000）；supervisord 四进程实表（gw-caddy 时序包装/tailscaled env 哨兵）；svc 八动作新形态（deploy/undeploy/status/test/upgrade/rollback/logs/help，upgrade --check + L1 失败自动回滚）；proxies.yaml 六条目实表（ssh 占位/ttyd/files/dsh:8000 https/magpie:3430/mcp-gw:8888，ENABLE_X 缺省 0 不渲染）；首轮自检 /selftest 状态页入验证链；部署报告机制（ins_write_report→reports/）标注 T-D3 待执行；问卷 9 项与 questions.yaml 实义逐字对齐（DEPLOY_DIR/WEB_PORT/TS 三问/MODE/UPSTREAM/IMAGE_TAG；LAN_IP/TS_IP 改为 derive.sh 派生不入问卷）+ DEPLOY_* 全表补 DEPLOY_IMAGE_TAG/DEPLOY_IMAGE；服务用途章引用总览用途表 |
 | v3.1 | 2026-12-15 | GW-4 安装器实装对齐（install.sh 双形态、动作参数表） |
 | v3.0 | 2026-12-15 | 网关化决议目标态重写（v22-GW，手册先行） |

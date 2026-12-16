@@ -5,7 +5,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/使用手册/devbox-dsh-使用手册.md` |
-| 版本 | v2.3（v26 sidecar 形态对齐 · 首次部署指南版） |
+| 版本 | v2.4（T-S4 套件镜像形态对齐） |
 | 日期 | 2026-12-16 |
 | 维护人 | zeek.zhao |
 | 读者假设 | 拿不到代码仓库，手里只有 kit 镜像和一台 Linux 宿主（`docs/规范/24-使用手册编写规范.md` 刀口原则） |
@@ -73,16 +73,39 @@ DSH 自身不带模型。**前置依赖：magpie-gw 栈已部署且在役**（�
 
 ### 2.1 一条命令
 
-```bash
-# 形态一：kit 镜像（kit 构建链挂接待镜像批次交付，tag 以镜像批次为准）
-docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/zeek-zhao/devbox-dsh:kit
+五方案共用单一**套件镜像** `ghcr.io/zeek-zhao/deploy-suite:kit`（每方案不再各有部署器镜像，交付形态详见《部署方案集》README §6）。标准调用命令（契约 §1 逐字）：
 
-# 形态二：仓内统一入口（交互选单或 --scheme 直选）
+```bash
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work [-v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro] ghcr.io/zeek-zhao/deploy-suite:kit [--scheme <ID>]
+```
+
+本方案即 `--scheme devbox-dsh`（省略 `--scheme` 进入交互选单 `==== 一键部署 · 请选择方案 ====`）：
+
+```bash
+# 示例：部署根 ~/my-deploy；TS 形态建议追加 ts_token 只读挂载（两键 TS_AUTHKEY / TS_API_KEY）
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/my-deploy:/work \
+  -v /home/jenkins/zeek_work/.secrets/ts_token:/run/secrets/ts_token:ro \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-dsh
+```
+
+安装器启动行为（契约 §2 行为锚点）：
+
+- **/work 强制挂载**：`<部署根>` 缺失时打印 `未检测到 /work 挂载`（含正确 `-v` 命令）并以非 0 退出。
+- **HOST_WORK 三级自动探测（用户零传参）**：env `HOST_WORK` 显式指定 → 部署目录 ancestor 反查 → mountinfo；成功打印 `宿主 WORK=<绝对路径>`，三级全失败打印 `无法定位宿主 WORK` 退出非 0。问卷 `DEPLOY_DIR` 建议答 `/work/devbox-dsh`（宿主侧产物落 `<部署根>/devbox-dsh`；套件自动按宿主 UID/GID 归还产物归属）。
+- **端口占用检测**：questions.yaml 全部 `validate:port` 问项（`DEPLOY_DSH_PORT`）渲染前经 `/dev/tcp` 试探＋`ss -tln` 双口径探测宿主侧占用，命中打印 `端口 <N> 已被占用` 并重新提问该项（8000 归 devbox-gw，并存时按 2.2 避让）；确需跳过检测可加 `--force-port`（高级）。
+- **ts_token 挂载**（TS 形态建议）：宿主 `/home/jenkins/zeek_work/.secrets/ts_token` 只读挂载为 `/run/secrets/ts_token`；文件不打包入镜像、不入仓；TS_AUTHKEY 可从该文件取值（3.3 口径）。
+- **部署完成**：打印 `部署完成` 摘要，产物清单含 `reports/` 行；部署报告自动生成于 `<部署根>/reports/部署报告-<时间戳>.md`（`ins_write_report`，已实装）。
+
+**仓内直跑形态**（已克隆仓库时的等价入口，安装器同源）：
+
+```bash
 git clone https://github.com/zeek-zhao/ai-docker.git && cd ai-docker
 bash common/deploy/install.sh --scheme devbox-dsh
 ```
 
+- `-it`：交互式问卷；`--rm`：安装容器退出即清理（安装器不驻留）；
+- `-v /var/run/docker.sock:...`：安装器经宿主 Docker daemon 在宿主上编排（部署产物落宿主 `DEPLOY_DIR`，不在安装容器内）；
 - `-it`：交互式问卷；`--rm`：安装容器退出即清理（安装器不驻留）；
 - `-v /var/run/docker.sock:...`：安装器经宿主 Docker daemon 在宿主上编排（部署产物落宿主 `DEPLOY_DIR`，不在安装容器内）；
 - 镜像缺失时自动从 ghcr.io 拉取。
@@ -97,15 +120,15 @@ bash common/deploy/install.sh --scheme devbox-dsh
 | `DEPLOY_ENABLE_DSH` | `1` | DSH 面板开关：`1` 启用；`0` 时 `/dsh/` 返回 503「DSH 未启用（compose: ENABLE_DSH=1）」 | 暂不用面板、只要基座服务面时置 0 |
 | `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag：`latest` 滚动最新，或 `dsh-<hash12>` 锁定具体 DSH 版本 | 生产建议锁 `dsh-<hash12>`（见第 6 章） |
 
-> 问卷之外：`DEPLOY_TS_AUTHKEY`（tailscale 鉴权，模板内部变量，凭据链待镜像批次接管——当前经 `<DEPLOY_DIR>/.env` 手工补充，见 3.1）与 `DEPLOY_SSH_PORT`（<待实勘>）需就绪。
+> 问卷之外：`DEPLOY_TS_AUTHKEY`（tailscale 鉴权，模板内部变量）与 `DEPLOY_SSH_PORT`（<待实勘>）需就绪。TS_AUTHKEY **可从 ts_token 文件取值**（§2.1 挂载行，文件两键 `TS_AUTHKEY` / `TS_API_KEY`）；问卷未采集时按 3.1/3.3 口径补充。
 
 ### 2.3 问卷之后发生什么
 
-问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`；派生 `services.yaml`，落位 `bin/svc`）→ 拉取 `${DEPLOY_IMAGE}` 与 tailscale sidecar 镜像 → **先起 `devbox-dsh-ts`（healthcheck `tailscale status --peers=false`），healthy 后再起 `devbox-dsh`（自身 healthcheck 探容器内 `127.0.0.1:<DEPLOY_DSH_PORT>/login`）** → verify 钩子：本方案 deploy 目录未带 verify.sh，安装器跳过自检钩子并提示 → 终端三段式摘要输出（访问地址/凭证打码/产物清单）。selftest 结果落 `<DEPLOY_DIR>/selftest/results.json`（本方案无 `/selftest` 状态页）。
+问卷确认后，安装器按序执行：渲染 compose 与 `.env`（落 `DEPLOY_DIR`；派生 `services.yaml`，落位 `bin/svc`）→ 拉取 `${DEPLOY_IMAGE}` 与 tailscale sidecar 镜像 → **先起 `devbox-dsh-ts`（healthcheck `tailscale status --peers=false`），healthy 后再起 `devbox-dsh`（自身 healthcheck 探容器内 `127.0.0.1:<DEPLOY_DSH_PORT>/login`）** → verify 钩子：本方案 deploy 目录未带 verify.sh，安装器跳过自检钩子并提示 → 终端三段式摘要输出（访问地址/凭证打码/产物清单含 `reports/` 行）；部署报告自动生成于 `<DEPLOY_DIR>/reports/部署报告-<时间戳>.md`（`ins_write_report`，已实装）。selftest 结果落 `<DEPLOY_DIR>/selftest/results.json`（本方案无 `/selftest` 状态页）。
 
 ### 2.4 重复运行（幂等）
 
-对已有部署再次运行 2.1 命令，安装器检测到既有部署后提供 **[U] 升级 / [R] 重置 / [V] 查看** 三选一：升级 = 按当前 `DEPLOY_IMAGE_TAG` 拉新镜像重组栈，数据卷与配置不动（详见第 6 章）；重置 = 重新问卷 + 快照留存 + 重组栈（`--force-recreate`），命名卷与数据不动、不删卷。
+对已有部署再次运行 2.1 命令，安装器检测到既有部署后提供 **[U] 升级 / [R] 重置 / [V] 查看** 三选一：升级 = 按当前 `DEPLOY_IMAGE_TAG` 拉新镜像重组栈，数据卷与配置不动（详见第 6 章）；重置 = 重新问卷 + 快照留存 + 重组栈（`--force-recreate`），命名卷与数据不动、不删卷。套件形态等价：重跑 §2.1 标准命令选 `[U]升级`，非交互显式 `--upgrade`。
 
 ---
 
@@ -125,7 +148,7 @@ bash common/deploy/install.sh --scheme devbox-dsh
 | `DEPLOY_ENABLE_DSH` | `1` | DSH 面板开关（1 启用 / 0 关闭） | `1` |
 | `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag | `dsh-9ff5b2c01236` |
 
-**模板内部变量**（compose 模板引用；凭据链待镜像批次接管，当前经 `.env` 手工补充）：
+**模板内部变量**（compose 模板引用；`DEPLOY_TS_AUTHKEY` 可经 ts_token 文件取值（问卷未采集时按 3.1/3.3 口径补充），其余带默认值，必要时经 `.env` 手工覆写）：
 
 | 参数名 | 默认值 | 含义 |
 | --- | --- | --- |
@@ -141,21 +164,21 @@ bash common/deploy/install.sh --scheme devbox-dsh
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/my-deploy:/work \
   -e DEPLOY_NONINTERACTIVE=1 \
-  -e DEPLOY_SOLUTION_ID=devbox-dsh \
   -e DEPLOY_DIR=~/devbox-dsh \
   -e DEPLOY_DSH_PORT=8010 \
   -e DEPLOY_MAGPIE_UPSTREAM=http://magpie:3425 \
   -e DEPLOY_ENABLE_DSH=1 \
   -e DEPLOY_IMAGE_TAG=latest \
-  ghcr.io/zeek-zhao/devbox-dsh:kit
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-dsh
 ```
 
-约定：`DEPLOY_*` 全量提供时按上表执行部署，不再询问；仅提供部分变量时，缺失项走默认值（与 TTY 回车等效）；无 TTY 需 `DEPLOY_NONINTERACTIVE=1`；方案经 `DEPLOY_SOLUTION_ID` 或 `install.sh --scheme` 指定。答案落盘于 `<DEPLOY_DIR>/.env`，后续升级沿用。
+约定：`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷；全量提供时按上表执行部署，不再询问，仅提供部分变量时缺失项走默认值（与 TTY 回车等效）；无 TTY 需 `DEPLOY_NONINTERACTIVE=1`；方案经 `--scheme` 指定（套件形态；仓内直跑亦可用 `DEPLOY_SOLUTION_ID` 或 `install.sh --scheme`）。答案落盘于 `<DEPLOY_DIR>/.env`，后续升级沿用。
 
 ### 3.3 TS_AUTHKEY 补充口径（当前实装）
 
-首次部署若问卷未采集 TS_AUTHKEY：部署产物渲染完成后在 `<DEPLOY_DIR>/.env` 追加 `DEPLOY_TS_AUTHKEY=<key>`，再 `docker compose up -d --force-recreate`；置空则按 4.2 步骤①从 sidecar 日志取交互登录 URL 人工完成。
+**首选 ts_token 文件通道（§2.1 挂载行）**：宿主 `.secrets/ts_token`（两键 `TS_AUTHKEY` / `TS_API_KEY`）只读挂载 `/run/secrets/ts_token`，TS_AUTHKEY 从该文件取值（文件不打包入镜像、不入仓）。问卷未采集时的仓内口径：部署产物渲染完成后在 `<DEPLOY_DIR>/.env` 追加 `DEPLOY_TS_AUTHKEY=<key>`，再 `docker compose up -d --force-recreate`；置空则按 4.2 步骤①从 sidecar 日志取交互登录 URL 人工完成。
 
 ---
 
@@ -297,7 +320,7 @@ ghcr 远端按保留策略保留最近 **3** 个版本，即天然回滚窗口�
 
 ```bash
 docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/zeek-zhao/devbox-dsh:kit --rollback
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-dsh --rollback
 ```
 
 实装口径：快照落位 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（digest/env.bak[0600]/env.hash/compose.yml），`--rollback` 回最新一份（单级，digest 固定重组栈并还原 .env）。更常用的回锚方式：`DEPLOY_IMAGE_TAG` 改回旧 `dsh-<hash12>` 重跑 [U]。
@@ -387,6 +410,7 @@ curl -k -H "Authorization: Bearer <usage-key>" https://<宿主IP>:8000/v1/...   
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| v2.4 | 2026-12-16 | T-S4 套件镜像形态：§2.1 一条命令改五方案共用套件镜像 `deploy-suite:kit` 标准调用（契约 §1 逐字；旧 `devbox-dsh:kit` 用法段删除），补 /work 强制挂载、HOST_WORK 三级探测（零传参）、端口占用检测（占用重问/`--force-port`）、ts_token 挂载与部署报告自动生成行为说明（契约 §2 锚点）；TS_AUTHKEY 注明可从 ts_token 文件取值（§2.2/§3.1/§3.3 口径更新）；§2.3/§2.4 补部署报告自动生成与套件幂等等价；§3.2 非交互示例改套件形态并注明 env 注入仅高级用途；§6.3 回滚命令改套件形态 |
 | v2.3 | 2026-12-16 | v26 sidecar 形态对齐（T-D2）：**如实标注「真机当前未部署，本手册为首次部署指南」**；形态改为 devbox-dsh 主容器 + devbox-dsh-ts tailscale sidecar 共享 netns（作废 v2.1/v2.2 的「devbox-gw 统一代理、sidecar 挂本容器 netns」v22-GW 口径）；问卷改五项（删 DEPLOY_MODE / DEPLOY_UPSTREAM_CONTAINER）；服务清单按新端口面重排（8000 宿主/TS 同端口；SSH 映射 <待实勘>）；1.4 改为 magpie-gw 栈先行依赖（跨栈连通 <待实勘④>）；验证链换 svc dsh 探针 + 上游/MCP hub 断言 + selftest；容器名全文 devbox→devbox-dsh；升级章补镜像分层重建链与 digest 回锚 |
 | v2.2 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：幂等菜单/重置范围、无 TTY 口径、verify 钩子（本方案未带薄壳→跳过）、摘要三段式、SSH 映射模板口径、快照与 `--rollback` 按实装核销 |
 | v2.1 | 2026-12-15 | 网关化决议修订（v22-GW，已被 v2.3 取代）：定位纠正与问卷 5+2 项口径 |
