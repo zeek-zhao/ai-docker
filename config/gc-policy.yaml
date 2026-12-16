@@ -1,0 +1,50 @@
+# =============================================================================
+# config/gc-policy.yaml —— GHCR 包 tag 滚动回收（GC）保留策略
+# 版本：v1.0.0 · 2026-12-16 · 维护人：zeek.zhao
+#
+# 定位（AN-09 债清偿 / docs/tasks/真机切换与遗留收口方案-20261216.md §3 B2）：
+#   本文件是 common/layered-image-build/scripts/gc-tags.sh 保留数（KEEP）的唯一
+#   配置源，替代散落 workflow env 的硬编码 KEEP=3（docs/规范/20 §336 AN-09）。
+#   消费口径：
+#     · 删除模式（CI 尾步 GC）：取 packages.<GC_PKG>，未列入的包缺省回落 default_keep；
+#     · --report 报表模式（weekly patrol）：取 default_keep，channels.<通道键>
+#       逐通道覆盖（通道键与 gc-tags.sh classify() 分组键对齐，带 * 为通配键，
+#       匹配同前缀动态通道）。
+#   优先级：--keep 参数 > KEEP 环境变量（遗留兼容）> 本文件 > 缺省回退 3（告警）。
+#   策略文件定位：GC_POLICY_PATH 显式指定；否则 gc-tags.sh 按自身位置回溯仓库根
+#   config/gc-policy.yaml（workflow 内直接路径引用，checkout 即可用）。
+#   config/ 为策略单一来源（AGENTS.md §3.3：一切策略阈值禁止散落硬编码）。
+#
+# 通道键对齐（gc-tags.sh classify() 分组键）：
+#   snap:stable / snap:kit —— 快照通道（stable-<date>、kit-<ts>，docs/01 §6.2）
+#   ver:dsh / ver:magpie   —— 版本快照通道（dsh-<YYYYMMDD-HHMM> / semver-ts，SV-4）
+#   dev:*                  —— 开发通道（dev-<分支>，分支名通配）
+#   layer:*                —— 缓存 family 通道（layer-<family>，family 通配）
+#   other:*                —— 未归类通道（run_number 数字 tag 等，前缀通配）
+#
+# 修订历史（ISO 8601）：
+#   2026-12-16 v1.0.0 初版：KEEP=3 硬编码配置化（§3 B2 / AN-09）。
+# =============================================================================
+
+# 全局缺省保留数（通道/包未显式配置时生效；与 docs/01 §11 C-2 拍板口径一致）
+default_keep: 3
+
+# 删除模式 per 包保留数（键 = GC_PKG 镜像包名，与 GHCR 包一一对应）
+packages:
+  devbox-ssh: 3        # 基座（devbox-ssh-build）
+  devbox-ts: 3         # Tailscale sidecar 层（devbox-gw-build 产出 ts 层）
+  devbox-dsh: 3        # DSH 应用层（mirror-sync gc-version-tags 矩阵）
+  devbox-gw: 3         # sidecar 网关（devbox-gw-build.yml GC 步）
+  magpie-gw: 3         # Magpie 独立网关（magpie-gw-build）
+  mcp-gw: 3            # MCP 独立网关（mcp-gw-build）
+  magpie: 3            # Magpie 版本包（mirror-sync gc-version-tags 矩阵）
+
+# 报表模式 per 通道保留数（键 = classify 分组键；通配键匹配同前缀动态通道）
+channels:
+  snap:stable: 3
+  snap:kit: 3
+  ver:dsh: 3
+  ver:magpie: 3
+  dev:*: 3
+  layer:*: 3
+  other:*: 3
