@@ -267,13 +267,17 @@ YEOF
 
 # ── detect_host_work：宿主 WORK 三级探测（v20-P4.2g 下沉共用）────────────────
 #   kit 容器内的 /work/** 对宿主 dockerd 不可见（bind 源按宿主视角解析）。
-#   ① MAGPIE_HOST_WORK env 显式优先 → ② docker.sock 按 ancestor 反查本容器挂载源
-#   （唯一实例时可靠）→ ③ mountinfo root 字段兜底（跨挂载点时可能缺前缀）。
+#   ① MAGPIE_HOST_WORK / HOST_WORK env 显式优先 → ② docker.sock 按 ancestor 反查
+#   本容器挂载源（唯一实例时可靠）→ ③ mountinfo root 字段兜底（跨挂载点时可能缺前缀）。
 #   输出：宿主绝对路径（stdout）；非 0 = 探测失败。调用方自行 export。
 #   注意：容器 HOSTNAME=/etc/hostname 均为宿主名（daemon 特殊配置），inspect "$HOSTNAME" 会 404。
 detect_host_work(){
-  local img="${KIT_IMAGE:-ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest}" _hw=""
-  if [ -z "${MAGPIE_HOST_WORK:-}" ] && [ -S /var/run/docker.sock ] && command -v docker >/dev/null 2>&1; then
+  local img="${KIT_IMAGE:-ghcr.io/zeek-zhao/deploy-suite:kit}" _hw=""
+  # ① 显式 env 优先：MAGPIE_HOST_WORK（旧口径）→ HOST_WORK（v27 T-S1 套件口径）
+  for _hw in "${MAGPIE_HOST_WORK:-}" "${HOST_WORK:-}"; do
+    if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
+  done
+  if [ -S /var/run/docker.sock ] && command -v docker >/dev/null 2>&1; then
     _hw="$(docker ps -q --filter ancestor="$img" 2>/dev/null | head -1 \
           | xargs -r docker inspect --format '{{range .Mounts}}{{if eq .Destination "/work"}}{{.Source}}{{end}}{{end}}' 2>/dev/null | head -1)" || _hw=""
     if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
@@ -299,8 +303,9 @@ kit_autowire(){
     echo "[env] 裸跑自适配：WORK=/work GEN=$MAGPIE_GEN_DIR UID=$MAGPIE_UID GID=$MAGPIE_GID" >&2
   fi
   if [ -n "${MAGPIE_GW_WORK:-}" ] && [ -z "${MAGPIE_HOST_WORK:-}" ] \
-     && { [ -f /kit/deploy/deploy-up.sh ] || [ -f /kit/tools/verify-gw.sh ]; }; then
-    if _hw="$(detect_host_work 2>/dev/null)"; then export MAGPIE_HOST_WORK="$_hw"; fi
+     && { [ -f /kit/deploy/deploy-up.sh ] || [ -f /kit/tools/verify-gw.sh ] \
+          || [ -f /kit/common/deploy/install.sh ]; }; then
+    if _hw="$(detect_host_work 2>/dev/null)"; then export MAGPIE_HOST_WORK="$_hw" HOST_WORK="$_hw"; fi
   fi
   return 0
 }

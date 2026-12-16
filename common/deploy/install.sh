@@ -7,10 +7,15 @@
 #   install.sh --list
 #   install.sh                       # 交互选单（TTY）；非交互需 --scheme 或 DEPLOY_SOLUTION_ID
 #
+# 套件容器形态（v27 T-S1）：ghcr.io/zeek-zhao/deploy-suite:kit 入口即本脚本（tini 直启）；
+#   启动即 ins_suite_boot：/work 强制（缺挂载打「未检测到 /work 挂载」+标准命令示例后非 0 退出）
+#   → HOST_WORK 三级探测 export（env > docker.sock ancestor 反查 > mountinfo）；
+#   部署目录缺省 /work/<方案ID>（宿主落盘），产物落盘后归还宿主属主；--force-port 跳过端口占用检测。
+#
 # 参数透传 installer_main：--deploy-dir/--project/--non-interactive|--yes/
-#   --upgrade|--reset|--rollback|--view|--dry-run|--show-secrets
+#   --upgrade|--reset|--rollback|--view|--dry-run|--show-secrets|--force-port
 # 问卷契约：全部 DEPLOY_* 环境变量可覆盖交互输入；部署目录缺省 DEPLOY_DIR env，
-#   未给时按 $HOME/<方案ID>（与 questions.yaml default ~/ <方案ID> 同址；
+#   未给时套件内 /work/<方案ID>、仓内 $HOME/<方案ID>（与 questions.yaml default ~/ <方案ID> 同址；
 #   问卷改答 DEPLOY_DIR 时 installer_main 自动迁移落位）。
 #
 # 布局探测（按序）：
@@ -85,7 +90,7 @@ ins_install_main() {
             --scheme) scheme="$2"; shift 2 ;;
             --list) list=1; shift ;;
             --help|-h)
-                sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+                sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
                 return 0 ;;
             *) pass+=("$1"); shift ;;
         esac
@@ -95,6 +100,8 @@ ins_install_main() {
         ins_install_candidates | cut -d: -f1
         return 0
     fi
+
+    ins_suite_boot   # v27 套件容器自适配：/work 强制 + HOST_WORK 探测 export（仓内宿主跑 no-op）；--list 不受限
 
     # 方案定位：--scheme / DEPLOY_SOLUTION_ID → 探测；缺省交互选单（非交互即报错）
     local sdir=""
@@ -117,7 +124,14 @@ ins_install_main() {
         for a in ${pass[@]+"${pass[@]}"}; do
             [ "$a" = "--deploy-dir" ] && has_dd=1
         done
-        [ "$has_dd" = "1" ] || pass+=("--deploy-dir" "$HOME/$scheme")
+        if [ "$has_dd" = "1" ]; then
+            :
+        elif ins_in_suite_kit; then
+            export INS_DEPLOY_DIR_DEFAULT="/work/$scheme"   # v27：套件缺省 /work/<方案ID>（宿主落盘；问卷默认同址，回车即纳）
+            pass+=("--deploy-dir" "$INS_DEPLOY_DIR_DEFAULT")
+        else
+            pass+=("--deploy-dir" "$HOME/$scheme")
+        fi
     fi
 
     ins_log "统一入口：方案=$scheme 目录=$sdir"

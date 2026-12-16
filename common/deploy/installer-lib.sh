@@ -47,10 +47,13 @@
 #
 # 约束：本库只被 source，不独立执行；不 set -e/-u（避免污染宿主会话），关键错误走 ins_die。
 # =============================================================================
-INS_LIB_VERSION="v26-d3 1.3.0（v24-sv1 基线 + T-D3：ins_write_report 部署报告自动生成——模板渲染/方案级覆盖/凭证脱敏）"
+INS_LIB_VERSION="v27-ts1 1.4.0（v26-d3 基线 + T-S1：HOST_WORK 三级探测下沉///work 强制/端口占用检测/产物归还宿主属主）"
 INS_QUIET="${INS_QUIET:-0}"
 INS_NONINTERACTIVE="${INS_NONINTERACTIVE:-0}"
 INS_WARN_LOG="" # 告警收集（ins_warn 登记；installer_main 每轮复位 → 部署报告「告警与遗留」节，v26 T-D3）
+INS_KIT_ROOT="${INS_KIT_ROOT:-/kit}"          # 套件镜像内安装根（Dockerfile.suite COPY 目标，v27 T-S1）
+INS_SUITE_IMAGE="${INS_SUITE_IMAGE:-ghcr.io/zeek-zhao/deploy-suite:kit}"
+INS_FORCE_PORT="${INS_FORCE_PORT:-0}"         # --force-port / env INS_FORCE_PORT=1：跳过端口占用检测（用户显式豁免）
 
 # -----------------------------------------------------------------------------
 # 基础工具
@@ -73,6 +76,111 @@ ins_is_interactive() {
     [ -t 0 ] && return 0
     return 1
 }
+
+# -----------------------------------------------------------------------------
+# 套件容器自适配（v27 T-S1：原 magpie kit_autowire 实证逻辑下沉泛化，五方案共用）
+# -----------------------------------------------------------------------------
+ins_in_suite_kit() { # 套件容器判定：本库位于 INS_KIT_ROOT/common/deploy（宿主仓内布局不命中）
+    local self_dir
+    self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || return 1
+    [ "$self_dir" = "$INS_KIT_ROOT/common/deploy" ] && return 0
+    return 1
+}
+
+ins_suite_run_hint() { # 标准调用命令示例（契约 §2 锚点；<部署根>/<宿主> 由用户替换为实际路径）
+    cat <<EOF
+docker run -it --rm \\
+  -v /var/run/docker.sock:/var/run/docker.sock \\
+  -v <部署根>:/work \\
+  -v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro \\
+  ${INS_SUITE_IMAGE} [--scheme <方案ID>]
+EOF
+}
+
+ins_detect_host_work() { # HOST_WORK 三级探测（config-lib detect_host_work 同源口径）；stdout=宿主绝对路径，非 0=失败
+    local _hw
+    # ① 显式 env：HOST_WORK（v27 套件口径）→ MAGPIE_HOST_WORK（旧口径）
+    for _hw in "${HOST_WORK:-}" "${MAGPIE_HOST_WORK:-}"; do
+        if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
+    done
+    # ② docker.sock 按 ancestor 反查本容器 /work 挂载源（唯一实例时可靠）
+    if [ -S /var/run/docker.sock ] && ins_cmd docker; then
+        _hw="$(docker ps -q --filter ancestor="$INS_SUITE_IMAGE" 2>/dev/null | head -1 \
+              | xargs -r docker inspect --format '{{range .Mounts}}{{if eq .Destination "/work"}}{{.Source}}{{end}}{{end}}' 2>/dev/null | head -1)" || _hw=""
+        if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
+    fi
+    # ③ mountinfo root 字段兜底（跨挂载点时可能缺前缀）
+    if [ -r /proc/self/mountinfo ]; then
+        _hw="$(grep ' /work ' /proc/self/mountinfo | awk '{print $4}' | grep '^/' | head -1)"
+        if [ -n "$_hw" ]; then printf '%s\n' "$_hw"; return 0; fi
+    fi
+    return 1
+}
+
+ins_suite_boot() { # install.sh 入口统一调用：/work 强制 → HOST_WORK 探测 export → 宿主属主记录
+    ins_in_suite_kit || return 0
+    # ── /work 强制（契约 §2 锚点：打「未检测到 /work 挂载」+命令示例，非 0 退出）──
+    if ! mountpoint -q /work 2>/dev/null && ! grep -q ' /work ' /proc/self/mountinfo 2>/dev/null; then
+        echo "未检测到 /work 挂载"
+        echo "请以标准命令启动套件镜像（<部署根> 为宿主上已存在的绝对路径）："
+        ins_suite_run_hint
+        exit 1
+    fi
+    # ── HOST_WORK 三级探测（env > ancestor > mountinfo），产物属主归还/报告消费 ──
+    local _hw
+    if _hw="$(ins_detect_host_work)"; then
+        export HOST_WORK="$_hw"
+        ins_log "宿主 WORK=$_hw"
+    else
+        ins_warn "无法定位宿主 WORK（ancestor 反查/mountinfo 均失败）；如需宿主路径归属请显式 -e HOST_WORK=<绝对路径>"
+    fi
+    # ── 宿主 UID/GID 记录：bind 挂载下 stat /work 即宿主属主（验收 D4 实证口径）──
+    export INS_HOST_UID="$(stat -c %u /work 2>/dev/null || echo 0)"
+    export INS_HOST_GID="$(stat -c %g /work 2>/dev/null || echo 0)"
+    return 0
+}
+
+ins_fix_ownership() { # <dir>：部署产物归还宿主属主（v27 T-S1 b；仅 root 且属主非 root 时执行，失败不阻断）
+    local d="$1"
+    [ -d "$d" ] || return 0
+    [ "$(id -u)" = "0" ] || return 0
+    [ "${INS_HOST_UID:-0}" != "0" ] || return 0
+    chown -R "${INS_HOST_UID}:${INS_HOST_GID:-${INS_HOST_UID}}" "$d" 2>/dev/null \
+        || ins_warn "产物属主归还失败（$d → ${INS_HOST_UID}:${INS_HOST_GID}）；宿主侧如遇权限问题请手动 chown -R"
+    return 0
+}
+
+# -----------------------------------------------------------------------------
+# 端口占用检测（v27 T-S1 d 新功能：validate:port 问项渲染前探测，占用即重新提问）
+# -----------------------------------------------------------------------------
+ins_port_in_use() { # <port> → 0=占用 1=空闲；双口径：ss -tln + /dev/tcp 试探
+    local p="$1"
+    case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || return 1
+    if ins_cmd ss; then
+        ss -tlnH 2>/dev/null | awk '{print $4}' | grep -E "[:.]${p}\$" >/dev/null 2>&1 && return 0
+    fi
+    if (exec 3<>"/dev/tcp/127.0.0.1/${p}") 2>/dev/null; then
+        exec 3>&- 3<&- 2>/dev/null || true
+        return 0
+    fi
+    return 1
+}
+
+ins_port_conflict() { # <rule> <value> <var>：仅 port 类且未 --force-port 时检测；占用 → 锚点告警 + return 1（调用方重新提问）
+    [ "$INS_FORCE_PORT" = "1" ] && return 0
+    case "$1" in port|port0) ;; *) return 0 ;; esac
+    local p="$2"
+    case "$p" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$p" -ge 1 ] || return 0
+    if ins_port_in_use "$p"; then
+        echo "端口 ${p} 已被占用"   # 契约 §2 锚点（stdout）
+        ins_warn "端口 ${p} 已被占用（$3）：请更换端口；确需跳过占用检测请加 --force-port"
+        return 1
+    fi
+    return 0
+}
+
 
 # -----------------------------------------------------------------------------
 # 凭证生成（口径：openssl rand；无 openssl 回落内核 uuid 截断）
@@ -288,9 +396,12 @@ PY
 ins_ask() { # <var> <prompt> <default> <rule> <secret> <gen> <required>
     local var="$1" prompt="$2" def="$3" rule="$4" secret="$5" gen="$6" req="$7"
     local cur="${!var:-}" inp
-    # ① 环境变量覆盖交互输入（契约口径：非空即覆盖，校验失败即终止）
+    # ① 环境变量覆盖交互输入（契约口径：非空即覆盖，校验失败即终止；port 类先过占用检测，非交互不可重问）
     if [ -n "$cur" ]; then
         if ins_validate "$rule" "$cur"; then
+            if ! ins_port_conflict "$rule" "$cur" "$var"; then
+                ins_die "$var=$cur 端口已被占用：请更换端口后重试，或加 --force-port 跳过占用检测"
+            fi
             ins_log "  $var ← 环境变量覆盖"
             return 0
         fi
@@ -327,11 +438,16 @@ ins_ask() { # <var> <prompt> <default> <rule> <secret> <gen> <required>
                     IFS= read -r inp || inp=""
                 fi
                 [ -n "$inp" ] || continue
-                if ins_validate "$rule" "$inp"; then
-                    export "$var=$inp"
-                    return 0
+                if ! ins_validate "$rule" "$inp"; then
+                    printf '  校验未通过（%s），请重试\n' "$rule" >&2
+                    continue
                 fi
-                printf '  校验未通过（%s），请重试\n' "$rule" >&2
+                if ! ins_port_conflict "$rule" "$inp" "$var"; then
+                    printf '  请更换端口后重试（退出后可加 --force-port 跳过占用检测）\n' >&2
+                    continue   # 契约锚点：占用即重新提问（原 prompt 重新渲染）
+                fi
+                export "$var=$inp"
+                return 0
             done
         fi
         ins_die "$var 为必填项：非交互模式请用环境变量 $var 提供"
@@ -342,12 +458,21 @@ ins_ask() { # <var> <prompt> <default> <rule> <secret> <gen> <required>
             printf '%s [%s]: ' "$prompt" "${def:-空}" >&2
             IFS= read -r inp || inp=""
             inp="${inp:-$def}"
-            if ins_validate "$rule" "$inp"; then
-                export "$var=$inp"
-                return 0
+            if ! ins_validate "$rule" "$inp"; then
+                printf '  校验未通过（%s），请重试\n' "$rule" >&2
+                continue
             fi
-            printf '  校验未通过（%s），请重试\n' "$rule" >&2
+            if ! ins_port_conflict "$rule" "$inp" "$var"; then
+                printf '  请更换端口后重试（退出后可加 --force-port 跳过占用检测）\n' >&2
+                continue   # 契约锚点：占用即重新提问（原 prompt 重新渲染）
+            fi
+            export "$var=$inp"
+            return 0
         done
+    fi
+    # 非交互默认值也过占用检测：port 类占用且未 --force-port 即终止（锚点 stderr 同步告警）
+    if ! ins_port_conflict "$rule" "$def" "$var"; then
+        ins_die "$var 默认端口 $def 已被占用：请用环境变量 $var 指定空闲端口，或加 --force-port 跳过占用检测"
     fi
     ins_log "  $var ← 默认值 ${def:-（空）}"
     export "$var=$def"
@@ -398,6 +523,14 @@ ins_precheck_devbox_family() { # <solution_id>：网关方案安装前在役互�
 ins_default_override() { # <var> → stdout 覆盖值；return 1=无覆盖（用问卷 default）
     local var="$1" found pick first second
     case "$var" in
+        DEPLOY_DIR)
+            # v27 T-S1：套件容器内缺省部署目录（install.sh 注入 INS_DEPLOY_DIR_DEFAULT=/work/<方案ID>，
+            # -v 宿主落盘；问卷默认值一致，回车即纳。env DEPLOY_DIR 显式给值时本钩子不会触发）
+            if [ -n "${INS_DEPLOY_DIR_DEFAULT:-}" ]; then
+                printf '%s\n' "$INS_DEPLOY_DIR_DEFAULT"
+                return 0
+            fi
+            return 1 ;;
         DEPLOY_UPSTREAM_CONTAINER)
             found="${INS_DEVBOX_RUNNING:-}"
             [ -n "$found" ] || return 1
@@ -1424,11 +1557,14 @@ installer_main() { # 参数见 --help；--solution-dir 必填
             --view) INS_ACTION="view"; shift ;;
             --dry-run) INS_ACTION="dryrun"; shift ;;
             --show-secrets) show_secrets=1; shift ;;
+            --force-port) INS_FORCE_PORT=1; export INS_FORCE_PORT; shift ;;   # v27：跳过端口占用检测（用户显式豁免）
             --help|-h)
                 cat <<'EOF'
 用法：installer_main --solution-dir <方案deploy目录> [--deploy-dir <目录>] [--project <名>]
       [--non-interactive] [--upgrade|--reset|--rollback|--view|--dry-run] [--show-secrets]
+      [--force-port]
 说明：问卷答案可全部用 DEPLOY_* 环境变量提供（覆盖交互输入）；.env 落 <deploy-dir>/.env（0600）。
+      --force-port：跳过端口占用检测（validate:port 问项渲染前默认探测，占用即重新提问）。
 EOF
                 return 0 ;;
             *) ins_die "未知参数: $1" ;;
@@ -1532,6 +1668,7 @@ EOF
 
     if [ "$INS_ACTION" = "dryrun" ]; then
         ins_log "dry-run 完成：compose.yml/.env 已生成于 $deploy_dir（未拉起服务栈）"
+        ins_fix_ownership "$deploy_dir"   # v27：产物归还宿主属主（dry-run 落盘文件同样生效）
         ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
         return 0
     fi
@@ -1558,6 +1695,7 @@ EOF
     fi
     # v26 T-D3（拍板 d）：部署报告——verify 钩子后、终端摘要前；失败不阻断部署完成态
     ins_write_report "$deploy_dir" "$solution_dir" "$qyaml"
+    ins_fix_ownership "$deploy_dir"   # v27：部署产物归还宿主属主（compose.yml/.env/reports/snapshots/svc）
     ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
     return 0
 }

@@ -7,6 +7,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 load_dev_vars
+ts_load_token_file || true   # v27：TS_TOKEN_FILE（默认 /run/secrets/ts_token）导入 TS_AUTHKEY/TS_API_KEY（env 优先不覆盖）
 
 NAME="" AUTHKEY="${TS_AUTHKEY:-}" TARGET=""
 while [ $# -gt 0 ]; do

@@ -43,7 +43,10 @@ ts-cli — Tailscale 节点运维统一入口
     remove-node <节点名>   从 tailnet 删除节点（释放名称）
 
 环境变量:
-  TS_API_KEY       Admin API 凭证（env 优先；或 common/ts/.dev.vars，登记见 docs/19）
+  TS_TOKEN_FILE    令牌文件路径（v27；默认 /run/secrets/ts_token，KEY=VALUE 行，
+                   识别 TS_AUTHKEY/TS_API_KEY；env 已设置时不覆盖）
+  TS_API_KEY       Admin API 凭证（优先级 env > TS_TOKEN_FILE > common/ts/.dev.vars）
+  TS_AUTHKEY       注册令牌（可选：仅改名流 create-node 需要；缺省=复用同名节点名）
   TS_API_ENDPOINT  API 基址覆写（默认 https://api.tailscale.com/api/v2；测试用）
 
 示例:
