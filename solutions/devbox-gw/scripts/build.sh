@@ -35,7 +35,7 @@ echo "[build] 已镜像 common/config/credentials.sh → layered/context/credent
 # supervisord.conf.tmpl} → layered/context/gw-deploy/（同 context/ 语义：参与内容寻址且
 # 真实 COPY 进镜像；Dockerfile.gw COPY 至 /opt/devbox/gw/{bin/,supervisord.conf.tmpl}，
 # 契约见 docs/tasks/网关化设计决议-20261215.md §5；GW-1 分支 feat/v23-gw-render 合入后此步自然就绪）
-for _g in gw-render.sh gw-reload.sh supervisord.conf.tmpl; do
+for _g in gw-render.sh gw-reload.sh gw-caddy.sh gw-certgen.sh supervisord.conf.tmpl; do
   [ -f "${REPO_ROOT}/common/deploy/${_g}" ] || {
     echo "[build][FATAL] GW-1 契约文件缺失: common/deploy/${_g}" >&2
     echo "[build][FATAL] 网关契约三件随 feat/v23-gw-render 交付；请先合入/检出该分支后重试" >&2
@@ -46,9 +46,11 @@ rm -rf "${HERE}/layered/context/gw-deploy"
 mkdir -p "${HERE}/layered/context/gw-deploy"
 cp -a "${REPO_ROOT}/common/deploy/gw-render.sh" \
       "${REPO_ROOT}/common/deploy/gw-reload.sh" \
+      "${REPO_ROOT}/common/deploy/gw-caddy.sh" \
+      "${REPO_ROOT}/common/deploy/gw-certgen.sh" \
       "${REPO_ROOT}/common/deploy/supervisord.conf.tmpl" \
       "${HERE}/layered/context/gw-deploy/"
-echo "[build] 已镜像 common/deploy 网关三件 → layered/context/gw-deploy/（参与内容寻址）"
+echo "[build] 已镜像 common/deploy 网关五件 → layered/context/gw-deploy/（参与内容寻址；gw-caddy.sh/gw-certgen.sh 为 GW-6 真机批次补齐）"
 
 LAYER="${LAYER:-${1:-ts}}"
 exec bash "${ENGINE}/build-layer.sh" devbox-gw "${LAYER}"

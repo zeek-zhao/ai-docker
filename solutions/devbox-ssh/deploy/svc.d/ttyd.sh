@@ -18,7 +18,9 @@ svc_status() {
     docker inspect -f '{{.State.Status}}' devbox-ssh >/dev/null 2>&1 \
         || { slog_err "容器未运行：devbox-ssh（先 svc deploy devbox-ssh）"; return 1; }
     local code
-    code="$(docker exec devbox-ssh sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:7681/ 2>/dev/null" || true)"
+    # GW-6 修复：v21 ttyd 以 /term 为基路径（/ 返 404），探针先打 /term/ 再回退 /
+    code="$(docker exec devbox-ssh sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:7681/term/ 2>/dev/null" || true)"
+    [ "${code}" = "000" ] || [ "${code}" = "404" ] && code="$(docker exec devbox-ssh sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:7681/ 2>/dev/null" || true)"
     case "$code" in
         200|30[12]) slog_info "ttyd 在服（127.0.0.1:7681 → HTTP $code）"; return 0 ;;
         000)        slog_err "ttyd 无响应（7681；查 docker exec devbox-ssh supervisorctl status ttyd）"; return 1 ;;

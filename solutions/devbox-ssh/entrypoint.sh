@@ -55,10 +55,10 @@ main() {
   start_vpn           # 05-vpn：render_config + Xray（UUID/开关均来自 config.yaml）
   start_base          # 10-base：用户/目录/权限 + SSH（key-only 口径）+ auth-gate + ttyd
   start_source_policy # 08-source-policy：动态源探测
+  gen_services        # 80-services：SERVICES.md + homepage services.yaml（GW-6 提前：须先于 homepage 启动，否则首页无组名，verify FAIL）
   start_filebrowser   # 30-filebrowser：数据视图 + init_sys_view（开关来自 config）
-  start_homepage      # 40-homepage：gen-homepage-yaml（开关来自 config）
+  start_homepage      # 40-homepage：加载已生成的 services.yaml（GW-6 顺序修正）
   start_caddy         # 10-base：Caddy 先监听（gen 后的 Caddyfile.gen，hosts 多站点）
-  gen_services        # 80-services：SERVICES.md + 帮助产物
   verify_all          # 90-verify（v21）：启动后逐服务自检（PASS/FAIL 写日志）
   wait_forever        # 90-smoke：wait CADDY_PID 前台守护
 }

@@ -94,7 +94,9 @@ def _parse_compose(text):
     for name, s in (doc.get("services") or {}).items():
         if not isinstance(s, dict):
             continue
-        container = name
+        # GW-6 真机批次补齐：container_name 优先（standalone 渲染产物显式固定名，
+        #   如 devbox-gw；svc status inspect 依赖真实容器名而非 compose 服务名）
+        container = s.get("container_name") or name
         for n in s.get("networks") or []:
             if isinstance(n, dict) and n.get("aliases"):
                 container = n["aliases"][0]
@@ -152,21 +154,29 @@ def _health_probe(hc_url, env, gw_scheme="http"):
     if m:
         scheme, port, path = m.group(1), int(m.group(2)), m.group(3) or "/"
         if "/health" in path:
+            # GW-6 真机批次补齐：scheme 透传（selftest-lib case schema 原生支持；
+            #   网关面为自签 https，http 口径探针会被 TLS 监听答 400 误报 FAIL）
             return [{"type": "http", "port": port, "path": path,
-                     "expect_status": 200, "id": "healthz", "level": "L1"}], False
+                     "expect_status": 200, "id": "healthz", "level": "L1",
+                     "scheme": scheme}], False
     if "curl" in u:
-        m2 = re.search(r"https?://[^/:]+:(\d+)(/[^\s'\"]*)", u)
-        if m2 and "/health" in m2.group(2):
-            return [{"type": "http", "port": int(m2.group(1)), "path": m2.group(2),
-                     "expect_status": 200, "id": "healthz", "level": "L1"}], False
+        m2 = re.search(r"(https?)://[^/:]+:(\d+)(/[^\s'\"]*)", u)
+        if m2 and "/health" in m2.group(3):
+            return [{"type": "http", "port": int(m2.group(2)), "path": m2.group(3),
+                     "expect_status": 200, "id": "healthz", "level": "L1",
+                     "scheme": m2.group(1)}], False
     m3 = re.search(r":(\d+)\b", u)
     if m3:
         return [{"type": "tcp", "port": int(m3.group(1)), "id": "tcp-listen",
                  "level": "L1"}], True
     # compose 运行时缺省端口（healthcheck 内 ${VAR:-8443} 形态）→ tcp 兜底
-    m4 = re.search(r"\$\{[A-Za-z_]+:-(\d+)\}", u)
+    # GW-6 修复：VAR 若为 WEB_PORT 等问卷端口（env 生效值在场），优先取生效值，缺省数字仅兜底
+    m4 = re.search(r"\$\{([A-Za-z_]+):-(\d+)\}", u)
     if m4:
-        return [{"type": "tcp", "port": int(m4.group(1)), "id": "tcp-listen",
+        _var, _fb = m4.group(1), m4.group(2)
+        _eff = (env or {}).get(f"DEPLOY_{_var}") or (env or {}).get(_var)
+        _port = _eff if _eff and str(_eff).isdigit() else _fb
+        return [{"type": "tcp", "port": int(_port), "id": "tcp-listen",
                  "level": "L1"}], True
     return [], False
 
@@ -214,7 +224,7 @@ def derive_services(compose_path, questions_path, solution, env, config_path=Non
     if solution == "magpie-gw" and "hub" not in services:
         hub_port = _port_of(_env_default(env, "DEPLOY_HUB_PORT", "3425"), env)
         services["hub"] = {
-            "container": "magpie-hub",
+            "container": "magpie-gw",
             "port": None,
             "compose": None,
             "level": "L1",

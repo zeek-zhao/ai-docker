@@ -20,11 +20,12 @@ svc_help_text() { # svc help magpie：magpie 差异正文
 EOF
 }
 
-_svc_magpie_probe() { # 容器内面板探针 → HTTP 码（空=容器未运行）
-    local ctr
+_svc_magpie_probe() { # 容器内面板探针（带 ?k 登录流）→ HTTP 码（空=容器未运行）
+    local ctr key
     ctr="$(svc_compose_container magpie 2>/dev/null || true)"
     [ -n "$ctr" ] || return 0
-    docker exec "$ctr" sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3430/ 2>/dev/null" 2>/dev/null || true
+    key="$(svc_env_val DEPLOY_MAGPIE_WEB_KEY || svc_env_val MAGPIE_WEB_KEY 2>/dev/null || true)"
+    docker exec "$ctr" sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 5 'http://127.0.0.1:3430/?k=${key}' 2>/dev/null" 2>/dev/null || true
 }
 
 svc_status() { # 差异：默认 + 面板 303/200 收紧探针

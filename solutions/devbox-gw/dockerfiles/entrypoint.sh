@@ -56,8 +56,22 @@ TS_AUTHKEY="${TS_AUTHKEY:-${DEPLOY_TS_AUTHKEY:-}}"
 export TS_AUTHKEY
 export TS_NODE_NAME="${TS_NODE_NAME:-${DEPLOY_TS_NODE_NAME}}"
 
+# ---- TLS 自签对（GW-6 真机核销：网关不跑 devbox entrypoint.d 链，
+# gw-render 固定指令 tls /var/lib/devbox/tls/{cert,key}.pem。生成逻辑统一收敛至
+# gw-certgen.sh（随镜像分发至 /opt/devbox/gw/bin/）；已存在则不覆盖；
+# TS 真名收敛重签由 ts-entry 运行期块触发（--force），见 ts-entry 内注 ----
+GW_CERTGEN=/opt/devbox/gw/bin/gw-certgen.sh
+if [ -x "${GW_CERTGEN}" ]; then
+  "${GW_CERTGEN}" || log "警告：TLS 自签对生成失败——caddy tls 指令将缺文件，按需挂载证书"
+else
+  log "警告：gw-certgen.sh 未随镜像就位（镜像批次缺陷），TLS 证书留待手工放置"
+fi
+
 # ---- ③ 渲染 supervisord 编排 ----
 mkdir -p "${RUN_DIR}"
+# 日志目录（GAP-13 收口：模板 [program:*] stdout_logfile=/var/log/devbox-gw/*.log，
+#   镜像批次未建目录时 supervisord 打不开日志文件；运行期兜底创建）
+mkdir -p /var/log/devbox-gw
 TMPL="${GW_ROOT}/supervisord.conf.tmpl"
 CONF="${RUN_DIR}/supervisord.conf"
 if [ ! -f "${TMPL}" ]; then

@@ -58,14 +58,45 @@ if [ -n "$ts_authkey" ]; then
   # serve：登录成功后生效（证书由 Tailscale 自动管理）
   if [ "${_ok}" = "1" ] && [ -f "${TS_SERVE_CONFIG}" ]; then
     sleep "${TS_SERVE_DELAY}"
-    if tailscale --socket="${TS_SOCKET}" serve --config="${TS_SERVE_CONFIG}"; then
-      echo "[ts-entrypoint] serve 已生效：${TS_SERVE_CONFIG}（443 → 127.0.0.1:8000）"
+    # GW-6 真机批次（tailscale 1.106.4 CLI 对齐）：旧 `serve --config=<file>` 旗标已从
+    #   CLI 移除（flag provided but not defined: -config），改用新 serve 语法；
+    #   https+insecure:// 等价旧配置 TSInsecureSkipVerify（上游 Caddy 为自签 TLS）。
+    #   TS_SERVE_CONFIG 文件保留作为 serve 启用开关（存在即 serve，443 → WEB_PORT）。
+    if tailscale --socket="${TS_SOCKET}" serve --bg "https+insecure://127.0.0.1:${WEB_PORT:-8000}"; then
+      echo "[ts-entrypoint] serve 已生效：443 → https+insecure://127.0.0.1:${WEB_PORT:-8000}"
     else
       echo "[ts-entrypoint] 警告：serve 配置失败，可登录后手动重跑"
     fi
   fi
 else
   echo "[ts-entrypoint] 未设置 TS_AUTHKEY（env TS_AUTHKEY / TS_AUTHKEY_FILE / ~/.config/devbox/tailscale-authkey 均空）——仅启动 tailscaled，等待外部登录"
+fi
+
+# ---- 运行期事实源收敛（GW-6 真机批次）：节点 FQDN 在 up 后才诞生，安装期派生的
+#   TS_NAME 可能缺节点名前缀（如 TS_NAME=<tailnet>.ts.net 而真名
+#   <node>.<tailnet>.ts.net）。以 Self.DNSName 为准：不符时刷新 TLS 自签 SAN
+#   （gw-certgen.sh --force）+ 落 /run/devbox-gw/ts-facts + 触发 gw-reload --once
+#   重渲染（gw-render 读 ts-facts 覆盖 TS_NAME）。ts.state 卷持久化使复启时
+#   Self.DNSName 可即时取到，收敛块每次启动幂等执行。----
+_fqdn=$(tailscale --socket="${TS_SOCKET}" status --json 2>/dev/null \
+  | python3 -c 'import json,sys
+try: print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))
+except Exception: pass' 2>/dev/null || true)
+_tsip=$(tailscale --socket="${TS_SOCKET}" ip -4 2>/dev/null | head -1 || true)
+_need=0
+[ -n "${_fqdn:-}" ] && [ "${_fqdn}" != "${TS_NAME:-}" ] && _need=1
+[ -n "${_tsip:-}" ] && [ "${_tsip}" != "${TS_IP:-}" ] && _need=1
+if [ "${_need}" = "1" ]; then
+  echo "[ts-entrypoint] 运行期事实 FQDN=${_fqdn:-<无>} TS_IP=${_tsip:-<无>}（env TS_NAME=${TS_NAME:-<空>} TS_IP=${TS_IP:-<空>}）→ 收敛证书与 Caddyfile"
+  mkdir -p /run/devbox-gw
+  { [ -n "${_fqdn:-}" ] && printf 'TS_NAME=%s\n' "${_fqdn}"; [ -n "${_tsip:-}" ] && printf 'TS_IP=%s\n' "${_tsip}"; } > /run/devbox-gw/ts-facts
+  if [ -x /opt/devbox/gw/bin/gw-certgen.sh ]; then
+    GW_TS_NAME_RUNTIME="${_fqdn}" /opt/devbox/gw/bin/gw-certgen.sh --force \
+      || echo "[ts-entrypoint] 警告：证书刷新失败（保留旧证书对）"
+  fi
+  if [ -x /opt/devbox/gw/bin/gw-reload.sh ]; then
+    /opt/devbox/gw/bin/gw-reload.sh --once || echo "[ts-entrypoint] 警告：gw-reload --once 失败（gw-reload 守护将补渲染）"
+  fi
 fi
 
 if [ "${TS_CLEANUP_ENABLE:-0}" = "1" ] && [ -n "${TS_CLEANUP_HOSTNAME:-}" ]; then
