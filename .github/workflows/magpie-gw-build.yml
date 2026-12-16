@@ -126,24 +126,3 @@ jobs:
           docker logs magpie-smoke 2>&1 | tail -5
           docker rm -f magpie-smoke >/dev/null
 
-  # kit 镜像（唯一化决策后的过渡产物；E5 退役，兼容既有 214 部署路径保留推送）
-  deploy-kit-image:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .   # 2026-12-13 批示：common 提升至仓库顶层，kit 构建上下文=仓库根
-          file: solutions/magpie-gw/deploy-kit/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
-            ghcr.io/zeek-zhao/magpie-gw-deploy-kit:${{ github.run_number }}

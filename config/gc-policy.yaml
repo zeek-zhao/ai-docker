@@ -37,6 +37,7 @@ packages:
   devbox-gw: 3         # sidecar 网关（devbox-gw-build.yml GC 步）
   magpie-gw: 3         # Magpie 独立网关（magpie-gw-build）
   mcp-gw: 3            # MCP 独立网关（mcp-gw-build）
+  deploy-suite: 3      # 全仓唯一部署套件（deploy-suite-build 产出；v27 T-S1，:kit rolling 别名受保护）
   magpie: 3            # Magpie 版本包（mirror-sync gc-version-tags 矩阵）
 
 # 报表模式 per 通道保留数（键 = classify 分组键；通配键匹配同前缀动态通道）

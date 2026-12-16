@@ -55,7 +55,7 @@ if ! cfg_migrate_legacy; then
   两种来源任选其一：
     A) 备份数据（推荐，换机/重装）：bash tools/ops/fetch-config.sh   （需要备份仓 token）
     B) 全新生成：              docker run -it --rm -v ${MAGPIE_GW_WORK:-~/.magpie-gw}:/work \
-         ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest bash /kit/installer/install.sh
+         ghcr.io/zeek-zhao/deploy-suite:kit --scheme magpie-gw
 EOF
     exit 2
   fi
@@ -99,8 +99,8 @@ if [ ! -s "$CERT_DIR/wildcard.crt" ] || [ ! -s "$CERT_DIR/wildcard.key" ]; then
     -days 825 -nodes -subj "/CN=magpie-gw" \
     -addext "subjectAltName=DNS:magpie-ts,DNS:localhost,DNS:${_fq},IP:${_lan:-127.0.0.1}${_san_ip_extra},IP:127.0.0.1" 2>&1 \
     || { echo "[FATAL] 生成 TLS 证书失败（openssl），错误见上方输出" >&2
-                  echo "  常见原因: generated/ 内有 root 属主残留 → 归权命令（用自有 kit 镜像，root 身份执行）："
-         echo "    docker run --rm -v ${MAGPIE_GW_WORK:-~/.magpie-gw}:/work ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest sh -c \"chown -R 1000:1000 /work && chmod -R a+rwX /work\"" >&2
+                  echo "  常见原因: generated/ 内有 root 属主残留 → 归权命令（用套件镜像，root 身份执行）："
+         echo "    docker run --rm -v ${MAGPIE_GW_WORK:-~/.magpie-gw}:/work ghcr.io/zeek-zhao/deploy-suite:kit sh -c \"chown -R 1000:1000 /work && chmod -R a+rwX /work\"" >&2
          exit 1; }
   chmod 600 "$CERT_DIR/wildcard.key" 2>/dev/null || true
   echo "TLS_CERT=fresh（SAN: magpie-ts/localhost/${_fq}/${_lan}/${_tsip:-待TS就绪刷新}/127.0.0.1）"
@@ -427,7 +427,7 @@ if [ "${1:-}" = "up" ] || [ "${1:-}" = "up -d" ] || [ "${1:-}" = "-d" ]; then
       https://${_tsn}/?k=${_wk:-<web_key>}
       https://${_lan:-<LAN_IP>}:8000/?k=${_wk:-<web_key>}（自签证书需信任一次）
   ■ 质检报告：  https://${_lan:-<LAN_IP>}:8000/help/quality-report.html
-  ■ 自检:        docker run --rm -v <WORK>:/work -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest bash /kit/tools/runtime/verify.sh all   （应 PASS=18 FAIL=0）
+  ■ 自检:        bash <部署目录>/bin/svc all test   （套件容器等价：docker run --rm -v <部署目录>:/work -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/deploy-suite:kit bash /work/bin/svc all test）
   ■ 唯一配置:    <WORK>/config.yaml（全部凭据；help 密码源=credentials.help_password）
 ========================================================
 EOF

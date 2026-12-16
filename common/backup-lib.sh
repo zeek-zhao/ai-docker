@@ -5,7 +5,8 @@
 # 定版说明（授权域二选一）：
 #   定版为单文件 common/backup-lib.sh（本文件位），不迁 common/backup/ 目录——
 #   docs/13.1 §7 已登记 common 正源消费 2 处（magpie-gw fetch-config/make-backup）
-#   ＋ deploy-kit COPY common/ 全目录，路径不变零破坏；§5.2 的 common/backup/
+#   ＋ 套件镜像 Dockerfile.suite COPY common/ 公共库（v27 T-S1 起 deploy-suite:kit），
+#   路径不变零破坏；§5.2 的 common/backup/
 #   {fetch,push} 封装属 BK-1/BK-3（Wave-1）范围，W0-5 只上游化 lib 本体。
 #
 # 来源登记（docs/13.1 附录 A 分叉差异逐项收编；W0-5 执行后附录 A 转历史档）：
@@ -123,7 +124,7 @@ bk_mode() {            # 输出当前模式（默认 api）
 bk_host_short() {      # 主机短名：HOST_SHORT_NAME env > 宿主网络栈 hostname（--uts host）> 本机 hostname -s
   if [ -n "${HOST_SHORT_NAME:-}" ]; then printf '%s' "$HOST_SHORT_NAME"; return; fi
   local h
-  h="$(docker run --rm --uts host --network none "${BK_KIT_IMAGE:-ghcr.io/zeek.zhao/magpie-gw-deploy-kit:latest}" hostname -s 2>/dev/null || true)"
+  h="$(docker run --rm --uts host --network none "${BK_KIT_IMAGE:-ghcr.io/zeek-zhao/deploy-suite:kit}" hostname -s 2>/dev/null || true)"
   [ -n "$h" ] || h="$(hostname -s 2>/dev/null || true)"
   printf '%s' "$h"
 }

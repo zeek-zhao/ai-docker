@@ -34,13 +34,12 @@
 | T-10 | `T-10-ci-p5-p7-policy.md` | docs/10 P5+P7 | T-09 | Batch 4 | pending |
 | T-11 | `T-11-commonlib-batch1.md` | docs/13 §9 批次一 | 无 | Batch 1 | done（16ea764） |
 | T-12 | `T-12-commonlib-batch2-copy.md` | docs/13 §9 批次二、docs/14 P2 | T-11、外部和解拍板（副本-2） | Batch 2 | pending |
-| T-13 | `T-13-deploy-shell-templating.md` | docs/14 P3、docs/13.3 KIT-1/3/4 | T-11 | Batch 2 | pending |
-| T-14 | `T-14-commonlib-batch3-upgrade.md` | docs/13 §9 批次三 | T-12+T-13、外部案 A 拍板 | Batch 3 | pending |
+| T-14 | `T-14-commonlib-batch3-upgrade.md` | docs/13 §9 批次三 | T-12、外部案 A 拍板（T-13 已随 v27 T-S1 套件化废止删除） | Batch 3 | pending |
 | T-15 | `T-15-engine-to-common.md` | docs/10.5（进行中）、docs/13.5 CI-4 | 迁移主体进行中 | Batch 1 登记→Batch 4 收口 | done 主体（16ea764，收口挂 Batch 4） |
 | T-16 | `T-16-restore-sh-adaptation.md` | docs/15 §4.9/§4.10 | 无 | Batch 1 | done（7f69818） |
 | T-17 | `T-17-registry-ci-readpoints.md` | docs/01 §14.3 | T-07（name-check）、T-09（gc/release-publish） | Batch 4 | pending |
 | T-18 | `T-18-rectify-devbox-family.md` | docs/16 G-01~08/12/13/20/23/24 + 拍板项 GAP-03/GAP-04（域 A devbox-ssh + 域 B devbox-dsh/ts + 引擎/全局） | 无硬依赖（联动协调见任务文档；GAP-04 与实施计划-v2 Wave-IMG 同批） | Batch 1 | pending（已拍板四域拆分 2026-12-14 B-10，任务书 v1.1） |
-| T-19 | `T-19-rectify-magpie-mcpgw.md` | docs/16 G-14~19 + 渲染归属迁移（docs/10.5 引用修正余量）（域 C magpie-gw + 域 D mcp-gw/渲染归属） | T-12/T-13 协调、G-17 挂 T-04（K-1）；引擎接入联动实施计划-v2 Wave-IMG | Batch 3 | pending（已拍板四域拆分 2026-12-14 B-10，任务书 v1.1） |
+| T-19 | `T-19-rectify-magpie-mcpgw.md` | docs/16 G-14~19 + 渲染归属迁移（docs/10.5 引用修正余量）（域 C magpie-gw + 域 D mcp-gw/渲染归属） | T-12 协调（原 T-13 协调项随 v27 T-S1 废止）、G-17 挂 T-04（K-1）；引擎接入联动实施计划-v2 Wave-IMG | Batch 3 | pending（已拍板四域拆分 2026-12-14 B-10，任务书 v1.1） |
 | T-20 | `T-20-key-rotation.md` | key-management.md → docs/19 | 外部 docs/19 产出完成 | 挂外部时点 | pending |
 
 ## 3 依赖关系图
@@ -70,11 +69,9 @@ flowchart TD
     T10 --> T17
 
     T11[T-11 commonlib-batch1] --> T12[T-12 commonlib-batch2-copy]
-    T11 --> T13[T-13 deploy-shell-templating]
     EXT_A -. 副本-2/案A .-> T12
     EXT_A -. 案A .-> T14
     T12 --> T14[T-14 commonlib-batch3]
-    T13 --> T14
     T12 -. G-19/G-17 协调 .-> T19[T-19 rectify-magpie-mcpgw]
 
     T15[T-15 engine-to-common 衔接]
@@ -95,11 +92,12 @@ T-20（密钥轮换，挂 docs/19 时点）。
 **Batch 2（依赖 Batch 1 对应产出）**：
 T-02（待 T-01）、T-03（待外部批示）、T-08（待 T-07）、T-12（待 T-11 + 和解拍板）、
 T-13（待 T-11；同方案文件建议 T-12 先）、T-05 准备段（勘查与双推准备）。
+（注：T-13 已随 v27 T-S1 套件化废止删除——部署壳统一收敛到 deploy-suite 套件镜像，原按方案模板化路线不再执行。）
 串行原因：AGENTS.md §2.1 名册由 T-07 与 T-02 一次编辑完成；workflow 文件改名（T-08）与通道改造（T-05 改造段）不叠加同窗口（docs/01 §13-R5）。
 
 **Batch 3（依赖 Batch 2）**：
 T-04（待 T-03）、T-05 改造段（待 T-08）、T-06（待 T-05，§9.4-4 单窗口）、
-T-09（待 T-08，内含 ≥1 周双轨观察）、T-14（待 T-12+T-13 + 案 A 拍板）、T-19（待 T-12/T-13 协调）。
+T-09（待 T-08，内含 ≥1 周双轨观察）、T-14（待 T-12 + 案 A 拍板）、T-19（待 T-12 协调）。
 
 **Batch 4（收尾观察）**：
 T-10（待 T-09，内含 1 周全量观察）、T-15 收口、T-17（待 T-09/T-10）。

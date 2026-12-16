@@ -6,7 +6,7 @@
 #   tools/ops/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
 #                    [--config backup|fresh|<配置文件>] [--source <配置文件>]
 #     L1 重启服务容器（保留数据卷）          L2 原位重建（默认 → redeploy upgrade）
-#     L3 全栈重建（→ redeploy reset 删数据卷，破坏性）  L4 从备份仓全新重建（kit install）
+#     L3 全栈重建（→ redeploy reset 删数据卷，破坏性）  L4 从备份仓全新重建（套件 install）
 #     --dry-run   只打印将执行的命令与全部前置检查结论，零部署面变更
 #     --json      机器可读还原报告（stdout 仅输出一份 JSON，schema=restore-report/1）
 #     --yes       非交互确认破坏性等级（L3/L4 必需，否则退出 64）
@@ -15,7 +15,7 @@
 #
 # 复用既有能力（薄壳，不复制实现）:
 #   L1 → deploy/deploy-up.sh restart；L2 → tools/runtime/redeploy-gw.sh upgrade --config fresh --yes
-#   L3 → tools/runtime/redeploy-gw.sh reset --config fresh --yes；L4 → deploy-kit/installer/install.sh
+#   L3 → tools/runtime/redeploy-gw.sh reset --config fresh --yes；L4 → deploy-suite:kit 套件镜像（--scheme magpie-gw）
 #   配置链 → tools/ops/fetch-config.sh + tools/ops/validate-backup-config.sh
 #   门槛 → tools/runtime/verify.sh all（PASS>0 且 FAIL=0 才算全绿）
 #
@@ -87,7 +87,7 @@ usage() {
 用法: tools/ops/restore.sh [L1|L2|L3|L4] [--dry-run] [--json] [--yes]
                 [--config backup|fresh|<配置文件>] [--source <配置文件>]
   L1 重启服务容器 | L2 原位重建(默认,redeploy upgrade) | L3 全栈重建(redeploy reset,删卷)
-  L4 备份仓全新重建(kit install)
+  L4 备份仓全新重建(套件 install)
 退出码: 0 成功/no-op/dry-run | 1 用法或前置检查 | 2 配置链落空 | 3 动作失败
         4 回滚成功 | 5 回滚失败 | 6 锁冲突 | 64 非交互未--yes | 130 中止
 EOF
@@ -227,8 +227,8 @@ precheck_surface() {
            tools/ops/validate-backup-config.sh tools/runtime/verify.sh; do
     [ -e "$f" ] || { chk "部署面完整性" FAIL "缺少 $f"; miss=1; }
   done
-  [ "$LEVEL" = "L4" ] && { [ -e deploy-kit/installer/install.sh ] || \
-    { chk "部署面完整性" FAIL "缺少 deploy-kit/installer/install.sh（L4 依赖）"; miss=1; }; }
+  # v27 T-S1：L4 重建改由 deploy-suite:kit 套件镜像执行（镜像拉取失败在执行步显式报错；
+  # 原仓内 deploy-kit/installer/install.sh 断言随方案级 deploy-kit 目录退役删除）
   command -v docker >/dev/null 2>&1 || { chk "部署面完整性" FAIL "docker 不可用"; miss=1; }
   [ "$miss" = 0 ] && chk "部署面完整性" PASS "deploy-up/redeploy/fetch/validate/verify 工具面完整"
   return $miss
@@ -455,8 +455,8 @@ set_actions() {
       ROLLBACK_CMDS=("bash tools/runtime/redeploy-gw.sh upgrade --config fresh --yes")
       ;;
     L4)
-      ACTION_DESC="从备份仓全新重建（deploy-kit installer install，待在役验证）"
-      PLANNED_CMDS=("bash deploy-kit/installer/install.sh")
+      ACTION_DESC="从备份仓全新重建（deploy-suite:kit 套件安装，待在役验证）"
+      PLANNED_CMDS=("docker run --rm -v \"\${MAGPIE_GW_WORK:-\$HOME/.magpie-gw}\":/work -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/deploy-suite:kit --scheme magpie-gw")
       ROLLBACK_CMDS=()
       ;;
   esac

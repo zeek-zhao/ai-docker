@@ -34,7 +34,7 @@
 - 加载即设置全局默认 `BK_TOKEN_FILE`（缺省为用户配置目录下 `magpie-gw/backup.token`，可用环境变量覆盖）。
 - 自动加载同目录 `config-lib.sh`（`cfg_get` 供 yaml token 源；`type` 守卫，加载失败不致命）。
 - 外部依赖：`curl`、`python3`（JSON 提取 / base64 解码）、`grep/sed/sort`；`bk_host_short` 另需 `docker`。
-- 消费方（源码头注）：`tools/fetch-config.sh`、`tools/make-backup.sh`、`deploy-kit/installer/install.sh`。
+- 消费方（源码头注）：`tools/fetch-config.sh`、`tools/make-backup.sh`、套件安装器 `common/deploy/install.sh`（deploy-suite:kit 内为 /kit/common/backup-lib.sh）。
 
 | 函数 | 签名 | 输出 / 返回 | 用途 |
 |---|---|---|---|

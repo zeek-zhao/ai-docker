@@ -1,0 +1,156 @@
+# =============================================================================
+# deploy-suite-build.yml —— deploy-suite 套件镜像构建/推送/C3 容器内自检（v27 T-S1）
+# 产物：ghcr.io/zeek-zhao/deploy-suite（:kit 滚动别名 + YYYYMMDD 日期 tag）
+# 触发：installer 全家/ts 工具/方案 deploy 目录/Dockerfile.suite 变更 + 手动 + 周巡
+# 自检（C3 契约 §4）：挂空 /work + 无 docker.sock 场景 --list 五方案 / /work 强制拒绝 /
+#   questions.yaml 全解析（python yaml 循环）/ 镜像内关键文件存在性
+# GC：config/gc-policy.yaml packages.deploy-suite（保留 3）；:kit rolling 别名受保护豁免
+# =============================================================================
+name: deploy-suite build
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths:
+      - "common/deploy/**"
+      - "common/ts/**"
+      - "common/config-lib.sh"
+      - "common/backup-lib.sh"
+      - "solutions/*/deploy/**"
+      - ".github/workflows/deploy-suite-build.yml"
+  pull_request:
+    paths:
+      - "common/deploy/**"
+      - "common/ts/**"
+      - "common/config-lib.sh"
+      - "common/backup-lib.sh"
+      - "solutions/*/deploy/**"
+      - ".github/workflows/deploy-suite-build.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * 1"   # 周巡（UTC 周一，对照 docs/规范/20 C-2 巡检口径）
+
+concurrency:
+  group: deploy-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REG_FULL: ghcr.io/${{ github.repository_owner }}
+  IMAGE: deploy-suite
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n 语法检查（installer 全家 + ts 工具 + 公共库）
+        run: |
+          set -e
+          shopt -s nullglob
+          _rc=0
+          for f in common/deploy/*.sh common/deploy/ts-cli common/ts/*.sh common/ts/ts-cli \
+                   common/config-lib.sh common/backup-lib.sh; do
+            bash -n "$f" || { echo "语法错误: $f"; _rc=1; }
+          done
+          exit $_rc
+
+  build:
+    runs-on: ubuntu-latest
+    needs: validate
+    outputs:
+      imageref: ${{ steps.imgref.outputs.imageref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 登录 GHCR（PR 只构建不登录不推送）
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: imgref
+        name: 解析镜像引用与 tag 矩阵（PR=ci 本地；main/周巡=kit+日期；feat=dev-<分支>）
+        run: |
+          set -e
+          _date="$(date -u +%Y%m%d)"
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "imageref=${IMAGE}:ci" >> "$GITHUB_OUTPUT"
+            echo "tags=${IMAGE}:ci" >> "$GITHUB_OUTPUT"
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_NAME}" = "main" ] || [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
+            printf 'imageref=%s/%s:kit\n' "${REG_FULL}" "${IMAGE}" >> "$GITHUB_OUTPUT"
+            printf 'tags=%s/%s:kit\n%s/%s:%s\n' "${REG_FULL}" "${IMAGE}" "${REG_FULL}" "${IMAGE}" "${_date}" >> "$GITHUB_OUTPUT"
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            _branch="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+            printf 'imageref=%s/%s:dev-%s\n' "${REG_FULL}" "${IMAGE}" "${_branch}" >> "$GITHUB_OUTPUT"
+            printf 'tags=%s/%s:dev-%s\n' "${REG_FULL}" "${IMAGE}" "${_branch}" >> "$GITHUB_OUTPUT"
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 构建（buildx，上下文=仓库根，Dockerfile.suite）
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: common/deploy/Dockerfile.suite
+          tags: ${{ steps.imgref.outputs.tags }}
+          push: ${{ steps.imgref.outputs.push == 'true' }}
+          load: ${{ steps.imgref.outputs.push == 'false' }}
+      - name: 日期 tag GC（保留数由 config/gc-policy.yaml 驱动；user 命名空间包删除必须用 user PAT）
+        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.event_name == 'schedule')
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_PAT }}
+          GC_PKG: deploy-suite
+          GC_POLICY_PATH: ${{ github.workspace }}/config/gc-policy.yaml
+        run: bash common/layered-image-build/scripts/gc-tags.sh
+
+  c3-selfcheck:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: C3 容器内自检（挂空 /work + 无 docker.sock 亦须过 --list）
+        run: |
+          set -e
+          IMG="${{ needs.build.outputs.imageref }}"
+          mkdir -p /tmp/empty-work
+          echo "== ① --list 五方案（-v 空 /work，不挂 docker.sock）=="
+          _got="$(docker run --rm -v /tmp/empty-work:/work "${IMG}" --list | sort | tr '\n' ' ')"
+          echo "got: ${_got}"
+          for s in devbox-dsh devbox-gw devbox-ssh magpie-gw mcp-gw; do
+            echo "${_got}" | grep -q "$s" || { echo "C3 失败：--list 缺方案 $s"; exit 1; }
+          done
+          echo "== ② /work 强制：缺挂载应非 0 退出且打锚点 =="
+          if docker run --rm "${IMG}" --scheme devbox-gw >/tmp/guard.log 2>&1; then
+            echo "C3 失败：/work 强制未生效（缺挂载却退出 0）"; cat /tmp/guard.log; exit 1
+          fi
+          grep -q "未检测到 /work 挂载" /tmp/guard.log || { echo "C3 失败：锚点缺失"; cat /tmp/guard.log; exit 1; }
+          echo "== ③ questions.yaml 全解析（python yaml 循环，断言 5 份）=="
+          docker run --rm -v /tmp/empty-work:/work "${IMG}" bash -c '
+            set -e
+            n=0
+            for f in /kit/solutions/*/deploy/questions.yaml; do
+              python3 - "$f" <<PYEOF
+import sys, yaml
+yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+PYEOF
+              n=$((n+1)); echo "解析 OK: $f"
+            done
+            [ "$n" -eq 5 ] || { echo "C3 失败：期望 5 份问卷，实得 $n"; exit 1; }'
+          echo "== ④ 镜像内关键文件存在性 + 运行时依赖 =="
+          docker run --rm "${IMG}" bash -c '
+            set -e
+            for f in /kit/common/deploy/install.sh /kit/common/deploy/installer-lib.sh \
+                     /kit/common/config-lib.sh /kit/common/backup-lib.sh \
+                     /kit/common/ts/lib.sh /kit/common/ts/ts-cli \
+                     /kit/solutions/magpie-gw/magpie/docker-entrypoint.sh \
+                     /usr/bin/tini /usr/bin/docker /usr/binpython3 /usr/bin/ss; do
+              [ -e "$f" ] || { echo "C3 失败：缺关键文件 $f"; exit 1; }
+            done
+            command -v python3 >/dev/null
+            docker compose version >/dev/null
+            echo "关键文件与运行时依赖齐备"'
+          echo "C3 容器内自检全过 ✔"

@@ -82,7 +82,7 @@ images:
       - solutions/magpie-gw/docker-compose.yml    # MAGPIE_RUNTIME_IMAGE 默认 :stable
       - solutions/devbox-stack-ci.yml             # wait-digest magpie:stable + 栈 e2e
       - solutions/devbox-stack/manifest.yaml      # MAGPIE_IMAGE=:stable
-      - solutions/magpie-gw/deploy-kit/installer/install.sh   # 部署器默认 :stable
+      - solutions/magpie-gw/deploy/deploy-up.sh   # 部署器默认 :stable（v27 deploy-suite 口径）
     notes: "通用 mirror 镜像：自研烘焙副本（crane mutate 注入 input-fingerprint），名称版本原样不动"
 
   - name: "ghcr.io/zeek-zhao/caddy"
@@ -96,7 +96,7 @@ images:
     produced_by: .github/workflows/mirror-sync.yml
     refs:
       - solutions/magpie-gw/docker-compose.yml    # CADDY_IMAGE 默认 :2
-      - solutions/magpie-gw/deploy-kit/installer/install.sh   # 部署器默认 :2
+      - solutions/magpie-gw/deploy/deploy-up.sh   # hash-password 探测默认 :2（v27 deploy-suite 口径）
     notes: "通用 mirror 镜像：crane 直拷，名称版本原样不动"
 
   # ===================== solution 类（5） =====================
@@ -125,45 +125,29 @@ images:
       - .github/workflows/devbox-gw-build.yml            # wait-digest devbox:ssh
       - .github/workflows/devbox-dsh-build.yml           # wait-digest devbox:ssh
     gc: "无挂接（注释挂 weekly patrol，patrol 工作流不存在，待勘查 E1/待补建）"
-    notes: "基座方案（业务本体 + 部署编排面）；kit 载体见独立包 devbox-ssh-kit"
+    notes: "基座方案（业务本体 + 部署编排面）；部署载体并入全仓唯一套件包 deploy-suite（v27 T-S1）"
 
-  - name: "ghcr.io/zeek-zhao/devbox-ssh-kit"
+  - name: "ghcr.io/zeek-zhao/deploy-suite"
     type: solution
-    owner: devbox-ssh
+    owner: infra
     tags:
       current:
-        stable: "latest（main）——待迁 stable（§13-K1）"
-        snapshot: "YYYYMMDD（main）"
+        stable: "kit（main 滚动别名）"
+        snapshot: "YYYYMMDD（main 日期快照）"
         dev: "dev-<分支>"
       target:
-        stable: "stable（仅 main）"
-        snapshot: "stable-<YYYYMMDD>（仅 main）"
+        stable: "kit（仅 main）"
+        snapshot: "YYYYMMDD（仅 main，滚动 3）"
         dev: "dev-<分支>"
-    retention: { stable: 3, kit: 3, dev: 3 }
-    digest: pending                  # 待 CI 回填
-    produced_by: .github/workflows/devbox-ssh-build.yml
+    retention: { kit: 3, snapshot: 3, dev: 3 }
+    digest: pending                  # 待 CI 回填（deploy-suite-build.yml 首跑）
+    produced_by: .github/workflows/deploy-suite-build.yml
     refs:
-      - .github/workflows/devbox-ssh-build.yml   # kit 构建+冒烟后推送（同 workflow 双包产出）
-    gc: "无挂接（随 weekly patrol 补建，待勘查 E1）"
-    notes: "kit 部署载体独立包（installer+编排+工具，与业务本体异构，§6.4；并入方案包备选挂 §13-K3）"
-
-  - name: "ghcr.io/zeek-zhao/magpie-gw-deploy-kit"
-    type: solution
-    owner: magpie-gw
-    tags:
-      current:
-        stable: "latest（无条件推，不合规 §13-L5）"
-        snapshot: "<run_number>（非通道形态，不合规 §13-L5）"
-      target:
-        stable: "stable（仅 main）"
-        snapshot: "kit-<yyyymmdd>-<hhmm> 快照并入 kit 通道（滚动 3）"
-    retention: { stable: 3, kit: 3 }   # 目标态；现状无 GC（待执行挂接）
-    digest: pending                  # 待 CI 回填
-    produced_by: .github/workflows/magpie-gw-build.yml
-    refs:
-      - solutions/magpie-gw/deploy-kit/installer/install.sh   # KIT_IMAGE 默认 :latest（双轨期引用，待迁）
-    gc: "无（待执行，§10.2-3）"
-    notes: "kit 部署载体独立包；run_number tag 改通道待执行（存量清理量待勘查 E5）"
+      - common/deploy/Dockerfile.suite          # 套件镜像唯一构建源（v27 T-S1）
+      - .github/workflows/deploy-suite-build.yml
+      - common/deploy/installer-lib.sh          # installer 全家随镜像 COPY
+    gc: "config/gc-policy.yaml packages.deploy-suite=3（CI 尾步挂接）"
+    notes: "全仓唯一部署套件（installer 五方案共用 + ts 工具）；v27 T-S1 起替代方案级 deploy-kit（devbox-ssh-kit/magpie-gw-deploy-kit 已退役删除）"
 
   - name: "ghcr.io/zeek-zhao/magpie-gw"
     type: solution

@@ -1,0 +1,64 @@
+# =============================================================================
+# Dockerfile.suite —— deploy-suite 一体化套件镜像（v27 T-S1，契约 docs/tasks/套件接口契约-20261216.md §1）
+# 构建上下文 = 仓库根：docker build -f common/deploy/Dockerfile.suite -t ghcr.io/zeek-zhao/deploy-suite:kit .
+# 入口：tini → bash /kit/common/deploy/install.sh（--scheme/--list 直通；交互选单 TTY 下可用）
+# 镜像内布局：
+#   /kit/common/deploy/   installer 全家（install.sh installer-lib.sh svc svc-lib.sh selftest-lib.sh …）
+#   /kit/common/          config-lib.sh backup-lib.sh（部署脚本公共依赖）
+#   /kit/common/ts/       tailscale 工具脚本 + ts-cli（TS_TOKEN_FILE=/run/secrets/ts_token 口径）
+#   /kit/solutions/<ID>/deploy/  五方案问卷/模板/钩子/svc.d 插件
+# 标准调用（宿主）：
+#   docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work \
+#     -v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro \
+#     ghcr.io/zeek-zhao/deploy-suite:kit [--scheme <方案ID>]
+# =============================================================================
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# apt 换 aliyun 镜像（Jenkins 侧网络口径；换源失败不阻断构建）→ 装基础工具 →
+# docker-ce apt 仓（cli + compose 插件；aliyun 优先、官方回落）。
+RUN set -eux; \
+    sed -i 's|http://archive.ubuntu.com|http://mirrors.aliyun.com|g; s|http://security.ubuntu.com|http://mirrors.aliyun.com|g; s|http://cn.archive.ubuntu.com|http://mirrors.aliyun.com|g' \
+        /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
+    install -m 0755 -d /etc/apt/keyrings; \
+    (curl -fsSL https://mirrors.aliyun.com/docker-ce/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
+      || curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc); \
+    chmod a+r /etc/apt/keyrings/docker.asc; \
+    echo "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/docker.asc] https://mirrors.aliyun.com/docker-ce/linux/ubuntu noble stable" \
+        > /etc/apt/sources.list.d/docker.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        bash \
+        docker-ce-cli \
+        docker-compose-plugin \
+        python3 \
+        python3-yaml \
+        python3-bcrypt \
+        jq \
+        curl \
+        openssl \
+        git \
+        openssh-client \
+        iproute2 \
+        tini; \
+    rm -rf /var/lib/apt/lists/*
+
+# 契约 §2.2 COPY 清单：installer 全家 + 公共库 + ts 工具 + 五方案 deploy 目录
+COPY common/deploy/  /kit/common/deploy/
+COPY common/config-lib.sh common/backup-lib.sh /kit/common/
+COPY common/ts/      /kit/common/ts/
+COPY solutions/devbox-gw/deploy/   /kit/solutions/devbox-gw/deploy/
+COPY solutions/devbox-ssh/deploy/  /kit/solutions/devbox-ssh/deploy/
+COPY solutions/devbox-dsh/deploy/  /kit/solutions/devbox-dsh/deploy/
+COPY solutions/magpie-gw/deploy/   /kit/solutions/magpie-gw/deploy/
+# magpie glue 源（deploy/derive.sh 候选①：$sdir/../magpie/docker-ofm-plugin.sh）
+COPY solutions/magpie-gw/magpie/   /kit/solutions/magpie-gw/magpie/
+COPY solutions/mcp-gw/deploy/      /kit/solutions/mcp-gw/deploy/
+
+RUN chmod +x /kit/common/deploy/*.sh /kit/common/deploy/svc /kit/common/ts/*.sh /kit/common/ts/ts-cli 2>/dev/null || true
+
+WORKDIR /work
+ENTRYPOINT ["/usr/bin/tini", "--", "bash", "/kit/common/deploy/install.sh"]

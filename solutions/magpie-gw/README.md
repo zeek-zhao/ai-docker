@@ -17,20 +17,19 @@
 | `docs/` | access-and-keys / mcp-and-models / key-management 等说明文档 |
 | `issues/` | 方案对比与决策记录 |
 
-## 2. 一键部署（deploy-kit，唯一部署方式 · v5 批示⑤）
+## 2. 一键部署（deploy-suite 套件镜像，唯一部署方式 · v5 批示⑤）
 
-> 仅保留一键部署；原本地 `deploy.sh` 已删除（2026-12-10 v5 批示⑤）。
+> v27 T-S1 起部署载体统一为全仓唯一套件镜像 `ghcr.io/zeek-zhao/deploy-suite:kit`（原方案级 magpie-gw-deploy-kit 已退役删除）；产物属主由安装器自动归还宿主用户，无需再传 MAGPIE_UID/GID。
 
 ```bash
 docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock \
   -v <宿主部署目录>:/work \
-  -e MAGPIE_UID="$(id -u)" -e MAGPIE_GID="$(id -g)" \
-  ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme magpie-gw
 
-# 非交互（推荐）：仅两个必填环境变量（--network host 供容器内探测宿主 LAN IP）
+# 非交互（推荐）：--network host 供容器内探测宿主 LAN IP
 docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v <宿主部署目录>:/work \
-  -e MAGPIE_UID="$(id -u)" -e MAGPIE_GID="$(id -g)" -e TS_AUTHKEY=tskey-auth-... -e GH_TOKEN=github_pat_... \
-  ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
+  -e TS_AUTHKEY=tskey-auth-... -e GH_TOKEN=github_pat_... \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme magpie-gw
 ```
 
 - 必填环境变量（v5 批示⑥核实结论）：`TS_AUTHKEY`（Tailscale 预授权密钥）、`GH_TOKEN`（备份仓 PAT；缺省仅影响自动备份推送，不阻断部署）。
@@ -67,8 +66,8 @@ docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock 
 ```bash
 mkdir -p ~/magpie-gw && cd ~/magpie-gw
 docker run -it --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/work \
-  -e MAGPIE_UID="$(id -u)" -e MAGPIE_GID="$(id -g)" -e TS_AUTHKEY=tskey-auth-... [-e GH_TOKEN=github_pat_...] \
-  ghcr.io/zeek-zhao/magpie-gw-deploy-kit:latest
+  -e TS_AUTHKEY=tskey-auth-... [-e GH_TOKEN=github_pat_...] \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme magpie-gw
 ```
 
 - 进入菜单：`1) 使用备份数据`（有 GH_TOKEN 时默认回车）→ 自动拉取最新快照落 `remote-config.yaml`；`2) 全新生成` → 精简交互（Key 类全部回车=自动生成，LAN IP 自动推断，TS 节点名默认）→ 生成 `local-config.yaml` 并软链。
