@@ -19,7 +19,7 @@
 |---|---|
 | 文档版本 | 3.2（七章刀口版；v26 GW-6 收口对齐修订） |
 | 发布日期 | 2026-12-16 |
-| 适用镜像 | 方案本体 `ghcr.io/zeek-zhao/devbox-ssh:<tag>`；部署器＝统一入口 `common/deploy/install.sh --scheme devbox-ssh`（kit 镜像形态见 §2.2） |
+| 适用镜像 | 方案本体 `ghcr.io/zeek-zhao/devbox-ssh:<tag>`；部署器＝五方案共用套件镜像 `ghcr.io/zeek-zhao/deploy-suite:kit`（标准命令见 §2.2） |
 | 编写依据 | docs/规范/24-使用手册编写规范.md · docs/部署方案集/README.md |
 | 事实来源 | docs/部署方案集/部署拓扑与依赖总览.md（唯一事实源）· solutions/devbox-ssh/deploy/{questions.yaml,templates/,svc.d/}（实读）· common/deploy/{install.sh,installer-lib.sh,svc-lib.sh,selftest-lib.sh}（实读）· docs/tasks/执行记录.md（GW-6 S5 真机实勘 2026-12-16）· docs/agent/环境-213.md |
 | 配套文档 | docs/部署方案集/devbox-ssh/部署方案.md（七章部署）· docs/部署方案集/devbox-ssh/测试方案.md（L1/L2/bats/e2e） |
@@ -114,29 +114,29 @@ ss -ltnp | grep -E ':8001|:2222'
 
 ### 2.2 一条命令启动安装器（统一入口 install.sh）
 
-**形态 A：kit 镜像（宿主零克隆）**
+五方案共用单一**套件镜像** `ghcr.io/zeek-zhao/deploy-suite:kit`（每方案不再各有部署器镜像，交付形态详见《部署方案集》README §6）。标准调用命令（契约 §1 逐字）：
 
 ```bash
-mkdir -p ~/devbox-ssh
-
-docker run -it --rm \
-  --network host \
-  --pull always \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v ~/devbox-ssh:/work \
-  -e DEVBOX_UID="$(id -u)" \
-  -e DEVBOX_GID="$(id -g)" \
-  ghcr.io/zeek-zhao/devbox-ssh:kit
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work [-v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro] ghcr.io/zeek-zhao/deploy-suite:kit [--scheme <ID>]
 ```
 
-安装器在 kit 镜像内自动启动（目标态＝执行 `install.sh --scheme devbox-ssh`），经 docker.sock 操作宿主
-Docker；产物落盘到挂载的宿主 `DEPLOY_DIR`。
+本方案即 `--scheme devbox-ssh`（省略 `--scheme` 进入交互选单 `==== 一键部署 · 请选择方案 ====`）：
 
-> **注意**：仓内 `solutions/devbox-ssh/deploy-kit/Dockerfile` 的 CMD 现仍指向 v21 遗留安装器
-> （devbox-data 旧形态），统一入口切换属遗留项——<待实勘>：以 ghcr 实际 kit 镜像行为为准。
-> **现阶段推荐形态 B**（GW-6 真机实跑口径）。
+```bash
+# 示例：部署根 ~/my-deploy
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/my-deploy:/work \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-ssh
+```
 
-**形态 B：仓内直跑（推荐；GW-6 真机 S5 即此口径）**
+安装器启动行为（契约 §2 行为锚点）：
+
+- **/work 强制挂载**：`<部署根>` 缺失时打印 `未检测到 /work 挂载`（含正确 `-v` 命令）并以非 0 退出。
+- **HOST_WORK 三级自动探测（用户零传参）**：env `HOST_WORK` 显式指定 → 部署目录 ancestor 反查 → mountinfo；成功打印 `宿主 WORK=<绝对路径>`，三级全失败打印 `无法定位宿主 WORK` 退出非 0。问卷 `DEPLOY_DIR` 建议答 `/work/devbox-ssh`（宿主侧产物落 `<部署根>/devbox-ssh`；套件自动按宿主 UID/GID 归还产物归属，无需再传 `DEVBOX_UID`/`DEVBOX_GID`）。
+- **端口占用检测**：questions.yaml 全部 `validate:port` 问项渲染前经 `/dev/tcp` 试探＋`ss -tln` 双口径探测宿主侧占用，命中打印 `端口 <N> 已被占用` 并重新提问该项（本方案 Web 端口默认 8000 恒被 devbox-gw 占用——按 §2.3 应输 8001）；确需跳过检测可加 `--force-port`（高级）。
+- **部署完成**：打印 `部署完成` 摘要，产物清单含 `reports/` 行；部署报告自动生成于 `<部署根>/reports/部署报告-<时间戳>.md`。
+
+**仓内直跑形态**（已克隆仓库时的等价入口，安装器同源；GW-6 真机 S5 即此口径）：
 
 ```bash
 cd ai-docker
@@ -144,17 +144,15 @@ bash common/deploy/install.sh --scheme devbox-ssh     # 交互问卷
 bash common/deploy/install.sh --list                  # 列出可装方案（自查用）
 ```
 
-逐参数讲解（形态 A）：
+逐参数讲解（套件镜像形态，两种形态安装器同源）：
 
 | 参数 | 作用 | 缺省会怎样 |
 |---|---|---|
 | `-it` | 前台交互，问卷需要 TTY | 无 TTY 时安装器进入非交互模式（第 3 章） |
 | `--rm` | 安装器退出即清理自身容器 | 宿主残留 exited 状态的安装器容器 |
-| `--network host` | 安装器用宿主网络，直接探测端口与栈健康 | 端口探测/健康检查不可靠 |
-| `--pull always` | 每次运行拉取最新 kit（`kit` 为 rolling tag） | 可能用到本地旧版安装器 |
 | `-v /var/run/docker.sock:/var/run/docker.sock` | 安装器直接操作宿主 Docker（起停/检查方案容器） | 安装器无法部署，前置检查即报错退出 |
-| `-v ~/devbox-ssh:/work` | 部署产物落点挂载（左值即 `DEPLOY_DIR`） | 问卷默认目录落不了盘 |
-| `-e DEVBOX_UID="$(id -u)"` / `-e DEVBOX_GID="$(id -g)"` | 产物文件属主对齐当前用户 | 产物属 root，后续编辑不便 |
+| `-v <部署根>:/work` | 部署产物落点挂载；缺省落位 `<部署根>/devbox-ssh`（问卷 `DEPLOY_DIR` 可改） | 打印 `未检测到 /work 挂载` 退出 |
+| `-v …/.secrets/ts_token:/run/secrets/ts_token:ro`（可选） | TS 凭证文件挂载（两键 `TS_AUTHKEY` / `TS_API_KEY`；本方案 TS 入网主路径归 devbox-gw，5.4 节） | TS 凭证走 devbox-gw 侧处理 |
 | `-e GH_TOKEN=<ghp_xxxx>`（可选，见 2.1-5） | 备份仓取配置路径的凭证 | 仅本地新装可用，备份仓路径报错 |
 
 ### 2.3 问卷逐项讲解（与 questions.yaml 逐字一致）
@@ -202,8 +200,9 @@ ADMIN_PASSWORD=自动生成
 - **首轮部署自检**（L1→L2 两级，selftest-lib 引擎）：结果写 `<DEPLOY_DIR>/selftest/results.json`，
   失败仅展示不阻断安装（判读见《测试方案》§1/§2）；
 - **svc 运维入口落位**：`<DEPLOY_DIR>/bin/svc`（八动作，见 5.7 节）；
-- **部署报告** `<DEPLOY_DIR>/reports/部署报告-<时间戳>.md`——**待执行**（ins_write_report 属 T-D3 批次，
-  仓内尚未实装；现阶段按 docs/部署方案集/README.md §4 模板人工留档）。
+- **部署报告** `<DEPLOY_DIR>/reports/部署报告-<时间戳>.md`——安装器**自动生成**（`ins_write_report` 已实装；
+  问卷摘要凭证脱敏/各步结果/容器状态表/验证清单结果）；归档规则见 docs/部署方案集/README.md §4
+  （人工复制进 `docs/部署方案集/devbox-ssh/reports/` 入库）。
 
 > 本命令部署产物＝**devbox-ssh 基座容器（单容器）**；通用网关与 DSH/Magpie 为独立方案，见各自使用手册
 > （5.6 相关方案速查表）。
@@ -233,6 +232,8 @@ ADMIN_PASSWORD=自动生成
 （无 TTY 需 `DEPLOY_NONINTERACTIVE=1` 或显式 `--non-interactive`，缺项自动取默认值与 TTY 回车等效）。
 
 ### 3.2 一条示例命令（GW-6 真机 S5 实跑复刻）
+
+> 套件镜像形态等价命令：`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work -e DEPLOY_NONINTERACTIVE=1 ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-ssh`（env 随 `-e`/`--env-file` 注入）。`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷。
 
 ```bash
 cd ai-docker
@@ -475,7 +476,7 @@ bin/svc devbox-ssh undeploy --yes         # 危险动作需 --yes（或 SVC_YES=
 
 重跑第 2/3 章安装命令（安装器检测到既有部署后进入幂等菜单；交互菜单字面：
 `[U]升级（拉新镜像，数据/配置不动） [R]重置（重新问卷，数据卷保留） [V]查看 [Q]退出`——交互单键选择、
-无回车默认项；非交互需显式 `--upgrade` / `--reset` / `--rollback` / `--view`）：
+无回车默认项；非交互需显式 `--upgrade` / `--reset` / `--rollback` / `--view`）。套件形态等价：重跑 §2.2 标准命令选 `[U]升级`，非交互显式 `--upgrade`：
 
 - 选 `[U]/--upgrade`：拉取 `DEPLOY_IMAGE_TAG` 新镜像 → 重组栈；**本方案零命名卷，`<DEPLOY_DIR>` 配置产物
   不动** → 自动 verify → 输出变更摘要（GW-4 e2e 覆盖 fresh→改端口→upgrade 重组闭环）。
@@ -488,7 +489,7 @@ bin/svc devbox-ssh undeploy --yes         # 危险动作需 --yes（或 SVC_YES=
 ### 6.2 回滚（digest 回锚）
 
 ```bash
-# 非交互（仓内直跑形态）
+# 非交互（仓内直跑形态；套件镜像形态＝docker run ... deploy-suite:kit --scheme devbox-ssh --rollback）
 bash common/deploy/install.sh --scheme devbox-ssh --rollback
 # svc 路径
 cd ~/devbox-ssh && bin/svc devbox-ssh rollback
@@ -511,7 +512,7 @@ cd ~/devbox-ssh && bin/svc devbox-ssh rollback
 ### 6.4 部署报告
 
 安装器成功后自动写 `<DEPLOY_DIR>/reports/部署报告-<YYYYMMDD-HHMMSS>.md`（问卷摘要凭证脱敏/各步结果/
-容器状态表/验证清单结果）——**待执行（T-D3 批次 ins_write_report，仓内尚未实装）**；归档规则见
+容器状态表/验证清单结果）——`ins_write_report` **已实装**（T-D3）；归档规则见
 docs/部署方案集/README.md §4（人工复制进 `docs/部署方案集/devbox-ssh/reports/` 入库）。
 
 ## 7 故障排查
@@ -556,6 +557,7 @@ docs/部署方案集/README.md §4（人工复制进 `docs/部署方案集/devbo
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| 3.3 | 2026-12-16 | T-S4 套件镜像形态：§2.2 改五方案共用套件镜像 `deploy-suite:kit` 标准调用（契约 §1 逐字；旧 `devbox-ssh:kit` 用法段与 v21 kit CMD 遗留注删除），补 /work 强制挂载、HOST_WORK 三级探测（零传参）、端口占用检测（占用重问/`--force-port`）与部署报告自动生成行为说明（契约 §2 锚点）；§2.4/§6.4 部署报告改自动生成口径（ins_write_report 已实装）；§3.2 补套件等价命令与 env 注入仅高级用途注；§6.1/§6.2 补套件等价升级/回滚命令 |
 | 3.2 | 2026-12-16 | GW-6 收口对齐（v26 方案集批次）：主入口 8000→**8001** 全文对齐＋避让规则（总览 §4.3）；容器清单改单容器 standalone 现实形态（删 sidecar 目标态表）；数据落点改**零命名卷**口径（删 `_ts-state` 命名卷记载）；新增 5.0 服务用途与使用方法总览（引总览用途表）、5.7 svc 运维入口（八动作＋退出码）、6.4 部署报告标注（待执行 T-D3）；§2.2 增形态 B 仓内直跑（GW-6 实跑口径）与 kit CMD 遗留注；§2.3 问卷 8 项与 questions.yaml 现行逐字核对一致（已核对）；§3 增 GW-6 S5 实跑命令；§4 容器名 devbox→devbox-ssh、/login 探针改 /（v21 已删会话门路由）、verify 子命令 usage 字面 auth 注记、run-tests.sh 方案根口径、§4.6 svc 验证门槛；§7 增 config.yaml bind 目录坑与 selftest 排查条目 |
 | 3.1 | 2026-12-15 | 网关化决议修订（v22-GW）：问卷 10→8 项（删 DEPLOY_ENABLE_DSH/DEPLOY_ENABLE_MAGPIE，DSH 与 Magpie 改独立方案）；容器清单删 devbox-magpie；端口表/验证/日常使用删全部 DSH/Magpie 断言；新增 5.6 相关方案速查表；对外入口统一由 devbox-gw 网关代理（目标态见 devbox-gw 使用手册） |
 | 3.1 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：实装问卷 8 项顺序、幂等菜单字面、快照落位与 `--rollback`、verify 薄壳随产物落位（`<DEPLOY_DIR>/verify.sh`）、摘要三段式与打码、容器名/卷名派生口径按实装核销；TS_AUTHKEY 不属本方案问卷 |

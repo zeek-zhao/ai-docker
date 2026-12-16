@@ -3,7 +3,7 @@
 | 条目 | 内容 |
 |---|---|
 | 文档编号 | `docs/使用手册/mcp-gw-使用手册.md` |
-| 版本 | v2.3（v24 契约=现役对齐 + GW-6 实证口径修订） |
+| 版本 | v2.4（T-S4 套件镜像形态对齐） |
 | 日期 | 2026-12-16 |
 | 状态 | 生效——本手册即 mcp-gw kit 一键部署的验收标准（docs/规范/24 §1） |
 | 编制 | zeek.zhao |
@@ -82,14 +82,31 @@ config:
 
 ## 2 一键部署（交互问卷）
 
-### 2.1 命令
+### 2.1 命令（套件镜像标准调用）
+
+五方案共用单一**套件镜像** `ghcr.io/zeek-zhao/deploy-suite:kit`（每方案不再各有部署器镜像，交付形态详见《部署方案集》README §6）。标准调用命令（契约 §1 逐字）：
 
 ```bash
-docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/zeek-zhao/mcp-gw:kit
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work [-v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro] ghcr.io/zeek-zhao/deploy-suite:kit [--scheme <ID>]
 ```
 
-安装器在 kit 容器内运行，经挂载的 docker.sock 在**宿主**落位 `DEPLOY_DIR` 并拉起 mcp-gw 栈；结束后 kit 容器即焚（`--rm`），落位物全部留在宿主。
+本方案即 `--scheme mcp-gw`（省略 `--scheme` 进入交互选单 `==== 一键部署 · 请选择方案 ====`）：
+
+```bash
+# 示例：部署根 ~/my-deploy
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/my-deploy:/work \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme mcp-gw
+```
+
+安装器启动行为（契约 §2 行为锚点）：
+
+- **/work 强制挂载**：`<部署根>` 缺失时打印 `未检测到 /work 挂载`（含正确 `-v` 命令）并以非 0 退出。
+- **HOST_WORK 三级自动探测（用户零传参）**：env `HOST_WORK` 显式指定 → 部署目录 ancestor 反查 → mountinfo；成功打印 `宿主 WORK=<绝对路径>`，三级全失败打印 `无法定位宿主 WORK` 退出非 0。问卷 `DEPLOY_DIR` 建议答 `/work/mcp-gw`（宿主侧产物落 `<部署根>/mcp-gw`；套件自动按宿主 UID/GID 归还产物归属）。
+- **端口占用检测**：questions.yaml 全部 `validate:port` 问项（`DEPLOY_LISTEN_PORT` 与三步动态端口段）渲染前经 `/dev/tcp` 试探＋`ss -tln` 双口径探测宿主侧占用，命中打印 `端口 <N> 已被占用` 并重新提问该项；确需跳过检测可加 `--force-port`（高级）。
+- **部署完成**：打印 `部署完成` 摘要，产物清单含 `reports/` 行；部署报告自动生成于 `<部署根>/reports/部署报告-<时间戳>.md`（`ins_write_report`，已实装）。
+
+**仓内直跑形态**（已克隆仓库时的等价入口，安装器同源）：`bash common/deploy/install.sh --scheme mcp-gw`（交互问卷）；`bash common/deploy/install.sh --list`（列出可装方案）。
 
 ### 2.2 问卷逐项讲解（v24 三步问卷）
 
@@ -113,7 +130,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 
 ### 2.3 安装流程（安装器代劳的动作）
 
-问卷收口 → 落位 `DEPLOY_DIR`（.env(0600) + compose 编排 + 网关配置 config.yaml(0600，gen-config.py 按三步问卷渲染)）→ **services.yaml 派生**（gen-services.py 生成服务清单，svc/自检的事实源）+ **svc 框架落位**（`bin/svc` 入口 + `bin/svc.d/` 插件）→ `docker pull` 运行镜像 → compose 拉起 → 容器健康轮询 → verify 全量探测 → **首轮部署自检**（结果写 `<部署目录>/selftest/results.json`，失败仅显著告警不阻断，见 4.7）→ 打印访问清单（端口 / 各站点端点与实例）。**verify 全量探测存在 FAIL 时安装器判部署未通过（非零退出），不要带病交付；首轮部署自检失败仅显著告警不阻断（见 4.7）。**
+问卷收口 → 落位 `DEPLOY_DIR`（.env(0600) + compose 编排 + 网关配置 config.yaml(0600，gen-config.py 按三步问卷渲染)）→ **services.yaml 派生**（gen-services.py 生成服务清单，svc/自检的事实源）+ **svc 框架落位**（`bin/svc` 入口 + `bin/svc.d/` 插件）→ `docker pull` 运行镜像 → compose 拉起 → 容器健康轮询 → verify 全量探测 → **首轮部署自检**（结果写 `<部署目录>/selftest/results.json`，失败仅显著告警不阻断，见 4.7）→ 打印访问清单（端口 / 各站点端点与实例）→ 部署报告自动生成（`reports/部署报告-<时间戳>.md`，`ins_write_report` 已实装）。**verify 全量探测存在 FAIL 时安装器判部署未通过（非零退出），不要带病交付；首轮部署自检失败仅显著告警不阻断（见 4.7）。**
 
 ### 2.4 重复运行（幂等控制）
 
@@ -140,7 +157,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 
 ### 3.1 文件清单（推荐：凭证不进命令行）
 
-凭证多时建议写 env 文件再 `--env-file` 注入 kit 容器（文件 600 权限，不入库）：
+凭证多时建议写 env 文件再 `--env-file` 注入套件容器（文件 600 权限，不入库）。`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷：
 
 ```bash
 # ~/mcp-gw-e2e.env（600）——示例：gerrit + github 各 1 实例
@@ -155,7 +172,8 @@ DEPLOY_MCPGW_GITHUB_PAT_1=<github_pat>
 
 docker run --rm --env-file ~/mcp-gw-e2e.env \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/zeek-zhao/mcp-gw:kit
+  -v ~/my-deploy:/work \
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme mcp-gw
 ```
 
 ### 3.2 内联注入
@@ -165,6 +183,7 @@ docker run --rm --env-file ~/mcp-gw-e2e.env \
 ```bash
 docker run --rm \
   -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/my-deploy:/work \
   -e DEPLOY_DIR=~/mcp-gw \
   -e DEPLOY_MCPGW_TYPES=gerrit,github \
   -e DEPLOY_MCPGW_GERRIT_BASE_URL_1=<gerrit站点URL> \
@@ -172,7 +191,7 @@ docker run --rm \
   -e DEPLOY_MCPGW_GERRIT_HTTP_PASSWORD_1=<HTTP密码> \
   -e DEPLOY_MCPGW_GITHUB_BASE_URL_1=https://github.com \
   -e DEPLOY_MCPGW_GITHUB_PAT_1=<github_pat> \
-  ghcr.io/zeek-zhao/mcp-gw:kit
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme mcp-gw
 ```
 
 ## 4 部署后验证
@@ -374,7 +393,7 @@ DSH 或 Magpie 也可在各自 MCP 配置中**直接填网关端点** `https://<
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/zeek-zhao/mcp-gw:kit --rollback
+  ghcr.io/zeek-zhao/deploy-suite:kit --scheme mcp-gw --rollback
 ```
 
 实装口径：升级/重置前自动留存快照至 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（内含 `digest`、`env.bak`[0600]、`env.hash`、`compose.yml`）；`--rollback` 或 `bin/svc mcpgw rollback` 取**最新一份**快照按 digest 固定重组栈并还原 `.env`（单级回退；多级回退可手动指定历史快照时间戳目录，自动多级轮转待后续版本）。
@@ -457,6 +476,7 @@ docker exec mcp-gw ls /var/log/mcp-gw/                                     # sup
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v2.4 | 2026-12-16 | T-S4 套件镜像形态：§2.1 命令改五方案共用套件镜像 `deploy-suite:kit` 标准调用（契约 §1 逐字；旧 `mcp-gw:kit` 用法段删除），补 /work 强制挂载、HOST_WORK 三级探测（零传参）、端口占用检测（占用重问/`--force-port`）与部署报告自动生成行为说明（契约 §2 锚点）；§2.3 安装流程补部署报告自动生成（ins_write_report 已实装）；§3.1/§3.2 非交互示例改套件形态并注明 env 注入仅高级用途；§7.3 回滚命令改套件形态 |
 | v1.0 | 2026-12-15 | 骨架版：自 solutions/mcp-gw/docs/使用手册.md 整体上收（10 章模板，deploy-up.sh 口径），内容未改写 |
 | v2.0 | 2026-12-15 | 刀口版重写（docs/规范/24 七章）：kit 一键部署口径；213 现役口径（当时 8443 https、/healthz JSON、管理页 + Admin Token）；备份/还原链 docker exec 化 |
 | v2.1 | 2026-12-15 | installer 对齐销账（feat/v23-installer-final）：幂等菜单字面与非交互口径、快照落位与 `--rollback`、摘要三段式与打码、digest 回滚机制按实装核销；v22-GW 网关化决议修订：新增第 6 章 hub 方式（现役 hub 仅注册 calc 如实标注）；页眉 draft 标注 |
