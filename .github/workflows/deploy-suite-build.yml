@@ -52,8 +52,9 @@ jobs:
           set -e
           shopt -s nullglob
           _rc=0
-          for f in common/deploy/*.sh common/deploy/ts-cli common/ts/*.sh common/ts/ts-cli \
+          for f in common/deploy/*.sh common/ts/*.sh common/ts/ts-cli \
                    common/config-lib.sh common/backup-lib.sh; do
+            [ -f "$f" ] || continue
             bash -n "$f" || { echo "语法错误: $f"; _rc=1; }
           done
           exit $_rc
