@@ -84,9 +84,14 @@ jobs:
             echo "tags=${IMAGE}:ci" >> "$GITHUB_OUTPUT"
             echo "push=false" >> "$GITHUB_OUTPUT"
           elif [ "${GITHUB_REF_NAME}" = "main" ] || [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
-            printf 'imageref=%s/%s:kit\n' "${REG_FULL}" "${IMAGE}" >> "$GITHUB_OUTPUT"
-            printf 'tags=%s/%s:kit\n%s/%s:%s\n' "${REG_FULL}" "${IMAGE}" "${REG_FULL}" "${IMAGE}" "${_date}" >> "$GITHUB_OUTPUT"
-            echo "push=true" >> "$GITHUB_OUTPUT"
+            cat >> "$GITHUB_OUTPUT" <<__TS_EOF
+          imageref=${REG_FULL}/${IMAGE}:kit
+          tags<<__TS_TAGS
+          ${REG_FULL}/${IMAGE}:kit
+          ${REG_FULL}/${IMAGE}:${_date}
+          __TS_TAGS
+          push=true
+          __TS_EOF
           else
             _branch="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
             printf 'imageref=%s/%s:dev-%s\n' "${REG_FULL}" "${IMAGE}" "${_branch}" >> "$GITHUB_OUTPUT"
