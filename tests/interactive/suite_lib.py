@@ -352,6 +352,8 @@ class Dind:
 
     def down(self):
         docker_host(["rm", "-f", self.name], timeout=180)
+        # 工作卷随 dind 容器销毁；尽力而为（被占用时留给 docker 自动回收）
+        docker_host(["volume", "rm", self.work_volume], timeout=60)
 
     def __enter__(self):
         self.up()
