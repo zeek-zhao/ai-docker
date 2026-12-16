@@ -48,6 +48,8 @@ while [ $# -gt 0 ]; do
     --out)
       [ $# -ge 2 ] || { echo "[gw-render] --out 缺参数" >&2; exit 2; }
       OUT="$2"; shift 2 ;;
+    --once) shift ;;   # GW-2 契约兼容：gw-entrypoint.sh 首渲染以 --once 调用（幂等 no-op，GW-6 核销修正——
+                       # 旧版参数解析器不识别 --once 会 rc2 退出，首渲染永远走失败分支）
     -h|--help) usage; exit 0 ;;
     *) echo "[gw-render] 未知参数：$1（--help 看用法）" >&2; exit 2 ;;
   esac

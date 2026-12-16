@@ -56,6 +56,26 @@ TS_AUTHKEY="${TS_AUTHKEY:-${DEPLOY_TS_AUTHKEY:-}}"
 export TS_AUTHKEY
 export TS_NODE_NAME="${TS_NODE_NAME:-${DEPLOY_TS_NODE_NAME}}"
 
+# ---- TLS 自签对（GW-6 真机核销：网关不跑 devbox entrypoint.d 链，
+# gw-render 固定指令 tls /var/lib/devbox/tls/{cert,key}.pem——文件指令对任意 host 生效，
+# SAN 记录 LAN/TS 入口便于链路排查；已存在则不覆盖）----
+TLS_DIR=/var/lib/devbox/tls
+if [ ! -s "${TLS_DIR}/cert.pem" ] || [ ! -s "${TLS_DIR}/key.pem" ]; then
+  mkdir -p "${TLS_DIR}"
+  _san="IP:127.0.0.1,DNS:localhost"
+  [ -n "${LAN_IP:-}" ] && _san="${_san},IP:${LAN_IP}"
+  [ -n "${TS_IP:-}" ] && _san="${_san},IP:${TS_IP}"
+  [ -n "${TS_NAME:-}" ] && _san="${_san},DNS:${TS_NAME}"
+  if openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+      -keyout "${TLS_DIR}/key.pem" -out "${TLS_DIR}/cert.pem" \
+      -subj "/CN=devbox" -addext "subjectAltName=${_san}" >/dev/null 2>&1; then
+    chmod 600 "${TLS_DIR}/key.pem"
+    log "TLS 自签对已生成：${TLS_DIR}/（SAN=${_san}）"
+  else
+    log "警告：TLS 自签对生成失败（openssl 缺席？）——caddy tls 指令将缺文件，按需挂载证书"
+  fi
+fi
+
 # ---- ③ 渲染 supervisord 编排 ----
 mkdir -p "${RUN_DIR}"
 TMPL="${GW_ROOT}/supervisord.conf.tmpl"
