@@ -1,7 +1,11 @@
 #!/usr/bin/env bats
 # =============================================================================
 # gc-report.bats —— gc-tags.sh --report 报表模式单测（W0-7 / IMG-05 公共部分）
-# 版本：v1.0 · 2026-12-15 · 维护人：zeek.zhao
+# 版本：v1.1 · 2026-12-16 · 维护人：zeek.zhao
+#   v1.1（AN-09 / §3 B2）：KEEP 配置化用例 8 例——keep=5 通道行为/缺省回退告警/
+#   --keep 覆盖优先级/仓内策略自动发现/删除模式 packages 驱动/包缺省回落/
+#   --keep 覆盖删除模式/遗留 KEEP 环境变量兼容；夹具 gc-policy-keep5.yaml、
+#   gc-policy-default5.yaml；列头改「按每通道保留规则」（通道保留数可配置）。
 # 口径依据：docs/01 §11.1/§11.2（每 tag 通道独立计数滚动保留 3；rolling 别名豁免；
 #   patrol 报表供人工确认后另行清理）、docs/10.3 §4/§9、docs/20 §4.1.11。
 # 离线原理：GC_VERSIONS_FILE 注入与 REST /versions 同构的版本对象数组跳过 API；
@@ -40,7 +44,7 @@ no_table() { ! printf '%s\n' "$1" | grep -q '^|'; }
   [ -n "$HDR" ]
   COLS="$(printf '%s\n' "$HDR" | awk -F'|' '{print NF-2}')"
   [ "$COLS" -eq 5 ]
-  printf '%s\n' "$output" | grep -F '| 到期判定（按每通道保留 3 规则） | 建议动作 |'
+  printf '%s\n' "$output" | grep -F '| 到期判定（按每通道保留规则） | 建议动作 |'
 }
 
 @test "report: 7 个同通道快照 → 保留 3 删除 4，另 1 rolling 别名豁免（计数行）" {
@@ -152,4 +156,72 @@ no_table() { ! printf '%s\n' "$1" | grep -q '^|'; }
   [ "$status" -eq 0 ]
   [[ "$output" == *'候选 4，保留最近 3'* ]]
   [ "$(dels)" -eq 1 ]
+}
+
+# ---- AN-09（docs/tasks/真机切换与遗留收口方案-20261216.md §3 B2）：KEEP 配置化 ----
+# 优先级口径：--keep 参数 > KEEP 环境变量（遗留兼容）> gc-policy.yaml > 缺省回退 3（告警）
+
+@test "policy: keep=5 通道行为——snap:stable 通道保留 5 删除 2（gc-policy 配置驱动）" {
+  export GC_POLICY_PATH="${FIX}/gc-policy-keep5.yaml"
+  run bash "${E}/gc-tags.sh" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'保留 5，删除 2，豁免 1'* ]]
+  printf '%s\n' "$output" | grep -F '| `devbox-ssh:stable-20261204-0100` | 快照（stable-*） | 2026-12-04T01:05:00Z | 保留（通道内第 4 新，≤保留 5） | 无需动作 |'
+  printf '%s\n' "$output" | grep -F '| `devbox-ssh:stable-20261202-0100` | 快照（stable-*） | 2026-12-02T01:05:00Z | 到期（通道内第 6 新，超出保留 5） | 人工确认后另行清理 |'
+}
+
+@test "policy: 缺省回退——策略文件不可读时告警并回退 KEEP=3（行为同硬编码期）" {
+  export GC_POLICY_PATH="${TMP_GC}/no-such-gc-policy.yaml"
+  run bash "${E}/gc-tags.sh" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'回退缺省 KEEP=3'* ]]
+  [[ "$output" == *'保留 3，删除 4，豁免 1'* ]]
+}
+
+@test "policy: --keep 覆盖优先级高于 gc-policy 配置（--keep 2 压过通道 keep 5）" {
+  export GC_POLICY_PATH="${FIX}/gc-policy-keep5.yaml"
+  run bash "${E}/gc-tags.sh" --report --keep 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'保留 2，删除 5，豁免 1'* ]]
+}
+
+@test "policy: 仓内策略自动发现——不设 GC_POLICY_PATH 时按脚本位置回溯仓库 config/gc-policy.yaml（缺省 3，无告警）" {
+  run bash "${E}/gc-tags.sh" --report
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'保留 3，删除 4，豁免 1'* ]]
+  ! printf '%s\n' "$output" | grep -q '回退缺省'
+}
+
+@test "policy: 删除模式配置驱动——packages.devbox-ssh=5 → 候选 2、DELETE 恰 2" {
+  export GC_POLICY_PATH="${FIX}/gc-policy-default5.yaml"
+  run bash "${E}/gc-tags.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'候选 2，保留最近 5'* ]]
+  [ "$(dels)" -eq 2 ]
+}
+
+@test "policy: 删除模式缺省回落——包未列入 packages 时取 default_keep=5（GC_PKG=magpie）" {
+  export GC_PKG="magpie"
+  export GC_POLICY_PATH="${FIX}/gc-policy-default5.yaml"
+  run bash "${E}/gc-tags.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'候选 2，保留最近 5'* ]]
+  [ "$(dels)" -eq 2 ]
+}
+
+@test "policy: --keep 覆盖删除模式（--keep 9 压过 default_keep=5 → 零删除）" {
+  export GC_POLICY_PATH="${FIX}/gc-policy-default5.yaml"
+  run bash "${E}/gc-tags.sh" --keep 9
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'无需回收'* ]]
+  [ "$(dels)" -eq 0 ]
+}
+
+@test "policy: 遗留 KEEP 环境变量兼容——压过 gc-policy 配置（KEEP=4 → 候选 3）" {
+  export GC_POLICY_PATH="${FIX}/gc-policy-default5.yaml"
+  export KEEP=4
+  run bash "${E}/gc-tags.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'候选 3，保留最近 4'* ]]
+  [ "$(dels)" -eq 3 ]
 }

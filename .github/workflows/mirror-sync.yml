@@ -4,7 +4,8 @@
 #   · ghcr.io/yetone/magpie 稳定版（stable release tag + 镜像 semver tag 兜底）→ 自研构建（官方 + 插件烘焙）→ ghcr/zeek-zhao/magpie:{stable,<ver>-<日期到分>}（D6；v15 复核 2.5：弃 latest 滚动通道）
 #   · 结果写回 solutions/devbox-ssh/config/mirrors.lock.json（digest 锁定，D7）
 #   · SV-4（E 分支决议=A 方案）：周巡 available-upgrade 标记写备份仓（部署侧 svc
-#     upgrade --check 拉取落部署目录）+ dsh/magpie 版本 tag GC（保留最新 3 + latest）
+#     upgrade --check 拉取落部署目录）+ dsh/magpie 版本 tag GC（保留数由
+#     config/gc-policy.yaml 驱动，AN-09；+ latest 保护）
 #   · 失败只告警不阻断主构建（与 local-ci 的 continue-on-error 口径一致）
 # 触发：schedule nightly 02:20 UTC + workflow_dispatch
 # =============================================================================
@@ -380,7 +381,7 @@ jobs:
           fi
           rm -rf "$WORK"
 
-  # ---- SV-4（E 分支决议）：kit 版本 tag GC——dsh/magpie 版本 tag 保留最新 3 个 + latest ----
+  # ---- SV-4（E 分支决议）：kit 版本 tag GC——dsh/magpie 版本 tag 滚动保留（数由 config/gc-policy.yaml 驱动，AN-09）+ latest ----
   gc-version-tags:
     needs: [sync-tailscale, build-magpie]
     if: always() && !cancelled()
@@ -389,19 +390,19 @@ jobs:
       matrix:
         include:
           - pkg: devbox-dsh
-            protect: "^(dsh|latest)$"          # 滚动别名 dsh + latest 保护，版本快照滚动保留 3
+            protect: "^(dsh|latest)$"          # 滚动别名 dsh + latest 保护，版本快照滚动保留（数见 config/gc-policy.yaml）
           - pkg: magpie
             protect: "^(magpie|stable|latest)$" # 滚动别名 magpie/stable + latest 保护（v15 弃 latest 但仍保全）
     steps:
       - uses: actions/checkout@v4
         with: {ref: main}
 
-      - name: 版本 tag GC（保留最新 3 个 + latest）
+      - name: 版本 tag GC（保留数由 config/gc-policy.yaml 驱动 + latest 保护）
         env:
           GH_TOKEN: ${{ secrets.REGISTRY_PAT }}   # user 命名空间包 REST 必须 user PAT（GITHUB_TOKEN 仅 docker 推拉权限）
           GC_PKG: ${{ matrix.pkg }}
           GC_PROTECT_REGEX: ${{ matrix.protect }}
-          KEEP: '3'   # 硬编码延续 devbox-gw-build.yml 现状（AN-09 已登记的通用债）
+          GC_POLICY_PATH: ${{ github.workspace }}/config/gc-policy.yaml   # AN-09 清偿（§3 B2）：保留策略单一来源 gc-policy.yaml，不再硬编码 KEEP='3'
         run: |
           set -euo pipefail
           # 权限不足仅告警不阻断（gc-tags.sh delete 模式单版本失败打印 WARN 继续）
