@@ -90,11 +90,11 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 bash common/deploy/install.sh --list                 # 列出可装方案
 ```
 
-### 2.3 交互问卷逐项讲解（与 questions.yaml schema v1 逐字一致）
+### 2.3 交互问卷逐项讲解（与 questions.yaml 逐字一致，v28 口径）
 
 | # | 变量 | 默认 | 填写指引 |
 |---|---|---|---|
-| 1 | `DEPLOY_DIR` | `~/magpie-gw` | 部署目录，产物落位处 |
+| 1 | `DEPLOY_DIR` | kit 形态 `/work/<方案ID>`（-v 挂载根）；仓内直跑形态 `$PWD` | 部署目录，产物落位处 |
 | 2 | `DEPLOY_ENABLE_TAILSCALE` | `1` | 0 = 纯 LAN 面，跳过第 3 项 |
 | 3 | `DEPLOY_TS_AUTHKEY` | （空） | tailnet 级共用 authkey；TS=1 必填；**可从 ts_token 文件取值**（§2.2 挂载行；文件两键 `TS_AUTHKEY` / `TS_API_KEY`） |
 | 4 | `DEPLOY_GW_IMAGE` | `ghcr.io/zeek-zhao/devbox-gw:latest` | 生产建议日期形态 tag（如 `gw-20261216-0920`） |
@@ -104,42 +104,22 @@ bash common/deploy/install.sh --list                 # 列出可装方案
 | 8 | `DEPLOY_HELP_PASSWORD` | auto | `/help` 页密码（自动生成 bcrypt 哈希） |
 | 9 | `DEPLOY_BACKUP_REPO` | （空） | `owner/repo`；留空跳过备份标记通道 |
 | 10 | `DEPLOY_IMAGE_TAG` | `latest` | magpie 应用镜像 tag（现役 stable 通道） |
+| 11 | `DEPLOY_IMAGE_MIRROR` | 空（回车 = GitHub 官方源） | 镜像拉取源：回车直连 `ghcr.io`；`1`=ghcr.1ms.run、`2`=ghcr.dockerproxy.net（2026-12-17 实测可用，仅直连不畅时需要，可用性与本地网络有关）；或直接输入 ghcr 代理域名。应用镜像与网关镜像（第 4 项）前缀一并替换 |
 
 ### 2.4 问卷结束后的自动流程
 
 派生 LAN/TS 三件与 glue 落位 → 渲染 `compose.yml`+`.env`(0600)+`proxies.yaml` → 生成 `services.yaml` → 落位 `bin/svc` 与 `bin/svc.d/magpie.sh` → 拍快照（镜像 digest+env 哈希）→ `up -d` 等 healthy → 输出摘要（产物清单含 `reports/` 行/访问地址/快照数）；部署报告自动生成于 `<DEPLOY_DIR>/reports/部署报告-<时间戳>.md`（`ins_write_report`，已实装，问卷摘要凭证脱敏）。
 
-## 3 非交互部署
+## 3 部署后验证
 
-### 3.1 DEPLOY_* 环境变量表
-
-与 §2.3 十项同名同义；另有：`DEPLOY_GH_TOKEN`（可选，备份仓凭证）、`DEPLOY_TS_NODE_NAME`（固定 `magpie-gw`）、`DEPLOY_LAN_IP`/`DEPLOY_TS_IP`/`DEPLOY_TS_NAME`（自动探测）、`DEPLOY_GLUE_MOUNT`、`DEPLOY_CADDY_GATEWAY_KEYS`、`DEPLOY_HELP_HASH_BCRYPT`（均为框架派生，无需手填）。
-
-### 3.2 非交互示例
-
-> 套件镜像形态等价命令：`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work -e DEPLOY_NONINTERACTIVE=1 ghcr.io/zeek-zhao/deploy-suite:kit --scheme magpie-gw`（env 随 `-e`/`--env-file` 注入）。`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷。
-
-```bash
-DEPLOY_DIR=~/magpie-gw DEPLOY_ENABLE_TAILSCALE=1 \
-DEPLOY_TS_AUTHKEY=tskey-auth-xxxx \
-DEPLOY_GW_PORT=8443 DEPLOY_MAGPIE_WEB_KEY=auto \
-DEPLOY_MAGPIE_GATEWAY_KEY=auto DEPLOY_HELP_PASSWORD=auto \
-DEPLOY_BACKUP_REPO='zeek-zhao/dev-magpie-backup' DEPLOY_IMAGE_TAG=latest \
-./common/deploy/install.sh --scheme magpie-gw --non-interactive
-```
-
-`auto` = 安装器生成；`DEPLOY_ENABLE_TAILSCALE=0` 时省略 authkey（自动跳过）。
-
-## 4 部署后验证
-
-### 4.1 容器状态
+### 3.1 容器状态
 
 ```bash
 cd ~/magpie-gw && docker compose ps
 # 预期：magpie-gw-gateway、magpie-gw 两行 STATUS 均含 (healthy)
 ```
 
-### 4.2 浏览器访问点
+### 3.2 浏览器访问点
 
 | 检查 | 地址 | 预期 |
 |---|---|---|
@@ -148,7 +128,7 @@ cd ~/magpie-gw && docker compose ps
 | 面板 | `…/magpie/` → 带 `?k=<web_key>` | 303 → 登录后 200，管理页可见网关 status=connected（GW-6 已录） |
 | /help | `…/help/` | 401 → 输入 help_user+密码后 200（含「常用直达」） |
 
-### 4.3 curl 验证
+### 3.3 curl 验证
 
 ```bash
 curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/magpie/                # 预期 303
@@ -158,7 +138,7 @@ docker exec magpie-gw curl -s -o /dev/null -w '%{http_code}\n' \
   "http://127.0.0.1:3425/v1/models?k=<caller-key>"                                      # 栈内探针，预期 200
 ```
 
-### 4.4 svc 自检与 verify.sh
+### 3.4 svc 自检与 verify.sh
 
 ```bash
 cd ~/magpie-gw
@@ -168,9 +148,9 @@ cd ~/magpie-gw
 
 仓内 `verify.sh`（六模式 reach/panel/gateway/model/mcp/help）**需先落位 `deploy/config.yaml`**（v24 安装器不生成；`tools/ops/fetch-config.sh` 自备份仓拉取或手工落位），否则 FATAL 退出——如实标注，配置来源自动化为待办批次。
 
-## 5 日常使用
+## 4 日常使用
 
-### 5.1 svc 服务清单与常用动作
+### 4.1 svc 服务清单与常用动作
 
 **服务清单**（`services.yaml` 派生面）：
 
@@ -194,7 +174,7 @@ cd ~/magpie-gw
 
 **selftest**：`svc test` 结果写 `<部署目录>/selftest/results.json`；L1 有失败则 L2 整级 SKIP 且 rc=1。
 
-### 5.2 入口与凭证获取
+### 4.2 入口与凭证获取
 
 | 凭证 | 用途 | 获取 |
 |---|---|---|
@@ -203,7 +183,7 @@ cd ~/magpie-gw
 | help_user + help 密码 | `/help` 门 | `.env` 对应变量 |
 | TS 短域名/IPv4 | 远端入口 | `docker exec magpie-gw-gateway tailscale ip -4` |
 
-### 5.3 magpie hub 与消费关系
+### 4.3 magpie hub 与消费关系
 
 Magpie 供应商池（上游账号 OAuth、模型聚合）**经面板配置**（`…/magpie/` 登录后操作），`/v1` 与 `/mcp` 由网关 Bearer 门 + magpie 内部校验双层把关。消费方：
 
@@ -211,23 +191,21 @@ Magpie 供应商池（上游账号 OAuth、模型聚合）**经面板配置**（
 - **mcp-gw**：与 magpie hub 的注册关系未见显式核录，**<待实勘②>** 同批核录；
 - 依赖顺序与失败影响见总览 §5/§6（magpie 不可用 → 面板/API 不可用 + devbox-dsh 上游落空）。
 
-### 5.4 日常操作示例
+### 4.4 日常操作示例
 
 ```bash
-# 换 magpie 镜像 tag（stable 通道跟进）
-sed -i 's/^DEPLOY_IMAGE_TAG=.*/DEPLOY_IMAGE_TAG=<新tag>/' .env && \
-  ./common/deploy/install.sh --scheme magpie-gw --non-interactive
+# 换 magpie 镜像 tag（stable 通道跟进）：重跑安装器选 [U] 升级，镜像 tag 问项答新 tag
 # 备份标记通道检查（需 DEPLOY_GH_TOKEN；svc upgrade (SV-4) 在役）
 ./bin/svc all upgrade --check
 ```
 
-## 6 升级与回滚
+## 5 升级与回滚
 
-### 6.1 升级
+### 5.1 升级
 
-重复运行安装器（同参数或 `--upgrade`）即原地升级：重渲染产物、拉新镜像、重建容器；**三个外部固定名卷不动，数据与 TS 节点身份全保留**。`svc upgrade`（SV-4 标记通道）绿=升级+L1，红=自动回滚；`--check` 需备份仓凭证。套件形态等价：重跑 §2.2 标准命令选 `[U]升级`，非交互显式 `--upgrade`。
+重复运行安装器（同参数或 `--upgrade`）即原地升级：重渲染产物、拉新镜像、重建容器；**三个外部固定名卷不动，数据与 TS 节点身份全保留**。`svc upgrade`（SV-4 标记通道）绿=升级+L1，红=自动回滚；`--check` 需备份仓凭证。套件形态等价：重跑 §2.2 标准命令选 `[U]升级`。
 
-### 6.2 回滚
+### 5.2 回滚
 
 ```bash
 # 套件镜像形态：docker run ... deploy-suite:kit --scheme magpie-gw --rollback
@@ -236,7 +214,7 @@ sed -i 's/^DEPLOY_IMAGE_TAG=.*/DEPLOY_IMAGE_TAG=<新tag>/' .env && \
 
 取最近快照（`installer-snapshots/<时间戳>/`：镜像 digest + env 哈希）回锚重建，回滚后自动 L1。
 
-### 6.3 拆除与数据边界
+### 5.3 拆除与数据边界
 
 ```bash
 ./bin/svc all undeploy --yes    # down --volumes；外部固定名卷不删除，重部署自动复用
@@ -246,7 +224,7 @@ docker volume rm magpie-gw_magpie-gw-ts-state magpie-gw_magpie-gw-data magpie-gw
 # 并在 TS 管理台移除 magpie-gw 节点、清理部署目录
 ```
 
-## 7 故障排查
+## 6 故障排查
 
 | 现象 | 处置 |
 |---|---|

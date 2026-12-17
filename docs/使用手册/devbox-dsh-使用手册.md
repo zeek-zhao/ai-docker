@@ -38,12 +38,12 @@ devbox-dsh ＝「**基座 + DSH 组件 + Magpie 上游接线**的应用容器」
 | Web 终端 | `/term` | 7681 | ttyd 终端，Headless 模式入口之一 |
 | 文件共享 | `/file-share` | 8081 | filebrowser |
 | 系统视图 | `/sys-share` | 8082 | filebrowser（系统侧视图） |
-| SSH | 容器 22 | 宿主映射 <待实勘> | `${DEPLOY_SSH_PORT:-2222}:22`；改端口在 `<DEPLOY_DIR>/.env` 设 `DEPLOY_SSH_PORT` 后 `docker compose up -d --force-recreate` |
+| SSH | 容器 22 | 宿主映射 <待实勘> | `${DEPLOY_SSH_PORT:-2222}:22`（T-D4 首次部署按避让规则实定：改值或置 0 关闭映射） |
 | Magpie 上游 | 栈外直连 | 3425（magpie-gw 栈内） | **不在本栈**：`/v1` 模型 API ＋ `/mcp/magpie/hub/dsh` MCP hub，经 `DEPLOY_MAGPIE_UPSTREAM` 接线（见 1.4） |
 
 ### 1.3 与 devbox-ssh 的关系（镜像分层链）
 
-`ghcr.io/zeek-zhao/devbox-dsh` 镜像按分层链 `devbox-dsh → devbox-ssh:ssh → base / toolchain / core` 构建（下游 FROM 上游 **digest 固定**）：基座提供 Caddy / auth-gate / HomePage / ttyd / filebrowser / sshd 等服务面与工具链，本方案只叠加 DSH 全局安装、档案种子（settings.yaml / cordis.patch.yml / plugin-sources.yaml）、启动钩子与插件清单。对读者而言**一个镜像装齐全部**；分层细节仅在升级/回滚（第 6 章）与镜像排障时需要（见部署方案 §6.1/§7）。
+`ghcr.io/zeek-zhao/devbox-dsh` 镜像按分层链 `devbox-dsh → devbox-ssh:ssh → base / toolchain / core` 构建（下游 FROM 上游 **digest 固定**）：基座提供 Caddy / auth-gate / HomePage / ttyd / filebrowser / sshd 等服务面与工具链，本方案只叠加 DSH 全局安装、档案种子（settings.yaml / cordis.patch.yml / plugin-sources.yaml）、启动钩子与插件清单。对读者而言**一个镜像装齐全部**；分层细节仅在升级/回滚（第 5 章）与镜像排障时需要（见部署方案 §6.1/§7）。
 
 ### 1.4 与 magpie 的关系（模型上游，依赖 magpie-gw 栈先行）
 
@@ -64,7 +64,7 @@ DSH 自身不带模型。**前置依赖：magpie-gw 栈已部署且在役**（�
 | 端口 | `DEPLOY_DSH_PORT`（默认 8000）未被占用（8000 归 devbox-gw，须避让）；SSH 映射端口 <待实勘> |
 | 磁盘 | 预留数 GB（镜像拉取 + DSH 档案播种，播种前有 1.2× 空间预检） |
 | 网络 | 可达 ghcr.io（拉镜像）；上游可达（见 1.4）；浏览器可达 `<宿主IP>:<DEPLOY_DSH_PORT>` |
-| DSH 版本 | 0.2.2-rc.5（历史镜像实测，随镜像交付，见第 6 章升级口径） |
+| DSH 版本 | 0.2.2-rc.5（历史镜像实测，随镜像交付，见第 5 章升级口径） |
 | 内置插件 | 22 项清单随镜像交付，构建期按 DSH 版本自动匹配兼容版本 |
 
 ---
@@ -94,7 +94,7 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 - **/work 强制挂载**：`<部署根>` 缺失时打印 `未检测到 /work 挂载`（含正确 `-v` 命令）并以非 0 退出。
 - **HOST_WORK 三级自动探测（用户零传参）**：env `HOST_WORK` 显式指定 → 部署目录 ancestor 反查 → mountinfo；成功打印 `宿主 WORK=<绝对路径>`，三级全失败打印 `无法定位宿主 WORK` 退出非 0。问卷 `DEPLOY_DIR` 建议答 `/work/devbox-dsh`（宿主侧产物落 `<部署根>/devbox-dsh`；套件自动按宿主 UID/GID 归还产物归属）。
 - **端口占用检测**：questions.yaml 全部 `validate:port` 问项（`DEPLOY_DSH_PORT`）渲染前经 `/dev/tcp` 试探＋`ss -tln` 双口径探测宿主侧占用，命中打印 `端口 <N> 已被占用` 并重新提问该项（8000 归 devbox-gw，并存时按 2.2 避让）；确需跳过检测可加 `--force-port`（高级）。
-- **ts_token 挂载**（TS 形态建议）：宿主 `/home/jenkins/zeek_work/.secrets/ts_token` 只读挂载为 `/run/secrets/ts_token`；文件不打包入镜像、不入仓；TS_AUTHKEY 可从该文件取值（3.3 口径）。
+- **ts_token 挂载**（TS 形态建议）：宿主 `/home/jenkins/zeek_work/.secrets/ts_token` 只读挂载为 `/run/secrets/ts_token`；文件不打包入镜像、不入仓；TS_AUTHKEY 可从该文件取值（文件不打包入镜像、不入仓；缺失时 sidecar 日志打印交互登录 URL，按 §3.2 步骤①人工完成入网）。
 - **部署完成**：打印 `部署完成` 摘要，产物清单含 `reports/` 行；部署报告自动生成于 `<部署根>/reports/部署报告-<时间戳>.md`（`ins_write_report`，已实装）。
 
 **仓内直跑形态**（已克隆仓库时的等价入口，安装器同源）：
@@ -110,17 +110,18 @@ bash common/deploy/install.sh --scheme devbox-dsh
 - `-v /var/run/docker.sock:...`：安装器经宿主 Docker daemon 在宿主上编排（部署产物落宿主 `DEPLOY_DIR`，不在安装容器内）；
 - 镜像缺失时自动从 ghcr.io 拉取。
 
-### 2.2 问卷逐项讲解（五问，回车即默认值）
+### 2.2 问卷逐项讲解（六问，回车即默认值）
 
 | 问卷项 | 默认值 | 含义 | 修改建议 |
 | --- | --- | --- | --- |
-| `DEPLOY_DIR` | `~/devbox-dsh` | 部署工作目录（宿主路径）：compose、`.env`、`bin/`、数据落位处 | 部署多套实例时换目录隔离 |
+| `DEPLOY_DIR` | kit 形态 `/work/<方案ID>`（-v 挂载根）；仓内直跑形态 `$PWD` | 部署工作目录（宿主路径）：compose、`.env`、`bin/`、数据落位处 | 部署多套实例时换目录隔离 |
 | `DEPLOY_DSH_PORT` | `8000` | Web 页面端口（Caddy；宿主/TS 同端口，sidecar 发布面） | 8000 归 devbox-gw，并存时避让（如 8010）；改动后所有入口路径不变、仅端口变 |
 | `DEPLOY_MAGPIE_UPSTREAM` | `http://magpie:3425` | Magpie 上游基址：`/v1` 与 MCP hub 的上游（**依赖 magpie-gw 栈先行**；跨栈连通 <待实勘④>） | 上游不在默认地址时改其可路由地址 |
 | `DEPLOY_ENABLE_DSH` | `1` | DSH 面板开关：`1` 启用；`0` 时 `/dsh/` 返回 503「DSH 未启用（compose: ENABLE_DSH=1）」 | 暂不用面板、只要基座服务面时置 0 |
-| `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag：`latest` 滚动最新，或 `dsh-<hash12>` 锁定具体 DSH 版本 | 生产建议锁 `dsh-<hash12>`（见第 6 章） |
+| `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag：`latest` 滚动最新，或 `dsh-<hash12>` 锁定具体 DSH 版本 | 生产建议锁 `dsh-<hash12>`（见第 5 章） |
+| `DEPLOY_IMAGE_MIRROR` | 空（回车 = GitHub 官方源） | 镜像拉取源：回车直连 `ghcr.io`；`1`=ghcr.1ms.run、`2`=ghcr.dockerproxy.net（2026-12-17 实测可用，仅直连不畅时需要，可用性与本地网络有关）；或直接输入 ghcr 代理域名 | 套件机直连 ghcr.io 即通，一般回车即可 |
 
-> 问卷之外：`DEPLOY_TS_AUTHKEY`（tailscale 鉴权，模板内部变量）与 `DEPLOY_SSH_PORT`（<待实勘>）需就绪。TS_AUTHKEY **可从 ts_token 文件取值**（§2.1 挂载行，文件两键 `TS_AUTHKEY` / `TS_API_KEY`）；问卷未采集时按 3.1/3.3 口径补充。
+> 问卷之外：TS 形态的鉴权键建议经 §2.1 的 ts_token 文件挂载提供（两键 `TS_AUTHKEY` / `TS_API_KEY`，文件不打包入镜像、不入仓）；文件缺失时 sidecar 日志打印交互登录 URL，按 §3.2 步骤①人工完成入网。
 
 ### 2.3 问卷之后发生什么
 
@@ -128,69 +129,19 @@ bash common/deploy/install.sh --scheme devbox-dsh
 
 ### 2.4 重复运行（幂等）
 
-对已有部署再次运行 2.1 命令，安装器检测到既有部署后提供 **[U] 升级 / [R] 重置 / [V] 查看** 三选一：升级 = 按当前 `DEPLOY_IMAGE_TAG` 拉新镜像重组栈，数据卷与配置不动（详见第 6 章）；重置 = 重新问卷 + 快照留存 + 重组栈（`--force-recreate`），命名卷与数据不动、不删卷。套件形态等价：重跑 §2.1 标准命令选 `[U]升级`，非交互显式 `--upgrade`。
+对已有部署再次运行 2.1 命令，安装器检测到既有部署后提供 **[U] 升级 / [R] 重置 / [V] 查看** 三选一：升级 = 按当前 `DEPLOY_IMAGE_TAG` 拉新镜像重组栈，数据卷与配置不动（详见第 5 章）；重置 = 重新问卷 + 快照留存 + 重组栈（`--force-recreate`），命名卷与数据不动、不删卷。套件形态等价：重跑 §2.1 标准命令选 `[U]升级`。
 
 ---
 
-## 3 非交互部署
-
-### 3.1 DEPLOY_* 参数对照表
-
-环境变量与问卷项**一一同名对应**；全量提供即跳过问卷。全表分三层（详见部署方案 §4.1）：
-
-**问卷契约五项**（与 deploy/questions.yaml 逐字一致）：
-
-| 参数名 | 默认值 | 含义 | 示例 |
-| --- | --- | --- | --- |
-| `DEPLOY_DIR` | `~/devbox-dsh` | 部署工作目录（宿主路径） | `/opt/devbox-dsh` |
-| `DEPLOY_DSH_PORT` | `8000` | Web 页面端口（宿主/TS 同端口） | `8010` |
-| `DEPLOY_MAGPIE_UPSTREAM` | `http://magpie:3425` | Magpie 上游基址（依赖 magpie-gw 在役） | `http://magpie:3425` |
-| `DEPLOY_ENABLE_DSH` | `1` | DSH 面板开关（1 启用 / 0 关闭） | `1` |
-| `DEPLOY_IMAGE_TAG` | `latest` | 应用层镜像 tag | `dsh-9ff5b2c01236` |
-
-**模板内部变量**（compose 模板引用；`DEPLOY_TS_AUTHKEY` 可经 ts_token 文件取值（问卷未采集时按 3.1/3.3 口径补充），其余带默认值，必要时经 `.env` 手工覆写）：
-
-| 参数名 | 默认值 | 含义 |
-| --- | --- | --- |
-| `DEPLOY_TS_AUTHKEY` | 空 | tailscale 鉴权键；空值时 sidecar 日志打印交互登录 URL |
-| `DEPLOY_TS_NODE_NAME` | `devbox-dsh` | TS 节点名 |
-| `DEPLOY_SSH_PORT` | `2222` | SSH 宿主映射端口（<待实勘>，改值或置 0） |
-| `DEPLOY_DEV_USER` | `dev` | 容器内用户名 |
-| `DEV_USER_PASSWORD` / `ROOT_PASSWORD` | 模板内置 | 用户/根密码 |
-
-**框架派生**（安装器注入，无需手填）：`DEPLOY_HOST_DIR` / `DEPLOY_IMAGE`（`仓库:tag`）/ `DEPLOY_UPSTREAM_CONTAINER`（框架默认 `devbox-ssh`，本方案 compose 未消费）。
-
-### 3.2 非交互调用示例
-
-```bash
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  -v ~/my-deploy:/work \
-  -e DEPLOY_NONINTERACTIVE=1 \
-  -e DEPLOY_DIR=~/devbox-dsh \
-  -e DEPLOY_DSH_PORT=8010 \
-  -e DEPLOY_MAGPIE_UPSTREAM=http://magpie:3425 \
-  -e DEPLOY_ENABLE_DSH=1 \
-  -e DEPLOY_IMAGE_TAG=latest \
-  ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-dsh
-```
-
-约定：`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷；全量提供时按上表执行部署，不再询问，仅提供部分变量时缺失项走默认值（与 TTY 回车等效）；无 TTY 需 `DEPLOY_NONINTERACTIVE=1`；方案经 `--scheme` 指定（套件形态；仓内直跑亦可用 `DEPLOY_SOLUTION_ID` 或 `install.sh --scheme`）。答案落盘于 `<DEPLOY_DIR>/.env`，后续升级沿用。
-
-### 3.3 TS_AUTHKEY 补充口径（当前实装）
-
-**首选 ts_token 文件通道（§2.1 挂载行）**：宿主 `.secrets/ts_token`（两键 `TS_AUTHKEY` / `TS_API_KEY`）只读挂载 `/run/secrets/ts_token`，TS_AUTHKEY 从该文件取值（文件不打包入镜像、不入仓）。问卷未采集时的仓内口径：部署产物渲染完成后在 `<DEPLOY_DIR>/.env` 追加 `DEPLOY_TS_AUTHKEY=<key>`，再 `docker compose up -d --force-recreate`；置空则按 4.2 步骤①从 sidecar 日志取交互登录 URL 人工完成。
-
----
-
-## 4 部署后验证
+## 3 部署后验证
 
 > **真机未部署：以下为首次部署的验证口径（契约推导），非实跑记录。**
 
-### 4.1 安装器内置自检
+### 3.1 安装器内置自检
 
 本方案 deploy 目录未带 verify.sh，安装器跳过自检钩子并提示（带 verify.sh 的方案自动执行、失败仅告警不中断部署）。以下 4.2 为手动验证链，每步附预期输出；分级自检详见 `docs/部署方案集/devbox-dsh/测试方案.md`。
 
-### 4.2 手动验证链
+### 3.2 手动验证链
 
 ```bash
 # ① 容器状态：预期两容器均 Up 且 healthy
@@ -228,11 +179,11 @@ docker exec devbox-dsh cat /run/devbox/dsh/url.txt
 4. **服务面抽查**：`https://<宿主IP>:8000/term`（Web 终端）、`/file-share`、`/`（HomePage）应可打开。
 5. **TS 入口**（可选）：`https://<TS节点名>.<tailnet>.ts.net`（经 sidecar 发布，同端口）。
 
-### 4.3 信任来源
+### 3.3 信任来源
 
 从反代域名或新地址访问时，若面板提示「不信任的来源」：查看 `/run/devbox/dsh/trusted-hosts.txt`（容器内），安装器渲染的入口地址已列为信任项；额外信任项经 `DEVBOX_EXTRA_TRUSTED_HOSTS` 注入（该变量不经问卷，需要时手工追加到 `<DEPLOY_DIR>/.env` 后 `docker compose up -d --force-recreate` 生效）。该文件拒绝通配符与 `0.0.0.0`。
 
-### 4.4 版本核对
+### 3.4 版本核对
 
 ```bash
 docker exec devbox-dsh dsh --version        # 预期 0.2.2-rc.5（随 DEPLOY_IMAGE_TAG 而定）
@@ -241,34 +192,34 @@ docker exec devbox-dsh cat /opt/devbox/versions.json
 
 ---
 
-## 5 日常使用
+## 4 日常使用
 
 > svc 统一服务管理入口随部署落位 `<DEPLOY_DIR>/bin/svc`（本方案服务名 `dsh`）：`svc dsh status | test | logs | help`（动作全集与退出码见部署方案 §3.3 与测试方案 §1.1）。
 
-### 5.1 两种使用模式
+### 4.1 两种使用模式
 
 | 模式 | 入口 | 说明 |
 | --- | --- | --- |
 | 经典模式 | 浏览器 `https://<宿主IP>:<DEPLOY_DSH_PORT>/dsh/`（或 TS 入口） | DSH Web 面板：图形化管理会话、选择模型、安装插件/技能、调用 MCP 工具 |
 | Headless 模式 | `/term` Web 终端，或 SSH 进入容器后命令行运行 `dsh` | 与面板共用同一 DSH 档案（`~/.dsh`）：模型、MCP、插件、技能配置一致 |
 
-### 5.2 模型选择
+### 4.2 模型选择
 
 - 模型选择器中 provider 为 **Magpie**；条目形如 `our-free-model/kilo-auto/free`，`our-free-model/…` 即网关侧真实模型 id（无 `magpie/` 前缀）。
 - 默认模型 `our-free-model/kilo-auto/free`；常用代表：`our-free-model/deepseek-v4.1-flash-free`（128K）、`our-free-model/big-pickle`（131K）、`our-free-model/mimo-v2.6-flash-free`（1M，支持图像）、`our-free-model/scaledown/toolcall:free`（1M）。全量 23 个以面板模型选择器为准。
 - 模型清单运行期由 Magpie 面板（Agents UI）管理；容器内种子文件为 `/run/wb-config/dsh/cordis.patch.yml`（只读源），落盘档案 `~/.dsh/cordis.patch.yml`（强推种子 = 删除档案内该文件后重启容器）。
 
-### 5.3 MCP hub
+### 4.3 MCP hub
 
 内置 magpie-mcp 插件已连接 `<MAGPIE 上游>/mcp/magpie/hub/dsh`（streamable-http + Bearer 鉴权）：会话内可直接调用网关侧 MCP 工具。断线按指数退避自动重连（0.5s → 30s，最多 10 次）；超过次数后重启容器重连。注意该 URL **不在 `/v1` 自动迁移范围**——更换 `DEPLOY_MAGPIE_UPSTREAM` 后如遇 MCP 断连，见 7.4。
 
-### 5.4 插件管理
+### 4.4 插件管理
 
 - **安装**：面板内插件市场（索引 `https://dshopen.org/index.json`）检索安装。
 - **内置清单**：镜像内置 22 项插件，构建期由 `gen-dsh-plugin-list.sh` 按 DSH 版本自动匹配兼容版本。
 - **诊断**：插件安装/加载异常时，容器内运行 `dsh-plugin-doctor.sh` 自动归因（权限属主 / registry 网络 / 包兼容 / 残留锁），见 7.5。
 
-### 5.5 凭证与 token
+### 4.5 凭证与 token
 
 ```bash
 docker exec devbox-dsh cat /run/devbox/dsh/url.txt    # DSH 面板免登链接（含 token）
@@ -277,7 +228,7 @@ docker exec devbox-dsh cat /run/devbox/SERVICES.md    # 全部服务入口与凭
 
 凭证一律经环境变量间接引用（如 magpie usage key），不落明文；本文及 `SERVICES.md` 中出现的均为占位符。
 
-### 5.6 常见操作
+### 4.6 常见操作
 
 | 操作 | 命令 |
 | --- | --- |
@@ -291,9 +242,9 @@ docker exec devbox-dsh cat /run/devbox/SERVICES.md    # 全部服务入口与凭
 
 ---
 
-## 6 升级与回滚
+## 5 升级与回滚
 
-### 6.1 升级 = 重复运行安装器
+### 5.1 升级 = 重复运行安装器
 
 DSH 版本随镜像层交付，**没有运行期升级通道**（容器内 `npm -g` 升级 DSH 不持久，容器重建即失效）。升级唯一正道：
 
@@ -304,7 +255,7 @@ DSH 版本随镜像层交付，**没有运行期升级通道**（容器内 `npm 
 
 **镜像分层重建链**：`devbox-dsh → devbox-ssh:ssh → base / toolchain / core`（下游 FROM 上游 digest 固定）。上游基座镜像更新时 CI 自动重建下游并推 tag（ghcr 保留最近 3 版）；**运行侧升级始终走安装器**。
 
-### 6.2 镜像 tag 与版本窗口
+### 5.2 镜像 tag 与版本窗口
 
 | tag 形态 | 含义 |
 | --- | --- |
@@ -314,7 +265,7 @@ DSH 版本随镜像层交付，**没有运行期升级通道**（容器内 `npm 
 
 ghcr 远端按保留策略保留最近 **3** 个版本，即天然回滚窗口；升级前建议用 `docker exec devbox-dsh cat /opt/devbox/versions.json` 记录当前版本与对应 `dsh-<hash12>`。
 
-### 6.3 --rollback
+### 5.3 --rollback
 
 安装器在每次部署前留存快照（镜像 digest + 配置 hash）。对已有部署重跑安装器并附加 `--rollback` 即回到上一快照：
 
@@ -325,15 +276,15 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock \
 
 实装口径：快照落位 `<DEPLOY_DIR>/installer-snapshots/<时间戳>/`（digest/env.bak[0600]/env.hash/compose.yml），`--rollback` 回最新一份（单级，digest 固定重组栈并还原 .env）。更常用的回锚方式：`DEPLOY_IMAGE_TAG` 改回旧 `dsh-<hash12>` 重跑 [U]。
 
-### 6.4 配置与数据保留
+### 5.4 配置与数据保留
 
-升级与回滚**不动**以下内容：`<DEPLOY_DIR>` 内 `.env` / compose（问卷口径延续）、DSH 档案数据（`./data` → 容器 `~/.dsh`：会话、插件、技能）、`./config` / `./mcp-servers` bind、`tailscale-state` 身份卷（预期卷名 `devbox-dsh_tailscale-state`，<待实勘>）。仅 **[R] 重置** 或显式删除卷才会清除。升级完成后按第 4 章验证链复核（重点：4.2 步骤③④⑦ 与模型列表）。
+升级与回滚**不动**以下内容：`<DEPLOY_DIR>` 内 `.env` / compose（问卷口径延续）、DSH 档案数据（`./data` → 容器 `~/.dsh`：会话、插件、技能）、`./config` / `./mcp-servers` bind、`tailscale-state` 身份卷（预期卷名 `devbox-dsh_tailscale-state`，<待实勘>）。仅 **[R] 重置** 或显式删除卷才会清除。升级完成后按第 3 章验证链复核（重点：3.2 步骤③④⑦ 与模型列表）。
 
 ---
 
-## 7 故障排查
+## 6 故障排查
 
-### 7.1 排查工具链
+### 6.1 排查工具链
 
 ```bash
 docker logs --tail 200 devbox-dsh 2>&1 | less    # 入口钩子 + smoke + DSH 启动日志
@@ -343,7 +294,7 @@ docker exec devbox-dsh dsh-plugin-doctor.sh      # 插件故障归因
 curl -k -H "Authorization: Bearer <usage-key>" https://<宿主IP>:8000/v1/...   # 需经网关形态时的可达性抽查
 ```
 
-### 7.2 面板 5xx / 401
+### 6.2 面板 5xx / 401
 
 | 现象 | 原因 | 处置 |
 | --- | --- | --- |
@@ -352,25 +303,25 @@ curl -k -H "Authorization: Bearer <usage-key>" https://<宿主IP>:8000/v1/...   
 | `/dsh/` 401 | 正常门控（未带 token） | 用 `docker exec devbox-dsh cat /run/devbox/dsh/url.txt` 的 token 直开链接 |
 | 提示「不信任的来源」 | 访问来源不在信任清单 | 查 `/run/devbox/dsh/trusted-hosts.txt`；经 `DEVBOX_EXTRA_TRUSTED_HOSTS` 追加 |
 
-### 7.3 模型不出现 / 请求 401
+### 6.3 模型不出现 / 请求 401
 
 | 现象 | 原因 | 处置 |
 | --- | --- | --- |
-| 模型选择器无 `our-free-model/*` 条目 | Magpie 上游不可达（magpie-gw 未在役或网络不通） | 先跑 4.2 步骤④断言；确认 magpie-gw 在役且 `DEPLOY_MAGPIE_UPSTREAM` 正确；跨栈名解析不通（<待实勘④>）→ 按总览 §6.3 网络挂接处置后 `docker compose up -d --force-recreate` |
+| 模型选择器无 `our-free-model/*` 条目 | Magpie 上游不可达（magpie-gw 未在役或网络不通） | 先跑 3.2 步骤④断言；确认 magpie-gw 在役且 `DEPLOY_MAGPIE_UPSTREAM` 正确；跨栈名解析不通（<待实勘④>）→ 按总览 §6.3 网络挂接处置后 `docker compose up -d --force-recreate` |
 | 会话请求 401 | usage key 未注入或失效 | 核对 `<DEPLOY_DIR>/.env` 中 magpie key 变量；重跑安装器重新渲染 |
 | 配置残留 `{{MAGPIE_GW_URL}}` 占位符字样 | 手工改过档案配置、绕过启动渲染 | 还原后 `docker restart devbox-dsh` 让启动钩子重渲染 |
 
-### 7.4 MCP 断连
+### 6.4 MCP 断连
 
 | 现象 | 原因 | 处置 |
 | --- | --- | --- |
 | MCP 工具不可用，报连接失败 | 网关 MCP hub 不可达；或更换上游后 `/mcp/magpie/hub/dsh` URL 未更新（该 URL 不在 `/v1` 自动迁移范围） | 核对 `~/.dsh/cordis.patch.yml` 中 magpie-mcp 的 URL 指向当前上游；自动重连上限 10 次，超限后 `docker restart devbox-dsh` |
 
-### 7.5 插件与权限修复链
+### 6.5 插件与权限修复链
 
 插件安装/加载报错（典型 `EACCES`）→ 容器内运行 `dsh-plugin-doctor.sh`，按其归因处置：权限属主 → `chown -R dev ~/.dsh`（与测试前置自愈同款）；registry 网络 → 检查出口连通；包兼容 → 版本不匹配（内置清单已按 DSH 版本自动匹配，手工安装注意版本）；残留锁 → 按提示清理。仍失败 → 查深度条目。
 
-### 7.6 其他常见条目
+### 6.6 其他常见条目
 
 | 现象 | 处置 |
 | --- | --- |
@@ -379,7 +330,7 @@ curl -k -H "Authorization: Bearer <usage-key>" https://<宿主IP>:8000/v1/...   
 | sidecar 未入网 / 登录 URL 刷屏 | `DEPLOY_TS_AUTHKEY` 缺失或失效 → 按 3.3 补充；身份卷损坏 → 删 `tailscale-state` 卷重挂（节点重新注册） |
 | 端口冲突（8000 被占 / SSH 2222 冲突） | 8000 归 devbox-gw——改 `DEPLOY_DSH_PORT`；SSH 2222 冲突 <待实勘>——改 `DEPLOY_SSH_PORT` 或置 0 关闭映射；全部入口路径不变 |
 
-### 7.7 深度条目（docs/问题/）
+### 6.7 深度条目（docs/问题/）
 
 以下案例位于基线仓库 `docs/问题/`，按现象对号入座：
 

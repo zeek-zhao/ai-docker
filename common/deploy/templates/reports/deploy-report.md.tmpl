@@ -3,7 +3,8 @@ deploy-report.md.tmpl —— 部署报告模板（v26 T-D3，拍板 d：install.
 渲染：installer-lib ins_write_report → <DEPLOY_DIR>/reports/部署报告-<YYYYMMDD-HHMMSS>.md
 占位符：${VAR} 严格替换（ins_envsubst_strict，与 env.tmpl/compose.yml.tmpl 同管线；
   渲染前未定义占位预导出空串）。小节表体由组装好的 INS_REPORT_*_MD 变量整块注入
-  （问卷摘要/各步结果/容器状态/验证清单/告警遗留均为渲染前拼好的 md 片段）。
+  （问卷摘要/各步结果/容器状态/验证清单/告警遗留/各服务使用方式均为渲染前拼好的 md 片段；
+  使用方式章 v28 起自 docs/使用手册「日常使用」章提取，单一事实源）。
 方案级覆盖：solutions/<ID>/deploy/templates/reports/deploy-report.md.tmpl 存在则优先
   （ins_report_resolve_tmpl 解析序：方案级 > 库同目录公共 > kit 公共目录）。
 归档规则：验收流程把报告复制进 docs/部署方案集/<方案ID>/reports/ 入库（仓库不自动写）。
@@ -22,6 +23,7 @@ deploy-report.md.tmpl —— 部署报告模板（v26 T-D3，拍板 d：install.
 | --scheme 参数 | --scheme ${INS_REPORT_SCHEME_ARG} |
 | compose 项目 | ${INS_REPORT_PROJECT} |
 | 部署目录 | ${INS_REPORT_DEPLOY_DIR} |
+| 宿主 WORK | ${INS_REPORT_HOST_WORK} |
 | 安装动作 | ${INS_REPORT_ACTION} |
 
 ## 镜像 digest
@@ -47,6 +49,10 @@ ${INS_REPORT_CONTAINERS_MD}
 ## 验证清单结果
 
 ${INS_REPORT_VERIFY_MD}
+
+## 各服务使用方式
+
+${INS_REPORT_USAGE_MD}
 
 ## 告警与遗留
 

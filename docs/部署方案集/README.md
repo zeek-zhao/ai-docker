@@ -30,11 +30,10 @@ docs/部署方案集/<方案ID>/
 |---|---|---|
 | 1 | 目标与产出 | 本方案装完得到什么：容器清单、端口、数据面（bind/卷）、资源要求 |
 | 2 | 前置条件 | 宿主要求（/dev/net/tun、端口空闲清单）、依赖栈与检查命令、凭证就绪清单 |
-| 3 | 一键部署 | 套件镜像 `deploy-suite:kit` 标准调用（`docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work … deploy-suite:kit --scheme <ID>`，见 §6）交互问卷逐项讲解 + 默认值说明 |
-| 4 | 非交互部署 | DEPLOY_* 环境变量表（参数名/默认值/含义/示例；与 questions.yaml 逐字一致） |
-| 5 | 部署后验证 | verify 用法、浏览器访问点逐项、svc status/test 门槛、健康探针预期 |
-| 6 | 回滚与拆除 | `--rollback` 口径、compose down --volumes 影响面、卷/bind 清除清单（引用总览矩阵） |
-| 7 | 故障排查 | 常见错误→现象→处置；深度条目链接 `docs/问题/` |
+| 3 | 一键部署（交互问卷） | 套件镜像 `deploy-suite:kit` 标准调用（`docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work … deploy-suite:kit --scheme <ID>`，见 §6）交互问卷逐项讲解 + 默认值说明（v28 起只保留交互式一键部署；DEPLOY_* env 注入不入用户文档） |
+| 4 | 部署后验证 | verify 用法、浏览器访问点逐项、svc status/test 门槛、健康探针预期 |
+| 5 | 回滚与拆除 | `--rollback` 口径、compose down --volumes 影响面、卷/bind 清除清单（引用总览矩阵） |
+| 6 | 故障排查 | 常见错误→现象→处置；深度条目链接 `docs/问题/` |
 
 ### 2.2 《测试方案》结构
 
@@ -80,10 +79,10 @@ docs/部署方案集/<方案ID>/
 | 时间 | 部署起止时间（ISO 8601） |
 | 方案 | 方案 ID + 问卷 schema 版本 |
 | 镜像 digest | 各容器镜像 repo:tag 与 digest（内容寻址 tag 如 `ts-20261216-1058`） |
-| 问卷摘要 | DEPLOY_* 生效值清单；**凭证字段只记「已提供/自动生成」，值脱敏** |
+| 问卷摘要 | 问卷生效值清单；**凭证字段只记「已提供/自动生成」，值脱敏** |
 | 各步结果 | installer 步骤（derive→render→up→钩子）逐步通过/失败 |
 | 容器状态表 | docker ps 同口径：容器名/镜像/状态（healthy）/端口发布 |
-| 验证清单结果 | 部署方案第 5 章验证清单逐项结果 + selftest results.json 摘要 |
+| 验证清单结果 | 部署方案部署后验证章验证清单逐项结果 + selftest results.json 摘要；另含「各服务使用方式」章（v28 起） |
 | 告警与遗留 | 非致命告警、跳过项、遗留事项（含 <待实勘> 转正记录） |
 
 ## 5 与其他文档的关系
@@ -130,3 +129,4 @@ docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:
 |---|---|---|
 | v1.0 | 2026-12-16 | 首版：三件套体例、五方案索引、报告归档规则与模板字段（T-D1） |
 | v1.1 | 2026-12-16 | T-S4：新增 §6 交付形态章（deploy-suite:kit 单镜像：内容清单／标准调用命令＝契约 §1 逐字／旧每方案 kit 形态已退役一句带过）；原修订历史顺延为 §7 |
+| v1.2 | 2026-12-17 | v28：§2.1 删「非交互部署」章要求（v28 起用户文档只保留交互式一键部署，DEPLOY_* env 注入不入用户文档），后续章号递减；部署报告字段补「各服务使用方式」章；问卷摘要表述去 DEPLOY_* 前缀 |

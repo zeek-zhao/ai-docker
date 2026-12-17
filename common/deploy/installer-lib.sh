@@ -1572,6 +1572,33 @@ ins_report_warnings_md() { # → stdout：告警与遗留节（ins_warn 收集 +
     printf '%s' "$out"
 }
 
+ins_report_usage_md() { # <solution_dir> <solution_id> → stdout：使用手册「日常使用」章 md 片段
+    # v28：部署报告新增「各服务使用方式」章。数据源＝docs/使用手册/<ID>-使用手册.md 的
+    # 「日常使用」章（单一事实源，渲染时提取，不复制不漂移）；查找序：
+    # kit 形态 ${INS_KIT_ROOT}/docs/使用手册/ > 仓内形态 <repo>/docs/使用手册/。
+    # 找不到手册或章时输出指引行（不阻断报告生成）。
+    local sdir="$1" id="$2" f body lib_dir root
+    lib_dir="$(ins_report_lib_dir)"
+    for f in \
+        "${INS_KIT_ROOT:+${INS_KIT_ROOT}/}docs/使用手册/${id}-使用手册.md" \
+        "${lib_dir%/common/deploy}/docs/使用手册/${id}-使用手册.md" \
+        "$sdir/../../../docs/使用手册/${id}-使用手册.md"; do
+        [ -n "$f" ] && [ -f "$f" ] && break
+        f=""
+    done
+    if [ -z "$f" ]; then
+        printf '（使用手册不在当前交付形态内；请查阅仓库 docs/使用手册/%s-使用手册.md 的「日常使用」章）\n' "$id"
+        return 0
+    fi
+    body="$(awk 'BEGIN{p=0} /^## [0-9]+[ \t]*日常使用/{p=1;next} /^## /{if(p)exit} p{print}' "$f")"
+    if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
+        printf '（%s 内未见「日常使用」章；请查阅 %s）\n' "$f" "$f"
+        return 0
+    fi
+    printf '> 摘自 %s「日常使用」章（单一事实源提取）。\n\n%s\n' "$f" "$body"
+    return 0
+}
+
 ins_write_report_impl() { # <deploy_dir> <solution_dir> <questions.yaml> → 模板渲染落报告；失败 return 非 0
     local dir="$1" sdir="$2" qyaml="$3" tmpl out ts names n
     tmpl="$(ins_report_resolve_tmpl "$sdir")" || { ins_warn "未找到部署报告模板（方案级与公共模板均缺）"; return 1; }
@@ -1587,6 +1614,16 @@ ins_write_report_impl() { # <deploy_dir> <solution_dir> <questions.yaml> → 模
     INS_REPORT_ACTION="${INS_ACTION:-fresh}"
     INS_REPORT_INSTALLER="${INS_LIB_VERSION:-installer}"
     INS_REPORT_TMPL_SRC="$tmpl"
+    # v28 P0-2：宿主 WORK 档位（探测四档如实标注；dind 形态明示宿主=dind 根）
+    if [ "${INS_HOST_WORK_EXPLICIT:-0}" = "1" ]; then
+        INS_REPORT_HOST_WORK="${HOST_WORK:-?}（来源：显式 env）"
+    elif [ "${INS_HOST_WORK_AUTODETECT:-0}" = "1" ]; then
+        INS_REPORT_HOST_WORK="${HOST_WORK:-?}（来源：mountinfo 自动探测）"
+    elif [ "${INS_HOST_WORK_DIND:-0}" = "1" ]; then
+        INS_REPORT_HOST_WORK="/work（dind/同路径挂载形态：宿主=dind 根，bind 源=容器视图）"
+    else
+        INS_REPORT_HOST_WORK="探测失败（bind 源=容器视图；真机部署须显式 -e HOST_WORK=<部署根>）"
+    fi
     INS_REPORT_IMAGES_MD="$(ins_report_images_md "$dir" "${INS_PROJECT:-?}")" \
         || INS_REPORT_IMAGES_MD="| - | （不可得） | docker/compose 均不可用 |"$'\n'
     INS_REPORT_QUESTIONS_MD="$(ins_report_questions_md "$qyaml")" || INS_REPORT_QUESTIONS_MD=""
@@ -1595,9 +1632,10 @@ ins_write_report_impl() { # <deploy_dir> <solution_dir> <questions.yaml> → 模
         || INS_REPORT_CONTAINERS_MD="（容器状态不可得）"$'\n'
     INS_REPORT_VERIFY_MD="$(ins_report_verify_md "$dir")" || INS_REPORT_VERIFY_MD=""
     INS_REPORT_WARNINGS_MD="$(ins_report_warnings_md)" || INS_REPORT_WARNINGS_MD=""
+    INS_REPORT_USAGE_MD="$(ins_report_usage_md "$sdir" "${INS_SOLUTION_ID:-?}")" || INS_REPORT_USAGE_MD=""
     local v
-    for v in TS SOLUTION SCHEME_ARG PROJECT DEPLOY_DIR ACTION INSTALLER TMPL_SRC \
-        IMAGES_MD QUESTIONS_MD STEPS_MD CONTAINERS_MD VERIFY_MD WARNINGS_MD; do
+    for v in TS SOLUTION SCHEME_ARG PROJECT DEPLOY_DIR ACTION INSTALLER TMPL_SRC HOST_WORK \
+        IMAGES_MD QUESTIONS_MD STEPS_MD CONTAINERS_MD VERIFY_MD WARNINGS_MD USAGE_MD; do
         export "INS_REPORT_$v"
     done
     # 模板占位预导出（同 ins_write_env 口径：未定义占位导出空串，严格替换不失败）

@@ -31,13 +31,21 @@
 
 使用者无需克隆本仓库，直接拉镜像即可部署——入口是各方案的使用手册：
 
-| 方案 | 使用手册（部署/配置/验证/升级/排障） | 一键部署 |
-|---|---|---|
-| devbox-ssh | [docs/使用手册/devbox-ssh-使用手册.md](docs/使用手册/devbox-ssh-使用手册.md) | `docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/zeek-zhao/devbox-ssh:kit`（v22 方案五实施中） |
-| devbox-gw | [docs/使用手册/devbox-gw-使用手册.md](docs/使用手册/devbox-gw-使用手册.md) | 同上（kit 镜像） |
-| devbox-dsh | [docs/使用手册/devbox-dsh-使用手册.md](docs/使用手册/devbox-dsh-使用手册.md) | 同上（kit 镜像） |
-| magpie-gw | [docs/使用手册/magpie-gw-使用手册.md](docs/使用手册/magpie-gw-使用手册.md) | 同上（kit 镜像） |
-| mcp-gw | [docs/使用手册/mcp-gw-使用手册.md](docs/使用手册/mcp-gw-使用手册.md) | 同上（kit 镜像） |
+| 方案 | 使用手册（部署/配置/验证/升级/排障） |
+|---|---|
+| devbox-ssh | [docs/使用手册/devbox-ssh-使用手册.md](docs/使用手册/devbox-ssh-使用手册.md) |
+| devbox-gw | [docs/使用手册/devbox-gw-使用手册.md](docs/使用手册/devbox-gw-使用手册.md) |
+| devbox-dsh | [docs/使用手册/devbox-dsh-使用手册.md](docs/使用手册/devbox-dsh-使用手册.md) |
+| magpie-gw | [docs/使用手册/magpie-gw-使用手册.md](docs/使用手册/magpie-gw-使用手册.md) |
+| mcp-gw | [docs/使用手册/mcp-gw-使用手册.md](docs/使用手册/mcp-gw-使用手册.md) |
+
+跨方案部署顺序、依赖与「选项选错会怎样」对照见 [docs/使用手册/总手册-部署关系与依赖.md](docs/使用手册/总手册-部署关系与依赖.md)。
+
+一键部署统一入口（v27 起单一套件镜像，五方案共用；标准调用命令与问卷流程见各方案使用手册第 3 章）：
+
+```bash
+docker run -it --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work ghcr.io/zeek-zhao/deploy-suite:kit
+```
 
 ## 4. 方案索引
 

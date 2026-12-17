@@ -57,6 +57,8 @@ COPY solutions/magpie-gw/deploy/   /kit/solutions/magpie-gw/deploy/
 # magpie glue 源（deploy/derive.sh 候选①：$sdir/../magpie/docker-ofm-plugin.sh）
 COPY solutions/magpie-gw/magpie/   /kit/solutions/magpie-gw/magpie/
 COPY solutions/mcp-gw/deploy/      /kit/solutions/mcp-gw/deploy/
+# v28：使用手册随镜像分发（部署报告「各服务使用方式」章自手册「日常使用」章提取，单一事实源）
+COPY docs/使用手册/ /kit/docs/使用手册/
 
 RUN chmod +x /kit/common/deploy/*.sh /kit/common/deploy/svc /kit/common/ts/*.sh /kit/common/ts/ts-cli 2>/dev/null || true
 

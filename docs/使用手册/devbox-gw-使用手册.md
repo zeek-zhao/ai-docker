@@ -1,6 +1,6 @@
 # devbox-gw 使用手册（通用网关 · GW-6 真机形态）
 
-> 本手册为**现状生效版**（GW-6 真机切换后对齐，2026-12-16）。部署细节与非交互契约见
+> 本手册为**现状生效版**（GW-6 真机切换后对齐，2026-12-16）。部署细节见
 > 《部署方案集/devbox-gw/部署方案》，测试分层见同目录《测试方案》；端口矩阵/部署顺序/
 > 数据卷/凭证链/服务用途表以《部署拓扑与依赖总览》为唯一事实源。
 
@@ -98,8 +98,8 @@
 ### 2.1 前置条件
 
 1. 宿主 Docker 正常（`docker info` 无报错）；`8000` 未被占用且防火墙放行（standalone 必查；sidecar 由上游栈发布）。
-2. 上游容器（`devbox-ssh` 或 `devbox-dsh`）其一在役；**双在役时问卷强制二选一**，非交互部署必须显式 `DEPLOY_UPSTREAM_CONTAINER`。
-3. `DEPLOY_ENABLE_TAILSCALE=1` 时已备 authkey（沿用既有 TS_AUTHKEY 拍板口径；管理台 → Settings → Keys → Generate auth key）。
+2. 上游容器（`devbox-ssh` 或 `devbox-dsh`）其一在役；**双在役时问卷强制二选一**。
+3. 启用 Tailscale（问卷默认启用）时已备 authkey（沿用既有 TS_AUTHKEY 拍板口径；管理台 → Settings → Keys → Generate auth key）。
 
 ### 2.2 安装命令
 
@@ -140,19 +140,18 @@ bash common/deploy/install.sh --list                # 列出可装方案
 | 参数 | 作用 |
 |---|---|
 | `--scheme <方案ID>` | 直选方案（套件形态经镜像参数直传） |
-| `--deploy-dir <目录>` | 覆盖落位目录（缺省 `~/devbox-gw`） |
-| `--non-interactive` / `--yes` | 非交互（配 `-e DEPLOY_*` 注入，缺项取默认值） |
+| `--deploy-dir <目录>` | 覆盖落位目录（缺省＝问卷默认，运行时当前目录） |
 | `--upgrade` / `--reset` / `--rollback` / `--view` | 既有部署动作（见第 6 章） |
 | `--dry-run` | 只渲染 `.env`/`compose.yml` 不拉栈 |
 | `--show-secrets` | 摘要凭证全显（默认打码） |
 
 ### 2.3 交互问卷逐项讲解（与《部署方案》§三同表）
 
-问卷共 9 项；`DEPLOY_ENABLE_TAILSCALE=0`（默认 1）时跳过 TS 三问，实问 6 项：
+问卷共 10 项；启用 Tailscale（默认）时第 4-6 问生效，纯 LAN（答 0）时跳过这三问：
 
 | # | 问卷项（变量） | 默认 | 怎么填 |
 |---|---|---|---|
-| 1 | `DEPLOY_DIR` | `~/devbox-gw` | 部署产物目录；`.env`/`compose.yml`/`proxies.yaml`/`selftest/` 落盘于此，升级/回滚/卸载以它为基准 |
+| 1 | `DEPLOY_DIR` | kit 形态 `/work/<方案ID>`（-v 挂载根）；仓内直跑形态 `$PWD` | 部署产物目录；`.env`/`compose.yml`/`proxies.yaml`/`selftest/` 落盘于此，升级/回滚/卸载以它为基准 |
 | 2 | `DEPLOY_WEB_PORT` | `8000` | Web 入口端口（LAN/TS 变体共用）；standalone=宿主发布端口，sidecar 不发布；冲突按总览避让规则 |
 | 3 | `DEPLOY_ENABLE_TAILSCALE` | `1` | 启用 Tailscale（TS IP + 短域名变体入口）；0=纯 LAN 面（跳过 4-6 问） |
 | 4 | `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填，输入不回显） | 粘贴 authkey；缺失时安装器拒绝继续；**可从 ts_token 文件取值**（§2.2 挂载行；文件两键 `TS_AUTHKEY` / `TS_API_KEY`） |
@@ -160,7 +159,8 @@ bash common/deploy/install.sh --list                # 列出可装方案
 | 6 | `DEPLOY_ENABLE_TS_SERVE` | `1` | TS serve 域名入口（443→8000 复用）；0=仅 8000 直达 |
 | 7 | `DEPLOY_MODE` | `sidecar` | sidecar=共享上游 netns；standalone=独立栈自持发布 8000+SSH |
 | 8 | `DEPLOY_UPSTREAM_CONTAINER` | `devbox`（sidecar 必填） | 上游主容器名；devbox-ssh/devbox-dsh 双在役时安装器强制二选一 |
-| 9 | `DEPLOY_IMAGE_TAG` | `latest` | 镜像 tag；生产建议锁内容 tag 或 digest（见 6.2） |
+| 9 | `DEPLOY_IMAGE_TAG` | `latest` | 镜像 tag；生产建议锁内容 tag 或 digest（见 5.2） |
+| 10 | `DEPLOY_IMAGE_MIRROR` | 空（回车 = GitHub 官方源） | 镜像拉取源：回车直连 `ghcr.io`；`1`=ghcr.1ms.run、`2`=ghcr.dockerproxy.net（2026-12-17 实测可用，仅直连不畅时需要，可用性与本地网络有关）；或直接输入 ghcr 代理域名 |
 
 > `DEPLOY_LAN_IP`/`DEPLOY_TS_IP` 不入问卷：由安装器 `derive.sh` 派生（LAN_IP=宿主主 IP；TS_IP=100 前缀自选；TS=0 归零兜底，宿主无 TS IP 仅告警）。与《部署方案》§三问卷表逐字一致，口径以 questions.yaml 实义为准。
 
@@ -172,51 +172,11 @@ bash common/deploy/install.sh --list                # 列出可装方案
 
 ---
 
-## 3 非交互部署
-
-### 3.1 DEPLOY_* 环境变量表
-
-| 参数名 | 默认值 | 含义 |
-|---|---|---|
-| `DEPLOY_MODE` | `sidecar` | sidecar / standalone |
-| `DEPLOY_UPSTREAM_CONTAINER` | `devbox`（问卷默认） | 上游主容器名（双在役非交互时必填） |
-| `DEPLOY_ENABLE_TAILSCALE` | `1` | TS 开关 |
-| `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填，secret） | Tailscale authkey |
-| `DEPLOY_TS_NODE_NAME` | `devbox-gw` | tailnet 节点名 |
-| `DEPLOY_ENABLE_TS_SERVE` | `1` | serve 443→8000 复用开关 |
-| `DEPLOY_LAN_IP` / `DEPLOY_TS_IP` | derive.sh 派生 | LAN=宿主主 IP；TS=100 前缀自选（可 env 预置覆盖 <待实勘>） |
-| `DEPLOY_WEB_PORT` | `8000` | 主入口端口 |
-| `DEPLOY_SSH_PORT` | `2222` | 仅 standalone 消费 |
-| `DEPLOY_IMAGE_TAG` | `latest` | 镜像 tag（问卷第 9 问） |
-| `DEPLOY_IMAGE` | installer 派生 `<repo>:<IMAGE_TAG>` | 镜像引用整体覆盖（digest 回锚用，见 6.2） |
-
-### 3.2 非交互示例
-
-> 套件镜像形态等价命令：`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v <部署根>:/work -e DEPLOY_NONINTERACTIVE=1 ghcr.io/zeek-zhao/deploy-suite:kit --scheme devbox-gw`（env 随 `-e`/`--env-file` 注入）。`DEPLOY_*` env 注入仅建议高级用途（自动化回归/CI 场景），常规部署走交互问卷。
-
-```bash
-# TS=1 sidecar（9 项全量）
-DEPLOY_MODE=sidecar DEPLOY_UPSTREAM_CONTAINER=devbox-ssh \
-DEPLOY_ENABLE_TAILSCALE=1 DEPLOY_TS_AUTHKEY="<你的authkey>" \
-DEPLOY_TS_NODE_NAME=devbox-gw DEPLOY_ENABLE_TS_SERVE=1 \
-bash solutions/devbox-gw/install.sh --scheme devbox-gw --non-interactive
-
-# TS=0 standalone（6 项）
-DEPLOY_MODE=standalone DEPLOY_UPSTREAM_CONTAINER=devbox-ssh \
-DEPLOY_ENABLE_TAILSCALE=0 DEPLOY_WEB_PORT=8000 DEPLOY_SSH_PORT=2222 \
-bash solutions/devbox-gw/install.sh --scheme devbox-gw \
-  --deploy-dir "$HOME/devbox-gw" --non-interactive
-```
-
-> CI 注入 `DEPLOY_TS_AUTHKEY` 走凭证库，不落命令行历史；部署成败按第 4 章验证判定。套件形态下 `DEPLOY_*` env 注入仅限高级用途（框架自检类「非交互回归」场景），常规部署走交互问卷。
-
----
-
-## 4 部署后验证
+## 3 部署后验证
 
 按 4.1 → 4.5 顺序执行；任一步不符即转第 7 章。
 
-### 4.1 容器状态与端口发布
+### 3.1 容器状态与端口发布
 
 ```bash
 docker ps --filter name=devbox-gw     # standalone 固定名；sidecar 随上游栈命名，改 filter name=gw
@@ -225,7 +185,7 @@ docker ps --filter name=devbox-gw     # standalone 固定名；sidecar 随上游
 - **standalone**：STATUS `Up (healthy)`（healthcheck=容器内自探 `https://127.0.0.1:8000/healthz` 期望 200，30s 间隔/20s 启动宽限）；PORTS 含 `0.0.0.0:8000->8000/tcp`、`0.0.0.0:2222->2222/tcp`。
 - **sidecar**：PORTS 为空（端口发布在上游栈侧，以总览为准）。
 
-### 4.2 容器内 supervisorctl status 预期
+### 3.2 容器内 supervisorctl status 预期
 
 ```bash
 docker exec devbox-gw supervisorctl status
@@ -238,7 +198,7 @@ gw-reload                        RUNNING
 tailscaled                       RUNNING         # 仅 TS=1；TS=0 时该行为 sleep infinity 占位（无实际进程）
 ```
 
-### 4.3 三链路 curl 验证（HTTPS 自签，curl 需 `-k`）
+### 3.3 三链路 curl 验证（HTTPS 自签，curl 需 `-k`）
 
 | # | 链路 | 命令 | 预期 |
 |---|---|---|---|
@@ -248,11 +208,11 @@ tailscaled                       RUNNING         # 仅 TS=1；TS=0 时该行为 
 
 取值：`<LAN_IP>`=`ip -4 route get 1.1.1.1` 的 src；`<TS_IP>`=`docker exec devbox-gw tailscale ip -4`；FQDN 见 5.4。链路 2/3 须经 tailnet 内其他设备。`/healthz` 返回 `000`/空＝gw-render 未完成首渲（见 7.2）。
 
-### 4.4 自检状态页
+### 3.4 自检状态页
 
 浏览器打开 `https://<LAN_IP>:8000/selftest`（30s 自动刷新读 `results.json`）：首轮自检全部用例 PASS（SKIP 不计失败）。复跑：`svc selftest`（或部署目录 `bin/svc`）。
 
-### 4.5 渲染产物对照法
+### 3.5 渲染产物对照法
 
 ```bash
 docker exec devbox-gw cat /run/devbox-gw/Caddyfile
@@ -264,9 +224,9 @@ docker exec devbox-gw cat /run/devbox-gw/Caddyfile
 
 ---
 
-## 5 日常使用
+## 4 日常使用
 
-### 5.1 路由条目变更（加 / 改 / 关）
+### 4.1 路由条目变更（加 / 改 / 关）
 
 ```bash
 vi ~/devbox-gw/proxies.yaml                                # 1) 编辑集中路由表
@@ -279,7 +239,7 @@ svc test gateway                                           # 3) 复核（L1 自�
 - 语法错/端口冲突时 gw-reload 报错退出、**旧配置继续在役**（服务不中断）。
 - 开关条目（`ENABLE_FILES` 等）启用 = 部署目录 `.env`/compose 注入 `ENABLE_X=1` 后重渲染 <待实勘：开关注入通道以部署目录实际形态为准>。
 
-### 5.2 svc 八动作速查（部署目录 `bin/svc`）
+### 4.2 svc 八动作速查（部署目录 `bin/svc`）
 
 ```bash
 svc gateway status        # 状态（compose ps + 容器内 /healthz 双检）
@@ -294,11 +254,11 @@ svc gateway undeploy --yes    # 下线
 svc help gateway          # 帮助
 ```
 
-### 5.3 proxies.yaml 六条目（现状表）
+### 4.3 proxies.yaml 六条目（现状表）
 
 见 1.6。变更走 5.1 流程；`ssh` 条目为占位（组件未定，不产生实际路由）。
 
-### 5.4 ts-cli 子命令速查（十一子命令；仅 TS=1）
+### 4.4 ts-cli 子命令速查（十一子命令；仅 TS=1）
 
 ```bash
 docker exec devbox-gw ts-cli <子命令> [--container <容器名>]
@@ -317,19 +277,19 @@ docker exec devbox-gw bash -c 'tailscale status --json | extract-hosts.sh'      
 docker exec devbox-gw bash -c 'tailscale status --json | extract-hosts.sh --peers' # 追加在线 peer
 ```
 
-### 5.5 API Key 准备（API 类子命令前一次性操作）
+### 4.5 API Key 准备（API 类子命令前一次性操作）
 
 管理台 → Settings → Keys → Generate **API key**。注入通道（先到先得）：env `TS_API_KEY` → `TS_API_KEY_FILE` → `~/.config/devbox/tailscale-api-key`。容器内临时使用：`docker exec -e TS_API_KEY="<你的apikey>" devbox-gw ts-cli list-devices`。
 
-### 5.6 serve 开关（TS 侧 443 复用）
+### 4.6 serve 开关（TS 侧 443 复用）
 
 `DEPLOY_ENABLE_TS_SERVE=1`（默认）时 `tailscale serve` 443→`127.0.0.1:8000`（文件轨 `ts-serve.json`，AllowFunnel=false）；`=0` 时仅 `:8000` 直达。变更后重建容器生效；serve 阶段失败不影响 8000 直达链路（见 7.4 日志标志）。
 
 ---
 
-## 6 升级与回滚
+## 5 升级与回滚
 
-### 6.1 升级（svc upgrade / install.sh --upgrade）
+### 5.1 升级（svc upgrade / install.sh --upgrade）
 
 ```bash
 svc gateway upgrade --check    # ① 比对 available-upgrade 标记
@@ -337,10 +297,10 @@ svc gateway upgrade            # ② 执行：重渲染 → force-recreate → s
 ```
 
 - **L1 失败自动回滚**旧栈（selftest 缺失亦视为失败回滚）——升级安全性由 L1 门槛保证，勿带病推进。
-- 仓内侧：`bash solutions/devbox-gw/install.sh --scheme devbox-gw --upgrade`（交互检测到既有部署时菜单 `[U]升级` 等价）；套件形态等价：重跑 §2.2 标准命令选 `[U]升级`，非交互显式 `--upgrade`。
+- 仓内侧：`bash solutions/devbox-gw/install.sh --scheme devbox-gw --upgrade`（交互检测到既有部署时菜单 `[U]升级` 等价）；套件形态等价：重跑 §2.2 标准命令选 `[U]升级`。
 - `ts-state` 卷持久化节点身份，升级/重建不掉登录。
 
-### 6.2 digest 回锚
+### 5.2 digest 回锚
 
 镜像 digest 以发布批次通知为准；升级前先留锚：`docker inspect --format '{{index .RepoDigests 0}}' <gw镜像>`。回锚到指定批次：
 
@@ -350,21 +310,21 @@ DEPLOY_IMAGE="<repo>/devbox-gw@sha256:<digest>" \
   bash solutions/devbox-gw/install.sh --scheme devbox-gw --upgrade
 ```
 
-回锚后 `docker inspect --format '{{.Image}}'` 与批次通知比对，并按第 4 章复验。
+回锚后 `docker inspect --format '{{.Image}}'` 与批次通知比对，并按第 3 章复验。
 
-### 6.3 --rollback（部署快照回滚）
+### 5.3 --rollback（部署快照回滚）
 
 安装器每次部署前留存快照；`install.sh ... --rollback`（或 `svc gateway rollback`）回退上一快照并重组拉起，回滚后再跑 L1 自检确认。套件形态：`docker run ... deploy-suite:kit --scheme devbox-gw --rollback`（`--rollback` 短选项与交互菜单 `[R]回滚` 均支持）。
 
-### 6.4 TS_AUTHKEY 更换
+### 5.4 TS_AUTHKEY 更换
 
 key 过期（日志持续 `tailscale up 失败（n/30）`）时：管理台生成新 key → 重跑安装器填新 key（推荐）→ `docker exec devbox-gw ts-cli up` 重认证 → 按 4.3 链路 2/3 复验。节点身份未损坏时 FQDN 与 100.x 不变；换名用 `ts-cli up --hostname <新名>`。
 
 ---
 
-## 7 故障排查
+## 6 故障排查
 
-### 7.1 网关本体四类
+### 6.1 网关本体四类
 
 | # | 现象 | 首查 | 处置 |
 |---|---|---|---|
@@ -373,7 +333,7 @@ key 过期（日志持续 `tailscale up 失败（n/30）`）时：管理台生�
 | 3 | `/healthz` 返回 `000`/空 | gw-render 未完成首渲 | `cat /var/log/devbox-gw/gw-render.log`：exit 1/2=proxies.yaml 或配置缺失（修正后 `gw-reload`）；exit 3=全条目被开关关闭（注入 ENABLE_X 或置 always） |
 | 4 | 改 proxies.yaml 不生效 | gw-reload 5s 轮询未到 / reload 失败 | `docker exec devbox-gw /opt/devbox/gw/bin/gw-reload.sh --once` 立即收敛；报错期间旧配置在役 |
 
-### 7.2 Tailscale 四类（仅 TS=1）
+### 6.2 Tailscale 四类（仅 TS=1）
 
 | # | 现象 | 处置 |
 |---|---|---|
@@ -382,7 +342,7 @@ key 过期（日志持续 `tailscale up 失败（n/30）`）时：管理台生�
 | 3 | netns 无 tailscale0（`tailscale status` 连不上本地） | `supervisorctl status` 看 tailscaled 段（TS=0 时为 sleep 占位属正常）；确认 tun 设备与 NET_ADMIN |
 | 4 | 短域名 DNS 不解析（TS IP 可达） | tailnet 未启用 MagicDNS 或 curl 侧设备未入网；过渡期用 TS IP 直入 |
 
-### 7.3 日志标志一览（`docker exec devbox-gw` + `/var/log/devbox-gw/*.log`）
+### 6.3 日志标志一览（`docker exec devbox-gw` + `/var/log/devbox-gw/*.log`）
 
 | 日志片段 | 含义 |
 |---|---|
@@ -392,7 +352,7 @@ key 过期（日志持续 `tailscale up 失败（n/30）`）时：管理台生�
 | `未设置 TS_AUTHKEY——仅启动 tailscaled，等待外部登录` | 凭证通道空，容器存活不入网 → 6.4 补 key |
 | `警告：serve 配置失败，可登录后手动重跑` | serve 阶段失败，8000 直达不受影响 |
 
-### 7.4 深度条目（docs/问题/）
+### 6.4 深度条目（docs/问题/）
 
 - `docs/问题/troubleshooting-异常处理手册.md`——GD-005 异常处理手册（容器启动类、端口冲突已知故障模式总表）。
 - `docs/问题/20261206-访问入口故障-Tailscale未启用与网关回源错配.md`——R35 访问入口故障实例。
