@@ -1834,6 +1834,31 @@ EOF_INS_GUARD
     return 0
 }
 
+ins_guard_container_names() { # v28-P0‴（task-29）：compose up 前 container_name 撞车防护
+    # 渲染产物 compose.yml 中显式 container_name 的容器若已被在役（且非本项目 compose 管理）占用 → 拦截。
+    # 固定名契约方案（gw standalone 决议 C / magpie 两件套 / mcp-gw）在同机既有在役时由此闸门拦截，
+    # 避免 docker compose up 原生化冲突并残留卷/网络半成品（事故#2 同型）。
+    local dir="$1" project="$2"
+    [ -f "$dir/compose.yml" ] || return 0
+    command -v docker >/dev/null 2>&1 || return 0
+    local cname lbl owner_proj rows rname rproj
+    while IFS= read -r cname; do
+        [ -n "$cname" ] || continue
+        rows="$(docker ps -a --filter "name=^/${cname}$" --format '{{.Names}}\t{{.Label "com.docker.compose.project"}}' 2>/dev/null)" || rows=""
+        [ -n "$rows" ] || continue
+        while IFS=$'\t' read -r rname rproj; do
+            [ -n "$rname" ] || continue
+            [ "$rproj" = "$project" ] && continue # 本项目 compose 管理 → 正常重建路径
+            ins_die "容器名撞车防护（v28-P0‴）：compose.yml 声明的容器名 $cname 已被在役容器 $rname 占用（compose 项目：${rproj:-无，非 compose 管理}，与本次项目 $project 不同）。
+  处置：①该容器名多为整机唯一契约（如 gw standalone 决议 C）——先下线在役部署再装，或换宿主机；②如属误占，核实后清理在役容器重试。"
+        done <<EOF_INS_GUARD_CN
+$rows
+EOF_INS_GUARD_CN
+    done < <(grep -E '^[[:space:]]*container_name:' "$dir/compose.yml" 2>/dev/null \
+        | sed -E 's/^[[:space:]]*container_name:[[:space:]]*//' | tr -d '"' | awk 'NF')
+    return 0
+}
+
 installer_main() { # 参数见 --help；--solution-dir 必填
     local solution_dir="" deploy_dir="" project="" show_secrets=0
     while [ $# -gt 0 ]; do
@@ -1982,6 +2007,7 @@ EOF
         return 0
     fi
 
+    ins_guard_container_names "$deploy_dir" "$INS_PROJECT" # v28-P0‴：container_name 在役撞车防护（compose up 前最后闸门）
     ins_up "$deploy_dir" "$INS_PROJECT"
     if ins_wait_running "$INS_PROJECT" 45; then
         ins_log "服务栈全部容器运行中"

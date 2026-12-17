@@ -14,7 +14,7 @@ case "$1 $2" in
     for a in "$@"; do
       case "$a" in
         label=*) KEY="${a#label=com.docker.compose.project=}"; printf '%b' "${STUB_ROWS:-}" ;;
-        name=*)  printf '%b' "${STUB_DUP:-}" ;;
+        name=*)  printf '%b' "${STUB_DUP_ROWS:-${STUB_DUP:-}}" ;;
       esac
     done ;;
   inspect*) printf '%s' "${STUB_DUP_LABEL:-}" ;;
@@ -63,6 +63,31 @@ grep -q 'INS_PROJECT="${project:-${DEPLOY_PROJECT:' "$LIB_DIR/installer-lib.sh"
 chk "6a DEPLOY_PROJECT 覆盖行在位" "$?" "0"
 grep -q 'ins_guard_project_conflict "\$deploy_dir" "\$INS_PROJECT"' "$LIB_DIR/installer-lib.sh"
 chk "6b installer_main 预检调用在位" "$?" "0"
+grep -q 'ins_guard_container_names "\$deploy_dir" "\$INS_PROJECT"' "$LIB_DIR/installer-lib.sh"
+chk "6c container_name 闸门调用在位" "$?" "0"
+
+# 7) compose.yml container_name 撞车：在役容器属其他 compose 项目 → 拦截
+CN_DIR="$(mktemp -d)"
+printf 'services:\n  web:\n    container_name: devbox-gw\n    image: x\n' > "$CN_DIR/compose.yml"
+export STUB_ROWS='' STUB_DUP='' STUB_DUP_ROWS='devbox-gw\tdevbox-prod\n'
+OUT=$(ins_guard_container_names "$CN_DIR" v28probe-gw 2>&1); RC=$?
+chk "7a container_name 撞车拦截" "$RC" "1"
+echo "$OUT" | grep -q "容器名撞车防护"; chk "7b 锚点文案「容器名撞车防护」" "$?" "0"
+echo "$OUT" | grep -q "devbox-prod"; chk "7c 清单含在役项目名" "$?" "0"
+
+# 8) container_name 同名但属本项目（重建路径）→ 放行
+export STUB_DUP_ROWS='devbox-gw\tv28probe-gw\n'
+ins_guard_container_names "$CN_DIR" v28probe-gw >/dev/null 2>&1
+chk "8 本项目同名重建放行" "$?" "0"
+
+# 9) compose.yml 无 container_name（或文件缺失）→ 直接放行
+printf 'services:\n  web:\n    image: x\n' > "$CN_DIR/compose.yml"
+export STUB_DUP_ROWS='devbox-gw\tdevbox-prod\n'
+ins_guard_container_names "$CN_DIR" v28probe-gw >/dev/null 2>&1
+chk "9a 无 container_name 放行" "$?" "0"
+ins_guard_container_names "$CN_DIR/no-such.yml" v28probe-gw >/dev/null 2>&1
+chk "9b compose.yml 缺失放行" "$?" "0"
+rm -rf "$CN_DIR"
 
 rm -rf "$STUB_DIR"
 echo "=== 单测结果 PASS=$PASS FAIL=$FAIL ==="
