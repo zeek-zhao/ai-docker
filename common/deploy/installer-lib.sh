@@ -183,7 +183,7 @@ ins_map_host_path() { # <容器内绝对路径> → 宿主视图路径（v27.1 W
     # 绝对路径，与后续 compose 服务所用守护进程同视角，故映射安全；探测值=/work 判 dind/1:1。
     local p="$1"
     case "$p" in
-        /work/*)
+        /work|/work/*)
             if [ -n "${HOST_WORK:-}" ] && [ "$HOST_WORK" != "/work" ] \
                 && { [ "${INS_HOST_WORK_EXPLICIT:-0}" = "1" ] || [ "${INS_HOST_WORK_AUTODETECT:-0}" = "1" ]; }; then
                 printf '%s/%s\n' "${HOST_WORK%/}" "${p#/work/}"
