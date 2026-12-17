@@ -764,10 +764,18 @@ ins_ask_all() { # <questions.yaml>：全部问项入环境（静态问项 + mult
             ins_log "  $var 默认值取在役检测态：$odef"
             def="$odef"
         fi
-        # 条件问项：钩子命中且无环境变量覆盖 → 跳过作答（.env 写空串，容器侧缺省语义）
+        # 条件问项：钩子命中且无环境变量覆盖 → 跳过作答。v28-P0″ 修正：本迭代若已解析出
+        # 检测态动态默认值（ins_default_override 命中，如决议 C 双在役二选一），跳过时必须
+        # 采纳该值而非写空串——否则所选上游被丢弃，derive 回退固定网络名、网关不接入
+        # 上游网络（真机首装复现：healthz 不通）。无检测态覆盖时维持原语义（.env 写空串）。
         if declare -F ins_ask_skip >/dev/null 2>&1 && ins_ask_skip "$var" && [ -z "${!var:-}" ]; then
-            ins_log "  $var ← 条件跳过（ins_ask_skip 命中）"
-            export "$var="
+            if [ -n "${odef:-}" ]; then
+                ins_log "  $var ← 条件跳过（ins_ask_skip 命中）→ 取检测态默认：$odef"
+                export "$var=$odef"
+            else
+                ins_log "  $var ← 条件跳过（ins_ask_skip 命中）"
+                export "$var="
+            fi
             continue
         fi
         ins_ask "$var" "$prompt" "$def" "$rule" "$secret" "$gen" "$req"
