@@ -79,7 +79,9 @@ INTERNAL = {
 DERIVE_COMPOSE = {
     "devbox-ssh": {"DEPLOY_SSH_PORT_BLOCK"},
     "devbox-dsh": set(),
-    "devbox-gw": set(),
+    # v28-P0″ 登记：derive.sh ins_derive_solution 派生（GW-4 网络名：
+    # <上游容器名>-gw-net，空上游回退 devbox-gw-net），仅 compose 消费
+    "devbox-gw": {"DEPLOY_NET_NAME"},
     # v27.1 登记：installer-lib ins_derive_common 框架级导出（magpie 网关三把 key 兜底组合），
     # 仅 magpie-gw compose 消费（env 无源行 → DERIVE_COMPOSE 口径）
     "magpie-gw": {"DEPLOY_CADDY_GATEWAY_KEYS"},

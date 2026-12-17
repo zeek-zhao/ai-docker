@@ -50,7 +50,7 @@
 
 | 模式 | 问卷 `DEPLOY_MODE` | 形态 | 端口发布 |
 |---|---|---|---|
-| standalone（默认） | 回车（默认值 `standalone`） | 独立 netns 自持发布；容器固定命名 `devbox-gw` | 网关自持发布 `8000`（HTTPS 主入口）+ `2222`（SSH，`DEPLOY_SSH_PORT` 默认 2222）；上游容器需 `docker network connect <上游容器名>-gw-net <上游容器名>` 接入 |
+| standalone（默认） | 回车（默认值 `standalone`） | 独立 netns 自持发布；容器固定命名 `devbox-gw` | 网关自持发布 `8000`（HTTPS 主入口）+ `2222`（SSH，`DEPLOY_SSH_PORT` 默认 2222）；网关网络 `DEPLOY_NET_NAME`（`<上游容器名或devbox-gw>-gw-net`）由安装器渲染前自动创建，决议 C 答出的上游容器自动 `docker network connect` 接入 |
 | sidecar（显式高级选项） | 手输 `sidecar` | 网关挂上游主容器 netns（`DEPLOY_UPSTREAM_CONTAINER`，须为在役容器精确名），同一网络栈 | 网关自身不发布；`8000` 由上游栈侧发布 |
 
 两种模式下 Caddy 都监听 `8000` 并按同一份 `proxies.yaml` 分流；差异只在「端口由谁发布」。

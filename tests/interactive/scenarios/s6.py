@@ -127,3 +127,6 @@ def run(ctx, dind):
               "期望 %d:%d 在 ports 段" % (PORT_OK, PORT_OK))
     ctx.check("B：渲染产物 container_name 显式 devbox-gw",
               "container_name: devbox-gw" in compose, "v24 SV-1 决议 C")
+    exp_net = ("%s-gw-net" % up) if up else "devbox-gw-net"
+    ctx.check("B：渲染产物 GW-4 网络名 %s（空上游回退稳定名，不渲染非法空名）" % exp_net,
+              "name: %s" % exp_net in compose, "GW-4 + v28-P0″ 网络自动编排")

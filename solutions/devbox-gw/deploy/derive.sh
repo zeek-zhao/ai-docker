@@ -21,20 +21,51 @@ ins_ask_skip() {
 ins_pre_render_check() {
     # v28-P0″（拓扑决议 T-D1）：sidecar 为显式高级选项——上游容器必须在役。
     # docker ps 精确名匹配（^名字$），不存在即拦截并列出在役容器清单。
-    [ "${DEPLOY_MODE:-standalone}" = "sidecar" ] || return 0
-    [ "${INS_ACTION:-}" = "dryrun" ] && return 0   # 渲染自检为文件级，不做 docker 实测
-    ins_cmd docker || ins_die "sidecar 模式需 docker 校验上游容器（本机无 docker CLI）；建议改用 standalone 模式（默认，独立栈自持发布）"
-    local up="${DEPLOY_UPSTREAM_CONTAINER:-}"
-    if [ -z "$up" ]; then
-        ins_die "DEPLOY_MODE=sidecar 需指定上游主容器名（DEPLOY_UPSTREAM_CONTAINER 为空）；standalone 模式（默认）无需上游。当前在役容器：$(docker ps --format '{{.Names}}' | tr '\n' ' ')"
+    if [ "${DEPLOY_MODE:-standalone}" = "sidecar" ]; then
+        [ "${INS_ACTION:-}" = "dryrun" ] && return 0   # 渲染自检为文件级，不做 docker 实测
+        ins_cmd docker || ins_die "sidecar 模式需 docker 校验上游容器（本机无 docker CLI）；建议改用 standalone 模式（默认，独立栈自持发布）"
+        local up="${DEPLOY_UPSTREAM_CONTAINER:-}"
+        if [ -z "$up" ]; then
+            ins_die "DEPLOY_MODE=sidecar 需指定上游主容器名（DEPLOY_UPSTREAM_CONTAINER 为空）；standalone 模式（默认）无需上游。当前在役容器：$(docker ps --format '{{.Names}}' | tr '\n' ' ')"
+        fi
+        if ! docker ps --format '{{.Names}}' | grep -qx "$up"; then
+            ins_die "上游容器「$up」不在役（sidecar 需挂接运行中的容器，docker ps 精确名匹配）：$(docker ps --format '{{.Names}}' | tr '\n' ' ')。可改 standalone 模式（默认，独立栈自持发布），或改答在役容器名后重跑"
+        fi
+        ins_log "sidecar 上游校验通过：$up 在役（docker ps 精确名匹配）"
+        return 0
     fi
-    if ! docker ps --format '{{.Names}}' | grep -qx "$up"; then
-        ins_die "上游容器「$up」不在役（sidecar 需挂接运行中的容器，docker ps 精确名匹配）：$(docker ps --format '{{.Names}}' | tr '\n' ' ')。可改 standalone 模式（默认，独立栈自持发布），或改答在役容器名后重跑"
+    # v28-P0″ GW-4 网络自动编排（standalone 分支）：网关网络 <上游||gw>-gw-net 若缺失
+    # 则创建；决议 C 动态答出的上游容器自动 docker network connect 接入（原先为运维侧
+    # 手工步骤——真机首装复现 network -gw-net not found（上游空名渲染出非法网络名），
+    # 收敛为安装器自动确保，一键语义不变）。dry-run 为文件级渲染自检，跳过 docker 实操。
+    [ "${INS_ACTION:-}" = "dryrun" ] && return 0
+    local net="${DEPLOY_NET_NAME:-}"
+    [ -n "$net" ] || return 0
+    ins_cmd docker || { ins_warn "无 docker CLI，跳过 GW-4 网络自动编排（compose up 时自行建网）"; return 0; }
+    if ! docker network inspect "$net" >/dev/null 2>&1; then
+        docker network create "$net" >/dev/null || ins_die "GW-4 网络创建失败：$net"
+        ins_log "GW-4 网络已创建：$net"
     fi
-    ins_log "sidecar 上游校验通过：$up 在役（docker ps 精确名匹配）"
+    local up2="${DEPLOY_UPSTREAM_CONTAINER:-}" conn
+    if [ -n "$up2" ] && docker ps --format '{{.Names}}' | grep -qx "$up2"; then
+        conn="$(docker inspect -f '{{range $k,$_ := .NetworkSettings.Networks}}{{$k}} {{end}}' "$up2" 2>/dev/null || true)"
+        case " $conn " in
+            *" $net "*|*" ${net} "*) ;;
+            *) docker network connect "$net" "$up2" && ins_log "GW-4 网络接入：$up2 ← $net" ;;
+        esac
+    fi
+    return 0
 }
 
 ins_derive_solution() {
+    # GW-4 网络名派生（v28-P0″）：standalone 无上游时回退固定稳定名 devbox-gw-net
+    # （幻影默认取消后 <上游>-gw-net 会渲染成非法空名网络）；决议 C 动态答出上游时 =
+    # <上游容器名>-gw-net（与手册登记口径一致）。
+    if [ -n "${DEPLOY_UPSTREAM_CONTAINER:-}" ]; then
+        export DEPLOY_NET_NAME="${DEPLOY_UPSTREAM_CONTAINER}-gw-net"
+    else
+        export DEPLOY_NET_NAME="devbox-gw-net"
+    fi
     if [ "${DEPLOY_ENABLE_TAILSCALE:-1}" = "0" ]; then
         # TS=0：TS 相关值归零（env 模板已有默认 0/空，此处兜底导出保证幂等）
         export DEPLOY_ENABLE_TS_SERVE="0"

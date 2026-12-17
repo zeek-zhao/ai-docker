@@ -115,8 +115,9 @@ if run_case devbox-gw 1 DEPLOY_MODE=sidecar DEPLOY_UPSTREAM_CONTAINER=devbox DEP
     grep -q 'feature: ENABLE_FILES' "$d/proxies.yaml" && ok "proxies 条目 feature 门控保留（容器侧过滤）" || bad "proxies 条目缺失"
 fi
 
-# ⑤ devbox-gw standalone（TS=0：条件问项跳过 + ports/networks 分支）
-if run_case devbox-gw 0 DEPLOY_MODE=standalone DEPLOY_UPSTREAM_CONTAINER=devbox DEPLOY_ENABLE_TAILSCALE=0 DEPLOY_ENABLE_TS_SERVE=0 DEPLOY_TS_AUTHKEY= DEPLOY_TS_NODE_NAME=; then
+# ⑤ devbox-gw standalone（TS=0：条件问项跳过 + ports/networks 分支；v28-P0″：
+#    不再注 DEPLOY_UPSTREAM_CONTAINER 幻影值——NET_NAME 由 derive.sh 派生 devbox-gw-net）
+if run_case devbox-gw 0 DEPLOY_MODE=standalone DEPLOY_ENABLE_TAILSCALE=0 DEPLOY_ENABLE_TS_SERVE=0 DEPLOY_TS_AUTHKEY= DEPLOY_TS_NODE_NAME=; then
     d="$TMP/devbox-gw"
     grep -qE '^[[:space:]]*network_mode:' "$d/compose.yml" && bad "MODE_STANDALONE：不应含 network_mode" || ok "MODE_STANDALONE：无 network_mode"
     chk "MODE_STANDALONE：ports 发布" 1 "$d/compose.yml" '"8000:8000"'
@@ -140,6 +141,7 @@ if run_case devbox-gw 0 DEPLOY_ENABLE_TAILSCALE=0 DEPLOY_ENABLE_TS_SERVE=0 DEPLO
     chk "默认模式：容器名显式固定 devbox-gw" 1 "$d/compose.yml" '^[[:space:]]*container_name: devbox-gw$'
     grep -q '^DEPLOY_MODE=standalone' "$d/.env" && ok "默认模式：.env DEPLOY_MODE=standalone（问卷默认）" || bad "默认模式：.env DEPLOY_MODE 非 standalone"
     grep -q '^DEPLOY_UPSTREAM_CONTAINER=$' "$d/.env" && ok "默认模式：DEPLOY_UPSTREAM_CONTAINER 空（幻影默认已取消）" || bad "默认模式：DEPLOY_UPSTREAM_CONTAINER 非空"
+    chk "默认模式：GW-4 网络名回退 devbox-gw-net（空上游不渲染非法空名）" 1 "$d/compose.yml" 'name: devbox-gw-net'
 fi
 
 # ⑥ magpie-gw

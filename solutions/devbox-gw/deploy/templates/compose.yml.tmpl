@@ -74,8 +74,9 @@ services:
     # <<< MODE_SIDECAR
     # >>> MODE_STANDALONE
     # # MODE_STANDALONE 说明：决议 D7——独立 netns 自持发布；上游容器经 docker 网络名解析，
-    # # 网络已显式命名 <上游容器名>-gw-net（GW-4 实现）：上游容器由运维侧
-    # # `docker network connect <上游容器名>-gw-net <上游容器名>` 接入（手册登记）。
+    # # 网络显式命名 DEPLOY_NET_NAME（GW-4 实现，v28-P0″ 收敛为安装器自动编排：
+    # # derive.sh 派生 <上游容器名||devbox-gw>-gw-net，渲染前自动建网并将决议 C 答出的
+    # # 上游容器 docker network connect 接入，一键语义）。
     # # DEPLOY_SSH_PORT 为段三内部变量（env.tmpl 提供默认 2222），仅 standalone 消费。
     # # v24 SV-1：容器名显式固定 devbox-gw（决议 C：网关容器固定命名，互斥检测/
     # # 在役探测与手册口径依赖该名；standalone 独立 netns 不与上游栈命名冲突）。
@@ -102,8 +103,9 @@ volumes:
   ts-state:
 # >>> MODE_STANDALONE
 # # 顶层网络声明（standalone 分支启用；sidecar 渲染时整块剔除）；
-# # 显式命名（GW-4）：<上游容器名>-gw-net，上游容器 docker network connect 接入。
+# # 显式命名（GW-4）：DEPLOY_NET_NAME=<上游容器名||devbox-gw>-gw-net，安装器渲染前
+# # 自动建网并接入上游容器（v28-P0″，原运维侧手工步骤收敛为一键）。
 # networks:
 #   gw:
-#     name: ${DEPLOY_UPSTREAM_CONTAINER}-gw-net
+#     name: ${DEPLOY_NET_NAME}
 # <<< MODE_STANDALONE
