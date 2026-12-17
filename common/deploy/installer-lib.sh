@@ -797,6 +797,44 @@ ins_image_mirror_apply() { # <image-ref> → stdout：MIRROR 非空且 ref 以 g
     fi
     printf '%s\n' "$ref"
 }
+ins_image_preflight() { # <image-ref>：ghcr 直连 ref 拉取前 manifest 预检（v28-P0' 防呆）。
+    # 仅对 ghcr.io/ 开头的 ref 生效（加速源前缀/本地覆盖/CI 覆盖直接放行）；
+    # 网络类失败（dial/timeout/denied）只告警不阻断（离线安装不受影响）；
+    # 确认 manifest unknown → ins_die 给出该仓可用 tag 与自愈口径，替代裸 compose 失败。
+    local ref="$1" err
+    case "$ref" in ghcr.io/*) ;; *) return 0 ;; esac
+    if err="$(DOCKER_CLI_EXPERIMENTAL=enabled docker manifest inspect "$ref" 2>&1)"; then
+        return 0
+    fi
+    case "$err" in
+        *denied*|*unauthorized*|*authentication*|*dial*|*timeout*|*unreachable*|*refused*)
+            ins_warn "镜像预检未定论（网络/权限？）：${ref}——交由 compose 拉取验证"
+            return 0 ;;
+    esac
+    local repo token json tags=""
+    case "$ref" in
+        *@*) repo="${ref%%@*}" ;;   # digest 引用：去掉 @sha256:…
+        *)   repo="${ref%:*}"  ;;   # tag 引用：去掉 ：tag
+    esac
+    repo="${repo#ghcr.io/}"
+    token="$(curl -fsSL --max-time 20 --retry 2 --retry-delay 1 "https://ghcr.io/token?scope=repository:${repo}:pull" 2>/dev/null \
+        | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" || token=""
+    if [ -n "$token" ] && command -v python3 >/dev/null 2>&1; then
+        json="$(curl -fsSL --max-time 20 --retry 2 --retry-delay 1 -H "Authorization: Bearer ${token}" \
+            "https://ghcr.io/v2/${repo}/tags/list" 2>/dev/null)" || json=""
+        [ -n "$json" ] && tags="$(printf '%s' "$json" | python3 -c '
+import json, sys
+try:
+    t = sorted(json.load(sys.stdin).get("tags") or [], reverse=True)
+except Exception:
+    t = []
+shown = t[:12]
+print(" ".join(shown) + (" …" if len(t) > len(shown) else ""))' 2>/dev/null)" || tags=""
+    fi
+    ins_die "镜像不存在（manifest unknown）：${ref}
+  该仓可用 tag（示例）：${tags:-<tags 查询失败，请检查网络后重试>}
+  自愈：重跑安装器，把镜像 tag 问项改答上方已验证 tag（如 latest / 方案滚动别名）；等价框架变量 DEPLOY_IMAGE_TAG=<tag>"
+}
 
 # -----------------------------------------------------------------------------
 # 公共派生变量（问卷后、渲染前调用；方案钩子 derive.sh 可再补充/覆盖）
@@ -1231,6 +1269,11 @@ ins_existing_menu() { # <deploy_dir> <project> → stdout：U|R|V|Q
 ins_up() { # <deploy_dir> <project>：拉新镜像（尽力）+ 重组栈
     local dir="$1" proj="$2"
     ins_cmd docker || ins_die "docker 不可用：无法拉起服务栈"
+    # v28-P0' 防呆：ghcr 直连 ref 拉取前 manifest 预检（404 → 可行动错误替代裸 compose 失败）
+    ins_image_preflight "$DEPLOY_IMAGE"
+    if [ "$INS_SOLUTION_ID" = "magpie-gw" ] && [ -n "${DEPLOY_GW_IMAGE:-}" ]; then
+        ins_image_preflight "$DEPLOY_GW_IMAGE"
+    fi
     ins_log "拉取/校验镜像：$DEPLOY_IMAGE（pull_policy=$PULL_POLICY）"
     docker pull "$DEPLOY_IMAGE" >/dev/null 2>&1 \
         || ins_warn "镜像预拉取失败（离线/无权限？），继续尝试由 compose 处理"
