@@ -42,7 +42,7 @@ questions:
     default: "1"
     validate: bool
   - var: DEPLOY_ADMIN_PASSWORD
-    prompt: "管理员密码（镜像内入口消费接线，待镜像批次）"
+    prompt: "管理员密码（dev 用户：面板/文件管理/SSH 登录；v27.1 W6 已接线 gen-config.py）"
     default: "auto"
     validate: min16
     secret: true

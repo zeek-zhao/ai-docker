@@ -75,9 +75,54 @@ svc_project() { # 项目名：SVC_PROJECT > services.yaml meta.project > 部署�
     printf '%s' "$SVC_PROJECT_CACHE"
 }
 
+svc_guard_project() { # <proj>：破坏性 compose 动作前校验容器归属项目（v27.1 W2② 防误删现役）
+    # 背景：services.yaml 曾硬编码项目名（不随 --project 派生），svc undeploy --yes
+    # 曾以错误项目名命中现役栈容器（破坏性）。
+    # 口径一（v27.1 W2① 加固）：凡 compose 出生标签 com.docker.compose.project.config_files
+    #   指向本目录 compose.yml 的现役容器，其项目标签必须 == 目标项目——container_name
+    #   参数化（${DEPLOY_CONTAINER_NAME:-…}）后按名字反查不可靠，出生标签不受名字形态影响。
+    # 口径二（原有）：services.yaml 声明 container 具体名且现役 → 项目标签比对。
+    local proj="$1" s cname lbl mism=0
+    command -v docker >/dev/null 2>&1 || return 0
+    local _cf _lp _n
+    while IFS='|' read -r _cf _lp _n; do
+        [ "${_cf:-}" = "$SVC_DIR/compose.yml" ] || continue
+        [ -n "${_lp:-}" ] || continue
+        if [ "$_lp" != "$proj" ]; then
+            printf '  ✗ 容器 %s 现役项目 [%s] ≠ svc 目标项目 [%s]（compose 出生目录=%s）\n' \
+                "${_n#/}" "$_lp" "$proj" "$SVC_DIR" >&2
+            mism=1
+        fi
+    done < <(docker ps -a --format '{{.ID}}' 2>/dev/null | while IFS= read -r _id; do
+        docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{.Name}}' "$_id" 2>/dev/null
+    done)
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        cname="$(svc_field "$s" container 2>/dev/null)"
+        [ -n "$cname" ] || continue
+        lbl="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$cname" 2>/dev/null | head -n1)"
+        [ -n "$lbl" ] || continue   # 容器不存在/非 compose 管理 → 无误删对象，放行
+        if [ "$lbl" != "$proj" ]; then
+            printf '  ✗ 容器 %s 现役项目 [%s] ≠ svc 目标项目 [%s]\n' "$cname" "$lbl" "$proj" >&2
+            mism=1
+        fi
+    done < <(svc_services_list)
+    if [ "$mism" = 1 ]; then
+        printf '%s\n' "svc 中止：目标项目与现役容器归属不一致（v27.1 W2② 防误删现役栈）。" >&2
+        printf '%s\n' "  请在正确部署目录内执行 svc，或显式 -e SVC_PROJECT=<实际项目名> 后重试。" >&2
+        return 1
+    fi
+    return 0
+}
+
 scompose() { # docker compose 包装：自动 cd 部署目录 + 项目名 + .env（不改调用方 PWD）
-    local proj envargs=()
+    local proj envargs=() sub="${1:-}"
     proj="$(svc_project)"
+    # v27.1 W2②：破坏性/状态变更动作先过项目归属守卫（只读命令不受限）
+    case "$sub" in
+        up|down|stop|start|restart|rm|kill|create|pull|build)
+            svc_guard_project "$proj" || return 64 ;;
+    esac
     [ -f "$SVC_DIR/.env" ] && envargs=(--env-file "$SVC_DIR/.env")
     ( cd "$SVC_DIR" && docker compose -p "$proj" ${envargs[@]+"${envargs[@]}"} "$@" )
 }

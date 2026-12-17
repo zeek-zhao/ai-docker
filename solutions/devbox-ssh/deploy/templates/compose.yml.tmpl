@@ -8,13 +8,13 @@
 # 部署目录 proxies.yaml（feature 门控）。
 # kit 构建链挂接（待镜像批次）：deploy-kit/Dockerfile 增 COPY 本目录 → /kit/deploy/。
 # =============================================================================
-name: devbox-ssh
+name: ${DEPLOY_CONTAINER_NAME:-devbox-ssh}
 
 services:
   devbox-ssh:
     image: ${DEPLOY_IMAGE}
     pull_policy: ${PULL_POLICY}   # ghcr.io 镜像=always（保新）；本地/CI 覆盖=missing（install 口径）
-    container_name: devbox-ssh
+    container_name: ${DEPLOY_CONTAINER_NAME:-devbox-ssh}   # v27.1 W2①：随 compose 项目派生（svc 动作防误指现役）
     hostname: devbox-ssh
     environment:
       DEVBOX_CONFIG: /etc/devbox/config.yaml
@@ -23,14 +23,14 @@ services:
       ENABLE_TLS: "${DEPLOY_ENABLE_TLS}"
       ENABLE_VPN: "${DEPLOY_ENABLE_VPN}"
       ENABLE_TAILSCALE: "${DEPLOY_ENABLE_TAILSCALE}"
-      ADMIN_PASSWORD: "$DEPLOY_ADMIN_PASSWORD"   # 管理员密码（容器入口消费接线，待镜像批次）
+      ADMIN_PASSWORD: "$DEPLOY_ADMIN_PASSWORD"   # 管理员密码（v27.1 W6：问卷接线，gen-config.py 写入 auth.users[dev]）
       GH_TOKEN: "${DEPLOY_GH_TOKEN}"                # 备份仓模式进阶项（问卷外；默认空）
       CONFIG_REPO: "${DEPLOY_CONFIG_REPO}"          # 同上
     ports:
-      - "${DEPLOY_WEB_PORT}:${DEPLOY_WEB_PORT}"     # 唯一必开：Caddy 页面
+      - "${DEPLOY_WEB_PORT}:${DEPLOY_WEB_PORT}"     # 唯一必开：Caddy 页面（config.yaml network.web_port 同源，v27.1 W7）
 ${DEPLOY_SSH_PORT_BLOCK}
     volumes:
-      - "${DEPLOY_CONFIG_FILE}:/etc/devbox/config.yaml:ro"   # 唯一配置源（kit init 生成，待镜像批次）
+      - "${DEPLOY_CONFIG_HOST_FILE}:/etc/devbox/config.yaml:ro"   # 唯一配置源（v27.1 W3/W5：gen-config.py 生成；bind 源=宿主视图路径）
     entrypoint: ["/usr/local/bin/entrypoint"]
     healthcheck:
       # WEB_PORT 双 $$ 由容器内 shell 运行时解析（compose 转义口径）；GW-6 对齐 v21 无会话门口径（m25967）：探针打 /（HomePage），/login 路由已不存在

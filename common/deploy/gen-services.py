@@ -87,6 +87,22 @@ def _port_of(val, env):
         return None
 
 
+_CN_TMPL_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}$")
+
+
+def _resolve_container(value, env):
+    """v27.1 W2②：compose container_name 允许 ${VAR:-default} 形态（W2① 参数化），
+    services.yaml 必须落解析后的真实容器名（env 生效值优先，缺省回落 default）；
+    落字面量会让 svc status inspect 与项目守卫按错误名字反查而静默失效。"""
+    s = str(value).strip()
+    m = _CN_TMPL_RE.match(s)
+    if not m:
+        return value
+    var, default = m.group(1), m.group(2) or ""
+    v = str(env.get(var) or "").strip()
+    return v or default
+
+
 def _parse_compose(text):
     """compose.tmpl 摘要：服务名 → {container, ports, healthcheck_url, depends}。"""
     doc = _parse_yaml_lenient(text)
@@ -210,12 +226,13 @@ def derive_services(compose_path, questions_path, solution, env, config_path=Non
                     break
         tests, tcp_explicit = _health_probe(c["healthcheck_url"], env, gw_scheme=str(gw_scheme))
         level = "L1"  # C-2 分级：L1=容器内直探（默认面）；mcpgw 网关路由面单独覆为 L2
+        real_container = _resolve_container(c["container"], env)
         entry = {
-            "container": c["container"],
+            "container": real_container,
             "port": pub_port,
             "compose": cname,
             "level": level,
-            "help": "compose 服务 %s（%s）" % (cname, c["container"]),
+            "help": "compose 服务 %s（%s）" % (cname, real_container),
             "tests": tests,
         }
         services[svc] = entry
@@ -278,16 +295,17 @@ def derive_services(compose_path, questions_path, solution, env, config_path=Non
     return services
 
 
-def build_doc(services, solution):
-    """组装顶层文档（meta + services）。"""
-    return {
-        "meta": {
-            "generator": "installer-gen-services（v24 SV-3）",
-            "solution": solution,
-            "generated": True,
-        },
-        "services": services,
+def build_doc(services, solution, project=""):
+    """组装顶层文档（meta + services）。project=v27.1 W2②：compose 项目名落 meta，
+    供 svc-lib svc_project 消费——服务动作 -p 与部署项目严格同源，防误指现役栈。"""
+    meta = {
+        "generator": "installer-gen-services（v24 SV-3）",
+        "solution": solution,
+        "generated": True,
     }
+    if project:
+        meta["project"] = project
+    return {"meta": meta, "services": services}
 
 
 def main(argv=None):
@@ -298,6 +316,9 @@ def main(argv=None):
     ap.add_argument("--out", default="services.yaml", help="输出路径（默认 ./services.yaml）")
     ap.add_argument("--env-file", default="", help="部署 .env（生效值优先于问卷默认）")
     ap.add_argument("--config", default="", help="方案 config.yaml（mcp-gw instances 展开）")
+    ap.add_argument("--project", default="",
+                    help="compose 项目名（v27.1 W2②：落 services.yaml meta.project；"
+                         "缺省回落 env DEPLOY_COMPOSE_PROJECT/DEPLOY_CONTAINER_NAME）")
     ap.add_argument("--check", metavar="YAML", help="仅校验既有 services.yaml 语法")
     a = ap.parse_args(argv)
 
@@ -316,9 +337,12 @@ def main(argv=None):
         return 1
 
     env = _load_env(a.env_file)
+    # v27.1 W2②：项目名派生序 --project > .env DEPLOY_COMPOSE_PROJECT > DEPLOY_CONTAINER_NAME
+    project = (a.project or env.get("DEPLOY_COMPOSE_PROJECT")
+               or env.get("DEPLOY_CONTAINER_NAME") or "").strip()
     services = derive_services(a.compose, a.questions, a.solution, env,
                                config_path=a.config or None)
-    doc = build_doc(services, a.solution)
+    doc = build_doc(services, a.solution, project)
 
     out_dir = os.path.dirname(os.path.abspath(a.out))
     os.makedirs(out_dir, exist_ok=True)
