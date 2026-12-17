@@ -104,7 +104,12 @@ t = rd(out) if p.returncode == 0 else ""
 check(p.returncode == 0, "⑥ TS=0 退出码 0")
 check(sum(1 for ln in t.splitlines() if ln.startswith("https://")) == 1, "⑥ 仅 LAN 站点组")
 check("100.100.2.5" not in t, "⑥ TS IP 未出现")
-check("devbox-gw" not in t, "⑥ TS 短域名未出现")
+# GW-6（a25a104）起 default_sni 恒渲染（IP 字面量 URL 不发 SNI，需固定兜底名命中
+# 证书池；取值回退序 GW_DEFAULT_SNI→TS_NAME→LAN_IP），TS=0 时短域名仅存在于
+# default_sni 兜底行，不得出现 TS 站点组（ts-serve/短域名路由）——与
+# gw-render.bats ⑥ 断言（2a9669c）逐字对齐。
+check(t.count("devbox-gw") == 1, "⑥ 短域名仅 default_sni 兜底行一处")
+check("default_sni devbox-gw" in t, "⑥ default_sni 恒渲染兜底行在位")
 
 # ⑦ 退出码语义
 p, _ = run_render({"TS_IP": "100.100.2.5"})
