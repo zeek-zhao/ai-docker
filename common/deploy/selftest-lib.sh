@@ -102,7 +102,29 @@ st_load_env_keys() { # <部署目录>：从部署 .env 提取 L2 网关寻址键
 # v28-P0⁴：容器内 tcp 探测可移植实现——bash /dev/tcp 优先（devbox 系镜像）；
 # 无 bash 容器（caddy/alpine、python-slim 等仅 busybox/dash）退回 /proc/net/tcp
 # 与 /proc/net/tcp6 的 LISTEN（st=0A）解析，目标端口十六进制匹配，零外部工具依赖。
-st_tcp_probe_ctr() { # <ctr> <port> → rc=0 可达
+# v28-P0⁵ 修订：探测物化为独立脚本 selftest-tcp-probe.sh（shell 函数不可被
+# timeout exec——初版以 `timeout st_tcp_probe_ctr` 调用致 exit 127 误报全部探针）；
+# 调用点统一 TO_CMD bash <脚本>，bash 二进制可被 timeout 正常 exec，dind/宿主一致。
+ST_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ST_TCP_PROBE_SH="${ST_LIB_DIR}/selftest-tcp-probe.sh"
+if [ ! -f "$ST_TCP_PROBE_SH" ]; then # 独立拷贝 lib 的兜底：运行时物化同一逻辑
+    ST_TCP_PROBE_SH="${TMPDIR:-/tmp}/st-tcp-probe.$$.sh"
+    cat > "$ST_TCP_PROBE_SH" <<'STEOS'
+#!/usr/bin/env bash
+set -u; ctr="$1"; port="$2"; hexp="$(printf '%04X' "$port")"
+if docker exec "$ctr" sh -c 'command -v bash >/dev/null 2>&1' >/dev/null 2>&1; then
+    docker exec "$ctr" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1
+else
+    docker exec "$ctr" sh -c "awk 'NR>1 && \$4==\"0A\" && \$2 ~ /:$hexp\$/' /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -q ."
+fi
+STEOS
+    chmod +x "$ST_TCP_PROBE_SH" 2>/dev/null || true
+fi
+st_tcp_probe_ctr() { # <ctr> <port> → rc=0 可达（直调入口；TO_CMD 场景走脚本版）
+    if [ -f "$ST_TCP_PROBE_SH" ]; then
+        bash "$ST_TCP_PROBE_SH" "$1" "$2"
+        return $?
+    fi
     local ctr="$1" port="$2" hexp
     if "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" sh -c 'command -v bash >/dev/null 2>&1' >/dev/null 2>&1; then
         "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1
@@ -228,7 +250,7 @@ st_run_row() {
                 if [ "$rowlevel" = "L1" ]; then
                     ctr="$(st_resolve_container "$container" "$service" 2>/dev/null || true)"
                     if [ -n "$ctr" ]; then
-                        "${TO_CMD[@]+"${TO_CMD[@]}"}" st_tcp_probe_ctr "$ctr" "$port"; rc=$?
+                        "${TO_CMD[@]+"${TO_CMD[@]}"}" bash "$ST_TCP_PROBE_SH" "$ctr" "$port"; rc=$?
                     else
                         "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1; rc=$?
                     fi
@@ -238,7 +260,7 @@ st_run_row() {
                     # 容器不可解析时退回宿主网关口探测（保留走 gw 发布面语义方案的兼容路径）。
                     ctr="$(st_resolve_container "$container" "$service" 2>/dev/null || true)"
                     if [ -n "$ctr" ]; then
-                        "${TO_CMD[@]+"${TO_CMD[@]}"}" st_tcp_probe_ctr "$ctr" "$port"; rc=$?
+                        "${TO_CMD[@]+"${TO_CMD[@]}"}" bash "$ST_TCP_PROBE_SH" "$ctr" "$port"; rc=$?
                     else
                         "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/$ST_GWH_RAW/$gwp" >/dev/null 2>&1; rc=$?
                     fi
