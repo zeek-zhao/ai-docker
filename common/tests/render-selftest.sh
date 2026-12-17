@@ -48,7 +48,7 @@ run_case() {
     local scheme="$1" want_secret="$2"; shift 2
     local dir="$TMP/$scheme" log="$TMP/$scheme.log"
     echo "== $scheme =="
-    env DEPLOY_DIR="$dir" "${FAKE_ENV_COMMON[@]}" "$@" \
+    env DEPLOY_DIR="$dir" DEPLOY_PROJECT="ins-self-$scheme" "${FAKE_ENV_COMMON[@]}" "$@" \
         bash "$INSTALL" --scheme "$scheme" --dry-run --non-interactive >"$log" 2>&1
     local rc=$?
     [ $rc -eq 0 ] || { bad "install --dry-run 退出码 $rc（$(tail -3 "$log")）"; return 1; }
@@ -80,7 +80,7 @@ fi
 
 # ② devbox-ssh（SSH_PORT=0 注释分支）
 dir="$TMP/devbox-ssh0"; log="$TMP/devbox-ssh0.log"
-env DEPLOY_DIR="$dir" "${FAKE_ENV_COMMON[@]}" DEPLOY_SSH_PORT=0 \
+env DEPLOY_DIR="$dir" DEPLOY_PROJECT="ins-self-devbox-ssh" "${FAKE_ENV_COMMON[@]}" DEPLOY_SSH_PORT=0 \
     bash "$INSTALL" --scheme devbox-ssh --dry-run --non-interactive >"$log" 2>&1 \
     && { chk "SSH_PORT=0 注释分支" 1 "$dir/compose.yml" 'SSH 未发布'; } \
     || bad "devbox-ssh SSH_PORT=0 渲染失败（$(tail -2 "$log")）"
@@ -160,7 +160,7 @@ fi
 #    （gerrit-2=9102、github-1=9103、github-2=9104：跨选中类型连续递增）。
 echo "== mcp-gw（三步问卷双类型×2 实例场景）=="
 MCP_DIR="$TMP/mcp-gw"; MCP_LOG="$TMP/mcp-gw.log"
-env DEPLOY_DIR="$MCP_DIR" INS_FORCE_PORT=1 DEPLOY_LISTEN_PORT=8888 DEPLOY_IMAGE_TAG=final \
+env DEPLOY_DIR="$MCP_DIR" DEPLOY_PROJECT="ins-self-mcp-gw" INS_FORCE_PORT=1 DEPLOY_LISTEN_PORT=8888 DEPLOY_IMAGE_TAG=final \
     DEPLOY_MCPGW_TYPES='gerrit,github' \
     DEPLOY_MCPGW_INST_GERRIT=2 DEPLOY_MCPGW_INST_GITHUB=2 \
     DEPLOY_MCPGW_PORT_GERRIT_1=9101 \

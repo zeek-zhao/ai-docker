@@ -1802,6 +1802,38 @@ INS_SOLUTION_ID=""
 INS_PROJECT=""
 INS_ACTION="fresh"
 
+ins_guard_project_conflict() { # v28-P0‴（task-29）：compose 项目名撞车防护
+    # 目标项目已被在役容器占用且其部署根与本次部署根（容器视图与宿主视图均）不同 → 拦截并列清单。
+    # 同目录（或同一宿主根的 kit 映射视图）→ 放行（正常重装/升级路径）。
+    local deploy_dir="$1" project="$2"
+    [ -n "$project" ] || return 0
+    command -v docker >/dev/null 2>&1 || return 0
+    local rows host_dir name cur_wd dup lbl
+    host_dir="$(ins_map_host_path "$deploy_dir" 2>/dev/null || printf '%s' "$deploy_dir")"
+    rows="$(docker ps -a --filter "label=com.docker.compose.project=$project" \
+        --format '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null)" || rows=""
+    if [ -n "$rows" ]; then
+        while IFS=$'\t' read -r name cur_wd; do
+            [ -n "$name" ] || continue
+            if [ -n "$cur_wd" ] && [ "$cur_wd" != "$deploy_dir" ] && [ "$cur_wd" != "$host_dir" ]; then
+                ins_die "项目名撞车防护（v28-P0‴）：compose 项目 $project 已被在役容器占用，且其部署根（$cur_wd）与本次部署根（$deploy_dir，宿主视图 $host_dir）不同。
+  在役清单：
+$(docker ps -a --filter "label=com.docker.compose.project=$project" --format '    - {{.Names}}（{{.Status}}；部署根 {{.Label "com.docker.compose.project.working_dir"}}）' 2>/dev/null)
+  处置：①升级现役部署——直接在原部署根重跑安装器；②新部署——更换部署目录并显式指定不同项目名（DEPLOY_PROJECT=<新名>）。"
+            fi
+        done <<EOF_INS_GUARD
+$rows
+EOF_INS_GUARD
+    fi
+    # 非 compose 管理的同名容器（手动 docker run 等）：一律拦截（无法判定部署根归属）
+    dup="$(docker ps -a --filter "name=^/${project}$" --format '{{.Names}}' 2>/dev/null | head -1)"
+    if [ -n "$dup" ]; then
+        lbl="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$dup" 2>/dev/null)"
+        [ "$lbl" = "$project" ] || ins_die "容器名撞车防护（v28-P0‴）：已存在同名容器 $dup 且非本项目（$project）compose 管理，请更换部署目录与项目名（DEPLOY_PROJECT=<新名>）。"
+    fi
+    return 0
+}
+
 installer_main() { # 参数见 --help；--solution-dir 必填
     local solution_dir="" deploy_dir="" project="" show_secrets=0
     while [ $# -gt 0 ]; do
@@ -1834,7 +1866,9 @@ EOF
     local qyaml="$solution_dir/questions.yaml"
     [ -f "$qyaml" ] || ins_die "缺问卷定义: $qyaml"
     INS_SOLUTION_ID="${DEPLOY_SOLUTION_ID:-$(ins_read_meta "$qyaml" solution)}"
-    INS_PROJECT="${project:-$(ins_read_meta "$qyaml" project)}"
+    # v28-P0‴（task-29）：项目名可被 DEPLOY_PROJECT 环境变量覆盖（--project > env > questions.yaml > 方案ID）。
+    # 框架内部覆盖机制：仅存在于代码与测试，不入用户文档（v28 文档收敛决议）。
+    INS_PROJECT="${project:-${DEPLOY_PROJECT:-$(ins_read_meta "$qyaml" project)}}"
     [ -n "$INS_PROJECT" ] || INS_PROJECT="$INS_SOLUTION_ID"
     [ -n "$INS_SOLUTION_ID" ] || INS_SOLUTION_ID="$INS_PROJECT"
     # 报告状态复位（v26 T-D3）：各步 rc / 告警收集 / verify rc（防同进程多次 install 串味）
@@ -1847,6 +1881,9 @@ EOF
     [ -n "$deploy_dir" ] || deploy_dir="${DEPLOY_DIR:-}"
     [ -n "$deploy_dir" ] || ins_die "缺部署目录：--deploy-dir 或 DEPLOY_DIR"
     deploy_dir="$(ins_expand_tilde "$deploy_dir")"
+
+    # v28-P0‴（task-29）：项目名/容器名撞车预检——同名在役项目部署根不同即拦截（防静默 RECREATE 生产）
+    ins_guard_project_conflict "$deploy_dir" "$INS_PROJECT"
 
     # 方案钩子预载（GW-4）：条件问项 ins_ask_skip 需在问卷前就位；先复位防同进程串味
     unset -f ins_ask_skip 2>/dev/null || true
