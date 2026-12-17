@@ -52,7 +52,8 @@ PW = "PASSWORD"
 
 DERIVED = {
     "DEPLOY_HOST_DIR", "DEPLOY_IMAGE", "DEPLOY_UPSTREAM_CONTAINER",
-    "PULL_POLICY", "DEPLOY_CONFIG_FILE",
+    "PULL_POLICY", "DEPLOY_CONFIG_FILE", "DEPLOY_CONFIG_HOST_FILE",
+    "DEPLOY_SELFTEST_DIR",
     "DEPLOY_LAN_IP", "DEPLOY_TS_IP", "DEPLOY_TS_NAME",
     "DEPLOY_GLUE_MOUNT", "DEPLOY_HELP_HASH_BCRYPT",
 }
@@ -60,7 +61,7 @@ DERIVED = {
 # 方案模板内部变量（env 有、问卷外；逐方案声明，互证必须真实出现）
 # 注：敏感词变量名以 rot13 常量拼接书写，防占位替换/泄漏扫描干扰源码可读性。
 INTERNAL = {
-    "devbox-ssh": {"DEPLOY_GH_TOKEN", "DEPLOY_CONFIG_REPO"},
+    "devbox-ssh": {"DEPLOY_GH_TOKEN", "DEPLOY_CONFIG_REPO", "DEPLOY_CONTAINER_NAME"},
     "devbox-dsh": {
         "DEPLOY_TS_AUTHKEY", "DEPLOY_TS_NODE_NAME", "DEPLOY_SSH_PORT",
         "DEPLOY_DEV_USER", "DEPLOY_ADMIN_" + PW, "ROOT_" + PW,
@@ -69,6 +70,7 @@ INTERNAL = {
     "magpie-gw": {
         "DEPLOY_HELP_" + PW,
         "DEPLOY_MAGPIE_HELP_USER", "DEPLOY_MAGPIE_HELP_" + PW,
+        "DEPLOY_GH_TOKEN",   # v27.1 登记：备份仓 PAT 模板内部变量（GW-6 承旧，env.tmpl:30）
     },
     "mcp-gw": set(),
 }
@@ -78,8 +80,20 @@ DERIVE_COMPOSE = {
     "devbox-ssh": {"DEPLOY_SSH_PORT_BLOCK"},
     "devbox-dsh": set(),
     "devbox-gw": set(),
-    "magpie-gw": set(),
+    # v27.1 登记：installer-lib ins_derive_common 框架级导出（magpie 网关三把 key 兜底组合），
+    # 仅 magpie-gw compose 消费（env 无源行 → DERIVE_COMPOSE 口径）
+    "magpie-gw": {"DEPLOY_CADDY_GATEWAY_KEYS"},
     "mcp-gw": set(),
+}
+
+# v27.1 登记（基线存量对账）：compose 引用的可选运行期透传变量——部署目录 .env 可选
+# 提供、安装器契约不产出（compose 侧 ${VAR:-} 空默认兜底），不属 Q/E/derive 任一来源。
+OPTIONAL_COMPOSE = {
+    "devbox-ssh": set(),
+    "devbox-dsh": set(),
+    "devbox-gw": set(),
+    "magpie-gw": set(),
+    "mcp-gw": {"MCP_GW_MODE", "BACKUP_REPO", "MCP_GW_SITE_EXTRA", "MCP_GW_DEFAULT_SNI"},
 }
 
 # mcp-gw 专项对账基准（决议 A：问卷凭证字段 ↔ 现役配置结构）
@@ -209,7 +223,7 @@ def check_scheme(sid):
     if q - e:
         errors.append("问项未落 env.tmpl（Q∖E）: " + ", ".join(sorted(q - e)))
 
-    uncovered = c - e - DERIVE_COMPOSE[sid]
+    uncovered = c - e - DERIVE_COMPOSE[sid] - OPTIONAL_COMPOSE.get(sid, set())
     if uncovered:
         errors.append("compose 引用无来源（C∖E∖derive）: " + ", ".join(sorted(uncovered)))
 
@@ -224,6 +238,9 @@ def check_scheme(sid):
     stale_dc = sorted(x for x in DERIVE_COMPOSE[sid] if x not in c)
     if stale_dc:
         errors.append("DERIVE_COMPOSE 名单变量不在 compose（声明过期）: " + ", ".join(stale_dc))
+    stale_oc = sorted(x for x in OPTIONAL_COMPOSE.get(sid, set()) if x not in c)
+    if stale_oc:
+        errors.append("OPTIONAL_COMPOSE 名单变量不在 compose（声明过期）: " + ", ".join(stale_oc))
 
     return {"Q": q, "E": e, "C": c, "dyn": dyn_vars}, errors
 

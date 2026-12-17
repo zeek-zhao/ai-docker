@@ -28,6 +28,7 @@ pychk() { # pychk <说明> <python 断言脚本（stdin 传文件路径 $F）>
 # 假值 env 基座（覆盖问卷交互；值形态任意但格式合法）
 PW='FakePassw0rd!2026GW4x'
 FAKE_ENV_COMMON=(
+    INS_FORCE_PORT=1   # v27.1：自检宿主常驻现役栈（8000/8443/8888 必然占用）——渲染自检非端口探测，显式豁免
     DEPLOY_HELP_USER=helpadmin
     DEPLOY_GATEWAY_CALLER_KEY="$PW"
     DEPLOY_MAGPIE_WEB_KEY="$PW"
@@ -146,7 +147,7 @@ fi
 #    （gerrit-2=9102、github-1=9103、github-2=9104：跨选中类型连续递增）。
 echo "== mcp-gw（三步问卷双类型×2 实例场景）=="
 MCP_DIR="$TMP/mcp-gw"; MCP_LOG="$TMP/mcp-gw.log"
-env DEPLOY_DIR="$MCP_DIR" DEPLOY_LISTEN_PORT=8888 DEPLOY_IMAGE_TAG=final \
+env DEPLOY_DIR="$MCP_DIR" INS_FORCE_PORT=1 DEPLOY_LISTEN_PORT=8888 DEPLOY_IMAGE_TAG=final \
     DEPLOY_MCPGW_TYPES='gerrit,github' \
     DEPLOY_MCPGW_INST_GERRIT=2 DEPLOY_MCPGW_INST_GITHUB=2 \
     DEPLOY_MCPGW_PORT_GERRIT_1=9101 \

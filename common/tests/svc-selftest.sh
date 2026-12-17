@@ -52,7 +52,7 @@ g = sys.argv[1]
 gw = yaml.safe_load(open(g + "/devbox-gw.yaml"))["services"]
 assert gw["gateway"]["compose"] == "gw" and gw["gateway"]["container"] == "gw", gw
 dsh = yaml.safe_load(open(g + "/devbox-dsh.yaml"))["services"]
-assert dsh["dsh"]["compose"] == "devbox" and dsh["dsh"]["container"] == "devbox", dsh
+assert dsh["dsh"]["compose"] == "devbox" and dsh["dsh"]["container"] == "devbox-dsh", dsh
 mp = yaml.safe_load(open(g + "/magpie-gw.yaml"))["services"]
 assert mp["magpie"]["compose"] == "magpie" and "hub" in mp, mp
 mc = yaml.safe_load(open(g + "/mcp-gw.yaml"))["services"]["mcpgw"]
@@ -111,12 +111,20 @@ echo "CWD=$(pwd) ARGS=$*" >> "$(dirname "${BASH_SOURCE[0]}")/../docker.log"
 # SV-4：ps -q 定位容器（兼容 compose -p <proj> ps -q <svc> 形态——逐参数扫描）
 prev=""
 for a in "$@"; do
+    if [ "$prev" = "ps" ] && [ "$a" = "-a" ]; then echo "guard-ctr-id"; exit 0; fi   # v27.1 W2② 口径一：出生标签扫描
     if [ "$prev" = "ps" ] && [ "$a" = "-q" ]; then echo "fake-ctr-id"; exit 0; fi
     prev="$a"
 done
 if [ "$1" = "inspect" ] && [ "$2" = "-f" ]; then
     # SV-4：svc_current_digest/svc_snapshot_save 走此路径——返回 current-digest 文件内容
     cat "$(dirname "${BASH_SOURCE[0]}")/current-digest" 2>/dev/null; exit 0
+fi
+if [ "$1" = "inspect" ] && [ "$2" = "--format" ]; then
+    # v27.1 W2②：svc_guard_project 走此路径——口径一（出生标签）读 guard-labels，口径二读 compose-label
+    case "$3" in
+        *config_files*) cat "$(dirname "${BASH_SOURCE[0]}")/guard-labels" 2>/dev/null; exit 0 ;;
+        *)              cat "$(dirname "${BASH_SOURCE[0]}")/compose-label" 2>/dev/null; exit 0 ;;
+    esac
 fi
 if [ "$1" = "inspect" ]; then echo "running"; exit 0; fi
 if [ "$1" = "manifest" ]; then
@@ -126,6 +134,8 @@ fi
 exit 0
 EOF
 chmod 755 "$TMP/fakebin/docker"
+printf 'projx\n' > "$TMP/fakebin/compose-label"   # W2② 守卫默认现役标签=projx（与 fixture meta.project 一致）
+printf '%s\n' "$F/compose.yml|projx|web-ctr" > "$TMP/fakebin/guard-labels"   # W2② 口径一默认出生标签=本目录 projx
 svc() { # 在 fixture 环境跑 svc（PATH 桩优先；隔离 PWD 证明 cd 语义）
     (cd /tmp && PATH="$TMP/fakebin:$PATH" SVC_DEPLOY_DIR="$F" "$F/bin/svc" "$@")
 }
@@ -281,7 +291,77 @@ grep -qF '可用升级：服务' "$TPL" && grep -qF 'au.new_tag' "$TPL" && grep 
 grep -qF 'up.hidden=false' "$TPL" && grep -qF 'd.available_upgrade' "$TPL" \
   && ok "横幅仅在 results.available_upgrade 存在时点亮（up.hidden=false）" || bad "点亮条件缺失"
 
+echo "==== ⑮ W2② 防回归：gen --project 落 meta / 守卫拒错项目 / 目标项目一致性 ===="
+# ① gen-services.py --project 必须落 meta.project（v27.1：曾硬编码 solution 名不随 --project）
+python3 "$COMMON/gen-services.py" "$REPO_ROOT/solutions/devbox-ssh/deploy/templates/compose.yml.tmpl" \
+    "$REPO_ROOT/solutions/devbox-ssh/deploy/questions.yaml" --solution devbox-ssh \
+    --env-file "$G/.env" --project v271-devbox-ssh --out "$TMP/pj.yaml" >/dev/null 2>&1 \
+  && ok "gen --project 派生退出 0" || bad "gen --project 派生失败"
+python3 -c 'import sys,yaml; assert yaml.safe_load(open(sys.argv[1]))["meta"]["project"]=="v271-devbox-ssh"' "$TMP/pj.yaml" \
+  && ok "gen --project 落 meta.project=v271-devbox-ssh" || bad "meta.project 未落 --project 值"
+python3 "$COMMON/gen-services.py" "$REPO_ROOT/solutions/devbox-ssh/deploy/templates/compose.yml.tmpl" \
+    "$REPO_ROOT/solutions/devbox-ssh/deploy/questions.yaml" --solution devbox-ssh \
+    --env-file "$G/.env" --out "$TMP/pj0.yaml" >/dev/null 2>&1
+python3 -c 'import sys,yaml; assert "project" not in (yaml.safe_load(open(sys.argv[1])).get("meta") or {})' "$TMP/pj0.yaml" \
+  && ok "gen 无 --project/无 env → 不落臆造项目名（回退链交 svc 解析）" || bad "无参 gen 不应臆造项目名"
+# ② svc_guard_project：现役容器标签 ≠ 目标项目 → 拒绝执行（rc 64），compose up 不得发出
+printf 'other-live-proj\n' > "$TMP/fakebin/compose-label"
+rm -f "$TMP/docker.log"
+svc web deploy </dev/null > "$TMP/gj1.out" 2>&1; [ $? -ne 0 ] && ok "现役标签≠目标项目 → deploy 拒绝 rc≠0" || bad "守卫未拒绝错项目部署（$(cat "$TMP/gj1.out")）"
+has "拒绝提示目标/现役项目" "$TMP/gj1.out" "现役项目 [other-live-proj] ≠ svc 目标项目 [projx]"
+lacks "拒绝后未发出 compose up" "$TMP/docker.log" "compose -p"
+# ③ SVC_PROJECT 显式覆盖被守卫尊重（覆盖值≠现役标签同样拒绝）
+SVC_PROJECT=v271-override svc web deploy </dev/null > "$TMP/gj2.out" 2>&1; [ $? -ne 0 ] \
+  && ok "SVC_PROJECT 覆盖 ≠ 现役标签 → 同样拒绝" || bad "SVC_PROJECT 覆盖未被守卫校验"
+has "拒绝提示按覆盖值比对" "$TMP/gj2.out" "≠ svc 目标项目 [v271-override]"
+# ④ 现役标签==目标项目 → 放行且 compose 目标=部署项目（dry-run 口径：目标 project==部署 project）
+printf 'projx\n' > "$TMP/fakebin/compose-label"
+rm -f "$TMP/docker.log"
+svc web deploy </dev/null > "$TMP/gj3.out" 2>&1; [ $? -eq 0 ] && ok "现役标签==目标项目 → deploy 放行 rc=0" || bad "标签一致应放行（$(cat "$TMP/gj3.out")）"
+grep -qE "ARGS=compose -p projx .* up -d( --force-recreate)? web" "$TMP/docker.log" && ok "放行后 compose 目标 project=meta.project（projx）" || bad "放行后 compose -p 目标不符（$(grep 'compose -p' "$TMP/docker.log" | head -1)）"
+# ⑤ 真实五方案派生：--project 链路全过（防单方案回归）
+GEN_PJ_OK=1
+for s in devbox-ssh devbox-dsh devbox-gw magpie-gw mcp-gw; do
+    CFG=""
+    [ "$s" = "mcp-gw" ] && CFG="--config $REPO_ROOT/solutions/mcp-gw/config/mcp-gw.example.yaml"
+    # shellcheck disable=SC2086
+    python3 "$COMMON/gen-services.py" "$REPO_ROOT/solutions/$s/deploy/templates/compose.yml.tmpl" \
+        "$REPO_ROOT/solutions/$s/deploy/questions.yaml" --solution "$s" \
+        --env-file "$G/.env" $CFG --project "pj-$s" --out "$TMP/pj-$s.yaml" >/dev/null 2>&1 || GEN_PJ_OK=0
+done
+[ "$GEN_PJ_OK" = "1" ] && ok "五方案 --project 派生全过" || bad "五方案 --project 派生存在失败"
+for s in devbox-ssh devbox-dsh devbox-gw magpie-gw mcp-gw; do
+    python3 -c "import sys,yaml; assert yaml.safe_load(open(sys.argv[1]))['meta']['project']=='pj-$s'" "$TMP/pj-$s.yaml" \
+      || bad "$s meta.project 不符"
+done
+
+# ⑥ v27.1 真机复验追加：W2① 参数化容器名 + 守卫出生标签口径（services.yaml 落字面量曾致守卫静默失效）
+echo "==== ⑯ W2①×W2② 容器名参数化：gen 解析真名 / 守卫出生标签口径 ===="
+printf 'DEPLOY_CONTAINER_NAME=ctr-from-env\n' > "$TMP/env-cn"
+python3 "$COMMON/gen-services.py" "$REPO_ROOT/solutions/devbox-ssh/deploy/templates/compose.yml.tmpl" \
+    "$REPO_ROOT/solutions/devbox-ssh/deploy/questions.yaml" --solution devbox-ssh \
+    --env-file "$TMP/env-cn" --project pj-cn --out "$TMP/cn1.yaml" >/dev/null 2>&1
+python3 -c 'import sys,yaml; assert yaml.safe_load(open(sys.argv[1]))["services"]["devbox-ssh"]["container"]=="ctr-from-env"' "$TMP/cn1.yaml" \
+  && ok "gen：${DEPLOY_CONTAINER_NAME:-…} 形态按 env 解析为真名（ctr-from-env）" || bad "gen 未按 env 解析容器名"
+python3 "$COMMON/gen-services.py" "$REPO_ROOT/solutions/devbox-ssh/deploy/templates/compose.yml.tmpl" \
+    "$REPO_ROOT/solutions/devbox-ssh/deploy/questions.yaml" --solution devbox-ssh \
+    --env-file "$G/.env" --project pj-cn2 --out "$TMP/cn2.yaml" >/dev/null 2>&1
+python3 -c 'import sys,yaml; assert yaml.safe_load(open(sys.argv[1]))["services"]["devbox-ssh"]["container"]=="devbox-ssh"' "$TMP/cn2.yaml" \
+  && ok "gen：env 未设变量 → 回落 compose 缺省名 devbox-ssh（绝不落字面量）" || bad "gen 落了字面量或缺省回落错误"
+# ② 守卫口径一：出生标签 config_files 指向本目录但项目≠目标 → 拒绝（不受 container 名形态影响）
+printf '%s\n' "$F/compose.yml|rogue-live|web-ctr" > "$TMP/fakebin/guard-labels"
+rm -f "$TMP/docker.log"
+svc web undeploy --yes </dev/null > "$TMP/gj4.out" 2>&1; [ $? -ne 0 ] \
+  && ok "出生标签（config_files=本目录）项目≠目标 → undeploy 拒绝 rc≠0" || bad "口径一守卫未拒绝（$(cat "$TMP/gj4.out")）"
+has "拒绝文案含目标/现役项目" "$TMP/gj4.out" "≠ svc 目标项目 [projx]"
+lacks "拒绝后未发出 compose rm" "$TMP/docker.log" "rm -sf"
+# ③ 出生目录非本目录 → 口径一不误伤；口径二标签一致 → 放行
+printf '%s\n' "/elsewhere/compose.yml|rogue-live|web-ctr" > "$TMP/fakebin/guard-labels"
+rm -f "$TMP/docker.log"
+svc web undeploy --yes </dev/null > "$TMP/gj5.out" 2>&1; [ $? -eq 0 ] \
+  && ok "出生目录非本目录不误伤 + 口径二一致 → 放行 rc=0" || bad "口径一误伤他目录容器（$(cat "$TMP/gj5.out")）"
+grep -qE "ARGS=compose -p projx .* rm -sf web" "$TMP/docker.log" && ok "放行后 compose rm 目标=meta.project" || bad "放行后 compose 目标不符"
+
 echo ""
-echo "==================== svc-selftest 结果：PASS=$PASS FAIL=$FAIL ====================" 
 [ "$FAIL" = "0" ] || exit 1
 exit 0
