@@ -2,7 +2,8 @@
 # magpie-gw-build.yml —— magpie-gw 方案 CI（v0.4 IMG-LAYER-002 · E2-A1）
 # 统一六段（§7.1）：build → verify → bats → e2e → push → GC；测试失败不推送（红不入库）。
 # 产出唯一镜像 magpie-gw（第五轮反馈：magpie-gw-magpie-gh 命名取消）：
-#   gw-<short-hash>（内容寻址）/ gw-<yyyymmdd>-<hhmm>（滚动保留 3）/ gw（rolling 别名）/ gw-v<VER>（版本锚点）
+#   main：latest + stable + stable-<UTC>（v28-P0' 起首次 CI 产出；此前 gw-* 为本地手工批次遗留）
+#   PR/feat：仅本地验证（magpie:ci），不推 tag（红不入库）
 # 基座：magpie 副本 ghcr.io/zeek-zhao/magpie（版本 tag 优先，回落官方 yetone/magpie@digest）
 # e2e（§7.3）：临时栈探针（登录页/容器健康/网关 API）；真浏览器验收走 213 抽查（agent-browser MCP）。
 # 真实链路 live 用例仅在部署宿主机执行（tests/run-tests.sh）。
@@ -81,6 +82,7 @@ jobs:
 
   # 魔改 magpie 副本镜像：官方 + 插件烘焙（只验证可构建，tag 推送收敛到 mirror-sync）
   build-magpie-verify:
+    needs: bats   # 红不入库：离线 BATS 全绿后才构建+推送（v28-P0' 推送通道上线）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -125,4 +127,19 @@ jobs:
           sleep 8
           docker logs magpie-smoke 2>&1 | tail -5
           docker rm -f magpie-smoke >/dev/null
+      - name: 推送（main：latest + stable + stable-<UTC>；v28-P0' 五仓 latest 对齐，业务镜像首次 CI 产出，§13-L3 清偿）
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+          _owner="${{ github.repository_owner }}"
+          _ts="$(date -u +%Y%m%d-%H%M)"
+          for _t in "latest" "stable" "stable-${_ts}"; do
+            docker tag magpie:ci "ghcr.io/${_owner}/magpie-gw:${_t}"
+            docker push "ghcr.io/${_owner}/magpie-gw:${_t}"
+            echo "pushed ghcr.io/${_owner}/magpie-gw:${_t}"
+          done
 

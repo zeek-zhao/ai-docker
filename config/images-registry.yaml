@@ -41,7 +41,7 @@
 # =============================================================================
 
 schema_version: 1
-updated_at: "2026-12-15"
+updated_at: "2026-12-17"
 updated_by: "zeek.zhao"
 
 defaults:            # 全局默认（可被镜像条目覆盖）
@@ -153,18 +153,61 @@ images:
     type: solution
     owner: magpie-gw
     tags:
-      current:
-        stable: "无产出——业务镜像仅验证可构建，CI 从未推 tag（不合规 §13-L3）"
+      current:                       # v28-P0'（2026-12-17）起 CI 产出；此前 gw-* 为 v20-P3 前一体镜像本地手工批次遗留
+        stable: "latest + stable（main 滚动，magpie-gw-build.yml 冒烟后推送）"
+        snapshot: "stable-<yyyymmdd>-<hhmm>（UTC 到分）"
       target:
-        stable: "stable + stable-<yyyymmdd>-<hhmm>（仅 main，补产出待执行）"
-        dev: "dev-<分支>"
-    retention: { stable: 3, dev: 3 }   # 目标态；现状无 GC
-    digest: pending                  # 待勘查 E4（包从未有 CI 产出版本）
+        stable: "latest + stable（仅 main，bats 全绿门禁）"
+        snapshot: "stable-<yyyymmdd>-<hhmm>（仅 main，滚动 3）"
+    retention: { stable: 3, snapshot: 3 }   # 目标态；现状无 GC
+    digest: pending                  # 待 CI 回填（推送步上线首跑）
     produced_by: .github/workflows/magpie-gw-build.yml
     refs:
-      - solutions/devbox-stack/manifest.yaml   # GATEWAY_IMAGE=…magpie-gw:gw 悬空引用（gw 从未产出，待迁 stable，§9-17）
+      - solutions/magpie-gw/magpie/Dockerfile    # 业务镜像构建源（官方版+插件烘焙+入口，UPSTREAM=yetone/magpie@digest）
     gc: "无（待执行）"
-    notes: "Magpie 独立网关业务本体；基座引用 mirror 包 magpie（不在本包通道内）"
+    notes: "Magpie 独立网关业务本体；D5 两容器形态现役运行时走 mirror 包 magpie:stable，本仓为业务镜像通道（bootstrap：latest←gw 2026-12-17 补齐，内容为退役一体镜像，CI 首跑后刷新）"
+
+  # ===================== v28-P0' 补登记：devbox 拆分层镜像（IMG-LAYER-002 引擎产出，此前漏登记） =====================
+
+  - name: "ghcr.io/zeek-zhao/devbox-gw"
+    type: solution
+    owner: devbox-gw
+    tags:
+      current:                       # v28-P0'（2026-12-17）起 main 落 ts + latest 滚动（LATEST_PUSH 门禁）
+        stable: "latest + ts（main 滚动别名）"
+        snapshot: "ts-<UTC 到分>"
+        dev: "内容寻址 <layer>-<hash12>（ALIAS_PUSH=0 分支通道）"
+      target:
+        stable: "latest + ts（仅 main）"
+        snapshot: "ts-<UTC 到分>（滚动 3）"
+    retention: { stable: 3, snapshot: 3 }   # 引擎 tag-retention.sh KEEP=3；滚动别名豁免
+    digest: pending                  # 待 CI 回填
+    produced_by: .github/workflows/devbox-gw-build.yml
+    refs:
+      - solutions/devbox-gw/layered/config/layers.yaml   # chain [ts]；from_external devbox:ssh
+      - solutions/devbox-gw/scripts/build.sh             # 引擎薄壳入口
+    gc: "tag-retention.sh（workflow 内 KEEP=3）"
+    notes: "Tailscale 网关层（devbox-gw 方案）；bootstrap：latest←ts 2026-12-17 补齐"
+
+  - name: "ghcr.io/zeek-zhao/devbox-dsh"
+    type: solution
+    owner: devbox-dsh
+    tags:
+      current:                       # v28-P0'（2026-12-17）起 main 落 dsh + latest 滚动（LATEST_PUSH 门禁）
+        stable: "latest + dsh（main 滚动别名）"
+        snapshot: "dsh-<UTC 到分>"
+        dev: "内容寻址 <layer>-<hash12>（ALIAS_PUSH=0 分支通道）"
+      target:
+        stable: "latest + dsh（仅 main）"
+        snapshot: "dsh-<UTC 到分>（滚动 3）"
+    retention: { stable: 3, snapshot: 3 }   # 引擎 tag-retention.sh KEEP=3；滚动别名豁免
+    digest: pending                  # 待 CI 回填
+    produced_by: .github/workflows/devbox-dsh-build.yml
+    refs:
+      - solutions/devbox-dsh/layered/config/layers.yaml   # chain [tools, dsh]；from_external devbox:ssh
+      - solutions/devbox-dsh/scripts/build.sh             # 引擎薄壳入口
+    gc: "tag-retention.sh（workflow 内 KEEP=3）"
+    notes: "DSH 应用层（devbox-dsh 方案）；bootstrap：latest←dsh 2026-12-17 补齐"
 
   - name: "ghcr.io/zeek-zhao/mcp-gw"
     type: solution

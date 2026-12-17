@@ -7,7 +7,12 @@
 #       ③未命中则组装上下文（copy_entries + 私有 CA 注入）→ docker build
 #         （上游层内容 tag 经 from_arg 注入，禁浮动别名）→ verify → push 内容标签
 #       ④内容标签 push 成功后才推滚动别名（原子性）。
-# 环境变量：FORCE=1 强制重建；REG_FULL 覆盖仓库目标；GH_TOKEN 供 --secret。
+#       ⑤末层滚动别名成功后推 latest（v28-P0'：与 devbox-ssh/mcp-gw 五仓口径对齐；
+#         门禁=ALIAS_PUSH=1 且 LATEST_PUSH=1（默认 1）。清单 image 指向 mirror-sync
+#         管理仓（如 magpie-gw/layered 的 image:magpie）时调用侧必须显式 LATEST_PUSH=0
+#         防竞速覆盖——mirror 包 latest/stable 归 mirror-sync 专属）。
+# 环境变量：FORCE=1 强制重建；REG_FULL 覆盖仓库目标；GH_TOKEN 供 --secret；
+#           ALIAS_PUSH=0 分支通道（只落内容标签）；LATEST_PUSH=0 关闭 latest 滚动。
 # =============================================================================
 set -euo pipefail
 ENGINE_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -113,7 +118,16 @@ build_one() {
   fi
 
   # 末层时间戳快照（精确到分；保留策略见 tag-retention.sh KEEP=3）
+  # 末层 latest 滚动别名（v28-P0'：与 devbox-ssh/mcp-gw 口径对齐，五仓 latest 统一；
+  # LATEST_PUSH=0 显式关闭——如 layered 清单 image 指向 mirror-sync 管理仓时防竞速覆盖）
   _last="$(layered_chain | tail -1)"
+  if [ "${layer}" = "${_last}" ] && [ "${LATEST_PUSH:-1}" = "1" ] && [ "${ALIAS_PUSH:-1}" = "1" ]; then
+    docker tag "${tag}" "${IMAGE_FULL}:latest"
+    docker push "${IMAGE_FULL}:latest"
+    layered_log "${layer}" "LATEST OK"
+  elif [ "${layer}" = "${_last}" ] && [ "${LATEST_PUSH:-1}" != "1" ]; then
+    layered_log "${layer}" "LATEST SKIP（LATEST_PUSH=0）"
+  fi
   if [ "${layer}" = "${_last}" ]; then
     _ts="$(date +%Y%m%d-%H%M)"
     docker tag "${tag}" "${IMAGE_FULL}:${layer}-${_ts}"

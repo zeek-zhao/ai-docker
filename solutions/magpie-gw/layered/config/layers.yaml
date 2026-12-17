@@ -7,6 +7,9 @@
 # 版本升级流程：mirror-sync nightly 更新 mirrors.lock → 同步改本清单两处（UPSTREAM_REF/MAGPIE_VER）。
 # 登记待处理：NODE_IMAGE 浮动 tag 待 digest 钉定（现与单文件版行为一致）。
 # 与单文件 magpie/Dockerfile 双轨并存，单文件版保留至 CI 切流（登记见 docs/tasks/执行记录-W1-GW.md）。
+# ⚠ v28-P0' 引擎已带末层 latest 滚动（LATEST_PUSH 门禁）：本清单 image=magpie（mirror-sync
+#   管理仓，latest/stable 归 mirror-sync 专属）——若本双轨接入 CI，调用侧必须显式 LATEST_PUSH=0
+#   防竞速覆盖 mirror 包滚动别名（build-layer.sh 头注⑤同口径）。
 # =============================================================================
 version: 2
 
