@@ -562,6 +562,12 @@ ins_ask() { # <var> <prompt> <default> <rule> <secret> <gen> <required>
 # 注意：DEPLOY_* 环境变量已提供时仍按契约采纳（跳过仅作用于「未给值」场景）。
 ins_ask_skip() { return 1; }
 
+# 方案渲染前校验钩子（v28-P0″）：默认无操作；方案 deploy/derive.sh 可覆盖定义。
+# ins_pre_render_check <无参签名> → 渲染 .env/compose 前的方案级强校验（不通过 ins_die 终止）。
+# 例：devbox-gw DEPLOY_MODE=sidecar 时校验上游容器在役（docker ps 精确名匹配）。
+# dry-run（INS_ACTION=dryrun）为文件级渲染自检，跳过 docker 校验。
+ins_pre_render_check() { return 0; }
+
 # -----------------------------------------------------------------------------
 # 在役互斥检测（v24 SV-1，决议 C：SSH/DSH 网关二选一）
 # -----------------------------------------------------------------------------
@@ -900,7 +906,11 @@ ins_derive_common() { # <deploy_dir> <solution_dir>
     export DEPLOY_GEN_DIR="${DEPLOY_GEN_DIR:-$dir/generated}"
     mkdir -p "$DEPLOY_GEN_DIR" 2>/dev/null || true
     # 内部模板变量默认值（方案 derive.sh 可覆盖；部分方案不使用则无害）
-    export DEPLOY_UPSTREAM_CONTAINER="${DEPLOY_UPSTREAM_CONTAINER:-devbox-ssh}"
+    # v28-P0″：devbox-gw 不注入幻影上游默认——DEPLOY_UPSTREAM_CONTAINER 仅 sidecar
+    # 模式消费（standalone 无上游语义）；sidecar 由渲染前校验钩子强制在役精确名。
+    if [ "$INS_SOLUTION_ID" != "devbox-gw" ]; then
+        export DEPLOY_UPSTREAM_CONTAINER="${DEPLOY_UPSTREAM_CONTAINER:-devbox-ssh}"
+    fi
     export DEPLOY_GLUE_MOUNT="${DEPLOY_GLUE_MOUNT:-./magpie}"       # kit 形态挂接点待镜像批次
     export DEPLOY_CADDYFILE="${DEPLOY_CADDYFILE:-./caddy/Caddyfile}" # 同上
     export DEPLOY_HELP_MOUNT="${DEPLOY_HELP_MOUNT:-$DEPLOY_GEN_DIR/quality-help}"
@@ -959,6 +969,8 @@ except Exception: print("")' 2>/dev/null || true)"
             ins_derive_solution
         fi
     fi
+    # 渲染前方案级强校验（v28-P0″：sidecar 上游在役校验挂点；默认钩子为 no-op）
+    ins_pre_render_check
 }
 
 # -----------------------------------------------------------------------------
@@ -1823,6 +1835,8 @@ EOF
     # 方案钩子预载（GW-4）：条件问项 ins_ask_skip 需在问卷前就位；先复位防同进程串味
     unset -f ins_ask_skip 2>/dev/null || true
     ins_ask_skip() { return 1; }
+    unset -f ins_pre_render_check 2>/dev/null || true   # v28-P0″：渲染前校验钩子同步复位
+    ins_pre_render_check() { return 0; }
     if [ -f "$solution_dir/derive.sh" ]; then
         # shellcheck disable=SC1090
         source "$solution_dir/derive.sh"

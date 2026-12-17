@@ -15,7 +15,7 @@
 #     ④ exec supervisord -n -c /run/devbox-gw/supervisord.conf（前台托管，mcp-gw 同款口径）
 # env 契约（9 问；容器内消费 7 件，DEPLOY_DIR/DEPLOY_IMAGE_TAG 属宿主/构建侧不消费）：
 #   DEPLOY_ENABLE_TAILSCALE(1) DEPLOY_WEB_PORT(8000) DEPLOY_TS_NODE_NAME(devbox-gw)
-#   DEPLOY_ENABLE_TS_SERVE(1) DEPLOY_MODE(sidecar) DEPLOY_UPSTREAM_CONTAINER(devbox)
+#   DEPLOY_ENABLE_TS_SERVE(1) DEPLOY_MODE(standalone，v28-P0″) DEPLOY_UPSTREAM_CONTAINER(空，仅 sidecar 消费)
 #   DEPLOY_TS_AUTHKEY（TS=1 必填 secret，无缺省）
 # 兼容别名：TS_AUTHKEY←DEPLOY_TS_AUTHKEY、TS_NODE_NAME←DEPLOY_TS_NODE_NAME
 #   （上游 ts 层工具链 common/ts 与 credentials.sh 通道沿用 TS_* 注入名）
@@ -49,8 +49,8 @@ export DEPLOY_WEB_PORT="${DEPLOY_WEB_PORT:-8000}"
 export DEPLOY_ENABLE_TAILSCALE="${DEPLOY_ENABLE_TAILSCALE:-1}"
 export DEPLOY_TS_NODE_NAME="${DEPLOY_TS_NODE_NAME:-devbox-gw}"
 export DEPLOY_ENABLE_TS_SERVE="${DEPLOY_ENABLE_TS_SERVE:-1}"
-export DEPLOY_MODE="${DEPLOY_MODE:-sidecar}"
-export DEPLOY_UPSTREAM_CONTAINER="${DEPLOY_UPSTREAM_CONTAINER:-devbox}"
+export DEPLOY_MODE="${DEPLOY_MODE:-standalone}"
+export DEPLOY_UPSTREAM_CONTAINER="${DEPLOY_UPSTREAM_CONTAINER:-}"
 # TS 层兼容别名（上游 common/ts 工具链与 credentials.sh 通道沿用 TS_* 注入名）
 TS_AUTHKEY="${TS_AUTHKEY:-${DEPLOY_TS_AUTHKEY:-}}"
 export TS_AUTHKEY

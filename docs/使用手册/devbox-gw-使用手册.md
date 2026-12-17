@@ -41,12 +41,17 @@
 
 进程统一查看：`docker exec devbox-gw supervisorctl status`；日志：`/var/log/devbox-gw/{gw-render,caddy,gw-reload,tailscaled,supervisord}.log`。
 
-### 1.3 双模式（sidecar / standalone）
+### 1.3 双模式（standalone 默认 / sidecar 高级选项）
+
+> v28-P0″ 修正（拓扑决议 T-D1：devbox-gw 为全机唯一网关，standalone 自持 netns）：
+> 问卷 `DEPLOY_MODE` 默认 **standalone**；sidecar 降级为显式高级选项——选中时安装器
+> 渲染前校验上游容器在役（`docker ps` 精确名匹配，不存在即拦截并列出在役容器清单），
+> `DEPLOY_UPSTREAM_CONTAINER` 不再有幻影默认值（仅 sidecar 模式提出该问项）。
 
 | 模式 | 问卷 `DEPLOY_MODE` | 形态 | 端口发布 |
 |---|---|---|---|
-| sidecar（默认） | `sidecar` | 网关挂上游主容器 netns（`DEPLOY_UPSTREAM_CONTAINER`），同一网络栈 | 网关自身不发布；`8000` 由上游栈侧发布 |
-| standalone | `standalone` | 独立 netns 自持发布；容器固定命名 `devbox-gw` | 网关自持发布 `8000`（HTTPS 主入口）+ `2222`（SSH，`DEPLOY_SSH_PORT` 默认 2222）；上游容器需 `docker network connect <上游容器名>-gw-net <上游容器名>` 接入 |
+| standalone（默认） | 回车（默认值 `standalone`） | 独立 netns 自持发布；容器固定命名 `devbox-gw` | 网关自持发布 `8000`（HTTPS 主入口）+ `2222`（SSH，`DEPLOY_SSH_PORT` 默认 2222）；上游容器需 `docker network connect <上游容器名>-gw-net <上游容器名>` 接入 |
+| sidecar（显式高级选项） | 手输 `sidecar` | 网关挂上游主容器 netns（`DEPLOY_UPSTREAM_CONTAINER`，须为在役容器精确名），同一网络栈 | 网关自身不发布；`8000` 由上游栈侧发布 |
 
 两种模式下 Caddy 都监听 `8000` 并按同一份 `proxies.yaml` 分流；差异只在「端口由谁发布」。
 
@@ -157,8 +162,8 @@ bash common/deploy/install.sh --list                # 列出可装方案
 | 4 | `DEPLOY_TS_AUTHKEY` | 无（TS=1 必填，输入不回显） | 粘贴 authkey；缺失时安装器拒绝继续；**可从 ts_token 文件取值**（§2.2 挂载行；文件两键 `TS_AUTHKEY` / `TS_API_KEY`） |
 | 5 | `DEPLOY_TS_NODE_NAME` | `devbox-gw` | TS 网内主机名（首启生成后随 ts-state 卷持久化） |
 | 6 | `DEPLOY_ENABLE_TS_SERVE` | `1` | TS serve 域名入口（443→8000 复用）；0=仅 8000 直达 |
-| 7 | `DEPLOY_MODE` | `sidecar` | sidecar=共享上游 netns；standalone=独立栈自持发布 8000+SSH |
-| 8 | `DEPLOY_UPSTREAM_CONTAINER` | `devbox`（sidecar 必填） | 上游主容器名；devbox-ssh/devbox-dsh 双在役时安装器强制二选一 |
+| 7 | `DEPLOY_MODE` | `standalone`（回车即默认） | standalone=独立栈自持发布 8000+SSH（推荐，拓扑 T-D1）；sidecar=共享上游 netns 高级选项（需上游容器在役，渲染前校验） |
+| 8 | `DEPLOY_UPSTREAM_CONTAINER` | 空（仅 sidecar 模式提出此问） | 上游主容器名（`docker ps` 在役容器精确名）；不存在即拦截并列出在役容器清单；devbox-ssh/devbox-dsh 双在役时安装器强制二选一 |
 | 9 | `DEPLOY_IMAGE_TAG` | `latest` | 镜像 tag；生产建议锁内容 tag 或 digest（见 5.2） |
 | 10 | `DEPLOY_IMAGE_MIRROR` | 空（回车 = GitHub 官方源） | 镜像拉取源：回车直连 `ghcr.io`；`1`=ghcr.1ms.run、`2`=ghcr.dockerproxy.net（2026-12-17 实测可用，仅直连不畅时需要，可用性与本地网络有关）；或直接输入 ghcr 代理域名 |
 
@@ -364,6 +369,7 @@ key 过期（日志持续 `tailscale up 失败（n/30）`）时：管理台生�
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v4.2 | 2026-12-17 | v28-P0″ 部署模式默认修正（拓扑决议 T-D1）：§1.3 双模式表重排（standalone 默认 / sidecar 显式高级选项）；§2.3 问卷表第 7/8 项更新（`DEPLOY_MODE` 默认 standalone；`DEPLOY_UPSTREAM_CONTAINER` 取消幻影默认值、仅 sidecar 模式提出且渲染前校验在役精确名） |
 | v4.1 | 2026-12-16 | T-S4 套件镜像形态：§2.2 安装命令改五方案共用套件镜像 `deploy-suite:kit` 标准调用（契约 §1 逐字；旧 `devbox-gw:kit` 用法段删除），补 /work 强制挂载、HOST_WORK 三级探测（零传参）、端口占用检测（占用重问/`--force-port`）、ts_token 挂载与部署报告自动生成行为说明（契约 §2 锚点）；问卷 AUTHKEY 项注明可从 ts_token 文件取值；§2.4 部署报告改自动生成口径（ins_write_report 已实装）；§3.2/§6 补套件等价命令与 env 注入仅高级用途注 |
 | v4.0 | 2026-12-16 | **GW-6 真机切换现状对齐**：8000 HTTPS 主入口锚点（先到先得避让引总览）；TLS 面改为 gw-certgen 自签对实况（3650 天不复签，SAN 三变体，运行期 FQDN 收敛重签；与旧 90d 轮换口径差异标 <待实勘>）；TS 短域名经集中路由三变体组（LAN IP/TS IP/TS 短域名同 8000）；supervisord 四进程实表（gw-caddy 时序包装/tailscaled env 哨兵）；svc 八动作新形态（deploy/undeploy/status/test/upgrade/rollback/logs/help，upgrade --check + L1 失败自动回滚）；proxies.yaml 六条目实表（ssh 占位/ttyd/files/dsh:8000 https/magpie:3430/mcp-gw:8888，ENABLE_X 缺省 0 不渲染）；首轮自检 /selftest 状态页入验证链；部署报告机制（ins_write_report→reports/）标注 T-D3 待执行；问卷 9 项与 questions.yaml 实义逐字对齐（DEPLOY_DIR/WEB_PORT/TS 三问/MODE/UPSTREAM/IMAGE_TAG；LAN_IP/TS_IP 改为 derive.sh 派生不入问卷）+ DEPLOY_* 全表补 DEPLOY_IMAGE_TAG/DEPLOY_IMAGE；服务用途章引用总览用途表 |
 | v3.1 | 2026-12-15 | GW-4 安装器实装对齐（install.sh 双形态、动作参数表） |

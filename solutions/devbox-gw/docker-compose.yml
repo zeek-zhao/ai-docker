@@ -21,7 +21,7 @@ services:
     image: ${TS_IMAGE:-devbox-gw:latest}   # 内容寻址 tag 经 .env 注入（build.sh 产出）
     container_name: ${TS_CONTAINER_NAME:-devbox-gw}
     restart: unless-stopped
-    network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"
+    network_mode: "container:${UPSTREAM_CONTAINER:?sidecar 样例需显式指定 UPSTREAM_CONTAINER（v28-P0″：取消幻影默认值，必须是 docker ps 在役容器精确名）}"
     environment:
       TS_AUTHKEY: "${TS_AUTHKEY:?TS_AUTHKEY 必填（Tailscale auth key，本地 .env，不入库）}"
       TS_NODE_NAME: "${TS_NODE_NAME:?TS_NODE_NAME 必填（节点名，首启生成后持久化）}"

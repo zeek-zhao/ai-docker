@@ -9,6 +9,11 @@
 #   - DEPLOY_MODE=standalone 时 DEPLOY_WEB_PORT 为宿主发布端口；
 #     DEPLOY_MODE=sidecar 时网关容器与上游主容器共享 netns，不发布端口
 #     （端口发布写在上游栈侧）。
+# v28-P0″ 修正（拓扑决议 T-D1：devbox-gw 为全机唯一网关，standalone 自持 netns）：
+#   - DEPLOY_MODE 默认 standalone（sidecar 降级为显式高级选项）；
+#   - DEPLOY_UPSTREAM_CONTAINER 取消幻影默认值（default 空），仅 DEPLOY_MODE=sidecar
+#     时提出该问项（ins_ask_skip 钩子），且安装器渲染前校验上游容器在役
+#     （docker ps 精确名匹配，不存在即拦截并给出在役容器清单）。
 #   - DEPLOY_TS_AUTHKEY 为 TS=1 时必填项：非交互模式必须以环境变量提供。
 # 校验：python3 -c "import yaml;yaml.safe_load(open('questions.yaml',encoding='utf-8'))"
 # =============================================================================
@@ -44,12 +49,12 @@ questions:
     default: "1"
     validate: bool
   - var: DEPLOY_MODE
-    prompt: "部署模式（sidecar=共享上游 netns / standalone=独立栈）"
-    default: "sidecar"
+    prompt: "部署模式（回车=standalone 独立栈，推荐；sidecar=共享上游 netns 高级选项，需上游容器在役）"
+    default: "standalone"
     validate: any
   - var: DEPLOY_UPSTREAM_CONTAINER
-    prompt: "上游主容器名（sidecar 模式必填）"
-    default: "devbox"
+    prompt: "上游主容器名（仅 sidecar 模式需答；docker ps 在役容器精确名）"
+    default: ""
     validate: nonempty
   - var: DEPLOY_IMAGE_TAG
     prompt: "镜像 tag"

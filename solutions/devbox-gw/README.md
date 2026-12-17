@@ -17,7 +17,7 @@ Tailscale sidecar：与主容器共享网络栈（宿主栈形态写法乙——
 | `config/ts-serve.json` | serve 文件轨配置（443→127.0.0.1:8000；AllowFunnel false；容器内挂载消费） |
 | `config/ts-serve.example.json` | 上件的占位契约模板（端口/回源值以 `<...>` 占位） |
 | `deploy-state.yaml.example` | 独立部署 env 样例（真实 .env 不入库） |
-| `docker-compose.yml` | **独立部署样例（非宿主编排事实源）**——写法甲样例：本容器 `network_mode: "container:${UPSTREAM_CONTAINER:-devbox-ssh}"`，端口全部由主容器栈发布；宿主栈正式编排事实源为 `solutions/devbox-dsh/docker-compose.yml`（写法乙）。两形态统一随 REQ-004 裁决（GAP-005 GAP-05） |
+| `docker-compose.yml` | **独立部署样例（非宿主编排事实源）**——写法甲样例：本容器 `network_mode: "container:${UPSTREAM_CONTAINER:?...}"`（v28-P0″：取消幻影默认值，必须显式指定在役容器精确名），端口全部由主容器栈发布；宿主栈正式编排事实源为 `solutions/devbox-dsh/docker-compose.yml`（写法乙）。两形态统一随 REQ-004 裁决（GAP-005 GAP-05） |
 | `dockerfiles/Dockerfile.gw` | 镜像定义（COPY common-ts / credentials 两层，见 §3） |
 | `dockerfiles/ts-entrypoint.sh` | 容器入口（初始化→up→serve→调度） |
 | `layered/config/layers.yaml` | 分层清单（copy_entries：context/common-ts/ + context/credentials/） |

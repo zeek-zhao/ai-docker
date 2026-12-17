@@ -6,8 +6,9 @@
 #     （镜像面已随 GW-2 挂接：feat/v23-gw-kit）；
 #   - proxies.yaml 跨方案集中路由表只读挂载，gw-render 生成 /run/devbox-gw/Caddyfile，
 #     gw-reload 触发 caddy reload（渲染器实现属 GW-1）；
-#   - DEPLOY_MODE 分支：sidecar=共享上游容器 netns（不发布端口，端口发布在上游栈侧）；
-#     standalone=独立 netns 自持发布 DEPLOY_WEB_PORT。
+#   - DEPLOY_MODE 分支（v28-P0″：默认 standalone，拓扑决议 T-D1）：standalone=独立
+#     netns 自持发布 DEPLOY_WEB_PORT（默认）；sidecar=共享上游容器 netns 的显式高级
+#     选项（不发布端口，端口发布在上游栈侧；需上游容器在役，安装器渲染前校验）。
 # =============================================================================
 # 【MODE_* 分支标记契约（GW-4 installer-lib.ins_render_compose 渲染器消费，两步）】
 #   步骤① ins_envsubst_strict：模板内全部 ${DEPLOY_*} 严格替换（未定义即失败）；
@@ -63,8 +64,10 @@ services:
       - WEB_PORT=${DEPLOY_WEB_PORT}
       - ENABLE_TAILSCALE=${DEPLOY_ENABLE_TAILSCALE}
     # >>> MODE_SIDECAR
-    # # MODE_SIDECAR 说明：默认分支，决议 D7——网关进上游主容器 netns，网络/端口全部对齐
-    # # 上游，端口发布写在上游栈侧；bind/卷挂载仍作用于 gw 容器自身文件系统，不受影响。
+    # # MODE_SIDECAR 说明：显式高级选项（v28-P0″ 起默认为 standalone，拓扑决议 T-D1：
+    # # devbox-gw 为全机唯一网关 standalone 自持 netns）——网关进上游主容器 netns，
+    # # 网络/端口全部对齐上游，端口发布写在上游栈侧；bind/卷挂载仍作用于 gw 容器自身
+    # # 文件系统，不受影响。选中 sidecar 时安装器已校验上游容器在役（docker ps 精确名）。
     # # v24 SV-1：sidecar 不设显式 container_name——gw 容器命名随上游栈（compose 项目
     # # 派生自动命名），共享 netns 下容器名无网络寻址语义，且显式固定名需避让上游栈命名。
     # network_mode: "container:${DEPLOY_UPSTREAM_CONTAINER}"
