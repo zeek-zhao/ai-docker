@@ -47,7 +47,7 @@
 #
 # 约束：本库只被 source，不独立执行；不 set -e/-u（避免污染宿主会话），关键错误走 ins_die。
 # =============================================================================
-INS_LIB_VERSION="v27-ts1 1.4.0（v26-d3 基线 + T-S1：HOST_WORK 三级探测下沉///work 强制/端口占用检测/产物归还宿主属主）"
+INS_LIB_VERSION="v28 1.5.0（v27-ts1 1.4.0 基线 + P0-2 HOST_WORK 四档探测（显式/自动探测/dind/失败）与报告宿主 WORK 行/P0-3 端口占用检测叠加宿主 docker 发布端口视角）"
 INS_QUIET="${INS_QUIET:-0}"
 INS_NONINTERACTIVE="${INS_NONINTERACTIVE:-0}"
 INS_WARN_LOG="" # 告警收集（ins_warn 登记；installer_main 每轮复位 → 部署报告「告警与遗留」节，v26 T-D3）
@@ -127,19 +127,33 @@ ins_suite_boot() { # install.sh 入口统一调用：/work 强制 → HOST_WORK 
         ins_suite_run_hint
         exit 1
     fi
-    # ── HOST_WORK 三级探测（env > ancestor > mountinfo），产物属主归还/报告消费 ──
-    # v27.1 W3：显式 env 档位单独打标（INS_HOST_WORK_EXPLICIT）——compose bind 源的
-    # /work→宿主 映射只信显式 env（ancestor/mountinfo 自动探测在 dind 嵌套场景会把
-    # 外层宿主路径误报给内层 dind 守护进程，映射反而错位）。
+    # ── HOST_WORK 三级探测（env > ancestor > mountinfo），产物属主归属/报告/compose bind 源消费 ──
+    # v28 P0-2：探测结果四档打标，消解 bind 源容器视图告警（原 ins_derive_common 恒告警）——
+    #   · 显式 env（HOST_WORK/MAGPIE_HOST_WORK）→ INS_HOST_WORK_EXPLICIT=1（最可信档）
+    #   · 探测值=宿主绝对路径≠/work → INS_HOST_WORK_AUTODETECT=1：真机套件形态
+    #     （部署根挂容器 /work 时，mountinfo root 字段/ancestor 源=宿主侧路径），
+    #     /work→宿主 映射口径同显式档；
+    #   · 探测值=/work（同路径挂载）→ INS_HOST_WORK_DIND=1：dind 矩阵/1:1 形态，
+    #     「宿主」=dind 根（或与容器同视图），bind 源维持 /work 视图即正确，报告如实标注；
+    #   · 全部失败 → 保留显式提示（真机须 -e HOST_WORK=<部署根>）。
+    #   注：docker.sock 绑定源（/var/run/docker.sock）在 dind 与真机两形态下取值相同，
+    #   不能作判别器；判别依据是 /work 挂载项的探测值（套件锚点强制 /work，两形态必异）。
     local _hw _explicit=0
     for _hw in "${HOST_WORK:-}" "${MAGPIE_HOST_WORK:-}"; do
         [ -n "$_hw" ] && { _explicit=1; break; }
     done
-    if _hw="$(ins_detect_host_work)"; then
-        export HOST_WORK="$_hw"
-        export INS_HOST_WORK_EXPLICIT="$_explicit"
-        ins_log "宿主 WORK=$_hw（来源：$([[ "$_explicit" = 1 ]] && echo 显式env || echo 自动探测)）"
+    _hw=""
+    if [ "$_explicit" = 1 ]; then
+        export HOST_WORK INS_HOST_WORK_EXPLICIT=1 INS_HOST_WORK_AUTODETECT=0 INS_HOST_WORK_DIND=0
+        ins_log "宿主 WORK=$HOST_WORK（来源：显式 env）"
+    elif _hw="$(ins_detect_host_work)" && [ "$_hw" != "/work" ]; then
+        export HOST_WORK="$_hw" INS_HOST_WORK_EXPLICIT=0 INS_HOST_WORK_AUTODETECT=1 INS_HOST_WORK_DIND=0
+        ins_log "宿主 WORK=$_hw（来源：mountinfo 自动探测）"
+    elif [ "$_hw" = "/work" ]; then
+        export HOST_WORK=/work INS_HOST_WORK_EXPLICIT=0 INS_HOST_WORK_AUTODETECT=0 INS_HOST_WORK_DIND=1
+        ins_log "宿主 WORK=/work（来源：mountinfo 同路径挂载——dind/1:1 形态，宿主视图=dind 根；bind 源维持 /work 视图）"
     else
+        export INS_HOST_WORK_EXPLICIT=0 INS_HOST_WORK_AUTODETECT=0 INS_HOST_WORK_DIND=0
         ins_warn "无法定位宿主 WORK（ancestor 反查/mountinfo 均失败）；如需宿主路径归属请显式 -e HOST_WORK=<绝对路径>"
     fi
     # ── 宿主 UID/GID 记录：bind 挂载下 stat /work 即宿主属主（验收 D4 实证口径）──
@@ -158,17 +172,20 @@ ins_fix_ownership() { # <dir>：部署产物归还宿主属主（v27 T-S1 b；�
     return 0
 }
 
-ins_map_host_path() { # <容器内绝对路径> → 宿主视图路径（v27.1 W3：compose bind 源修正）
-    # 仅当：路径在 /work/* 下 且 HOST_WORK 为显式 env 档位（INS_HOST_WORK_EXPLICIT=1）
-    # 且 HOST_WORK≠/work 时映射为「HOST_WORK/去 /work 前缀」；其余场景原样返回：
-    #   · dind 矩阵（无显式 HOST_WORK）→ 维持 /work 视图，dind 守护进程可见，行为不变；
+ins_map_host_path() { # <容器内绝对路径> → 宿主视图路径（v27.1 W3 引入；v28 P0-2 档位放宽）
+    # 仅当：路径在 /work/* 下 且 HOST_WORK≠/work 且档位为 显式env 或 mountinfo自动探测
+    # （INS_HOST_WORK_EXPLICIT=1 / INS_HOST_WORK_AUTODETECT=1）时映射为「HOST_WORK/去 /work 前缀」；
+    # 其余场景原样返回：
+    #   · dind/同路径档（INS_HOST_WORK_DIND=1）→ 维持 /work 视图，dind 守护进程可见，行为不变；
     #   · 1:1 同路径挂载（如 /tmp/v271-verify）→ 路径不在 /work 下，原样即宿主路径。
-    # 真机根因（T-S5）：部署根挂容器 /work，compose bind 源写容器视图路径时，
-    # 宿主 docker 守护进程在宿主侧静默创建 /work/... 空目录 → 卷挂空 → 首装必败。
+    # 自动探测档语义（v28 P0-2）：kit 容器 /work 挂载项由拉起它的守护进程（真机 docker 或
+    # dind 内层 docker）以自身命名空间解析 bind 源——mountinfo root 字段即该守护进程可见的
+    # 绝对路径，与后续 compose 服务所用守护进程同视角，故映射安全；探测值=/work 判 dind/1:1。
     local p="$1"
     case "$p" in
         /work/*)
-            if [ "${INS_HOST_WORK_EXPLICIT:-0}" = "1" ] && [ -n "${HOST_WORK:-}" ] && [ "$HOST_WORK" != "/work" ]; then
+            if [ -n "${HOST_WORK:-}" ] && [ "$HOST_WORK" != "/work" ] \
+                && { [ "${INS_HOST_WORK_EXPLICIT:-0}" = "1" ] || [ "${INS_HOST_WORK_AUTODETECT:-0}" = "1" ]; }; then
                 printf '%s/%s\n' "${HOST_WORK%/}" "${p#/work/}"
             else
                 printf '%s\n' "$p"
@@ -193,8 +210,26 @@ ins_exit_guard() { # v27.1 W4/W8：EXIT 兜底（T-S5 截断翻车点——提�
 
 # -----------------------------------------------------------------------------
 # 端口占用检测（v27 T-S1 d 新功能：validate:port 问项渲染前探测，占用即重新提问）
-# -----------------------------------------------------------------------------
-ins_port_in_use() { # <port> → 0=占用 1=空闲；双口径：ss -tln + /dev/tcp 试探
+# v28 P0-3：叠加宿主守护进程视角——kit 容器 bridge netns 内 ss -tln/dev/tcp 只见自身命名
+# 空间，宿主 docker 已发布端口不可见（2026-12-17 真机复现：devbox-gw 现役占宿主 8000，
+# 问卷默认 DEPLOY_WEB_PORT=8000 被误判空闲 → compose bind "port is already allocated"
+# → 容器停在 Created、容器不全 running、L1 tcp-listen@8000 FAIL）。经挂载的 docker.sock
+# 解析 docker ps 已发布端口集合（:HOST-> 形式，含 0.0.0.0/127.0.0.1/[::] 前缀）作第三
+# 口径并集；结果整轮缓存（INS_DOCKER_PORTS_CACHE），docker/sock 不可用时静默跳过该口径。
+# 已知残余盲区：宿主非容器进程占用且 kit 为 bridge 网络时两口径均不可见（--net=host 部署
+# 套件时 ss 口径自然覆盖）；发布端口范围段（如 127.0.0.1:7000-7005->）不解析，属罕见形态。
+INS_DOCKER_PORTS_CACHE=""
+ins_docker_published_ports() { # → stdout：宿主 docker 已发布宿主端口（去重、每行一个）
+    if [ -z "${INS_DOCKER_PORTS_CACHE:-}" ]; then
+        if ins_cmd docker; then
+            INS_DOCKER_PORTS_CACHE="$(docker ps --format '{{.Ports}}' 2>/dev/null \
+                | grep -oE ':[0-9]+->' | sed -E 's/[^0-9]//g' | sort -u)"
+        fi
+        export INS_DOCKER_PORTS_CACHE
+    fi
+    printf '%s' "$INS_DOCKER_PORTS_CACHE"
+}
+ins_port_in_use() { # <port> → 0=占用 1=空闲；三口径并集：ss -tln + /dev/tcp 试探 + 宿主 docker 发布端口
     local p="$1"
     case "$p" in ''|*[!0-9]*) return 1 ;; esac
     [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || return 1
@@ -203,6 +238,9 @@ ins_port_in_use() { # <port> → 0=占用 1=空闲；双口径：ss -tln + /dev/
     fi
     if (exec 3<>"/dev/tcp/127.0.0.1/${p}") 2>/dev/null; then
         exec 3>&- 3<&- 2>/dev/null || true
+        return 0
+    fi
+    if printf '%s\n' "$(ins_docker_published_ports)" | grep -qx -- "$p" 2>/dev/null; then
         return 0
     fi
     return 1

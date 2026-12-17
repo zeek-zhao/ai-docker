@@ -4,7 +4,7 @@
 # 用法: fetch-config.sh [--yaml <mcp-gw.yaml 读取 backup 参数>] [--out <文件>] [--host <短名>] [--file <本地yaml>]
 #   仓/目录/前缀优先读 yaml 的 config.backup.*（单一来源）；无 yaml 时回落 env BACKUP_REPO/BACKUP_DIR/BACKUP_PREFIX
 #   快照名：<dir>/<prefix>-<host>-<YYYYMMDD-HHMM>.yaml，取最新
-# 依赖: tools/lib/backup-lib.sh；Token: GH_TOKEN/GITHUB_TOKEN env > BK_TOKEN_FILE
+# 依赖: common/backup-lib.sh（bk_token/bk_list_dir/bk_pick_latest/bk_download_file）；Token: GH_TOKEN/GITHUB_TOKEN env > BK_TOKEN_FILE
 # =============================================================================
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -15,6 +15,7 @@ done
 [ -n "$_lib" ] || { echo "[FATAL] 未找到 common/backup-lib.sh（探测链：HERE/common、HERE/../common、HERE/../../common、/kit/common；镜像应自包含 /opt/mcp-gw/common/，若缺失请重建镜像）" >&2; exit 1; }
 # shellcheck source=/dev/null
 source "$_lib"
+type bk_token >/dev/null 2>&1 || { echo "[FATAL] backup-lib.sh 加载异常（$_lib）" >&2; exit 1; }
 YAML_SRC="${HERE}/deploy/mcp-gw.yaml"
 OUT="${HERE}/deploy/config-from-backup.yaml"
 HOST_FILTER=""
@@ -41,7 +42,7 @@ REPO="${REPO:-${BACKUP_REPO:-zeek-zhao/backup}}"
 BDIR="${BDIR:-${BACKUP_DIR:-mcp-gw}}"
 BPREFIX="${BPREFIX:-${BACKUP_PREFIX:-MCPGW}}"
 
-[ -n "$(bk_token_resolve)" ] || { echo "[FATAL] 缺少备份仓 token（GH_TOKEN/GITHUB_TOKEN/BK_TOKEN_FILE）" >&2; exit 1; }
+[ -n "$(bk_token)" ] || { echo "[FATAL] 缺少备份仓 token（GH_TOKEN/GITHUB_TOKEN/BK_TOKEN_FILE）" >&2; exit 1; }
 LIST=$(bk_list_dir "$REPO" "" "$BDIR") || { echo "[FATAL] 备份仓目录读取失败（${REPO}/${BDIR}）" >&2; exit 1; }
 PREFIX="$BPREFIX-"
 [ -n "$HOST_FILTER" ] && PREFIX="${BPREFIX}-${HOST_FILTER}-"

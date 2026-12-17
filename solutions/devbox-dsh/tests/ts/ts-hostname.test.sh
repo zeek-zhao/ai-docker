@@ -3,8 +3,9 @@
 # ts-hostname.test.sh —— TS 机器名第一层测试（零网络；v10 4B，HN1~HN8）
 # 被 run-ts-tests.sh 调用；也可单独执行（需要 bash/jq/python3，无 docker/网络）
 # =============================================================================
-CRED_LIB="$(cd "$(dirname "$0")/../../.." && pwd)/tools/runtime/credentials-lib.sh"   # solutions/devbox/tests/ts → solutions/devbox
-[ -f "$CRED_LIB" ] || CRED_LIB="$(cd "$(dirname "$0")/../../../.." && pwd)/solutions/devbox/tools/runtime/credentials-lib.sh"
+_REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
+CRED_LIB="$_REPO_ROOT/solutions/devbox-ssh/tools/runtime/credentials-lib.sh"   # 规范共享库（devbox 退役后唯一定义处）
+[ -f "$CRED_LIB" ] || { echo "[FATAL] 未找到 credentials-lib：$CRED_LIB" >&2; exit 1; }
 TDIR="$(mktemp -d /tmp/ts-hn.XXXXXX)"
 PASS=0; FAIL=0
 

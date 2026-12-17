@@ -4,7 +4,8 @@
 # 前置：python3 + curl + jq；不连真实 tailnet。被 run-ts-tests.sh 调用，也可单独执行。
 # =============================================================================
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CLEANUP_SH="$(cd "$HERE/../.." && pwd)/tools/runtime/ts-cleanup.sh"
+CLEANUP_SH="$(cd "$HERE/../.." && pwd)/../devbox-gw/tools/runtime/ts-cleanup.sh"   # 规范家：devbox-gw（v19 拆分后）
+[ -f "$CLEANUP_SH" ] || { echo "[FATAL] 未找到 ts-cleanup.sh：$CLEANUP_SH" >&2; exit 1; }
 TDIR="$(mktemp -d /tmp/ts-tc.XXXXXX)"
 PORT=""
 MOCK_PID=""

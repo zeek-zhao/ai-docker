@@ -199,7 +199,8 @@ chk "compose 挂载 config 只读（/run/config/mcp-gw.yaml:ro）" 1 "$MCP_DIR/c
 chk ".env 类型清单落位" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_TYPES=gerrit,github$'
 chk ".env 未选类型实例数留空" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_INST_ATLASSIAN=$'
 chk ".env 未选类型端口留空（env.tmpl 预导出语义）" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_PORT_JENKINS_1=$'
-chk ".env 未选类型凭证留空" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_ATLASSIAN_PAT_1=$'
+chk ".env 未选类型凭证留空（v28 拆分：jira_pat）" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_ATLASSIAN_JIRA_PAT_1=$'
+chk ".env 未选类型凭证留空（v28 拆分：confluence_pat）" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_ATLASSIAN_CONFLUENCE_PAT_1=$'
 chk ".env 凭证落位（gerrit-1 http_password）" 1 "$MCP_DIR/.env" \
     '^DEPLOY_MCPGW_GERRIT_HTTP_PASSWORD_1=fakegerritpw1$'
 chk ".env 端口默认递增落位（github-2=9104）" 1 "$MCP_DIR/.env" '^DEPLOY_MCPGW_PORT_GITHUB_2=9104$'
