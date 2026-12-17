@@ -96,7 +96,12 @@ ENABLE_TAILSCALE=1 ENABLE_FILES=1 ENABLE_DSH=1 ENABLE_MAGPIE=1 ENABLE_MCPGW=1 GW
   grep -q '^https://192.168.1.10:8000 {$' "$T/out"
   [ "$(grep -c '^https://' "$T/out")" -eq 1 ]          # 仅 LAN 站点
   [ "$(grep -c '100.100.2.5' "$T/out")" -eq 0 ]        # TS IP 未出现
-  [ "$(grep -c 'devbox-gw' "$T/out")" -eq 0 ]          # TS 短域名未出现
+  # GW-6（a25a104）起 default_sni 恒渲染（IP 字面量 URL 不发 SNI，需固定兜底名命中
+  # 证书池；取值回退序 GW_DEFAULT_SNI→TS_NAME→LAN_IP），TS=0 时短域名仅存在于
+  # default_sni 兜底行，不得出现 TS 站点组（ts-serve/短域名路由）。
+  [ "$(grep -c 'devbox-gw' "$T/out")" -eq 1 ]          # 仅 default_sni 兜底行一处
+  grep -q 'default_sni devbox-gw' "$T/out"
+  [ "$(grep -c 'ts-serve\|100.100' "$T/out")" -eq 0 ]  # TS 站点组整组不渲染
 }
 
 @test "⑦a 退出码 2：LAN_IP 缺失" {
