@@ -41,7 +41,7 @@ def service_section(name, spec, inst):
     if name == "atlassian":
         return {"enabled": True, "deployment": pick("deployment", "cloud"), "jiraBaseUrl": pick("jira_base_url"),
                 "confluenceBaseUrl": pick("confluence_base_url"), "email": pick("email"),
-                "personalAccessToken": pick("pat"), "confluencePersonalAccessToken": pick("confluence_pat", ""),
+                "personalAccessToken": pick("jira_pat", pick("pat")), "confluencePersonalAccessToken": pick("confluence_pat", ""),
                 "projectScope": pick("project_scope", []), "spaceScope": pick("space_scope", [])}
     raise SystemExit(f"[render] 未知服务类型: {name}")
 

@@ -749,6 +749,9 @@ ins_ask_all() { # <questions.yaml>：全部问项入环境（静态问项 + mult
                 ;;
         esac
         IFS='|' read -r var prompt def rule secret gen req <<<"$line"
+        # 动态默认值令牌（v28）：default 精确为 $PWD → 运行时当前目录
+        # （问卷默认挂载目录=运行目录；kit 形态即宿主挂载根，宿主探测随 ins_map_host_path 联动）
+        [ "$def" = '$PWD' ] && def="$(pwd)"
         # 动态默认值（v24 SV-1）：env 未给值时允许检测态覆盖问卷 default
         # （如 devbox-gw DEPLOY_UPSTREAM_CONTAINER 取在役检测态，决议 C）
         if [ -z "${!var:-}" ] && odef="$(ins_default_override "$var")"; then
@@ -767,6 +770,35 @@ ins_ask_all() { # <questions.yaml>：全部问项入环境（静态问项 + mult
 }
 
 # -----------------------------------------------------------------------------
+# 镜像拉取源加速（v28 问卷改造）：DEPLOY_IMAGE_MIRROR 仅替换 ghcr.io 拉取前缀，
+# 镜像路径与 tag 不变。内置源以 2026-12-17 docker manifest inspect 实测为准
+# （ghcr.io/zeek-zhao/devbox-ssh:latest 口径，13 候选仅 2 通过）；
+# 加速源仅在 ghcr.io 直连不畅时需要，可用性与部署机本地网络有关。
+# -----------------------------------------------------------------------------
+ins_image_mirror_normalize() { # <raw> → stdout：内置菜单号→域名；去协议头/尾斜杠；非法值终止（空值=官方直连放行）
+    local v="$1"
+    [ -z "$v" ] && return 0   # 回车=ghcr.io 官方直连
+    case "$v" in
+        1) printf '%s\n' "ghcr.1ms.run"; return 0 ;;
+        2) printf '%s\n' "ghcr.dockerproxy.net"; return 0 ;;
+    esac
+    v="${v#http://}"; v="${v#https://}"; v="${v%/}"
+    case "$v" in
+        *.*) printf '%s\n' "$v"; return 0 ;;
+        *) ins_die "DEPLOY_IMAGE_MIRROR=$v 不是合法加速源（内置：1=ghcr.1ms.run 2=ghcr.dockerproxy.net；或直接输入 ghcr 代理域名）" ;;
+    esac
+}
+ins_image_mirror_apply() { # <image-ref> → stdout：MIRROR 非空且 ref 以 ghcr.io/ 开头时替换前缀（否则原样）
+    local ref="$1"
+    if [ -n "${DEPLOY_IMAGE_MIRROR:-}" ]; then
+        case "$ref" in
+            ghcr.io/*) printf '%s\n' "${DEPLOY_IMAGE_MIRROR%/}/${ref#ghcr.io/}"; return 0 ;;
+        esac
+    fi
+    printf '%s\n' "$ref"
+}
+
+# -----------------------------------------------------------------------------
 # 公共派生变量（问卷后、渲染前调用；方案钩子 derive.sh 可再补充/覆盖）
 # -----------------------------------------------------------------------------
 ins_derive_common() { # <deploy_dir> <solution_dir>
@@ -776,24 +808,46 @@ ins_derive_common() { # <deploy_dir> <solution_dir>
     DEPLOY_HOST_DIR="${DEPLOY_HOST_DIR:-$(ins_map_host_path "$dir")}"
     if [ "$DEPLOY_HOST_DIR" != "$dir" ]; then
         ins_log "DEPLOY_HOST_DIR 映射为宿主视图（compose bind 源）: $dir → $DEPLOY_HOST_DIR"
-    elif ins_in_suite_kit && [ "${INS_HOST_WORK_EXPLICIT:-0}" != "1" ]; then
-        ins_warn "未显式提供 HOST_WORK：/work 下 bind 源保持容器视图；真机部署请按标准命令加 -e HOST_WORK=<部署根>（见套件启动提示）"
+    elif ins_in_suite_kit && [ "${INS_HOST_WORK_EXPLICIT:-0}" != "1" ] \
+        && [ "${INS_HOST_WORK_AUTODETECT:-0}" != "1" ] && [ "${INS_HOST_WORK_DIND:-0}" != "1" ]; then
+        # v28 P0-2：仅探测三档全非（env/自动探测/dind 均未成立）时才告警——
+        # 真机形态已由 mountinfo 自动探测消解；dind 形态 /work 视图即正确，无需提示。
+        ins_warn "宿主 WORK 探测失败（非显式 env，mountinfo 无宿主路径）：/work 下 bind 源保持容器视图；真机部署请按标准命令加 -e HOST_WORK=<部署根>（见套件启动提示）"
     fi
     export DEPLOY_HOST_DIR
-    # 镜像引用：image_repo:<tag>；DEPLOY_IMAGE 可整体覆盖（e2e/离线场景）
+    # v28 问卷改造：镜像拉取源归一（内置菜单号/协议头/尾斜杠）——必须在写 .env 前完成，
+    # .env 持久化归一后的域名（升级/重渲染沿用）
+    if [ -n "${DEPLOY_IMAGE_MIRROR:-}" ]; then
+        DEPLOY_IMAGE_MIRROR="$(ins_image_mirror_normalize "$DEPLOY_IMAGE_MIRROR")"
+        export DEPLOY_IMAGE_MIRROR
+    fi
+    # 镜像引用：image_repo:<tag>；DEPLOY_IMAGE 可整体覆盖（e2e/离线场景，不加速源替换）
+    local repo tag
     if [ -z "${DEPLOY_IMAGE:-}" ]; then
-        local repo tag
         repo="$(ins_read_meta "$sdir/questions.yaml" image_repo)"
         [ -n "$repo" ] || ins_die "questions.yaml 缺 image_repo，且未提供 DEPLOY_IMAGE 覆盖"
         tag="${DEPLOY_IMAGE_TAG:-latest}"
-        export DEPLOY_IMAGE="${repo}:${tag}"
+        # 拉取策略：ghcr.io 源=always（保新；加速源前缀同口径，按原始 ghcr repo 判定）；
+        # 本地/CI 覆盖=missing（devbox install.sh 口径）
+        if [ -z "${PULL_POLICY:-}" ]; then
+            case "$repo" in
+                ghcr.io/*) export PULL_POLICY="always" ;;
+                *) export PULL_POLICY="missing" ;;
+            esac
+        fi
+        export DEPLOY_IMAGE="$(ins_image_mirror_apply "${repo}:${tag}")"
+    else
+        # 拉取策略：ghcr.io 镜像=always；本地/CI 覆盖=missing（devbox install.sh 口径）
+        if [ -z "${PULL_POLICY:-}" ]; then
+            case "$DEPLOY_IMAGE" in
+                ghcr.io/*) export PULL_POLICY="always" ;;
+                *) export PULL_POLICY="missing" ;;
+            esac
+        fi
     fi
-    # 拉取策略：ghcr.io 镜像=always（保新）；本地/CI 覆盖=missing（devbox install.sh 口径）
-    if [ -z "${PULL_POLICY:-}" ]; then
-        case "$DEPLOY_IMAGE" in
-            ghcr.io/*) export PULL_POLICY="always" ;;
-            *) export PULL_POLICY="missing" ;;
-        esac
+    # magpie-gw 网关镜像（问卷答案为完整 ref）同样吃加速源前缀（二次 derive 幂等）
+    if [ "$INS_SOLUTION_ID" = "magpie-gw" ] && [ -n "${DEPLOY_GW_IMAGE:-}" ]; then
+        export DEPLOY_GW_IMAGE="$(ins_image_mirror_apply "$DEPLOY_GW_IMAGE")"
     fi
     # 配置文件 / 生成物目录（v27.1 W5/W3：DEPLOY_CONFIG_FILE=gen 输出+安装器容器视图
     # 路径（各方案 gen-config.py 写入点，必可写）；DEPLOY_CONFIG_HOST_FILE=compose bind

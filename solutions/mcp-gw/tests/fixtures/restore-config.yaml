@@ -16,4 +16,5 @@ config:
           endpoint: {port: 3000, route: "/github", transport: "streamable-http"}
           tests: []
           base_url: https://github.example.com
-          pat: fixture-pat-0000000000000001
+          jira_pat: fixture-pat-0000000000000001
+          confluence_pat: fixture-confluence-pat-00000001

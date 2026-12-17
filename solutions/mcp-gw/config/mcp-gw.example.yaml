@@ -52,7 +52,8 @@ config:
           jira_base_url: "https://<站点>.atlassian.net"
           confluence_base_url: "https://<站点>.atlassian.net/wiki"
           email: "<登录邮箱>"
-          pat: "<API token>"
+          jira_pat: "<Jira API token>"
+          confluence_pat: "<Confluence API token，与 Jira 同账号时可同值>"
           endpoint:
             port: 9102
             route: /mcp/atlassian

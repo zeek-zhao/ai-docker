@@ -22,7 +22,7 @@
 # 凭证字段对账（contract-check 口径）：per_type_credentials 各类型 field 集合
 # 必须与 config/mcp-gw.example.yaml services.<类型>.instances[0] 的凭证键一致
 # （gerrit: base_url/username/http_password；atlassian: jira_base_url/
-# confluence_base_url/email/pat；github: base_url/pat；jenkins: base_url/
+# confluence_base_url/email/jira_pat/confluence_pat；github: base_url/pat；jenkins: base_url/
 # username/api_token；实例结构键 id/endpoint/tests 由 gen-config.py 生成）。
 # ==============================================================================
 schema: v2
@@ -31,10 +31,10 @@ project: ai-docker
 image_repo: ghcr.io/zeek-zhao/mcp-gw
 
 questions:
-  # --- 静态问项（v1 口径不变） ---
+  # --- 静态问项（v1 口径 + v28 增 DEPLOY_DIR=$PWD 默认与 DEPLOY_IMAGE_MIRROR） ---
   - var: DEPLOY_DIR
-    prompt: 部署目录（compose.yml/.env/config.yaml 落位处）
-    default: ~/mcp-gw
+    prompt: 部署目录（compose.yml/.env/config.yaml 落位处；v28 默认=运行时当前目录）
+    default: $PWD
     validate: path
 
   - var: DEPLOY_LISTEN_PORT
@@ -46,6 +46,11 @@ questions:
     prompt: 镜像 tag（与 devbox 基线一致默认 final）
     default: final
     validate: tag
+
+  - var: DEPLOY_IMAGE_MIRROR
+    prompt: 镜像拉取源（回车=GitHub 官方 ghcr.io 直连；1=ghcr.1ms.run；2=ghcr.dockerproxy.net；或直接输入 ghcr 代理域名。内置源 2026-12-17 实测可用；加速源仅在直连不畅时需要，可用性与本地网络有关）
+    default: ""
+    validate: any
 
   # --- 三步问卷（multi-instance，v24 SV-1 新问卷类型） ---
   - var: DEPLOY_MCPGW_TYPES
@@ -95,9 +100,14 @@ questions:
           prompt: Atlassian 账号邮箱
           validate: nonempty
           secret: false
-        - field: pat
-          var_suffix: PAT
-          prompt: Atlassian API Token（id.atlassian.com→Security）
+        - field: jira_pat
+          var_suffix: JIRA_PAT
+          prompt: Jira API Token（id.atlassian.com→安全→创建和管理 API 令牌）
+          validate: nonempty
+          secret: true
+        - field: confluence_pat
+          var_suffix: CONFLUENCE_PAT
+          prompt: Confluence API Token（与 Jira 同一 Atlassian 账号时通常同值；v28 拆分）
           validate: nonempty
           secret: true
       github:

@@ -97,7 +97,7 @@ for name, spec in sorted(services.items()):
             errs.append(f"{tag}.tests 缺失（列表，可为空——测试跟着实例走）")
         check_tests(tag, inst.get("tests"))
         cred_fields = {"gerrit": ("base_url", "username", "http_password"),
-                       "atlassian": ("jira_base_url", "email", "pat"),
+                       "atlassian": ("jira_base_url", "email", "jira_pat", "confluence_pat"),
                        "github": ("base_url", "pat"),
                        "jenkins": ("base_url", "username", "api_token")}.get(name, ())
         for f in cred_fields:

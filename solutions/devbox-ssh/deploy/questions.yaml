@@ -14,8 +14,8 @@ project: devbox-ssh
 image_repo: ghcr.io/zeek-zhao/devbox-ssh
 questions:
   - var: DEPLOY_DIR
-    prompt: "部署目录（compose.yml/.env 落放处）"
-    default: "~/devbox-ssh"
+    prompt: "部署目录（compose.yml/.env 落放处；v28 默认=运行时当前目录）"
+    default: "$PWD"
     validate: path
   - var: DEPLOY_WEB_PORT
     prompt: "Web 页面端口（Caddy，唯一必开）"
@@ -29,6 +29,10 @@ questions:
     prompt: "镜像 tag"
     default: "latest"
     validate: tag
+  - var: DEPLOY_IMAGE_MIRROR
+    prompt: "镜像拉取源（回车=GitHub 官方 ghcr.io 直连；1=ghcr.1ms.run；2=ghcr.dockerproxy.net；或直接输入 ghcr 代理域名。内置源 2026-12-17 实测可用；加速源仅在直连不畅时需要，可用性与本地网络有关）"
+    default: ""
+    validate: any
   - var: DEPLOY_ENABLE_VPN
     prompt: "启用 VPN（openconnect）？1/0"
     default: "0"

@@ -16,8 +16,8 @@ project: magpie-gw
 image_repo: ghcr.io/zeek-zhao/magpie
 questions:
   - var: DEPLOY_DIR
-    prompt: "部署目录（compose.yml/.env 落放处）"
-    default: "~/magpie-gw"
+    prompt: "部署目录（compose.yml/.env 落放处；v28 默认=运行时当前目录）"
+    default: "$PWD"
     validate: path
   # ── 网关联动（v22-GW 决议 D5 增补） ──────────────────────────────────────
   - var: DEPLOY_ENABLE_TAILSCALE
@@ -64,3 +64,7 @@ questions:
     prompt: "镜像 tag（现役 stable 通道，tag 通道核对待镜像批次）"
     default: "latest"
     validate: tag
+  - var: DEPLOY_IMAGE_MIRROR
+    prompt: "镜像拉取源（回车=GitHub 官方 ghcr.io 直连；1=ghcr.1ms.run；2=ghcr.dockerproxy.net；或直接输入 ghcr 代理域名。内置源 2026-12-17 实测可用；加速源仅在直连不畅时需要，可用性与本地网络有关；网关镜像 DEPLOY_GW_IMAGE 同步替换前缀）"
+    default: ""
+    validate: any

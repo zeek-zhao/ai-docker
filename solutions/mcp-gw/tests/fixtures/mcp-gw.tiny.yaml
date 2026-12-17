@@ -18,7 +18,8 @@ config:
       instances:
       - id: site-a
         base_url: https://github-ci.invalid
-        pat: <API token>
+        jira_pat: <Jira API token>
+        confluence_pat: <Confluence API token>
         enabled_toolsets:
         - repos
         - issues
