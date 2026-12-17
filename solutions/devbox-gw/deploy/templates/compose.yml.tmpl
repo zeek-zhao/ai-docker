@@ -108,4 +108,5 @@ volumes:
 # networks:
 #   gw:
 #     name: ${DEPLOY_NET_NAME}
+#     external: true   # GW-4 安装器渲染前已建网并接入上游容器——compose 仅复用不接管（消 compose WARN）
 # <<< MODE_STANDALONE
