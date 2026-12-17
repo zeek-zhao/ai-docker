@@ -6,9 +6,9 @@
 套件容器（docker run -it --rm … deploy-suite:kit，pexpect 逐项 expect/sendline）。
 
 用法：
-  python3 tests/interactive/run-suite-tests.py                 # 默认序 S5→S2→S1→S3（S4 SKIP）
+  python3 tests/interactive/run-suite-tests.py                 # 默认序 S5→S2→S1→S3→S6（S4 SKIP）
   python3 tests/interactive/run-suite-tests.py S1              # 单场景
-  python3 tests/interactive/run-suite-tests.py S5 S2 S1 S3     # 指定序全矩阵
+  python3 tests/interactive/run-suite-tests.py S5 S2 S1 S3 S6  # 指定序全矩阵
   python3 tests/interactive/run-suite-tests.py --with-ts S4    # 真实 tailnet 用例
   python3 tests/interactive/run-suite-tests.py --image /path/deploy-suite.tar
   python3 tests/interactive/run-suite-tests.py --timeout-scale 1.5   # 慢机放宽
@@ -80,7 +80,7 @@ def main():
     ap = argparse.ArgumentParser(
         description="deploy-suite 交互测试编排器（S1~S5，dind 隔离 + pexpect 驱动）")
     ap.add_argument("scenarios", nargs="*",
-                    help="场景 ID（S1 S2 S3 S4 S5），缺省=默认序 S5→S2→S1→S3（S4 需 --with-ts）")
+                    help="场景 ID（S1 S2 S3 S4 S5 S6），缺省=默认序 S5→S2→S1→S3→S6（S4 需 --with-ts）")
     ap.add_argument("--image", default=None,
                     help="deploy-suite 镜像 tar（docker load 格式）；缺省=宿主 %s 或现场构建" % SUITE_IMAGE)
     ap.add_argument("--with-ts", action="store_true",
@@ -100,7 +100,7 @@ def main():
     ids = args.scenarios or [m.SCENARIO["id"] for m in REGISTRY]
     unknown = [i for i in ids if i not in mods]
     if unknown:
-        ap.error("未知场景 ID: %s（可选：S1 S2 S3 S4 S5）" % ", ".join(unknown))
+        ap.error("未知场景 ID: %s（可选：S1 S2 S3 S4 S5 S6）" % ", ".join(unknown))
 
     root = repo_root()
     artifacts = args.artifacts or os.path.join(root, "tests", "interactive", "artifacts")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # render-selftest.sh —— 假值渲染自测（GW-4 · 真机不跑，纯文件级断言）
-# 范围：五方案（devbox-ssh / devbox-dsh / devbox-gw×双模式 / magpie-gw /
+# 范围：五方案（devbox-ssh / devbox-dsh / devbox-gw×双模式+默认模式 / magpie-gw /
 #   mcp-gw·v24 SV-1 三步问卷双类型×2 实例场景）。
 # 方法：假值 DEPLOY_* env（questions.yaml default 派生）驱动统一入口
 #   install.sh --dry-run 全管线（问卷 env 覆盖 → derive → write_env → 渲染 → proxies
@@ -129,6 +129,17 @@ if run_case devbox-gw 0 DEPLOY_MODE=standalone DEPLOY_UPSTREAM_CONTAINER=devbox 
         && ok "MODE_STANDALONE 顶层块就位（volumes 之后，未挪位）" || bad "MODE_STANDALONE 顶层块挪位"
     grep -q 'DEPLOY_TS_AUTHKEY=tskey-auth-fake' "$d/.env" && bad "TS=0 时 TS_AUTHKEY 应为空" || ok "TS=0：TS_AUTHKEY 归零（条件问项跳过）"
     grep -q 'DEPLOY_ENABLE_TS_SERVE=0' "$d/.env" && ok "TS=0：ENABLE_TS_SERVE 导 0（derive.sh）" || bad "TS=0：ENABLE_TS_SERVE 未导 0"
+fi
+
+# ⑤b devbox-gw 默认模式（v28-P0″：不答 DEPLOY_MODE → 问卷默认 standalone，
+#    上游容器名问项被 ins_ask_skip 跳过、.env 落空值——幻影默认值回归哨兵）
+if run_case devbox-gw 0 DEPLOY_ENABLE_TAILSCALE=0 DEPLOY_ENABLE_TS_SERVE=0 DEPLOY_TS_AUTHKEY= DEPLOY_TS_NODE_NAME=; then
+    d="$TMP/devbox-gw"
+    grep -qE '^[[:space:]]*network_mode:' "$d/compose.yml" && bad "默认模式：不应含 network_mode（幻影 container:devbox 回归！）" || ok "默认模式：无 network_mode（standalone 默认生效）"
+    chk "默认模式：ports 发布" 1 "$d/compose.yml" '"8000:8000"'
+    chk "默认模式：容器名显式固定 devbox-gw" 1 "$d/compose.yml" '^[[:space:]]*container_name: devbox-gw$'
+    grep -q '^DEPLOY_MODE=standalone' "$d/.env" && ok "默认模式：.env DEPLOY_MODE=standalone（问卷默认）" || bad "默认模式：.env DEPLOY_MODE 非 standalone"
+    grep -q '^DEPLOY_UPSTREAM_CONTAINER=$' "$d/.env" && ok "默认模式：DEPLOY_UPSTREAM_CONTAINER 空（幻影默认已取消）" || bad "默认模式：DEPLOY_UPSTREAM_CONTAINER 非空"
 fi
 
 # ⑥ magpie-gw
