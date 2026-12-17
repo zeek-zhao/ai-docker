@@ -76,7 +76,8 @@ case "$WEB_PORT" in
   ''|*[!0-9]*) echo "[gw-render] WEB_PORT 非法（须 1-65535 整数）：$WEB_PORT" >&2; exit 2 ;;
 esac
 [ "$WEB_PORT" -ge 1 ] && [ "$WEB_PORT" -le 65535 ] || { echo "[gw-render] WEB_PORT 越界：$WEB_PORT" >&2; exit 2; }
-[ -f "$PROXIES" ] || { echo "[gw-render] proxies 清单缺失：$PROXIES" >&2; exit 2; }
+[ -e "$PROXIES" ] || { echo "[gw-render] proxies 清单缺失：$PROXIES" >&2; exit 2; }
+  # （存在但不可读——目录/权限——不在此硬失败：python 侧读取失败兜底写最小配置，v28-F6）
 ts_enabled=0
 case "${ENABLE_TAILSCALE,,}" in
   1|true|yes) ts_enabled=1 ;;
@@ -105,12 +106,16 @@ except ImportError:
     die(1, "缺少 PyYAML（python3-yaml）——gw-render 渲染依赖，与 installer 问卷校验同依赖")
 
 src_path, out_path = sys.argv[1], sys.argv[2]
+read_err = ""
 
 try:
     with open(src_path, "r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
 except OSError as e:
-    die(2, "proxies.yaml 读取失败：%s" % e)
+    # 读取失败（目录/权限等）：不再硬失败——写最小 Caddyfile 兜底（exit 3），
+    # 保持 /healthz、/selftest 存活，gw-reload 守护在清单恢复后补渲染（v28-F6）。
+    read_err = str(e)
+    doc = {"proxies": []}
 except yaml.YAMLError as e:
     die(2, "proxies.yaml 解析失败（YAML 语法）：%s" % e)
 
@@ -300,8 +305,13 @@ head = [
 
 if not rendered:
     # 渲染空（exit 3）：告警但写最小 Caddyfile，保持 LAN 监听与 admin 端点存活
-    sys.stderr.write("[gw-render] 警告：proxies 条目全部被 feature 开关/skip 关闭，"
-                     "写最小 Caddyfile（退出码 3）\n")
+    if read_err:
+        sys.stderr.write("[gw-render] 警告：proxies.yaml 读取失败（%s）——"
+                         "写最小 Caddyfile 兜底（/healthz、/selftest 存活；清单恢复后 gw-reload 补渲染，退出码 3）\n"
+                         % read_err)
+    else:
+        sys.stderr.write("[gw-render] 警告：proxies 条目全部被 feature 开关/skip 关闭，"
+                         "写最小 Caddyfile（退出码 3）\n")
     body = [
         "# 最小配置：全条目被开关关闭，仅保留 LAN 监听兜底 404",
         "%s {" % ("https://%s:%d" % (host(lan_ip), web_port)),

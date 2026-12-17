@@ -135,6 +135,18 @@ ENABLE_TAILSCALE=1 ENABLE_FILES=1 ENABLE_DSH=1 ENABLE_MAGPIE=1 ENABLE_MCPGW=1 GW
   [[ "$output" == *"警告"* ]]    # 渲染空 stderr 告警
 }
 
+@test "⑦e 读取失败兜底（v28-F6）：proxies.yaml 为目录——exit 3 写最小 Caddyfile 不再硬失败" {
+  mkdir -p "$T/bad-dir"
+  run env LAN_IP=192.168.1.10 WEB_PORT=8000 ENABLE_TAILSCALE=0 \
+    GW_VALIDATE=0 bash "$RENDER" --proxies "$T/bad-dir" --out "$T/out"
+  [ "$status" -eq 3 ]
+  [ -f "$T/out" ]
+  grep -q 'handle /healthz' "$T/out"
+  grep -q 'respond "ok" 200' "$T/out"
+  grep -q 'respond 404' "$T/out"
+  [[ "$output" == *"读取失败"* ]]   # stderr 注明读取失败与兜底语义
+}
+
 @test "⑧a bash -n 全部 gw 脚本通过" {
   bash -n "$COMMON/deploy/gw-render.sh"
   bash -n "$COMMON/deploy/gw-reload.sh"
