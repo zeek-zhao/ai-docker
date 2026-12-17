@@ -99,6 +99,18 @@ st_load_env_keys() { # <部署目录>：从部署 .env 提取 L2 网关寻址键
     return 0
 }
 
+# v28-P0⁴：容器内 tcp 探测可移植实现——bash /dev/tcp 优先（devbox 系镜像）；
+# 无 bash 容器（caddy/alpine、python-slim 等仅 busybox/dash）退回 /proc/net/tcp
+# 与 /proc/net/tcp6 的 LISTEN（st=0A）解析，目标端口十六进制匹配，零外部工具依赖。
+st_tcp_probe_ctr() { # <ctr> <port> → rc=0 可达
+    local ctr="$1" port="$2" hexp
+    if "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" sh -c 'command -v bash >/dev/null 2>&1' >/dev/null 2>&1; then
+        "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1
+    else
+        hexp="$(printf '%04X' "$port")"
+        "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" sh -c "awk 'NR>1 && \$4==\"0A\" && \$2 ~ /:$hexp\$/' /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -q ."
+    fi
+}
 st_resolve_container() { # <声明容器名|空> <service>：解析可 docker exec 的容器（无则 rc=1 → 宿主回环）
     local want="$1" svc="$2" cn cid
     command -v docker >/dev/null 2>&1 || return 1
@@ -216,7 +228,7 @@ st_run_row() {
                 if [ "$rowlevel" = "L1" ]; then
                     ctr="$(st_resolve_container "$container" "$service" 2>/dev/null || true)"
                     if [ -n "$ctr" ]; then
-                        "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1; rc=$?
+                        "${TO_CMD[@]+"${TO_CMD[@]}"}" st_tcp_probe_ctr "$ctr" "$port"; rc=$?
                     else
                         "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1; rc=$?
                     fi
@@ -226,7 +238,7 @@ st_run_row() {
                     # 容器不可解析时退回宿主网关口探测（保留走 gw 发布面语义方案的兼容路径）。
                     ctr="$(st_resolve_container "$container" "$service" 2>/dev/null || true)"
                     if [ -n "$ctr" ]; then
-                        "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1; rc=$?
+                        "${TO_CMD[@]+"${TO_CMD[@]}"}" st_tcp_probe_ctr "$ctr" "$port"; rc=$?
                     else
                         "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/$ST_GWH_RAW/$gwp" >/dev/null 2>&1; rc=$?
                     fi

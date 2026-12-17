@@ -111,9 +111,9 @@ def run(ctx, dind):
     up = env.get("DEPLOY_UPSTREAM_CONTAINER", "")
     if up == "":
         ctx.check("B：.env DEPLOY_UPSTREAM_CONTAINER 空（幻影默认已取消）", True, "空值（standalone 无上游语义）")
-    elif up == "devbox-dsh":
+    elif up in ("devbox-dsh", "devbox-ssh"):
         ctx.check("B：.env DEPLOY_UPSTREAM_CONTAINER 空（幻影默认已取消）", True,
-                  "决议 C 动态问项在场并答默认在役真名 devbox-dsh（非幻影）")
+                  "决议 C 在役检测态默认 %s（单在役候选自动取真名，非幻影）" % up)
     else:
         ctx.check("B：.env DEPLOY_UPSTREAM_CONTAINER 空（幻影默认已取消）", False,
                   "DEPLOY_UPSTREAM_CONTAINER=%r（既非空也非动态问项合法值）" % up)
