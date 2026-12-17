@@ -49,6 +49,7 @@ def gw_steps(deploy_dir, web_port, ts="0"):
          "desc": "网关上游二选一（ssh+dsh 同在役才出现）"},
         {"anchor": "上游主容器名", "send": "", "optional": True},
         {"anchor": "镜像 tag", "send": ""},
+        {"anchor": "镜像拉取源", "send": "", "desc": "DEPLOY_IMAGE_MIRROR（回车=ghcr 官方直连）"},
         {"anchor": ANCHOR_DONE, "timeout": 900, "desc": "部署完成锚点（含 reports/ 产物行）"},
     ]
 
@@ -60,6 +61,7 @@ def ssh_steps(deploy_dir, web_port, ssh_port, ts="0"):
         {"anchor": "Web 页面端口", "send": str(web_port)},
         {"anchor": "SSH 宿主端口", "send": str(ssh_port)},
         {"anchor": "镜像 tag", "send": ""},
+        {"anchor": "镜像拉取源", "send": "", "desc": "DEPLOY_IMAGE_MIRROR（回车=ghcr 官方直连）"},
         {"anchor": "启用 VPN", "send": "0"},
         {"anchor": "启用 TLS", "send": ""},
         {"anchor": "启用 Tailscale", "send": ts},
@@ -78,6 +80,7 @@ def mcp_steps(deploy_dir, listen_port):
         {"anchor": "部署目录", "send": deploy_dir},
         {"anchor": "网关宿主监听端口", "send": str(listen_port)},
         {"anchor": "镜像 tag", "send": ""},
+        {"anchor": "镜像拉取源", "send": "", "desc": "DEPLOY_IMAGE_MIRROR（回车=ghcr 官方直连）"},
         {"anchor": "第一步·", "send": "gerrit,github", "desc": "类型多选"},
         {"anchor": "第二步·gerrit", "send": ""},
         {"anchor": "第三步·gerrit 实例1 端口", "send": ""},
@@ -105,6 +108,7 @@ def magpie_steps(deploy_dir, gw_port, ts="0"):
         {"anchor": "/help 帮助页密码", "send": ""},
         {"anchor": "备份仓", "send": ""},
         {"anchor": "镜像 tag", "send": ""},
+        {"anchor": "镜像拉取源", "send": "", "desc": "DEPLOY_IMAGE_MIRROR（回车=ghcr 官方直连）"},
         {"anchor": ANCHOR_DONE, "timeout": 900},
     ]
 
@@ -125,6 +129,7 @@ def dsh_steps(deploy_dir, web_port, magpie_addr="", authkey=None, port2=None):
         {"anchor": "Magpie 网关地址", "send": magpie_addr},
         {"anchor": "启用 DSH", "send": "1"},
         {"anchor": "镜像 tag", "send": ""},
+        {"anchor": "镜像拉取源", "send": "", "desc": "DEPLOY_IMAGE_MIRROR（回车=ghcr 官方直连）"},
     ]
     if authkey:
         steps.append({"anchor": "Tailscale auth key", "send": authkey, "optional": True})

@@ -23,6 +23,7 @@ STEPS = [
      "desc": "契约锚点：冲突提示出现且重新提问同项"},
     {"anchor": "网关宿主监听端口", "send": "8205", "desc": "改答新端口"},
     {"anchor": "镜像 tag", "send": ""},
+    {"anchor": "镜像拉取源", "send": "", "desc": "DEPLOY_IMAGE_MIRROR（回车=ghcr 官方直连）"},
     {"anchor": "第一步·", "send": "gerrit,github"},
     {"anchor": "第二步·gerrit", "send": ""},
     {"anchor": "第三步·gerrit 实例1 端口", "send": ""},
