@@ -186,7 +186,10 @@ ins_map_host_path() { # <容器内绝对路径> → 宿主视图路径（v27.1 W
         /work|/work/*)
             if [ -n "${HOST_WORK:-}" ] && [ "$HOST_WORK" != "/work" ] \
                 && { [ "${INS_HOST_WORK_EXPLICIT:-0}" = "1" ] || [ "${INS_HOST_WORK_AUTODETECT:-0}" = "1" ]; }; then
-                printf '%s/%s\n' "${HOST_WORK%/}" "${p#/work/}"
+                # v28-P0‴ F5b：剥前缀用 ${p#/work}（不带尾斜杠）——裸 /work 剥成空串
+                # （原 ${p#/work/} 对裸 /work 不剥，HOST_WORK 拼出 DIRP//work 非法宿主路径：
+                #   bash -x 实证 printf '%s/%s' DIRP /work → DIRP//work，2026-12-18 隔离区复现）
+                printf '%s%s\n' "${HOST_WORK%/}" "${p#/work}"
             else
                 printf '%s\n' "$p"
             fi ;;
@@ -867,6 +870,11 @@ ins_derive_common() { # <deploy_dir> <solution_dir>
         ins_warn "宿主 WORK 探测失败（非显式 env，mountinfo 无宿主路径）：/work 下 bind 源保持容器视图；真机部署请按标准命令加 -e HOST_WORK=<部署根>（见套件启动提示）"
     fi
     export DEPLOY_HOST_DIR
+    # v28-P0‴ F5c：DEPLOY_SSH_PORT 段三内部变量兜底默认（env.tmpl 注释声称「提供默认
+    # 2222」但写值链路无默认——empty 拼进 compose 渲染成 ":22" 非法发布段，
+    # 2026-12-18 隔离区 envtest 复现）。仅 devbox-gw standalone 块消费，:- 默认对
+    # 显式作答/其他方案零影响。
+    export DEPLOY_SSH_PORT="${DEPLOY_SSH_PORT:-2222}"
     # v28 问卷改造：镜像拉取源归一（内置菜单号/协议头/尾斜杠）——必须在写 .env 前完成，
     # .env 持久化归一后的域名（升级/重渲染沿用）
     if [ -n "${DEPLOY_IMAGE_MIRROR:-}" ]; then

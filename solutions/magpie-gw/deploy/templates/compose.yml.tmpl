@@ -74,10 +74,10 @@ services:
       - "${DEPLOY_GW_PORT}:8000"        # 宿主发布：容器内入口 8000；TS 网内走 :443 serve 无需发布（现役口径）
     volumes:
       # 集中路由表（magpie-gw 子集，见文件头）只读挂载，gw-render 消费
-      - ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
+      - ${DEPLOY_HOST_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
       # /help 帮助页静态内容（GW-6 核销：旧栈生成物 help.html 等沿用，切换时复制至
       # ${DEPLOY_DIR}/help/；installer 不生成该目录——切换作业侧落位）
-      - ${DEPLOY_DIR}/help:/srv/help:ro
+      - ${DEPLOY_HOST_DIR}/help:/srv/help:ro
       # TS 身份卷沿用现役 external 卷名：切换零迁移（批示 2026-12-12 口径）
       - magpie-gw-ts-state:/var/lib/tailscale
     healthcheck:

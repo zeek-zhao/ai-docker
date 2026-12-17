@@ -88,7 +88,7 @@ services:
     # <<< MODE_STANDALONE
     volumes:
       # 集中路由表（跨方案全服务条目，feature 门控）只读挂载（gw-render 消费）
-      - ${DEPLOY_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
+      - ${DEPLOY_HOST_DIR}/proxies.yaml:/opt/devbox/gw/proxies.yaml:ro
       # 自检状态页与结果（v24 SV-2 · 决议 B）：部署目录 selftest/ 只读挂载，
       # gw-render 渲染的 /selftest 路由 file_server 根目录（install 首轮自检写入
       # results.json 与 index.html；页面 30s 自动刷新读 results.json）
