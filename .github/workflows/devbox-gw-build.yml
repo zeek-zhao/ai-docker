@@ -46,6 +46,7 @@ jobs:
         run: |
           cd solutions/devbox-gw
           TS_IMAGE=devbox-gw:ci TS_AUTHKEY=dummy TS_NODE_NAME=devbox-ci \
+          UPSTREAM_CONTAINER=devbox-dsh \
           docker compose -f docker-compose.yml -p devbox-gw config --quiet
 
   build:
