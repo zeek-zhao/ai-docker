@@ -46,12 +46,41 @@ ins_pre_render_check() {
         docker network create "$net" >/dev/null || ins_die "GW-4 网络创建失败：$net"
         ins_log "GW-4 网络已创建：$net"
     fi
-    local up2="${DEPLOY_UPSTREAM_CONTAINER:-}" conn
+    local up2="${DEPLOY_UPSTREAM_CONTAINER:-}" conn nm owner alias_args
     if [ -n "$up2" ] && docker ps --format '{{.Names}}' | grep -qx "$up2"; then
         conn="$(docker inspect -f '{{range $k,$_ := .NetworkSettings.Networks}}{{$k}} {{end}}' "$up2" 2>/dev/null || true)"
         case " $conn " in
             *" $net "*|*" ${net} "*) ;;
-            *) docker network connect "$net" "$up2" && ins_log "GW-4 网络接入：$up2 ← $net" ;;
+            *)
+                alias_args=""
+                case "$up2" in
+                    # 路由主机名别名（v28-F7）：proxies.yaml 路由名按上游家族映射——
+                    # devbox-dsh 家族路由主机名 dsh；devbox-ssh 家族路由主机名 ssh/ttyd/files。
+                    devbox-dsh*) alias_args="--alias dsh" ;;
+                    devbox-ssh*) alias_args="--alias ssh --alias ttyd --alias files" ;;
+                esac
+                if docker network connect $alias_args "$net" "$up2" 2>/dev/null; then
+                    ins_log "GW-4 网络接入：$up2 ← $net${alias_args:+（路由别名 $(echo $alias_args | sed 's/--alias //g')）}"
+                else
+                    # netns 共享容器（network_mode=container:X，D1/D2 两容器架构）物理上
+                    # 无法加入其他网络——接入其 netns 属主并携带原上游名与路由别名，
+                    # 保证 compose 重建前路由主机名可解析；跨栈持久化仍以手册跨栈网络
+                    # 声明式接法为准（上游栈 compose networks 外部网络）。
+                    nm="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$up2" 2>/dev/null || true)"
+                    owner="${nm#container:}"
+                    if [ -n "$owner" ] && [ "$owner" != "$nm" ] && docker ps --format '{{.Names}}' | grep -qx "$owner"; then
+                        conn="$(docker inspect -f '{{range $k,$_ := .NetworkSettings.Networks}}{{$k}} {{end}}' "$owner" 2>/dev/null || true)"
+                        case " $conn " in
+                            *" $net "*|*" ${net} "*) ins_log "GW-4 网络接入：属主 $owner 已在 $net（$up2 经 netns 共享可达）" ;;
+                            *) docker network connect --alias "$up2" $alias_args "$net" "$owner" \
+                                && ins_log "GW-4 网络接入：$owner（$up2 的 netns 属主，别名 $up2${alias_args:+/$(echo $alias_args | sed 's/--alias //g')}）← $net" \
+                                || ins_warn "GW-4 网络接入失败：$up2 为 netns 共享且属主 $owner 接入失败；请按手册跨栈网络章节声明式接法核对" ;;
+                        esac
+                    else
+                        ins_warn "GW-4 网络接入失败：$up2 为 netns 共享且属主不可识别（NetworkMode=$nm）；请按手册跨栈网络章节核对"
+                    fi
+                fi
+                ;;
         esac
     fi
     return 0
