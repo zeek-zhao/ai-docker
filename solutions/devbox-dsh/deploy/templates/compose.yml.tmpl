@@ -76,6 +76,7 @@ services:
       - ./data:/home/dev/data
       - ./config:/run/wb-config:ro
       - ./mcp-servers:/opt/mcp-servers   # MCP servers（stdio）持久安装目录
+      - ${DEPLOY_SELFTEST_DIR}:/run/wb-selftest:ro   # v27.1 D8：/selftest 状态页静态源（install 首轮自检产物；绝对路径=宿主视图映射）
 
 volumes:
   tailscale-state: {}   # devbox-gw 身份（节点密钥）持久化

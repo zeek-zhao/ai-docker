@@ -18,7 +18,7 @@ services:
     ports:
       - "${DEPLOY_LISTEN_PORT}:8888"
     volumes:
-      - "${DEPLOY_CONFIG_FILE}:/run/config/mcp-gw.yaml:ro"
+      - "${DEPLOY_CONFIG_HOST_FILE}:/run/config/mcp-gw.yaml:ro"
     environment:
       MCP_GW_MODE: "${MCP_GW_MODE:-}"
       BACKUP_REPO: "${BACKUP_REPO:-}"

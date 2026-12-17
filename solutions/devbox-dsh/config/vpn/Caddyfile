@@ -30,6 +30,18 @@
 			reverse_proxy 127.0.0.1:9090
 		}
 
+		# ---------- v27.1 D8（拍板）：/selftest 自检状态页 ----------
+		# 实勘：dsh 容器内无 selftest 监听服务（gw 形态由 common/deploy/gw-render.sh 渲染
+		# file_server 服务部署目录 selftest/；dsh 门此前缺位）→ 同口径静态实现：
+		# file_server 服务 compose 只读挂载的部署目录 selftest/（install 首轮自检写入
+		# results.json 与 index.html）。免会话鉴权（状态页口径与 gw /selftest 对齐）；
+		# 无斜杠 308 跳 /selftest/。
+		redir /selftest /selftest/ 308
+		handle /selftest/* {
+			root * /run/wb-selftest
+			file_server browse
+		}
+
 		# Magpie 网关 OpenAI 兼容 API 直通（免网页登录，认证交 magpie 自身）
 		# v20 D2：上游经 {$MAGPIE_API_BASE} 注入（dsh 栈指向 magpie-gw https 入口；
 		#   默认本地回环 = 共享 netns 内嵌 magpie 的旧形态）。网关 API 认证一律由

@@ -92,6 +92,7 @@ ins_suite_run_hint() { # 标准调用命令示例（契约 §2 锚点；<部署�
 docker run -it --rm \\
   -v /var/run/docker.sock:/var/run/docker.sock \\
   -v <部署根>:/work \\
+  -e HOST_WORK=<部署根> \\
   -v <宿主>/.secrets/ts_token:/run/secrets/ts_token:ro \\
   ${INS_SUITE_IMAGE} [--scheme <方案ID>]
 EOF
@@ -127,10 +128,17 @@ ins_suite_boot() { # install.sh 入口统一调用：/work 强制 → HOST_WORK 
         exit 1
     fi
     # ── HOST_WORK 三级探测（env > ancestor > mountinfo），产物属主归还/报告消费 ──
-    local _hw
+    # v27.1 W3：显式 env 档位单独打标（INS_HOST_WORK_EXPLICIT）——compose bind 源的
+    # /work→宿主 映射只信显式 env（ancestor/mountinfo 自动探测在 dind 嵌套场景会把
+    # 外层宿主路径误报给内层 dind 守护进程，映射反而错位）。
+    local _hw _explicit=0
+    for _hw in "${HOST_WORK:-}" "${MAGPIE_HOST_WORK:-}"; do
+        [ -n "$_hw" ] && { _explicit=1; break; }
+    done
     if _hw="$(ins_detect_host_work)"; then
         export HOST_WORK="$_hw"
-        ins_log "宿主 WORK=$_hw"
+        export INS_HOST_WORK_EXPLICIT="$_explicit"
+        ins_log "宿主 WORK=$_hw（来源：$([[ "$_explicit" = 1 ]] && echo 显式env || echo 自动探测)）"
     else
         ins_warn "无法定位宿主 WORK（ancestor 反查/mountinfo 均失败）；如需宿主路径归属请显式 -e HOST_WORK=<绝对路径>"
     fi
@@ -147,6 +155,39 @@ ins_fix_ownership() { # <dir>：部署产物归还宿主属主（v27 T-S1 b；�
     [ "${INS_HOST_UID:-0}" != "0" ] || return 0
     chown -R "${INS_HOST_UID}:${INS_HOST_GID:-${INS_HOST_UID}}" "$d" 2>/dev/null \
         || ins_warn "产物属主归还失败（$d → ${INS_HOST_UID}:${INS_HOST_GID}）；宿主侧如遇权限问题请手动 chown -R"
+    return 0
+}
+
+ins_map_host_path() { # <容器内绝对路径> → 宿主视图路径（v27.1 W3：compose bind 源修正）
+    # 仅当：路径在 /work/* 下 且 HOST_WORK 为显式 env 档位（INS_HOST_WORK_EXPLICIT=1）
+    # 且 HOST_WORK≠/work 时映射为「HOST_WORK/去 /work 前缀」；其余场景原样返回：
+    #   · dind 矩阵（无显式 HOST_WORK）→ 维持 /work 视图，dind 守护进程可见，行为不变；
+    #   · 1:1 同路径挂载（如 /tmp/v271-verify）→ 路径不在 /work 下，原样即宿主路径。
+    # 真机根因（T-S5）：部署根挂容器 /work，compose bind 源写容器视图路径时，
+    # 宿主 docker 守护进程在宿主侧静默创建 /work/... 空目录 → 卷挂空 → 首装必败。
+    local p="$1"
+    case "$p" in
+        /work/*)
+            if [ "${INS_HOST_WORK_EXPLICIT:-0}" = "1" ] && [ -n "${HOST_WORK:-}" ] && [ "$HOST_WORK" != "/work" ]; then
+                printf '%s/%s\n' "${HOST_WORK%/}" "${p#/work/}"
+            else
+                printf '%s\n' "$p"
+            fi ;;
+        *) printf '%s\n' "$p" ;;
+    esac
+}
+
+ins_exit_guard() { # v27.1 W4/W8：EXIT 兜底（T-S5 截断翻车点——提前退出时报告缺失/产物 root 属主）
+    # 正常收尾（报告→属主→摘要全走完）时 INS_REPORT_DONE=1，本守卫直接返回不重复动作；
+    # 中途 ins_die/异常退出时：恒归还产物属主，并补生成部署报告（模板同口径，时间戳命名）。
+    local rc=$?
+    trap - EXIT
+    [ "${INS_REPORT_DONE:-0}" = "1" ] && return 0
+    if [ -n "${INS_EXIT_GUARD_DIR:-}" ] && [ -d "$INS_EXIT_GUARD_DIR" ]; then
+        ins_warn "安装器未走完常规收尾（提前退出 rc=$rc）——EXIT 兜底：产物属主归还 + 补生成部署报告"
+        ins_fix_ownership "$INS_EXIT_GUARD_DIR"
+        ins_write_report "$INS_EXIT_GUARD_DIR" "${INS_EXIT_GUARD_SDIR:-}" "${INS_EXIT_GUARD_QYAML:-}"
+    fi
     return 0
 }
 
@@ -692,8 +733,14 @@ ins_ask_all() { # <questions.yaml>：全部问项入环境（静态问项 + mult
 # -----------------------------------------------------------------------------
 ins_derive_common() { # <deploy_dir> <solution_dir>
     local dir="$1" sdir="$2"
-    # 宿主绝对目录（波浪号展开；compose 卷挂载用绝对路径）
-    DEPLOY_HOST_DIR="${DEPLOY_HOST_DIR:-$dir}"
+    # 宿主绝对目录（v27.1 W3：经 ins_map_host_path 映射为宿主视图路径——真机部署根挂
+    # 容器 /work 时，.env 里的 bind 源必须是宿主绝对路径；dind/无显式 HOST_WORK 时原样）
+    DEPLOY_HOST_DIR="${DEPLOY_HOST_DIR:-$(ins_map_host_path "$dir")}"
+    if [ "$DEPLOY_HOST_DIR" != "$dir" ]; then
+        ins_log "DEPLOY_HOST_DIR 映射为宿主视图（compose bind 源）: $dir → $DEPLOY_HOST_DIR"
+    elif ins_in_suite_kit && [ "${INS_HOST_WORK_EXPLICIT:-0}" != "1" ]; then
+        ins_warn "未显式提供 HOST_WORK：/work 下 bind 源保持容器视图；真机部署请按标准命令加 -e HOST_WORK=<部署根>（见套件启动提示）"
+    fi
     export DEPLOY_HOST_DIR
     # 镜像引用：image_repo:<tag>；DEPLOY_IMAGE 可整体覆盖（e2e/离线场景）
     if [ -z "${DEPLOY_IMAGE:-}" ]; then
@@ -710,8 +757,16 @@ ins_derive_common() { # <deploy_dir> <solution_dir>
             *) export PULL_POLICY="missing" ;;
         esac
     fi
-    # 配置文件 / 生成物目录
+    # 配置文件 / 生成物目录（v27.1 W5/W3：DEPLOY_CONFIG_FILE=gen 输出+安装器容器视图
+    # 路径（各方案 gen-config.py 写入点，必可写）；DEPLOY_CONFIG_HOST_FILE=compose bind
+    # 源的宿主视图（devbox-ssh/mcp-gw compose 模板消费）。无显式 HOST_WORK 时两者同值。）
     export DEPLOY_CONFIG_FILE="${DEPLOY_CONFIG_FILE:-$dir/config.yaml}"
+    export DEPLOY_CONFIG_HOST_FILE="${DEPLOY_CONFIG_HOST_FILE:-$(ins_map_host_path "$DEPLOY_CONFIG_FILE")}"
+    # v27.1 D8：/selftest 状态页静态源（devbox-dsh 门 file_server root）。框架级派生：
+    # 部署目录 selftest/ 的宿主视图绝对路径（compose 只读 bind 源）；derive 时预建目录，
+    # 避免首装 compose up 时 daemon 以 root 兜底创建（产物属主走 jenkins）。
+    export DEPLOY_SELFTEST_DIR="${DEPLOY_SELFTEST_DIR:-$(ins_map_host_path "$dir/selftest")}"
+    mkdir -p "$dir/selftest"
     export DEPLOY_GEN_DIR="${DEPLOY_GEN_DIR:-$dir/generated}"
     mkdir -p "$DEPLOY_GEN_DIR" 2>/dev/null || true
     # 内部模板变量默认值（方案 derive.sh 可覆盖；部分方案不使用则无害）
@@ -1145,6 +1200,7 @@ ins_render_services_yaml() { # <deploy_dir> <solution_dir>：v24 SV-3 services.y
     [ -f "$src_compose" ] || src_compose="$sdir/templates/compose.yml.tmpl"
     if python3 "$gen" "$src_compose" "$sdir/questions.yaml" \
         --solution "$INS_SOLUTION_ID" --env-file "$ddir/.env" ${cfg:+--config "$cfg"} \
+        --project "${INS_PROJECT:-}" \
         --out "$ddir/services.yaml"; then
         ins_log "services.yaml 已派生（$ddir/services.yaml）"
     else
@@ -1471,9 +1527,12 @@ PY
 
 ins_write_report() { # <deploy_dir> <solution_dir> <questions.yaml>：成功收尾自动生成部署报告
     # 拍板 d：报告生成失败不阻断部署成功判定（告警即可），本函数恒 return 0。
-    ins_write_report_impl "$1" "$2" "$3" || {
+    # v27.1 W8：成功置 INS_REPORT_DONE=1（EXIT 兜底守卫据此跳过，防重复报告/时间戳撞名）。
+    if ins_write_report_impl "$1" "$2" "$3"; then
+        export INS_REPORT_DONE=1
+    else
         ins_warn "部署报告生成失败（不阻断部署完成态；检查模板/报告目录后重跑可补生成）"
-    }
+    fi
     return 0
 }
 
@@ -1579,6 +1638,7 @@ EOF
     [ -n "$INS_SOLUTION_ID" ] || INS_SOLUTION_ID="$INS_PROJECT"
     # 报告状态复位（v26 T-D3）：各步 rc / 告警收集 / verify rc（防同进程多次 install 串味）
     ins_steps_reset
+    unset INS_REPORT_DONE 2>/dev/null || true # v27.1 W8：EXIT 兜底守卫状态复位
 
     echo "==== 一键部署（installer 公共框架 $INS_LIB_VERSION）===="
     echo "方案：$INS_SOLUTION_ID（compose 项目：$INS_PROJECT）"
@@ -1635,6 +1695,14 @@ EOF
     fi
     mkdir -p "$deploy_dir" || ins_die "部署目录不可创建: $deploy_dir"
 
+    # v27.1 W4/W8：EXIT 兜底守卫（T-S5 截断翻车点）。问卷落定/目录就绪后挂 trap——
+    # view/rollback/菜单 Q 等提前 return 的路径不经过此处（不误触发）；此后任一环节
+    # （derive/render/gen/up/verify/report）中断都会由守卫归还产物属主并补生成报告。
+    INS_EXIT_GUARD_DIR="$deploy_dir"
+    INS_EXIT_GUARD_SDIR="$solution_dir"
+    INS_EXIT_GUARD_QYAML="$qyaml"
+    trap 'ins_exit_guard' EXIT
+
     # 方案目录对 derive.sh 钩子可见（GW-4：ins_derive_solution <无参签名>，
     # 调用点=ins_derive_common 尾部既有钩子；INS_SOLUTION_DIR 供 glue 等源解析）
     export INS_SOLUTION_DIR="$solution_dir"
@@ -1668,6 +1736,7 @@ EOF
 
     if [ "$INS_ACTION" = "dryrun" ]; then
         ins_log "dry-run 完成：compose.yml/.env 已生成于 $deploy_dir（未拉起服务栈）"
+        trap - EXIT # v27.1 W8：dry-run 无部署完成态，解除 EXIT 兜底（不产出部署报告）
         ins_fix_ownership "$deploy_dir"   # v27：产物归还宿主属主（dry-run 落盘文件同样生效）
         ins_summary "$deploy_dir" "$qyaml" "$show_secrets"
         return 0

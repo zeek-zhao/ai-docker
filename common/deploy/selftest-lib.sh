@@ -163,7 +163,13 @@ st_run_row() {
             http) if [ "$rowlevel" = "L1" ]; then target="$scheme://127.0.0.1:$port$path"
                   else target="$scheme://$ST_GWH_URL:$gwp$path"; fi ;;
             tcp)  if [ "$rowlevel" = "L1" ]; then target="tcp://127.0.0.1:$port"
-                  else target="tcp://$ST_GWH_RAW:$gwp"; fi ;;
+                  else
+                      # v27.1 D7（拍板）：L2 tcp 展示目标随执行面——容器可解析时改栈内探测口径
+                      local _l2ctr
+                      _l2ctr="$(st_resolve_container "$container" "$service" 2>/dev/null || true)"
+                      if [ -n "$_l2ctr" ]; then target="docker-exec://$_l2ctr:127.0.0.1:$port"
+                      else target="tcp://$ST_GWH_RAW:$gwp"; fi
+                  fi ;;
             mcp)  if [ "$rowlevel" = "L1" ]; then target="mcp://127.0.0.1${port:+:$port}$path"
                   else target="mcp://$ST_GWH_URL${gwp:+:$gwp}$path"; fi ;;
         esac
@@ -215,7 +221,15 @@ st_run_row() {
                         "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1; rc=$?
                     fi
                 else
-                    "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/$ST_GWH_RAW/$gwp" >/dev/null 2>&1; rc=$?
+                    # v27.1 D7（拍板）：L2 tcp 改栈内探测——docker exec 服务容器内探自身端口
+                    # （magpie hub 3425/3430 expose-only，宿主无监听，宿主 tcp://…:3425 恒失败）；
+                    # 容器不可解析时退回宿主网关口探测（保留走 gw 发布面语义方案的兼容路径）。
+                    ctr="$(st_resolve_container "$container" "$service" 2>/dev/null || true)"
+                    if [ -n "$ctr" ]; then
+                        "${TO_CMD[@]+"${TO_CMD[@]}"}" docker exec "$ctr" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" >/dev/null 2>&1; rc=$?
+                    else
+                        "${TO_CMD[@]+"${TO_CMD[@]}"}" bash -c "exec 3<>/dev/tcp/$ST_GWH_RAW/$gwp" >/dev/null 2>&1; rc=$?
+                    fi
                 fi
                 [ "$rc" -eq 0 ] && { pass="1"; actual="tcp 握手成功"; } \
                     || { pass="0"; actual="tcp 连接失败（exit $rc）"; } ;;
