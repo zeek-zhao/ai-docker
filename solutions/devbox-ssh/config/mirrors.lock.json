@@ -1,19 +1,19 @@
 {
   "tailscale": {
     "upstream": "docker.io/tailscale/tailscale:stable",
-    "copy_tag": "stable-20261231-0937",
+    "copy_tag": "stable-20270101-0955",
     "latest": "latest",
     "digest": "sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4",
-    "synced_at": "2026-12-31T09:39:26+00:00"
+    "synced_at": "2027-01-01T09:58:53+00:00"
   },
   "magpie": {
     "upstream": "ghcr.io/yetone/magpie:latest",
-    "upstream_digest": "sha256:561b672e67605873103500b7c6c3f9e4793c3ceb8720be6984f6f12dc2b0a20e",
-    "built_tag": "0.1.8110-20261231-0939",
+    "upstream_digest": "sha256:152dd5547294802c23c2d81d9230afd2fd2bb9d883f2915f71dc206abaa84716",
+    "built_tag": "0.1.8190-20270101-0958",
     "latest": "latest",
-    "official_version": "0.1.8110",
-    "digest": "sha256:c341479fa36aba3b66bab5e5615708f9c9540eba8d5d6184d835249053b268f1",
-    "built_at": "2026-12-31T09:39:26+00:00"
+    "official_version": "0.1.8190",
+    "digest": "sha256:61f054944f5b2970ad88afa2bae9ba67482f94edb0c34678ee09cdabad5bb031",
+    "built_at": "2027-01-01T09:58:53+00:00"
   },
   "devbox_self": {
     "upstream": "repo build (solutions/devbox Dockerfile)",
